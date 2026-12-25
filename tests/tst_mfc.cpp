@@ -1209,14 +1209,14 @@ void TestMfc::resetNeedsKeyB()
     QCOMPARE(tag.memory.mid(12 * 16, 64), sector3);
     QCOMPARE(m_resetProgress->size(), 3);
 
-    // No candidate at all
+    // Key A may not either, no candidate for key B
     FakeClassic other(64);
     makeBambuClone(other);
     r = resetRequest(other);
     r.core.classic.keysB[0].clear();
     result = startReset(r, other);
     QCOMPARE(result.at(0).toBool(), false);
-    QVERIFY(result.at(1).toString().contains(u"Sector 0: no known key B"_s));
+    QCOMPARE(result.at(1).toString(), u"Writing failed."_s);
     QVERIFY(!isTransport(other, 0));
 }
 

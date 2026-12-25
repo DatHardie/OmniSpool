@@ -432,9 +432,9 @@ private:
 };
 
 // Magic tag, also sealed like a UFUID one
-Device magicDevice(FakeClassic *tag)
+Device::Handler magicTag(FakeClassic *tag)
 {
-    return Device([tag](const QJsonObject &o) {
+    return [tag](const QJsonObject &o) {
         if (o.value(u"cmd"_s) == u"bamburead"_s)
             return readBambu(tag);
         const QString data = o.value(u"data"_s).toString();
@@ -445,8 +445,9 @@ Device magicDevice(FakeClassic *tag)
             return QJsonObject{{u"status"_s, u"ok"_s}, {u"data"_s, u"0A"_s}};
         }
         return tag->handle(o);
-    });
+    };
 }
+Device magicDevice(FakeClassic *tag) { return Device(magicTag(tag)); }
 
 // Gen 4 tag: its analysis needs no keys
 osc::taganalysis::Report blankReport(const char *uid)
@@ -624,6 +625,9 @@ private slots:
     void cloneRefuses();
     void cloneFails_data();
     void cloneFails();
+    void cloneAnswerLost_data();
+    void cloneAnswerLost();
+    void cloneSwappedBeforeRepeat();
     void cloneAms_data();
     void cloneAms();
     void cloneAmsAlone();
@@ -2084,6 +2088,8 @@ void TestCoreFlow::writeNtagFails_data()
     QTest::newRow("no tag") << u"ntagwrite"_s << error("no_tag") << keep << u"no_tag"_s << u"No tag on the reader."_s << false;
     QTest::newRow("busy") << u"ntagwrite"_s << error("busy") << keep << u"busy"_s
                           << u"The reader is in use on its own screen or by another program."_s << false;
+    QTest::newRow("reader chip gone") << u"ntagwrite"_s << error("no_reader", "No chip") << keep << u"no_reader"_s << u"No chip"_s
+                                      << false;
     QTest::newRow("several tags") << u"ntagwrite"_s << error("several_tags") << keep << u"several_tags"_s
                                   << u"Several tags on the reader. Leave only one."_s << false;
     QTest::newRow("other tag") << u"ntagwrite"_s << error("tag_mismatch") << keep << u"tag_mismatch"_s
@@ -2821,6 +2827,8 @@ void TestCoreFlow::cloneUfuidSealing_data()
     QTest::newRow("gone") << 4 << u"seal_unconfirmed"_s << other << false;
     QTest::newRow("other tag") << 5 << u"seal_unconfirmed"_s << other << false;
     QTest::newRow("not sent") << 6 << u"seal_unconfirmed"_s << other << false;
+    QTest::newRow("last answer lost, not sealed") << 7 << u"seal_unconfirmed"_s << still << false;
+    QTest::newRow("last answer lost, sealed") << 8 << QString() << u"The AMS cannot overwrite this tag."_s << false;
 }
 
 void TestCoreFlow::cloneUfuidSealing()
@@ -2833,10 +2841,19 @@ void TestCoreFlow::cloneUfuidSealing()
     tag.gen1a = true;
     tag.extraMagic = QStringList{u"uscuid"_s};
     bool sealed = false;
+    const Device::Handler sealing = magicTag(&tag);
     Device d([&](const QJsonObject &o) {
         const QString cmd = o.value(u"cmd"_s).toString();
         if (cmd == u"bamburead"_s)
             return readBambu(&tag);
+        if (how >= 7) { // the last frame has no clear answer
+            const bool last = o.value(u"data"_s).toString().startsWith(u"85"_s);
+            if (last && how == 8)
+                sealing(o);
+            if (last)
+                return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"read_failed"_s}};
+            return sealing(o);
+        }
         if (o.value(u"data"_s) == u"E100"_s) {
             sealed = how != 0;
             return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}};
@@ -2848,7 +2865,7 @@ void TestCoreFlow::cloneUfuidSealing()
             r[u"magic"_s] = QJsonArray{how == 1 ? u"gen1a"_s : how == 2 ? u"gen1b"_s : u"uscuid"_s};
         return r;
     });
-    if (how != 0) {
+    if (how != 0 && how < 7) {
         // Sealing itself goes through
         osc::Text error;
         QVERIFY(d.cloner.start(original("11223344"), &error));
@@ -2880,6 +2897,12 @@ void TestCoreFlow::cloneUfuidSealing()
                            : d.cloner.reply(corebridge::toReply(r));
     } else {
         d.clone(original("11223344"));
+    }
+    if (how == 8) {
+        QVERIFY(d.end.kind == Do::Finished);
+        QCOMPARE(QString::fromStdString(d.end.message.render()), text);
+        QVERIFY(d.cloner.result().verified);
+        return;
     }
     QVERIFY(d.end.kind == Do::Failed);
     QCOMPARE(QString::fromStdString(d.end.code), code);
@@ -3006,6 +3029,8 @@ void TestCoreFlow::cloneFails_data()
     QTest::newRow("several tags") << u"select"_s << 1 << error("several_tags") << u"several_tags"_s
                                   << u"Writing the clone failed: Several tags on the reader. Leave only one."_s
                                   << false;
+    QTest::newRow("reader chip gone") << u"select"_s << 1 << error("no_reader", "No chip") << u"no_reader"_s
+                                      << u"Writing the clone failed: No chip"_s << false;
     QTest::newRow("busy") << u"select"_s << 1 << error("busy", "In use") << u"busy"_s
                           << u"Writing the clone failed: In use"_s << false;
     QTest::newRow("other tag") << u"select"_s << 1 << error("tag_mismatch") << u"tag_mismatch"_s
@@ -3056,6 +3081,108 @@ void TestCoreFlow::cloneFails()
         });
         e.clone(original("11223344"));
         QCOMPARE(e.end.code, std::string("verify_failed"));
+    }
+}
+
+// A tag saves the block, its answer gets lost
+void TestCoreFlow::cloneAnswerLost_data()
+{
+    QTest::addColumn<bool>("gen4");
+    QTest::addColumn<QString>("frame"); // begin of the frame
+    QTest::addColumn<QString>("answer"); // empty: none, "?": garbled
+    QTest::addColumn<int>("times");
+    QTest::addColumn<int>("busy"); // frames the tag misses then
+    QTest::addColumn<bool>("good");
+    const QString dump = QString::fromStdString(osc::toHex(original("11223344").data));
+    const QString block0 = dump.left(32), block5 = dump.mid(5 * 32, 32);
+    QTest::newRow("UFUID, block 0") << false << block0 << u"?"_s << 1 << 0 << true;
+    QTest::newRow("UFUID, block 5") << false << block5 << QString() << 1 << 0 << true;
+    QTest::newRow("UFUID, still saving") << false << block5 << u"?"_s << 1 << 1 << true;
+    QTest::newRow("UFUID, looks like a NAK") << false << block5 << u"04"_s << 1 << 0 << true;
+    QTest::newRow("UFUID, twice") << false << block5 << u"?"_s << 2 << 0 << true;
+    QTest::newRow("UFUID, always") << false << block5 << u"?"_s << 99 << 0 << false;
+    QTest::newRow("UFUID, write command") << false << u"A005"_s << u"?"_s << 1 << 0 << true;
+    QTest::newRow("UFUID, unlock 40") << false << u"40"_s << u"?"_s << 1 << 0 << false;
+    QTest::newRow("UFUID, unlock 43") << false << u"43"_s << QString() << 1 << 0 << false;
+    QTest::newRow("Gen 4, block 0") << true << u"CF00000000CD00"_s << u"?"_s << 1 << 0 << true;
+    QTest::newRow("Gen 4, block 63") << true << u"CF00000000CD3F"_s << QString() << 1 << 1 << true;
+    QTest::newRow("Gen 4, always") << true << u"CF00000000CD05"_s << u"?"_s << 99 << 0 << false;
+}
+
+void TestCoreFlow::cloneAnswerLost()
+{
+    QFETCH(bool, gen4);
+    QFETCH(QString, frame);
+    QFETCH(QString, answer);
+    QFETCH(int, times);
+    QFETCH(int, busy);
+    QFETCH(bool, good);
+    const osc::bambu::Dump dump = original("11223344");
+    FakeClassic tag(64);
+    tag.gen4 = gen4;
+    tag.gen1a = !gen4;
+    if (!gen4)
+        tag.extraMagic = QStringList{u"uscuid"_s};
+    int lost = 0, misses = 0, sent = 0;
+    const Device::Handler magic = magicTag(&tag);
+    Device d([&](const QJsonObject &o) {
+        const QString data = o.value(u"data"_s).toString();
+        if (o.value(u"cmd"_s) != u"raw"_s)
+            return magic(o);
+        const QJsonObject nothing{{u"status"_s, u"ok"_s}, {u"data"_s, QString()}, {u"uid"_s, tag.uid}};
+        if (misses > 0 && misses--)
+            return nothing;
+        QJsonObject r = magic(o);
+        if (!data.startsWith(frame) || ++sent > times)
+            return r;
+        lost++;
+        misses = busy;
+        if (answer == u"?"_s)
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"read_failed"_s}, {u"message"_s, u"Receive error"_s}};
+        r[u"data"_s] = answer;
+        return r;
+    });
+    d.clone(dump);
+    QVERIFY(lost > 0 && lost <= 3);
+    QVERIFY2((d.end.kind == Do::Finished) == good, d.lines.back().c_str());
+    QCOMPARE(d.cloner.result().verified, good);
+    if (good) {
+        QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+        return;
+    }
+    QCOMPARE(d.end.code, std::string("write_failed"));
+    QVERIFY(resetHint(d.end));
+}
+
+// Swapped while the reader waits for the answer
+void TestCoreFlow::cloneSwappedBeforeRepeat()
+{
+    FakeClassic tag(64), other(64);
+    tag.gen4 = other.gen4 = true;
+    other.uid = u"01020304"_s;
+    const QByteArray before = other.memory;
+    for (const bool none : {false, true}) {
+        tag.uid = u"3A1C6DAE"_s;
+        bool swapped = false;
+        Device d([&](const QJsonObject &o) {
+            if (swapped && none)
+                return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}};
+            if (swapped)
+                return other.handle(o);
+            QJsonObject r = tag.handle(o);
+            if (o.value(u"data"_s).toString().startsWith(u"CF00000000CD05"_s)) {
+                swapped = true;
+                r[u"data"_s] = QString();
+            }
+            return r;
+        });
+        d.clone(original("11223344"));
+        QCOMPARE(d.end.code, std::string("write_failed"));
+        QVERIFY(resetHint(d.end));
+        const std::string text = d.end.message.render();
+        QCOMPARE(text, none ? "Writing the clone failed: No tag on the reader."
+                                          : "Writing the clone failed: Tag 01020304 is on the reader instead of tag 3A1C6DAE; stopped.");
+        QCOMPARE(other.memory, before);
     }
 }
 

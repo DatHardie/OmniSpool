@@ -219,7 +219,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1033 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1034 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -361,7 +361,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 45;
+static const int FW_VERSION = 46;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -1069,6 +1069,8 @@ static bool isTag(const OsrTag &tag) {
 }
 
 #if WITH_CFG
+static bool g_i15 = false; // the field runs with ISO 15693
+
 static bool i15Start() {
   rdr->field(false);
   delay(10);
@@ -1120,6 +1122,21 @@ static bool isAppGone() {
 #endif
 }
 
+#if WITH_CFG
+static const uint32_t READER_CHECK_MS = 5000;
+
+// Nothing found: chip gone, or restarted without its settings
+static void checkReader() {
+  static uint32_t checked = 0 - READER_CHECK_MS;
+  if (isAppGone() || millis() - checked < READER_CHECK_MS) return;
+  checked = millis();
+  g_authedSector = 0xFF;
+  g_i15 = false;
+  if (!rdr->begin()) rdr = nullptr; // the next command searches
+}
+#endif
+
+// After false: sendNoTag(), rdr may be gone
 static bool waitForCard(unsigned long timeoutMs) {
   g_lost = false;
   g_several = OSR_ONE;
@@ -1131,6 +1148,9 @@ static bool waitForCard(unsigned long timeoutMs) {
     delay(30);
   }
   tagWait(false);
+#if WITH_CFG
+  if (!g_several) checkReader();
+#endif
   return false;
 }
 
@@ -1168,6 +1188,9 @@ static void sendError(const char *code, const __FlashStringHelper *msg, bool wit
 
 // After waitForCard() or selectCard()
 static void sendNoTag() {
+#if WITH_CFG
+  if (!rdr) { sendError(SP_ERR_NO_READER, F("No reader chip found (check the wiring)")); return; }
+#endif
   if (g_several) sendError(SP_ERR_SEVERAL_TAGS, F("Several tags on the reader, leave only one"));
   else sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)"));
 }
@@ -1471,7 +1494,15 @@ static bool probeBlock(byte blockAddr, const byte *first, byte *content, bool *r
     if (rdr->read16(blockAddr, b)) {
       *readOk = true;
       memcpy(content, b, 16);
-      if (rdr->mfcWrite(blockAddr, b)) *writeOk = true;
+      *writeOk = rdr->mfcWrite(blockAddr, b);
+#if !defined(__AVR__)
+      if (!*writeOk) { // the answer may be lost only
+        byte key[6];
+        memcpy(key, g_foundKey, 6);
+        delay(OSR_FRAME_MS);
+        *writeOk = reselectCard() && authWithKey(blockAddr, key, g_foundKeyIsB) && rdr->mfcWrite(blockAddr, b);
+      }
+#endif
       resetAuth();
       // A refused write drops the card too
       if (!*writeOk) reselectCard();
@@ -1601,7 +1632,13 @@ static bool ntagReadPages(byte start, int count, byte *out) {
   return true;
 }
 
-static bool ntagWritePage(byte page, const byte *data) { return rdr->ulWrite(page, data); }
+static bool ntagWritePage(byte page, const byte *data) {
+#if defined(__AVR__)
+  return rdr->ulWrite(page, data);
+#else
+  return rdr->ulWriteSure(page, data, [](uint16_t ms) { delay(ms); });
+#endif
+}
 
 static void ntagFailAt(const char *code, const __FlashStringHelper *msg, int page) {
   failAt(code, msg, page, SP_KEY_PAGE);
@@ -1869,6 +1906,13 @@ static void handleNtagUnprotect() {
   sendNtagOk(m);
 }
 
+static bool ntagLockBitsSet(const NtagModel *m) {
+  byte head[16], dyn[4];
+  return ntagReadPages(0, 4, head) && ntagReadPages(m->dynLock, 1, dyn)
+      && head[10] == 0xFF && head[11] == 0xFF && (head[15] & 0x0F) == 0x0F
+      && dyn[0] == m->dynBits[0] && dyn[1] == m->dynBits[1] && dyn[2] == m->dynBits[2];
+}
+
 // Permanent: CC read-only, lock bits, CFGLCK
 static void handleNtagLock() {
   const NtagModel *m = ntagBegin(true, false);
@@ -1882,11 +1926,16 @@ static void handleNtagLock() {
   const NtagStep steps[4] = { { 3, ccReadOnly }, { m->dynLock, dynLock },
                               { (byte)(m->cfg0 + 1), cfg1 }, { 2, staticLock } };
   const int bad = ntagSteps(steps, 4);
-  if (bad >= 0) { ntagFailAt(SP_ERR_WRITE_FAILED, F("Locking failed (password protected?)"), bad); return; }
-  byte head[16], dyn[4];
-  if (!ntagReadPages(0, 4, head) || !ntagReadPages(m->dynLock, 1, dyn)
-      || head[10] != 0xFF || head[11] != 0xFF || (head[15] & 0x0F) != 0x0F
-      || dyn[0] != m->dynBits[0] || dyn[1] != m->dynBits[1] || dyn[2] != m->dynBits[2]) {
+#if defined(__AVR__)
+  if (bad >= 0) {
+#else
+  // Last step without an answer: the read-back decides
+  if (bad >= 0 && (bad != 2 || !reselectCard() || !ntagLockBitsSet(m))) {
+#endif
+    ntagFailAt(SP_ERR_WRITE_FAILED, F("Locking failed (password protected?)"), bad);
+    return;
+  }
+  if (!ntagLockBitsSet(m)) {
     ntagFail(SP_ERR_VERIFY_FAILED, F("Verification of the lock bits failed"));
     return;
   }
@@ -2329,8 +2378,6 @@ static void handleField() {
 // ---------------------------------------------------------------------------
 // ISO 15693 (NFC-V)
 // ---------------------------------------------------------------------------
-static bool g_i15 = false; // the field runs with ISO 15693
-
 static bool i15On() {
   if (!rdr->i15()) { sendError(SP_ERR_NOT_SUPPORTED, F("This reader chip has no ISO 15693")); return false; }
   if (g_i15 && fieldIsOn()) return true;
@@ -2354,6 +2401,13 @@ static void jI15Uid(const uint8_t uid[8]) {
   jHex(SP_KEY_UID, b, 8);
 }
 
+static void i15NoTag() {
+  tagWait(false);
+  g_several = OSR_ONE;
+  checkReader();
+  sendNoTag();
+}
+
 static void handleI15Inv() {
   if (!i15On()) return;
   OsrI15Tag tags[8];
@@ -2363,8 +2417,8 @@ static void handleI15Inv() {
     tagWait(true);
     delay(30);
   }
+  if (!n) { i15NoTag(); return; }
   tagWait(false);
-  if (!n) { sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)")); return; }
   if (!rdr->i15Collisions()) g_i15 = i15Start(); // they are quiet
   jBegin(SP_ST_OK);
   jArr(SP_KEY_TAGS);
@@ -2409,8 +2463,7 @@ static bool i15Wait(uint8_t uid[8], bool given) {
     tagWait(true);
     delay(30);
   }
-  tagWait(false);
-  sendError(SP_ERR_NO_TAG, F("No tag detected (timeout)"));
+  i15NoTag();
   return false;
 }
 

@@ -50,9 +50,11 @@ std::vector<Step> ufuidWrite(const Bytes &blocks, int firstBlock)
         //: %1 = block number
         steps.push_back(raw(Bytes("\xA0", 1) + char(block), 0, true, Ack,
                             OSC_TR("magicclone", "Block %1: start writing").arg(block)));
+        steps.back().back = 0;
         //: %1 = block number
         steps.push_back(raw(slice(blocks, size_t(b) * 16, 16), 0, true, Ack,
                             OSC_TR("magicclone", "Block %1: send the data").arg(block)));
+        steps.back().back = 1; // the unlocked session goes on
     }
     steps.push_back(field(false));
     return steps;
@@ -118,6 +120,7 @@ std::vector<Step> gtuWrite(const Bytes &blocks, const Bytes &password, int first
         jsonInsert(&step.command, SP_KEY_WUPA, jsonBool(true));
         jsonInsert(&step.command, SP_KEY_TIMEOUT, jsonNumber(GtuTimeoutMs));
         step.timeoutMs = 5000;
+        step.back = 0;
         steps.push_back(step);
     }
     steps.push_back(field(false));

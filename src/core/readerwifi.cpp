@@ -1,6 +1,7 @@
 #include "readerwifi.h"
 
 #include "corebridge.h"
+#include "firmwaresender.h"
 #include "hardware.h"
 #include "networklink.h"
 #include "protocol.h"
@@ -173,7 +174,7 @@ void ReaderWifi::fail(const QString &code, const QString &text)
 void ReaderWifi::onReply(const QJsonObject &reply)
 {
     if (const QString code = ReaderConnection::errorCode(reply); !code.isEmpty()) {
-        fail(code, code == proto::str(SP_ERR_CANCELLED) ? tr("Cancelled.") : ReaderConnection::errorText(reply));
+        fail(code, code == proto::str(SP_ERR_CANCELLED) ? tr("Cancelled.") : FirmwareSender::loadError(reply));
         return;
     }
     const QString command = std::exchange(m_command, QString());

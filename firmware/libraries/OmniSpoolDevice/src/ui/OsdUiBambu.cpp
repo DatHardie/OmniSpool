@@ -230,7 +230,7 @@ bool Ui::loadSource(const std::string &uid)
         m_source.error = OSC_TR("OsdUi", "Dump %1 is missing on the microSD card.").arg(uid);
     else if (found != Dumps::Found::Dump)
         m_source.error = OSC_TR("OsdUi", "Dump %1 on the microSD card cannot be read.").arg(uid);
-    else if (osc::Text error; !m_hooks.cloneBambu(m_source.dump)->start(&error))
+    else if (osc::Text error; !m_hooks.cloneBambu(m_source.dump, false)->start(&error))
         m_source.error = error;
     return m_source.error.isEmpty();
 }
@@ -256,7 +256,7 @@ void Ui::cloneRead(const std::string &uid)
     m_source.from = Source::From::Tag;
     open(Page::CloneSource);
     if (loadSource(uid))
-        m_session.begin(m_hooks.cloneBambu(m_source.dump), m_hooks.now(), uid); // the original lies there
+        m_session.begin(m_hooks.cloneBambu(m_source.dump, false), m_hooks.now(), uid); // the original lies there
 }
 
 void Ui::cloneSourceScreen()
@@ -313,7 +313,11 @@ void Ui::cloneSourceScreen()
           render(OSC_TR("OsdUi", "Needs an empty magic tag: Gen 4, FUID, UFUID or Gen 2 (CUID).")),
           Size::Small, color::Muted);
     actionButton(0, 1, render(OSC_TR("OsdUi", "Write clone")), color::Primary,
-                 [this] { m_session.begin(m_hooks.cloneBambu(m_source.dump), m_hooks.now()); });
+                 [this, collection] {
+                     // Another UID, if there is one
+                     const bool once = collection && m_dumps.colors()[m_dumpColor].count > 1;
+                     m_session.begin(m_hooks.cloneBambu(m_source.dump, once), m_hooks.now());
+                 });
 }
 
 } // namespace osd::ui

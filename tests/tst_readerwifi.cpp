@@ -300,11 +300,14 @@ void TestReaderWifi::failures_data()
 {
     QTest::addColumn<QByteArray>("code");
     QTest::addColumn<QString>("message");
-    QTest::newRow("password") << "wifi_failed"_ba << u"The password is probably wrong. A weak signal can cause this too."_s;
+    QTest::addColumn<bool>("cable"); // names the other way
+    QTest::newRow("password") << "wifi_failed"_ba << u"The password is probably wrong. A weak signal can cause this too."_s << false;
     QTest::newRow("nested") << "download_failed"_ba
-                            << u"The address cannot be reached: no answer within 10 seconds."_s;
-    QTest::newRow("no file") << "update_refused"_ba << u"There is no firmware at this address."_s;
-    QTest::newRow("later text") << "update_refused"_ba << u"Moon phase wrong"_s;
+                            << u"The address cannot be reached: no answer within 10 seconds."_s << false;
+    QTest::newRow("no file") << "update_refused"_ba << u"There is no firmware at this address."_s << false;
+    QTest::newRow("later text") << "update_refused"_ba << u"Moon phase wrong"_s << false;
+    QTest::newRow("too large") << "update_refused"_ba << u"The update is too large for this device."_s << true;
+    QTest::newRow("no room") << "update_refused"_ba << u"The flash memory does not accept the update."_s << true;
 }
 
 // Quiet: the caller shows it
@@ -312,6 +315,7 @@ void TestReaderWifi::failures()
 {
     QFETCH(QByteArray, code);
     QFETCH(QString, message);
+    QFETCH(bool, cable);
     connectReader();
     ReaderWifi wifi(m_connection.get());
     QSignalSpy failed(&wifi, &ReaderWifi::failed);
@@ -319,9 +323,18 @@ void TestReaderWifi::failures()
     m_reader->wifiMessage = message;
     QVERIFY(wifi.lookForFirmware());
     QTRY_COMPARE(failed.size(), 1);
-    QCOMPARE(failed.first(), (QVariantList{QString::fromLatin1(code), message}));
+    const QString shown = cable ? message + u" Flash it over USB instead."_s : message;
+    QCOMPARE(failed.first(), (QVariantList{QString::fromLatin1(code), shown}));
     QVERIFY(m_log.isEmpty());
     QVERIFY(!wifi.isRunning());
+    // Installing says the same
+    m_reader->wifiCode = code;
+    QTRY_VERIFY(!m_connection->isTaskRunning());
+    FirmwareUpdate update(m_connection.get(), nullptr);
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    QVERIFY(update.start(request()));
+    QTRY_COMPARE(finished.size(), 1);
+    QCOMPARE(update.result().message, shown);
 }
 
 void TestReaderWifi::busy()

@@ -193,14 +193,6 @@ bool OsrClrc663::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const O
   return !(reg(Error) & 0x02) && (reg(Status) & 0x20); // ProtErr, Crypto1On
 }
 
-bool OsrClrc663::ulWrite(uint8_t page, const uint8_t data[4]) {
-  const uint8_t cmd[6] = { 0xA2, page, data[0], data[1], data[2], data[3] };
-  if (ack(cmd, 6) == 1) return true;
-  // Disturbed: once more, harmless with same data
-  bus_->sleep(OSR_FRAME_MS); // until the tag is done
-  return ack(cmd, 6) == 1;
-}
-
 void OsrClrc663::mfcStop() { reg(Status, reg(Status) & ~0x20); }
 
 #endif // __AVR__

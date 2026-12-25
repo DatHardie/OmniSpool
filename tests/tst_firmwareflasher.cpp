@@ -649,6 +649,27 @@ void TestFirmwareFlasher::pn71xxPins()
     }
     QVERIFY(i2cBoards > 25);
     QVERIFY(spiBoards > 25);
+    // The firmware searches on SPI, too: IRQ not on a pin it drives
+    for (const hw::Mcu &m : hw::mcus()) {
+        const QList<hw::PinRole> i2c = hw::readerPins(m.id, u"pn7150"_s, hw::BusI2c);
+        for (const hw::PinRole &r : hw::readerPins(m.id, u"rc522"_s, hw::BusSpi)) {
+            if (!i2c.isEmpty() && r.role != u"RST"_s && r.role != u"MISO"_s)
+                QVERIFY2(i2c[2].defaultGpio != r.defaultGpio, qPrintable(m.id + u' ' + r.role));
+        }
+    }
+    const std::pair<QString, QString> irqPins[] = {{u"stm32g0b1_fysetc_h36_v13"_s, u"PC13"_s},
+                                                   {u"stm32g0b1_btt_sb2209"_s, u"PB9"_s},
+                                                   {u"stm32g0b1_btt_sb2240"_s, u"PB9"_s},
+                                                   {u"stm32g0b1_btt_ebb42_v1"_s, u"PB7"_s}};
+    for (const auto &[mcu, pin] : irqPins) {
+        const int irq = hw::readerPins(mcu, u"pn7150"_s, hw::BusI2c)[2].defaultGpio;
+        QString label;
+        for (const hw::BoardPin &p : hw::boardPins(mcu)) {
+            if (p.gpio == irq)
+                label = p.label;
+        }
+        QVERIFY2(label.contains(pin), qPrintable(mcu + u": "_s + label));
+    }
     const QList<hw::PinRole> d1 = hw::readerPins(u"esp8266_d1mini"_s, u"pn7150"_s);
     QCOMPARE(d1[2].defaultGpio, 16); // IRQ on D0
     QCOMPARE(d1[3].defaultGpio, 0);  // VEN on D3, the reset pin

@@ -802,6 +802,14 @@ private slots:
         QCOMPARE(message(), u"Several tags on the reader. Leave only one."_s);
         QVERIFY(!m_flow->result().written);
         QCOMPARE(to.memory, card("A1B2C3D4").memory);
+        // The reader chip fell out
+        to.several = false;
+        m_asker.before = [&] { to.chipGone = true; };
+        QVERIFY(!write(to));
+        QCOMPARE(code(), u"no_reader"_s);
+        QVERIFY2(!message().isEmpty() && !message().contains(u"changed"_s), qPrintable(message()));
+        QVERIFY(!m_flow->result().written);
+        QCOMPARE(to.memory, card("A1B2C3D4").memory);
     }
 
     // The reader went to its own screen meanwhile

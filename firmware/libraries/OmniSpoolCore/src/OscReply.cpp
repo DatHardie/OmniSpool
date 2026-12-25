@@ -22,7 +22,8 @@ std::string Reply::code() const
 
 bool notSentToTag(const std::string &code)
 {
-    return code == SP_ERR_NO_TAG || code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_TAG_MISMATCH;
+    return code == SP_ERR_NO_TAG || code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_TAG_MISMATCH
+           || code == SP_ERR_NO_READER;
 }
 
 std::vector<std::string> tagErrors()

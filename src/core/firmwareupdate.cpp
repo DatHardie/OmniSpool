@@ -551,7 +551,13 @@ void FirmwareUpdate::onSent(bool ok, const QString &error)
     if (m_taking != Taking::Sending)
         return;
     if (!ok) {
-        endTaking(error);
+        QString advice;
+        if (m_sender->hasNoRoom()) {
+            advice = NetworkReader::isPort(m_request.port) ? FirmwareSender::tr("Flash it over USB instead.")
+                     : m_program.isEmpty()                 ? tr("esptool not found. Install esptool 5 or newer.")
+                                                           : FirmwareFlasher::preparation(m_request.mcu, true);
+        }
+        endTaking(error, advice);
         return;
     }
     m_taking = Taking::Restarting;
@@ -593,7 +599,7 @@ void FirmwareUpdate::onLoaded(const QJsonObject &reply)
 {
     if (const QString code = ReaderConnection::errorCode(reply); !code.isEmpty()) {
         loadFailed(code, code == proto::str(SP_ERR_CANCELLED) ? tr("Flashing cancelled.")
-                                                              : ReaderConnection::errorText(reply));
+                                                              : FirmwareSender::loadError(reply));
         return;
     }
     m_request.firmware.fw = reply.value(proto::str(SP_KEY_FW)).toInt();
@@ -654,7 +660,7 @@ void FirmwareUpdate::endRestart(const QString &message)
 }
 
 // Not written: the firmware before still runs
-void FirmwareUpdate::endTaking(const QString &error)
+void FirmwareUpdate::endTaking(const QString &error, const QString &advice)
 {
     const bool asked = m_taking == Taking::Asking;
     if (m_taking != Taking::No)
@@ -671,8 +677,8 @@ void FirmwareUpdate::endTaking(const QString &error)
         return;
     }
     emit status(tr("Flashing failed."));
-    fail(u"flash_failed"_s,
-         tr("Flashing failed: %1").arg(error) + u'\n' + tr("The reader keeps its firmware."));
+    const QString text = tr("Flashing failed: %1").arg(error) + u'\n' + tr("The reader keeps its firmware.");
+    fail(u"flash_failed"_s, advice.isEmpty() ? text : text + u'\n' + advice);
 }
 
 // First identification after flashing

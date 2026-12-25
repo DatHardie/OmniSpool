@@ -62,7 +62,7 @@ struct Hooks
     std::function<void(std::uint32_t)> setHiddenModes; // stores them
     // Both null: no clones
     std::shared_ptr<const Dumps> dumps;
-    std::function<std::shared_ptr<Mode>(const osc::bambu::Dump &)> cloneBambu;
+    std::function<std::shared_ptr<Mode>(const osc::bambu::Dump &, bool once)> cloneBambu;
     osc::JsonParser parseJson; // for the index of the dumps
     // Both null: no tag passwords
     Passwords *passwords = nullptr; // closed outside of a process

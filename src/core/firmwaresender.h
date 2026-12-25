@@ -27,6 +27,10 @@ public:
     bool isRunning() const { return m_step != Step::Idle; }
     // All of it was sent, the last reply got lost
     bool isUnsure() const { return m_unsure; }
+    // Its partitions are too small for this firmware
+    bool hasNoRoom() const { return m_noRoom; }
+    // Why the reader did not load a firmware itself
+    static QString loadError(const QJsonObject &reply);
     // Until the reader gives up by itself, tests shorten it
     void setGiveUpTime(int ms) { m_giveUpMs = ms; }
 
@@ -55,6 +59,7 @@ private:
     bool m_fast = false;
     bool m_cancelled = false;
     bool m_unsure = false;
+    bool m_noRoom = false;
     QString m_error; // the first one of a line
 };
 

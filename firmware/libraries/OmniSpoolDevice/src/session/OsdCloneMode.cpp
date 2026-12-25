@@ -14,8 +14,8 @@ using osc::tagid::ClonePath;
 class BambuCloneMode : public Mode
 {
 public:
-    BambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac, std::function<osc::ReaderInfo()> reader)
-        : m_dump(std::move(dump)), m_flow({std::move(reader), {}, std::move(hmac)})
+    BambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac, std::function<osc::ReaderInfo()> reader, bool once)
+        : m_dump(std::move(dump)), m_flow({std::move(reader), {}, std::move(hmac)}), m_once(once)
     {
     }
 
@@ -35,7 +35,15 @@ public:
     }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
-        return m_flow.check(report);
+        std::vector<osc::Text> reasons = m_flow.check(report);
+        // Else two tags with one UID
+        const std::string &uid = report.identity.uid;
+        if (reasons.empty() && !m_stoppedUid.empty() && !osc::equalNoCase(uid, m_stoppedUid)
+            && !osc::equalNoCase(uid, m_dump.uid))
+            reasons.push_back(OSC_TR("OsdMode", "The tag of the stopped clone may already have this UID. Go back and write "
+                                                "again: this tag then gets another one.")
+                                  .as(osc::Text::Meaning::Stays));
+        return reasons;
     }
     osc::FlowNext refused(const std::string &code, const osc::Text &message) override
     {
@@ -71,8 +79,12 @@ public:
     }
 
 private:
-    osc::FlowNext worded(osc::FlowNext next) const
+    osc::FlowNext worded(osc::FlowNext next)
     {
+        // Something was written; not_possible comes before
+        if (m_once && next.kind == osc::FlowNext::Kind::Failed && next.code != "not_possible"
+            && (next.hint == osc::FlowNext::Hint::Reset || next.code == "seal_unconfirmed"))
+            m_stoppedUid = m_flow.result().card.uid;
         osc::Question &q = next.question;
         if (next.kind == osc::FlowNext::Kind::Ask && m_flow.result().path == ClonePath::Fuid) {
             q.kind = osc::Question::Kind::Warning;
@@ -102,14 +114,16 @@ private:
     osc::bambu::CloneFlow m_flow;
     osc::Sequence m_job;
     bool m_started = false;
+    bool m_once;
+    std::string m_stoppedUid;
 };
 
 } // namespace
 
 std::shared_ptr<Mode> bambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac,
-                                     std::function<osc::ReaderInfo()> reader)
+                                     std::function<osc::ReaderInfo()> reader, bool once)
 {
-    return std::make_shared<BambuCloneMode>(std::move(dump), std::move(hmac), std::move(reader));
+    return std::make_shared<BambuCloneMode>(std::move(dump), std::move(hmac), std::move(reader), once);
 }
 
 } // namespace osd

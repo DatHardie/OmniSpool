@@ -649,6 +649,13 @@ private slots:
         checks::lostWriteAnswer(*m_pn, m_bus.chip);
     }
 
+    void pageAnswerLost_data() { classicWriteAnswerLost_data(); }
+    void pageAnswerLost()
+    {
+        useChip();
+        checks::lostPageAnswer(*m_pn, m_bus.chip);
+    }
+
     void everyDriver_data()
     {
         QTest::addColumn<bool>("nci2");

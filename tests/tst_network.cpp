@@ -65,6 +65,7 @@ private slots:
     void flashes_data();
     void flashes();
     void flashNotPossible();
+    void flashNoRoom();
     void flashBrokenOff();
     void loads_data();
     void loads();
@@ -708,6 +709,27 @@ void TestNetwork::flashNotPossible()
     QVERIFY(!update.start({u"esp32"_s, u"ESP32"_s, Port, {u"x.bin"_s, 43, SP_PROTOCOL_VERSION}, true}));
     QCOMPARE(update.result().code, u"not_supported"_s);
     QVERIFY(connection.isOpen());
+}
+
+// The boot loader is out of reach over Wi-Fi
+void TestNetwork::flashNoRoom()
+{
+    FakeNetReader net;
+    net.reader.room = 1000;
+    ReaderConnection connection;
+    QVERIFY(connection.open(Port));
+    QTRY_VERIFY(connection.readerInfo().isValid() && !connection.isTaskRunning());
+    QFile file(m_dir.filePath(u"fw.bin"_s));
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.write(fakeImage(fakeApp(3000)));
+    file.close();
+    FirmwareUpdate update(&connection, nullptr);
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    QVERIFY(update.start({u"esp32"_s, u"ESP32"_s, Port, {file.fileName(), 43, SP_PROTOCOL_VERSION}, true}));
+    QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 30000);
+    QCOMPARE(update.result().code, u"flash_failed"_s);
+    QCOMPARE(update.result().message, u"Flashing failed: The board has no room for a second firmware.\n"
+                                      "The reader keeps its firmware.\nFlash it over USB instead."_s);
 }
 
 void TestNetwork::flashBrokenOff()

@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 22** (firmware 45). Parts marked
+This document describes **protocol 22** (firmware 46). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 
@@ -180,7 +180,7 @@ released; the app only recognizes it and offers the update.
 | `busy` | The screen of the device, or an app on the other connection (USB or network), uses the reader; nothing was done, try again later. Tag commands, `cfgset`, `pwdsave`, `fwupdate`, `fwload`, `fwcheck`, `wifiset` and `wifipwd` only. The other one gets the reader no earlier than 3 seconds after the last of them. As first line of a TCP connection: another app is connected |
 | `cancelled` | `pwdsave`, `wifiset`, `fwcheck` or `fwload` withdrawn by the app; reserved for `cancel` |
 | `internal` | Firmware error |
-| `no_reader` | No reader chip answers at the configured pins |
+| `no_reader` | No reader chip answers at the configured pins, or it stopped answering while in use (firmware 46, not on 8-bit AVR boards) |
 | `tag_error` | The tag itself refused the request of `i15xfer`; `tagcode` is its error code as 2 hex digits, missing if it sent none |
 | `not_accepted` | `pwdsave`: the user declined on the screen, or did not answer in time |
 | `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware. `wifipwd`: the flash memory did not take it. As first line of a TCP connection: the access password cannot be read, set it again over USB |
@@ -291,7 +291,9 @@ Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
 
 - `ntagwrite` writes from `page` ≥ 3 (page 3 = CC) up to the last user page
   and verifies by reading back. CC bits are one-time programmable, so page 3
-  is compared bit by bit (written bits must be set).
+  is compared bit by bit (written bits must be set). A page without a valid
+  answer is written once more (firmware 46, not on 8-bit AVR boards), in
+  `ntagprotect`, `ntagunprotect` and `ntaglock`, too.
 - `end` (optional, not on 8-bit AVR boards): last page of a write the app
   split into parts. It must not be below the last page of this part
   (`invalid_argument`, "Invalid end"); beyond the last user page the part is
@@ -493,7 +495,8 @@ Sends one ISO 14443-A frame and returns what came back. The RF field stays
 on and the tag keeps its state for the next command, so the app can send
 sequences (e.g. magic card backdoor writes).
 
-- `data`: 1–62 bytes. `bits`: valid bits in the last byte, 1–7, or 0 for
+- `data`: 1–62 bytes, on a PN532 up to 25 with the CRC_A (before firmware 46:
+  20), else `read_failed`. `bits`: valid bits in the last byte, 1–7, or 0 for
   8 (default). `crc`: `true` appends CRC_A (default `false`); it needs
   `bits` 0, otherwise `invalid_argument`.
 - `wupa`: `true` first sends HLTA, WUPA, anticollision and select; the

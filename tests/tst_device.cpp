@@ -138,6 +138,8 @@ private slots:
     void cloneSwapped();
     void cloneBreaks_data();
     void cloneBreaks();
+    void cloneAgain_data();
+    void cloneAgain();
     void cloneSealUnconfirmed();
     void cloneAfterRead();
     void dumpFileNames();
@@ -2955,10 +2957,10 @@ Handler handler(FakeClassic *tag, int kind)
     };
 }
 
-std::shared_ptr<osd::Mode> cloneMode(Device *d, const osc::bambu::Dump &dump)
+std::shared_ptr<osd::Mode> cloneMode(Device *d, const osc::bambu::Dump &dump, bool once = false)
 {
     d->until([d] { return d->session.readerInfo().valid; }); // as the start screen
-    return osd::bambuCloneMode(dump, corebridge::hmacSha256, [d] { return d->session.readerInfo(); });
+    return osd::bambuCloneMode(dump, corebridge::hmacSha256, [d] { return d->session.readerInfo(); }, once);
 }
 
 } // namespace
@@ -3230,6 +3232,86 @@ void TestDevice::cloneBreaks()
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Done);
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+}
+
+// "Try again" after a stopped clone
+void TestDevice::cloneAgain_data()
+{
+    QTest::addColumn<bool>("once"); // from the collection
+    QTest::addColumn<int>("stop"); // 0: no tag, 1: after block 0, 2: at block 0, 3: while sealing, 4: no magic at last
+    QTest::addColumn<bool>("other"); // another tag lies there now
+    QTest::addColumn<int>("state");
+    QTest::newRow("same tag, new UID") << true << 1 << false << int(State::Ask);
+    QTest::newRow("same tag, old UID") << true << 2 << false << int(State::Ask);
+    QTest::newRow("other tag") << true << 1 << true << int(State::Refused);
+    QTest::newRow("other tag, block 0 unclear") << true << 2 << true << int(State::Refused);
+    QTest::newRow("other tag, seal unclear") << true << 3 << true << int(State::Refused);
+    QTest::newRow("other tag, own dump") << false << 1 << true << int(State::Ask);
+    QTest::newRow("other tag, nothing written") << true << 0 << true << int(State::Ask);
+    QTest::newRow("other tag, refused before writing") << true << 4 << true << int(State::Ask);
+}
+
+void TestDevice::cloneAgain()
+{
+    QFETCH(bool, once);
+    QFETCH(int, stop);
+    QFETCH(bool, other);
+    QFETCH(int, state);
+    const int kind = stop == 3 ? Ufuid : Cuid;
+    FakeClassic a = magicTag(kind), b = magicTag(Cuid);
+    b.uid = u"5A2B3C4D"_s;
+    b.memory.replace(0, 5, QByteArray::fromHex("5A2B3C4D00"));
+    Device d;
+    bool asked = false, sealed = false, read = false;
+    d.tag = [&, h = handler(&a, kind)](const QJsonObject &o) {
+        const QString cmd = o.value(u"cmd"_s).toString();
+        const bool write = cmd == "mfcwrite"_L1;
+        read = read || cmd.startsWith("mfc"_L1);
+        sealed = sealed || o.value(u"data"_s) == "E100"_L1;
+        if (asked && (stop == 0 || (stop == 1 && write && o.value(u"block"_s).toInt() != 0)))
+            return error("no_tag");
+        if (sealed && cmd == "select"_L1)
+            return error("no_tag");
+        if (stop == 2 && write)
+            return error("write_failed");
+        QJsonObject r = h(o);
+        if (stop == 4 && read && cmd == "select"_L1)
+            r.insert(u"magic"_s, QJsonArray());
+        return r;
+    };
+    d.session.begin(cloneMode(&d, dumpOf(), once), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    asked = d.session.view().state == State::Ask;
+    QCOMPARE(asked, stop != 4);
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Failed);
+    QCOMPARE(a.uid == u"11223344"_s, stop == 1 || stop == 3);
+    const QByteArray before = b.memory;
+    for (int i = 0; i < 2; i++) { // not only the first time
+        d.place(other ? &b : &a);
+        d.session.retry(d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+        QCOMPARE(int(d.session.view().state), state);
+        if (state != int(State::Refused))
+            return;
+        QCOMPARE(d.session.view().reasons.size(), size_t(1));
+        QVERIFY(QString::fromStdString(d.session.view().reasons[0].render()).startsWith(u"The tag of the stopped clone"_s));
+        QVERIFY(d.session.view().resetUid.empty()); // would not help
+        QCOMPARE(b.memory, before);
+        QCOMPARE(b.writes, 0);
+        d.noTag();
+        d.run(2000);
+    }
+    // Its own tag goes on
+    if (stop == 3)
+        return; // sealed
+    d.place(&a);
+    d.session.retry(d.now);
+    QVERIFY(d.until(State::Ask));
+    d.session.answer(true, d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
 }
 
 void TestDevice::cloneSealUnconfirmed()

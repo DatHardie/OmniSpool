@@ -237,6 +237,7 @@ void TagCloneFlow::onWritten(bool ok, const QString &error)
             m_result.written = false;
             fail(code, busy || code == proto::str(SP_ERR_SEVERAL_TAGS)
                            ? ReaderConnection::errorText({{proto::str(SP_KEY_CODE), code}})
+                       : code == proto::str(SP_ERR_NO_READER) ? error
                            : tr("The tag changed after the check; nothing written."));
             return;
         }

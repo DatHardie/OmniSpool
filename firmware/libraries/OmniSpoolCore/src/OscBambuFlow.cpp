@@ -349,7 +349,8 @@ FlowNext CloneFlow::notStarted()
 FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, int failedStep)
 {
     if (m_state == State::Seal) {
-        if (!ok)
+        // The last frame may have sealed it all the same
+        if (!ok && failedStep < int(m_steps.size()) - 2)
             return fail("seal_failed", OSC_TR("BambuClone", "Sealing failed: %1").arg(error), true);
         return send(State::SealCheck, OSC_TR("BambuClone", "Check sealing"),
                     {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});

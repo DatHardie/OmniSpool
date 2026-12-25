@@ -13,6 +13,9 @@ JobNext Sequence::start(std::vector<Step> steps)
     m_steps = std::move(steps);
     m_failedStep = -1;
     m_index = 0;
+    m_reached = 0;
+    m_repeats = 0;
+    m_checking = false;
     if (m_steps.empty())
         return notSent();
     JobNext next = send();
@@ -28,7 +31,41 @@ JobNext Sequence::send() const
     next.command = step.command;
     next.timeoutMs = step.timeoutMs;
     next.step = step.text;
+    next.quiet = {SP_ERR_READ_FAILED}; // may be repeated, else fail() tells it
     return next;
+}
+
+// A tag disturbs its own answer while it saves
+JobNext Sequence::again()
+{
+    constexpr int MaxRepeats = 2; // it may still save at the first
+    const int back = m_steps[size_t(m_index)].back;
+    if (back < 0 || m_repeats == MaxRepeats)
+        return {};
+    ++m_repeats;
+    m_index -= back;
+    JobNext next = send();
+    // The reader names the UID only after the write
+    m_checking = !m_steps[size_t(m_index)].uids.empty();
+    if (m_checking) {
+        next.command = {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}};
+        next.timeoutMs = 0;
+    }
+    next.done = m_reached;
+    next.total = int(m_steps.size());
+    return next;
+}
+
+Text Sequence::otherTag(const Step &step, const std::string &uid) const
+{
+    const auto isUid = [&uid](const std::string &allowed) { return equalNoCase(allowed, uid); };
+    if (step.uids.empty() || std::any_of(step.uids.begin(), step.uids.end(), isUid))
+        return {};
+    //: %1 = UID on the reader, %2 = expected UID
+    Text error = m_index == 0
+                     ? OSC_TR("CommandSequence", "Tag %1 is on the reader instead of tag %2; nothing written.")
+                     : OSC_TR("CommandSequence", "Tag %1 is on the reader instead of tag %2; stopped.");
+    return std::move(error).arg(uid).arg(step.uids.front());
 }
 
 JobNext Sequence::reply(const Reply &reply)
@@ -36,7 +73,21 @@ JobNext Sequence::reply(const Reply &reply)
     if (m_index < 0)
         return {}; // no command is out
     const Step &step = m_steps[size_t(m_index)];
+    if (std::exchange(m_checking, false)) {
+        const Text other = reply.isOk() ? otherTag(step, stringAt(reply.message, SP_KEY_UID)) : shownError(reply.message);
+        if (!reply.isOk() || !other.isEmpty())
+            return fail(other, reply.isOk() ? SP_ERR_TAG_MISMATCH : reply.code());
+        JobNext next = send();
+        next.done = m_reached;
+        next.total = int(m_steps.size());
+        return next;
+    }
     if (!reply.isOk()) {
+        if (reply.code() == SP_ERR_READ_FAILED) {
+            const JobNext next = again();
+            if (next.kind == JobNext::Kind::Send)
+                return next;
+        }
         return fail(shownError(reply.message), reply.code());
     }
     const std::string data = upperAscii(stringAt(reply.message, SP_KEY_DATA));
@@ -46,19 +97,19 @@ JobNext Sequence::reply(const Reply &reply)
             return fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
         uid = data.substr(0, step.uids.front().size());
     }
-    const auto isUid = [&uid](const std::string &allowed) { return equalNoCase(allowed, uid); };
-    if (!step.uids.empty() && std::none_of(step.uids.begin(), step.uids.end(), isUid)) {
-        //: %1 = UID on the reader, %2 = expected UID
-        const Text error = m_index == 0
-                               ? OSC_TR("CommandSequence", "Tag %1 is on the reader instead of tag %2; nothing written.")
-                               : OSC_TR("CommandSequence", "Tag %1 is on the reader instead of tag %2; stopped.");
-        return fail(Text(error).arg(uid).arg(step.uids.front()), SP_ERR_TAG_MISMATCH);
-    }
+    if (const Text other = otherTag(step, uid); !other.isEmpty())
+        return fail(other, SP_ERR_TAG_MISMATCH);
     if (!step.expect.empty() && data != step.expect) {
+        const JobNext next = again();
+        if (next.kind == JobNext::Kind::Send)
+            return next;
         return fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
     }
     const int total = int(m_steps.size());
-    ++m_index;
+    if (++m_index > m_reached) {
+        m_reached = m_index;
+        m_repeats = 0;
+    }
     JobNext next;
     if (m_index < total) {
         next = send();

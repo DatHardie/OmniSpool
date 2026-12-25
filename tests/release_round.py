@@ -376,6 +376,8 @@ class Round:
             parts = ["openspool"]
             if r["tag"]["type"] == "MIFARE_1K" and r["tag"]["magic"] == ["gen2"] and self.dumps:
                 parts.append("bambu")
+            elif r["tag"]["type"] == "MIFARE_1K" and not r["tag"]["magic_checked"]:
+                self.left.append("bambu (this reader does not look for magic tags)")
         elif r["tag"]["type"] in ("NTAG213", "NTAG215", "NTAG216"):
             parts = ["openspool", "tigertag"]
         elif (details.get("page_protection") or {}).get("conditions") == "00":  # ICODE SLIX2, open

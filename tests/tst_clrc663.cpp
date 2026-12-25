@@ -216,37 +216,6 @@ private slots:
         QVERIFY(chipCrcOff());
     }
 
-    void ntagWriteAnswerLost_data()
-    {
-        QTest::addColumn<bool>("nak"); // noise can look like one
-        QTest::newRow("no valid answer") << false;
-        QTest::newRow("NAK") << true;
-    }
-    void ntagWriteAnswerLost()
-    {
-        QFETCH(bool, nak);
-        auto tag = ntag215();
-        QVERIFY(m_rc->begin());
-        OsrTag t{};
-        QVERIFY(m_rc->wakeup(t));
-        const uint8_t page[4] = {0xCA, 0xFE, 0x00, 0x01};
-        int frames = m_bus.chip.frames;
-        const uint32_t start = m_bus.now;
-        m_bus.chip.nextError = nak ? 0x00 : 0x01; // the first ACK is disturbed
-        m_bus.chip.corruptNext = nak;
-        QVERIFY(m_rc->ulWrite(4, page));
-        QCOMPARE(m_bus.chip.frames, frames + 2);
-        QVERIFY(m_bus.now - start >= OSR_FRAME_MS); // not while the tag writes
-        uint8_t out[16];
-        QVERIFY(m_rc->read16(4, out));
-        QCOMPARE(Bytes(out, out + 4), Bytes(page, page + 4));
-        m_bus.chip.setTag(nullptr); // gone: once more, then an error
-        frames = m_bus.chip.frames;
-        QVERIFY(!m_rc->ulWrite(4, page));
-        QCOMPARE(m_bus.chip.frames, frames + 2);
-        antennaRegisters();
-    }
-
     void ntagCommandsWithCrc()
     {
         ntag215();
@@ -419,6 +388,7 @@ private slots:
     void magicFrames() { checks::magicFrames(*m_rc, m_bus.chip); }
 
     void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_rc, m_bus.chip); }
+    void pageAnswerLost() { checks::lostPageAnswer(*m_rc, m_bus.chip); }
 
     void everyDriver_data()
     {

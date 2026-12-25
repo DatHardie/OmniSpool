@@ -42,8 +42,10 @@ bool CommandSequence::send(const osc::JobNext &next)
     ++m_sent;
     m_answered = false;
     m_connection->processes()->setStep(m_process, corebridge::toQString(next.step));
-    return m_connection->startAction(ActionId, m_description, m_steps.at(m_sequence.step()).command,
-                                     next.timeoutMs);
+    const QJsonObject command = m_sequence.isChecking() ? corebridge::toQJsonObject(next.command)
+                                                        : m_steps.at(m_sequence.step()).command;
+    return m_connection->startAction(ActionId, m_description, command, next.timeoutMs,
+                                     corebridge::toQStringList(next.quiet));
 }
 
 void CommandSequence::proceed(const osc::JobNext &next)
@@ -88,13 +90,13 @@ osc::Step toCore(const CommandSequence::Step &step)
 {
     return {corebridge::toJsonObject(step.command), corebridge::toStd(step.expect), step.timeoutMs,
             step.text.isEmpty() ? osc::Text() : osc::Text("", "%1").arg(corebridge::toStd(step.text)),
-            corebridge::toStrings(step.uids)};
+            corebridge::toStrings(step.uids), step.back};
 }
 
 CommandSequence::Step fromCore(const osc::Step &step)
 {
     return {corebridge::toQJsonObject(step.command), corebridge::orNull(step.expect), step.timeoutMs,
-            corebridge::orNull(step.text), corebridge::toQStringList(step.uids)};
+            corebridge::orNull(step.text), corebridge::toQStringList(step.uids), step.back};
 }
 
 std::vector<osc::Step> toCore(const QList<CommandSequence::Step> &steps)

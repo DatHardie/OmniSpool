@@ -105,8 +105,9 @@ Subject subjectOf(const osc::bambu::Dump &dump);
 // Saves the dump of a Bambu Lab tag
 std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps);
 // Writes the dump onto a magic tag
+// once: a stopped clone goes on with its tag only
 std::shared_ptr<Mode> bambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac,
-                                     std::function<osc::ReaderInfo()> reader);
+                                     std::function<osc::ReaderInfo()> reader, bool once = false);
 
 } // namespace osd
 

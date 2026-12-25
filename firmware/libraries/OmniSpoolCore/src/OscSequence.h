@@ -22,6 +22,9 @@ struct Step
     int timeoutMs = 0;
     Text text;                     // status bar step
     std::vector<std::string> uids; // allowed reply "uid", empty: any
+    // Garbled or missing answer: again from so many
+    // steps before, -1: stop
+    int back = -1;
 };
 
 // Runs steps, stops at the first failure
@@ -38,6 +41,8 @@ public:
 
     // Step whose command is out, else -1
     int step() const { return m_index; }
+    // The command out is not that of the step
+    bool isChecking() const { return m_checking; }
     // After a failure, else -1
     int failedStep() const { return m_failedStep; }
     // After the end: the commands may hold passwords
@@ -46,9 +51,15 @@ public:
 private:
     JobNext send() const;
     JobNext fail(const Text &error, const std::string &code = {});
+    JobNext again();
+    // Empty: a tag this step may write to
+    Text otherTag(const Step &step, const std::string &uid) const;
 
     std::vector<Step> m_steps;
     int m_index = -1;
+    int m_reached = 0; // farthest step
+    int m_repeats = 0; // since then
+    bool m_checking = false;
     int m_failedStep = -1;
 };
 

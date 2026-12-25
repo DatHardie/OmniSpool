@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 45, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 46, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-25**
@@ -12,6 +12,18 @@ newer and offers the update after connecting.
   magic tags. Tried with a Gen 2/CUID tag. Needs firmware 45, on the LCDWIKI ES3C40P 1033
 - MIFARE Classic: when the answer to a write gets lost, the reader looks whether the tag has stored the data instead of
   giving up. Needs firmware 45; not on 8-bit Arduinos
+- NTAG and sector scan: a page or block is written once more when the answer of the tag gets lost. Needs firmware 46,
+  on the LCDWIKI ES3C40P 1034; not on 8-bit Arduinos
+- Bambu Lab clones on UFUID and Gen 4 tags: a lost answer no longer ends the clone; a UFUID tag that sealed itself
+  without a clear answer counts as sealed
+- A reader chip that is unplugged or fails while in use is reported as missing instead of "No tag"; one that lost its
+  power for a moment works again. Needs firmware 46, on the LCDWIKI ES3C40P 1034; not on 8-bit Arduinos
+- LCDWIKI ES3C40P: "Try again" after a stopped clone from the collection no longer gives a second tag the same UID.
+  Needs firmware 1034
+- Flashing: when a board has no room to take the new firmware itself, the message says how to flash it
+- PN7150 and PN7160 over I²C on the ESP32-H2, FYSETC H36 V1.3, BTT EBB42 V1 and EBB SB2209/SB2240 CAN: the app
+  proposes an IRQ pin that is not used for SPI
+- Reset tag: when a tag refuses the write although the key fits, the message says so instead of naming a missing key
 
 **2026-12-24**
 - **TigerTag**: new tab in the app, `tigertag read` and `tigertag write` for TigerTag (own values) and TigerTag+ (a product of the

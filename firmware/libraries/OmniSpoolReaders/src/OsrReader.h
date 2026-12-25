@@ -85,6 +85,8 @@ public:
   OSR_MIFARE_VIRTUAL bool ulWrite(uint8_t page, const uint8_t data[4]);
 
 #if !defined(__AVR__)
+  // A second time if the answer gets lost
+  bool ulWriteSure(uint8_t page, const uint8_t data[4], void (*wait)(uint16_t ms));
   // After a failed mfcWrite(): the answer may be lost
   bool mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
                      const OsrTag &tag);

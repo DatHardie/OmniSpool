@@ -148,9 +148,11 @@ JobNext Job::writeKeyB()
 }
 
 // Key B may change access bits (Bambu 878787)
-JobNext Job::tryKeyB()
+JobNext Job::tryKeyB(const Reply &last)
 {
     if (m_keyB >= m_request.keysB[size_t(m_sector)].size()) {
+        if (last.code() == SP_ERR_WRITE_FAILED) // the key opened the sector
+            return failChecked(errorText(last.message));
         //: %1 = sector number
         const Text error = OSC_TR("MfcResetJob", "Sector %1: no known key B may change the access bits. A tag never "
                                                  "returns key B; it has to come from a dump.");
@@ -182,7 +184,7 @@ JobNext Job::reply(const Reply &reply)
         }
         if (writeFailed) {
             m_keyB = 0;
-            return tryKeyB();
+            return tryKeyB(reply);
         }
         return failChecked(errorText(reply.message));
     case State::Bits:
@@ -193,7 +195,7 @@ JobNext Job::reply(const Reply &reply)
                          m_request.keysA[size_t(m_sector)][m_keyA]);
         if (authFailed || writeFailed) {
             ++m_keyB;
-            return tryKeyB();
+            return tryKeyB(reply);
         }
         return failChecked(errorText(reply.message));
     case State::Unlock:

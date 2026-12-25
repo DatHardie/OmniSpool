@@ -54,7 +54,7 @@ OmniSpool warns and [checks the card](user-guide.md#bambu-lab).
 invalid: such a tag may behave differently. Three NTAG clones we tried (NTAG213, 215, 216) applied
 a new password only after they left the reader. OmniSpool restarts the tag after a password change
 and checks that the password protects. Boards with an 8-bit AVR do not read the signature. ICODE
-SLIX2: NXP does not publish the key; OmniSpool uses the one from Proxmark3. It fits the one SLIX2
+SLIX2: NXP does not publish the key; OmniSpool uses the one from Proxmark3. It fits both SLIX2
 we tried.
 
 ⁷ Its signature belongs to the tag and its data: only TigerTag can make it. Every write deletes it for good.

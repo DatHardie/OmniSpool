@@ -78,6 +78,12 @@ class Rounds(unittest.TestCase):
     def test_classic(self):
         self.all_of("classic", ["openspool", "bambu"])
 
+    # A reader without raw frames
+    def test_no_magic_search(self):
+        r = self.round("unprobed", uid=UIDS["classic"])
+        self.assertEqual(r.look(), ["openspool"])
+        self.assertIn("bambu (this reader does not look for magic tags)", r.left)
+
     def test_slix2(self):
         self.all_of("slix2", ["openprinttag"])
 

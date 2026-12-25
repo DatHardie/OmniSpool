@@ -2500,13 +2500,14 @@ void TestCoreLib::bridgeStrings()
         QVERIFY(osc::jsonValue(o, key).kind == osc::JsonValue::Kind::Other);
     // Steps to the library and back
     const CommandSequence::Step step{QJsonObject{{u"cmd"_s, u"raw"_s}, {u"bits"_s, 7}, {u"crc"_s, true}, {u"x"_s, 2.5}},
-                                     u"0A"_s, 300, u"100% %1"_s, {u"04AB"_s}};
+                                     u"0A"_s, 300, u"100% %1"_s, {u"04AB"_s}, 1};
     const CommandSequence::Step back = fromCore(toCore(step));
     QCOMPARE(back.command, step.command);
     QCOMPARE(back.expect, step.expect);
     QCOMPARE(back.timeoutMs, 300);
     QCOMPARE(back.text, step.text);
     QCOMPARE(back.uids, step.uids);
+    QCOMPARE(back.back, 1);
     QVERIFY(fromCore(toCore(CommandSequence::Step{})).text.isEmpty());
     // boundTo keeps the commands as given
     const QJsonObject odd{{u"cmd"_s, u"raw"_s}, {u"wupa"_s, true}, {u"list"_s, QJsonArray{1}}};
@@ -3181,7 +3182,7 @@ void TestCoreLib::replyErrorTexts()
     QCOMPARE(osc::errorText(object(R"({"code":"no_tag","message":"x"})")).render(), std::string("No tag on the reader."));
     QCOMPARE(osc::errorText(object(R"({"code":"several_tags","message":"x"})")).render(),
              std::string("Several tags on the reader. Leave only one."));
-    for (const char *code : {"no_tag", "several_tags", "tag_mismatch"})
+    for (const char *code : {"no_tag", "several_tags", "tag_mismatch", "no_reader"})
         QVERIFY(osc::notSentToTag(code));
     for (const char *code : {"tag_lost", "write_failed", "busy", ""})
         QVERIFY(!osc::notSentToTag(code));
@@ -3224,7 +3225,7 @@ void TestCoreLib::splitterRepeats()
     QVERIFY(!n.send);
     QCOMPARE(n.reply.code(), std::string("write_failed"));
     // Other errors end at once, also the first time
-    for (const char *code : {"no_tag", "tag_mismatch", "tag_error", "tag_lost", "busy"}) {
+    for (const char *code : {"no_tag", "tag_mismatch", "no_reader", "tag_error", "tag_lost", "busy"}) {
         begin();
         n = s.reply(::error(code), {}, 0);
         QVERIFY2(!n.send && n.reply.code() == code, code);
@@ -4667,7 +4668,7 @@ void TestCoreLib::sequenceRuns()
     n = s.reply(reply(R"({"status":"ok","data":"0a"})"));
     QCOMPARE(line(n), std::string("ping"));
     QCOMPARE(n.timeoutMs, 0);
-    QVERIFY(n.step.isEmpty() && n.quiet.empty());
+    QVERIFY(n.step.isEmpty() && n.quiet == std::vector<std::string>{"read_failed"});
     QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(1, 2));
     QCOMPARE(s.step(), 1);
     n = s.reply(reply(R"({"status":"ok","uid":"04cd","data":"FF"})"));
@@ -4710,6 +4711,44 @@ void TestCoreLib::sequenceStops()
     // Neither ok nor error
     QVERIFY(second());
     QCOMPARE(line(s.reply(reply(R"({"uid":"04AB","data":"0A"})"))), std::string("failed: "));
+    // Two repeats per block, only where allowed
+    s.start({{ping, {}, 0, {}, {}}, {ping, "0A", 0, {}, {}, 0}, {ping, "0A", 0, {}, {}, 1}});
+    QVERIFY(s.reply(reply(R"({"status":"ok"})")).kind == JobKind::Send);
+    QVERIFY(s.reply(reply(R"({"status":"ok","data":"0A"})")).kind == JobKind::Send);
+    n = s.reply(error("read_failed"));
+    QCOMPARE(std::make_tuple(n.kind == JobKind::Send, s.step(), n.done, n.total), std::make_tuple(true, 1, 2, 3));
+    n = s.reply(reply(R"({"status":"ok","data":""})")); // still saving
+    QCOMPARE(std::make_tuple(n.kind == JobKind::Send, s.step(), n.done, n.total), std::make_tuple(true, 1, 2, 3));
+    n = s.reply(reply(R"({"status":"ok","data":"0A"})"));
+    QCOMPARE(std::make_pair(s.step(), n.done), std::make_pair(2, 2));
+    QCOMPARE(line(s.reply(error("read_failed"))), std::string("failed: text"));
+    QCOMPARE(s.failedStep(), 2);
+    s.start({{ping, "0A", 0, {}, {}, 0}, {ping, "0A", 0, {}, {}, 0}});
+    for (int i = 0; i < 6; i++) // counted anew for every block
+        n = s.reply(i % 3 == 2 ? reply(R"({"status":"ok","data":"0A"})") : error("read_failed"));
+    QVERIFY(n.kind == JobKind::Finished);
+    // Bound to a tag: the UID first, of the step itself
+    s.start({{ping, {}, 0, {}, {"04AB"}}, {ping, "0A", 300, {}, {"04AB", "04CD"}, 0}});
+    s.reply(reply(R"({"status":"ok","uid":"04AB"})"));
+    n = s.reply(reply(R"({"status":"ok","uid":"04AB","data":""})"));
+    QCOMPARE(std::make_tuple(line(n), n.timeoutMs, s.isChecking(), s.step()), std::make_tuple(std::string("select"), 0, true, 1));
+    n = s.reply(reply(R"({"status":"ok","uid":"04cd"})"));
+    QCOMPARE(std::make_tuple(line(n), n.timeoutMs, s.isChecking(), s.step()), std::make_tuple(std::string("ping"), 300, false, 1));
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(1, 2));
+    s.reply(error("read_failed"));
+    n = s.reply(reply(R"({"status":"ok","uid":"04EF"})"));
+    QCOMPARE(line(n), std::string("failed: Tag 04EF is on the reader instead of tag 04AB; stopped."));
+    QCOMPARE(std::make_pair(n.code, s.failedStep()), std::make_pair(std::string("tag_mismatch"), 1));
+    QVERIFY(!s.isChecking());
+    // No tag at the check, even without a text
+    s.start({{ping, "0A", 0, {}, {"04AB"}, 0}});
+    s.reply(error("read_failed"));
+    n = s.reply(reply(R"({"status":"error"})"));
+    QVERIFY(n.kind == JobKind::Failed && s.step() == -1);
+    for (const char *code : {"no_tag", "tag_mismatch", "several_tags", "tag_lost", "busy"}) {
+        s.start({{ping, "0A", 0, {}, {}, 0}});
+        QVERIFY2(s.reply(error(code)).kind == JobKind::Failed, code);
+    }
     // The reader's own text where it says more
     for (const auto &[code, text] : {std::pair("read_failed", "text"), std::pair("no_tag", "No tag on the reader."),
                                      std::pair("several_tags", "Several tags on the reader. Leave only one.")}) {
@@ -4829,7 +4868,8 @@ void TestCoreLib::mfcResetStops_data()
     QTest::newRow("no key A") << a << QStringList{u"auth_failed"_s, u"auth_failed"_s, u"here"_s}
                               << u"Sector 0 opens with none of the known keys A."_s;
     QTest::newRow("no key B") << a << QStringList{u"write_failed"_s, u"auth_failed"_s, u"here"_s} << noB;
-    QTest::newRow("key B may not") << b << QStringList{u"write_failed"_s, u"here"_s} << noB;
+    QTest::newRow("key B, write") << b << QStringList{u"write_failed"_s, u"here"_s} << u"Writing failed."_s;
+    QTest::newRow("key B, login") << b << QStringList{u"auth_failed"_s, u"here"_s} << noB;
     QTest::newRow("trailer") << a << QStringList{u"tag_lost"_s, u"here"_s} << u"The tag was lost during the command."_s;
     QTest::newRow("bits") << b << QStringList{u"tag_lost"_s, u"here"_s} << u"The tag was lost during the command."_s;
     QTest::newRow("unlock") << b << QStringList{u"ok"_s, u"auth_failed"_s, u"here"_s} << u"Authentication failed."_s;

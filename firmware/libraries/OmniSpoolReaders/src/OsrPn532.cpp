@@ -268,7 +268,7 @@ OsrStatus OsrPn532::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits,
   const uint8_t room = *rxLen;
   *rxLen = 0;
   *rxBits = 0;
-  uint8_t c[1 + 20];
+  uint8_t c[1 + 25]; // Gen 4 write with CRC
   if (!txLen || txBits > 7 || (crc && txBits) || txLen + (crc ? 2 : 0) > (int)sizeof(c) - 1)
     return OSR_ERROR;
   c[0] = CmdInCommunicateThru;

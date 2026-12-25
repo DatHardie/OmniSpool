@@ -56,7 +56,7 @@ private:
     JobNext writeTrailer();
     JobNext writeKeyB();
     JobNext writeDataBlocks();
-    JobNext tryKeyB();
+    JobNext tryKeyB(const Reply &last);
     // Asks whether the tag is still there
     JobNext failChecked(const Text &error);
     JobNext fail(const Text &error);

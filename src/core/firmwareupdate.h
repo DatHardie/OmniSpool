@@ -107,7 +107,7 @@ private:
     void loadFailed(const QString &code, const QString &text);
     void onTakingTimer();
     void endRestart(const QString &message);
-    void endTaking(const QString &error);
+    void endTaking(const QString &error, const QString &advice = {});
     void onFlashed(bool ok, const QString &error);
     void flashFailed(const QString &error);
     void onReaderReady(const QJsonObject &message);

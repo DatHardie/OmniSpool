@@ -14,7 +14,7 @@ using namespace Qt::StringLiterals;
 
 /*
  * Reader in the network with one simulated tag, for tst_release.py:
- * fake_reader ntag213|ntag215|classic|slix2 FIRMWARE [FAIL [COUNT]]
+ * fake_reader ntag213|ntag215|classic|unprobed|slix2 FIRMWARE [FAIL [COUNT]]
  * COUNT write commands from FAIL on (from 1) end with write_failed,
  * NFC-V: WRITE SINGLE BLOCK, WRITE PASSWORD, PROTECT PAGE.
  * "fakestate" answers what the test wants to know.
@@ -25,11 +25,14 @@ int main(int argc, char *argv[])
     const QStringList args = app.arguments();
     if (args.size() < 3)
         return 2;
-    const QString kind = args.at(1);
+    // unprobed: a reader that finds no magic tags
+    const bool unprobed = args.at(1) == "unprobed"_L1;
+    const QString kind = unprobed ? u"classic"_s : args.at(1);
     const int failAt = args.value(3).toInt();
     const int failures = args.value(4, u"1"_s).toInt();
     FakeClassic classic(64);
     classic.block0Writable = true;
+    classic.probesMagic = !unprobed;
     // As from the factory: block 0 matches the UID
     classic.memory.replace(0, 16, QByteArray::fromHex("3A1C6DAEE5080400") + QByteArray(8, '\0'));
     FakeNtag ntag(kind == "ntag215"_L1 ? u"NTAG215"_s : u"NTAG213"_s);

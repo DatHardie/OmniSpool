@@ -270,11 +270,10 @@ private:
         return {0x10}; // invalid parameter
     }
 
-    // CRC and bits as the CIU registers say (UM0701-02 7.3.9)
+    // CRC and bits as the CIU registers say (UM0701-02 7.3.9);
+    // without a target, too (measured, firmware 1.6)
     Bytes thru(const Bytes &d)
     {
-        if (!m_target)
-            return {0x27};
         Bytes f = d;
         if (m_regs[0x6302] & 0x80)
             f = withCrc(f);
@@ -375,6 +374,8 @@ public:
             nackWrites--;
             return false;
         }
+        if (chip.wireMax && len > chip.wireMax)
+            return false; // as OsrPn532I2c
         chip.now = now;
         chip.receive(Bytes(frame, frame + len));
         return true;

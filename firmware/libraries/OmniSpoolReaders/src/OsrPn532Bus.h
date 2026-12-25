@@ -38,6 +38,9 @@ public:
   // Wire begin() with the pins is the caller's job
   bool begin() override { return osrPn532Reset(rst_); }
   bool write(const uint8_t *frame, uint8_t len) override {
+#if defined(ARDUINO_ARCH_SAM)
+    if (len > BUFFER_LENGTH) return false; // Wire would cut it
+#endif
     wire_->beginTransmission(ADDR);
     wire_->write(frame, len);
     return wire_->endTransmission() == 0;

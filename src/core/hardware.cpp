@@ -474,6 +474,11 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         return irq < 0 || ven < 0 ? QList<PinRole>()
                                   : QList<PinRole>{{u"IRQ"_s, irq, false}, {u"VEN"_s, ven, false}};
     };
+    // The firmware searches on SPI, too: better no such pin
+    const auto nciOnI2c = [&nciRoles](int sda, int scl, const QList<int> &spi, int rst) {
+        const QList<PinRole> roles = nciRoles(QList<int>{sda, scl} + spi, rst);
+        return roles.isEmpty() ? nciRoles({sda, scl}, rst) : roles;
+    };
     const auto spiRoles = [noReset, st25, pn5180, nci, &freePin, &nciRoles](int ss, int rst, int sck,
                                                                           int mosi, int miso, int sda,
                                                                           int scl) {
@@ -520,7 +525,7 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         if (st25)
             roles.append({u"IRQ"_s, -1, false, true});
         if (nci) {
-            const QList<PinRole> extra = nciRoles({m->sda, m->scl}, m->rst);
+            const QList<PinRole> extra = nciOnI2c(m->sda, m->scl, {m->ss, m->sck, m->mosi, m->miso}, m->rst);
             if (extra.isEmpty())
                 return {};
             roles += extra;
@@ -549,7 +554,10 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
     if (st25)
         roles.append({u"IRQ"_s, -1, false, true});
     if (nci) {
-        const QList<PinRole> extra = nciRoles({sda, scl}, rst);
+        const QList<int> spi = d1mini ? QList<int>{15, 14, 13, 12}
+                               : c    ? QList<int>{c->ss, c->sck, c->mosi, c->miso}
+                                      : QList<int>{a->ss, a->sck, a->mosi, a->miso};
+        const QList<PinRole> extra = nciOnI2c(sda, scl, spi, rst);
         if (extra.isEmpty())
             return {};
         roles += extra;

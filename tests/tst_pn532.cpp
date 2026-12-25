@@ -67,7 +67,6 @@ private slots:
         QVERIFY(m_pn->begin());
         QVERIFY(m_bus.chip.sam); // normal mode, no SAM
         QCOMPARE(m_pn->version(), uint8_t(0x16)); // firmware 1.6
-        QCOMPARE(m_pn->raw(), uint8_t(0)); // raw frames not offered yet
     }
 
     void beginWithoutChip_data()
@@ -396,7 +395,37 @@ private slots:
         QVERIFY(m_pn->begin());
         const uint8_t read[2] = {0x30, 0x04};
         uint8_t rx[20], n = sizeof(rx), bits = 0;
-        QCOMPARE(m_pn->transceive(read, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+        QCOMPARE(m_pn->transceive(read, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_TIMEOUT);
+    }
+
+    // Not offered before a magic tag was tried
+    void magicFrames() { checks::magicFrames(*m_pn, m_bus.chip, 0); }
+
+    // Write to a Gen 4 tag: 23 bytes and CRC
+    void longFrame()
+    {
+        Bytes got;
+        m_bus.chip.setTag(std::make_shared<checks::OddTag>([&got](const Bytes &f) {
+            got = f;
+            return fake::Frame{fake::withCrc({0x90, 0x00}), 0};
+        }));
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        Bytes tx(23, 0x5A);
+        tx[0] = 0xCF;
+        uint8_t rx[4], n = sizeof(rx), bits = 0;
+        QCOMPARE(m_pn->transceive(tx.data(), 23, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(got, fake::withCrc(tx));
+        // Does not fit a 32-byte Wire buffer, the next one does
+        m_bus.chip.wireMax = 32;
+        got.clear();
+        n = sizeof(rx);
+        QCOMPARE(m_pn->transceive(tx.data(), 23, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_ERROR);
+        QVERIFY(got.empty());
+        n = sizeof(rx);
+        QCOMPARE(m_pn->transceive(tx.data(), 2, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_OK);
+        QCOMPARE(got, fake::withCrc(Bytes(tx.begin(), tx.begin() + 2)));
     }
 
     void invalidTransceiveArguments_data()
@@ -407,8 +436,8 @@ private slots:
         QTest::newRow("empty") << 0 << 0 << false;
         QTest::newRow("8 bits") << 2 << 8 << false;
         QTest::newRow("bits with CRC") << 1 << 7 << true;
-        QTest::newRow("too long") << 21 << 0 << false;
-        QTest::newRow("too long with CRC") << 19 << 0 << true;
+        QTest::newRow("too long") << 26 << 0 << false;
+        QTest::newRow("too long with CRC") << 24 << 0 << true;
     }
     void invalidTransceiveArguments()
     {
@@ -473,6 +502,7 @@ private slots:
     }
 
     void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_pn, m_bus.chip); }
+    void pageAnswerLost() { checks::lostPageAnswer(*m_pn, m_bus.chip); }
 
     void everyDriver_data()
     {

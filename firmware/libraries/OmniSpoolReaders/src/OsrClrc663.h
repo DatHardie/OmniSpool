@@ -21,8 +21,6 @@ public:
   bool fieldIsOn() override;
   bool mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) override;
   void mfcStop() override;
-  // An NTAG disturbs the receiver while it programs
-  bool ulWrite(uint8_t page, const uint8_t data[4]) override;
   // Not on MFRC630 and MFRC631
   bool i15() const override { return product_ == 0x01; }
   bool i15Field() override;

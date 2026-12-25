@@ -436,8 +436,7 @@ void TestTagReset::resetTagRemoved()
     // Still there: the old reason stands
     QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
     QVERIFY(!reset(tagreset::plan(m_analyzer->report()), failAt(false), &error));
-    QVERIFY2(error.startsWith(u"Sector 1: no known key B may change the access bits."_s),
-             qPrintable(error));
+    QCOMPARE(error, u"Writing failed."_s);
 }
 
 // Magic tag whose block 0 claims another type

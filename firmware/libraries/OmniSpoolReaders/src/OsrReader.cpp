@@ -88,6 +88,12 @@ bool OsrReader::mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8
   return mfcStored(block, data, key, keyB, tag)
          || (mfcOpen(block, key, keyB, tag) && mfcWrite(block, data));
 }
+
+bool OsrReader::ulWriteSure(uint8_t page, const uint8_t data[4], void (*wait)(uint16_t ms)) {
+  if (ulWrite(page, data)) return true;
+  wait(OSR_FRAME_MS); // until the tag is done
+  return ulWrite(page, data);
+}
 #endif
 
 bool OsrReader::ulWrite(uint8_t page, const uint8_t data[4]) {

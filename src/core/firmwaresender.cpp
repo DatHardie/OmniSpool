@@ -4,6 +4,8 @@
 #include "readerconnection.h"
 #include "readerinfo.h"
 
+#include <OscOnline.h>
+
 #include <QCryptographicHash>
 #include <QtEndian>
 
@@ -102,13 +104,24 @@ QByteArray FirmwareSender::updatePart(const QString &mcuId, const QByteArray &im
     return part;
 }
 
+QString FirmwareSender::loadError(const QJsonObject &reply)
+{
+    const QString text = ReaderConnection::errorText(reply);
+    const QString said = reply.value(proto::str(SP_KEY_ERROR)).toString();
+    for (const osc::Online room : {osc::Online::TooLarge, osc::Online::NoRoom}) {
+        if (said == QLatin1StringView(osc::onlineText(room).source()))
+            return text + u' ' + tr("Flash it over USB instead.");
+    }
+    return text;
+}
+
 bool FirmwareSender::start(const QByteArray &firmware)
 {
     if (isRunning() || firmware.isEmpty() || !m_connection->isOpen() || m_connection->isBusy())
         return false;
     m_firmware = firmware;
     m_fast = true;
-    m_cancelled = m_unsure = false;
+    m_cancelled = m_unsure = m_noRoom = false;
     m_tries = 0;
     m_error.clear();
     send(Step::Start);
@@ -182,10 +195,11 @@ void FirmwareSender::onReply(const QJsonObject &reply)
         const QStringList garbled{proto::str(SP_ERR_INVALID_JSON), proto::str(SP_ERR_LINE_TOO_LONG),
                                   proto::str(SP_ERR_INVALID_ARGUMENT), proto::str(SP_ERR_MISSING_ARGUMENT)};
         // All others end the update, the usual speed is back
+        m_noRoom = code == proto::str(SP_ERR_NO_STORAGE);
         if (garbled.contains(code))
             sendAgain(text);
         else
-            finish(false, text);
+            finish(false, m_noRoom ? tr("The board has no room for a second firmware.") : text);
         return;
     }
     if (m_step == Step::Start) {

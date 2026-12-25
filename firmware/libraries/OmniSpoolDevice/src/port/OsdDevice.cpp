@@ -432,9 +432,9 @@ bool begin(int firmware, const char *board)
     const bool speaker = audio::begin();
     g_ui = new ui::Ui(*g_session, settings, {now, storeOffSeconds, storeLanguage, storeMakers, randomBytes,
                                           [] { return bambuReadMode(hmacSha256, g_dumps); }, g_wifi, g_spoolman,
-                                          storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump) {
+                                          storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump, bool once) {
                                               return bambuCloneMode(dump, hmacSha256,
-                                                                    [] { return g_session->readerInfo(); });
+                                                                    [] { return g_session->readerInfo(); }, once);
                                           }, json::parseObject, g_passwords, g_passwordFiles,
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
                                           speaker ? audio::play : nullptr,

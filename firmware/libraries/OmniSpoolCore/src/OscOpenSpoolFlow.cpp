@@ -576,7 +576,7 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
         // Once a write was sent: write_failed
         const std::string &code = outcome.code;
         const bool unchanged = code == "no_answer" || code == SP_ERR_BUSY || code == SP_ERR_TAG_LOST
-                               || code == SP_ERR_NO_READER || notSentToTag(code);
+                               || notSentToTag(code);
         return fail(code, outcome.error, !unchanged);
     }
     // Directory kept: a linked password that was hidden stays

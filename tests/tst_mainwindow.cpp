@@ -2773,13 +2773,27 @@ void TestMainWindow::bambuCloneVerifyFails()
     answerBambuRead(clonedUid(), storedBlocks("PETG", clonedUid()), verify);
     QVERIFY(logText().contains(u"The clone was not written correctly."_s));
 
-    // Writing stops at the first wrong answer
+    // Two repeats, then it stops
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, u"3A1C6DAE"_s}});
-    const QJsonObject first = sent();
-    reply(first, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"3A1C6DAE"_s}, {u"data"_s, u""_s}, {u"bits"_s, 0}});
+    QString data;
+    for (int i = 0; i < 3; ++i) {
+        if (i > 0) { // the UID before each repeat
+            const QJsonObject check = sent();
+            QCOMPARE(check.value(u"cmd"_s).toString(), u"select"_s);
+            reply(check, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"3A1C6DAE"_s}});
+        }
+        const QJsonObject block0 = sent();
+        QVERIFY(i == 0 || block0.value(u"data"_s).toString() == data);
+        data = block0.value(u"data"_s).toString();
+        QVERIFY(!logText().contains(u"Writing the clone failed"_s) && !logText().contains(u"Reader error"_s));
+        if (i == 0)
+            reply(block0, {{u"status"_s, u"error"_s}, {u"code"_s, u"read_failed"_s}, {u"message"_s, u"Receive error"_s}});
+        else
+            reply(block0, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"3A1C6DAE"_s}, {u"data"_s, u""_s}, {u"bits"_s, 0}});
+    }
     QVERIFY(logText().contains(u"Writing the clone failed: The tag gave an unexpected answer."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 

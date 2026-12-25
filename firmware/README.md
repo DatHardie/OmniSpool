@@ -59,7 +59,7 @@ collision; their answer ends within the UID.
 
 To check on real modules:
 
-- PN532, CLRC663, PN5180, ST25R3916: short frames and frames without CRC. Until then they announce no
+- PN532: a magic tag; PN5180, ST25R3916: short frames and frames without CRC. Until then they announce no
   `raw`, which keeps the magic card functions off. The PN71xx add parity and CRC themselves and
   can never do this.
 - CLRC663: two NFC-V tags at once, an NFC-V tag beside an NTAG.
@@ -138,8 +138,8 @@ To check on real modules:
    the ping reply (`mcu`, `cmds`, `readers`, `maxline`, `maxdata`, `chips`,
    `events`, see PROTOCOL.md); a reduced build simply lists fewer commands.
    A front end that can send short frames or frames without CRC_A lists
-   `bits` and `nocrc` in `readers[].raw`; the app needs both for UFUID
-   clones.
+   `bits` and `nocrc` in `readers[].raw`; the app needs both to find
+   magic tags, for Bambu Lab clones and for the AMS check.
 4. **Build & flash**:
 
    ```bash

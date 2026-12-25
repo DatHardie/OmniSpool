@@ -49,6 +49,8 @@ public:
             return error(reply, "no_tag", -1);
         if (several)
             return error(reply, "several_tags", -1);
+        if (chipGone)
+            return error(reply, "no_reader", -1);
         if (name == QStringLiteral("select")) {
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             reply.insert(QStringLiteral("uid"), uid);
@@ -222,6 +224,7 @@ public:
     int writes = 0;
     int sectorsLeft = -1; // mfcwrite: tag gone after so many sectors
     bool several = false; // another tag beside it
+    bool chipGone = false;
     QString scanKeys;  // "keys" of the last scan
     int scanAuths = 0; // authentications of all scans
 

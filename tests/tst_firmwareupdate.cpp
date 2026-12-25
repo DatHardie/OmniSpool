@@ -104,6 +104,7 @@ private slots:
     void oldFirmwareNeedsBoot();
     void toolHasWritten();
     void withoutTool();
+    void noRoom();
     void badFile();
     void comesBackWithOldFirmware();
     void neverReports();
@@ -258,7 +259,7 @@ void TestFirmwareUpdate::sendFails_data()
     QTest::addColumn<QString>("way");
     QTest::addColumn<QString>("error");
     QTest::addColumn<int>("stops");
-    QTest::newRow("no room") << u"room"_s << u"Test: no_storage"_s << 0;
+    QTest::newRow("no room") << u"room"_s << u"The board has no room for a second firmware."_s << 0;
     QTest::newRow("flash") << u"flash"_s << u"Test: write_failed"_s << 0;
     QTest::newRow("damaged") << u"damaged"_s << u"Test: verify_failed"_s << 0;
     QTest::newRow("other chip") << u"chip"_s << u"Test: not_supported"_s << 0;
@@ -292,6 +293,7 @@ void TestFirmwareUpdate::sendFails()
     QVERIFY(!finished.at(0).at(0).toBool());
     QCOMPARE(finished.at(0).at(1).toString(), error);
     QCOMPARE(reader.stops, stops);
+    QCOMPARE(sender.hasNoRoom(), way == u"room"_s);
     QVERIFY(reader.written.isEmpty());
     // The next request is an ordinary one again
     QVERIFY(connection.startAction(u"t"_s, u"t"_s, {{u"cmd"_s, u"ping"_s}}));
@@ -595,6 +597,34 @@ void TestFirmwareUpdate::withoutTool()
     QVERIFY(run.log.last().contains(u"The file is not a complete firmware image."_s));
     QVERIFY(run.log.last().endsWith(u"The reader keeps its firmware."_s));
     QCOMPARE(reader.starts, starts);
+}
+
+// Old partition table: only the boot loader changes it
+void TestFirmwareUpdate::noRoom()
+{
+    NEEDS_PORT;
+    FakeFwReader reader;
+    reader.room = 1000;
+    Run run(&reader);
+    const QString file = write(u"fw.bin"_s, fakeImage(fakeApp(3000)));
+    QVERIFY(run.update.start(run.request(file)));
+    QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 1, 20000);
+    QCOMPARE(run.update.result().code, u"flash_failed"_s);
+    const QString text = u"Flashing failed: The board has no room for a second firmware.\nThe reader keeps its firmware.\n"_s;
+    QCOMPARE(run.log.last(), text + FirmwareFlasher::preparation(u"esp32"_s, true));
+    QVERIFY(run.log.last().contains(u"Hold BOOT"_s));
+    // No boot loader without esptool
+    qputenv("OMNISPOOL_ESPTOOL", "/no/such/esptool");
+    QVERIFY(run.update.start(run.request(file)));
+    QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 2, 20000);
+    QCOMPARE(run.log.last(), text + u"esptool not found. Install esptool 5 or newer."_s);
+    // The next failure has another reason, without a code
+    reader.room = 0x1E0000;
+    connect(&run.update, &FirmwareUpdate::progress, &run.update, [&] { run.connection.close(); });
+    QVERIFY(run.update.start(run.request(write(u"fw.bin"_s, fakeImage(fakeApp(30000))))));
+    QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 3, 20000);
+    QVERIFY2(run.log.last().contains(u"The connection to the reader was lost."_s), qPrintable(run.log.last()));
+    QVERIFY(run.log.last().endsWith(u"The reader keeps its firmware."_s));
 }
 
 // Its fault is not a missing button

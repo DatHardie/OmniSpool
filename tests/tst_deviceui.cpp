@@ -94,10 +94,10 @@ public:
                                                           },
                                                           wifi.get(), withSpoolman ? spoolman.get() : nullptr,
                                                           [this](std::uint32_t modes) { hidden = modes; }, card.dumps(),
-                                                          [this](const osc::bambu::Dump &dump) {
+                                                          [this](const osc::bambu::Dump &dump, bool once) {
                                                               return osd::bambuCloneMode(
                                                                   dump, corebridge::hmacSha256,
-                                                                  [this] { return device->session.readerInfo(); });
+                                                                  [this] { return device->session.readerInfo(); }, once);
                                                           },
                                                           corebridge::parseJsonObject, passwords.get(),
                                                           passwordFiles.get(), transfer.get(), update.get(),
@@ -1232,6 +1232,43 @@ void TestDeviceUi::bambuCloneByTouch()
     QVERIFY(s.until(ended));
     QCOMPARE(state(), State::Done);
     s.tap(160, 440);
+    // Stopped after block 0: another tag needs another UID, if there is one
+    for (const bool single : {false, true}) { // ABS, PLA Silk
+        FakeClassic first(64), second(64);
+        first.gen4 = second.gen4 = true;
+        second.uid = u"01020304"_s;
+        s.tap(28, 56);
+        if (single) {
+            s.device->noTag();
+            QVERIFY(s.tap(plain("PLA")));
+            QVERIFY(s.tap(plain("PLA Silk")));
+        } else {
+            QVERIFY(s.tap(plain("ABS")));
+        }
+        QCOMPARE(s.ui->page(), Page::CloneSource);
+        s.device->tag = [&](const QJsonObject &o) {
+            return o.value(u"data"_s).toString().startsWith(u"CF00000000CD01"_s) ? error("no_tag") : first.handle(o);
+        };
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+        QVERIFY(s.until(ended));
+        QCOMPARE(state(), State::Failed);
+        QVERIFY(first.uid.startsWith(u'0'));
+        s.device->place(&second);
+        s.tap(237, 440); // "Try again"
+        QVERIFY(s.until(ended));
+        QCOMPARE(state(), single ? State::Done : State::Refused);
+        QCOMPARE(second.uid == first.uid, single);
+        s.tap(single ? 160 : 83, 440); // "Back", "OK"
+        QCOMPARE(state(), State::None);
+        if (single)
+            break;
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Write clone")));
+        QVERIFY(s.until(ended));
+        QCOMPARE(state(), State::Done);
+        QVERIFY(second.uid != first.uid);
+        s.tap(160, 440);
+    }
+    s.tap(28, 56);
     // Back to the start, a double tap opens nothing more
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::CloneMaterials);

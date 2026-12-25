@@ -373,6 +373,7 @@ private slots:
     }
 
     void classicWriteAnswerLost() { checks::lostWriteAnswer(*m_pn, m_bus.chip); }
+    void pageAnswerLost() { checks::lostPageAnswer(*m_pn, m_bus.chip); }
 
     void everyDriver_data()
     {

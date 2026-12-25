@@ -24,6 +24,7 @@ public:
         int timeoutMs = 0;
         QString text; // status bar step
         QStringList uids; // allowed reply "uid", empty: any
+        int back = -1; // see osc::Step
     };
 
     explicit CommandSequence(ReaderConnection *connection, QObject *parent = nullptr);

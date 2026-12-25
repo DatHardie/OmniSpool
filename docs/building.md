@@ -1,7 +1,8 @@
 # Building
 
 You need CMake 3.16 or newer, a C++ compiler and Qt 6.7 or newer (Core, Gui, Widgets,
-Network, SerialPort, LinguistTools, Test).
+Network, SerialPort, LinguistTools, Test). Newer Qt versions need a newer CMake (Qt 6.12: 3.25). The tests
+need CMake 3.20, on Windows 3.22.
 
 ```bash
 cmake -B build -DCMAKE_PREFIX_PATH=<Qt install path>
@@ -71,7 +72,9 @@ arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/librarie
 On Windows the port is a COM port, e.g. `-p COM3`. For a Pico, use `--output-dir build-pico`
 instead of `--upload` and copy the `.uf2` file to its drive. In the Arduino IDE, copy
 `OmniSpoolProtocol`, `OmniSpoolReaders` and, for ESP boards, `OmniSpoolUpdate` and `OmniSpoolCore` from
-`firmware/libraries` into your sketchbook's `libraries` folder first. The ESP32 core takes about 7 GB on disk.
+`firmware/libraries` into your sketchbook's `libraries` folder first, and for ESP32 boards choose *Tools → Partition
+Scheme → Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)*: with a smaller one the board cannot take updates by
+itself later. The ESP32 core takes about 7 GB on disk.
 
 ### Updates over Wi-Fi
 

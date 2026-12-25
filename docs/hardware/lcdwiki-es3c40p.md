@@ -19,9 +19,9 @@ cards over 32 GB are usually sold with exFAT. The board never formats a card.
 
 ## Connect the reader
 
-Over I²C or SPI; the board looks for it on I²C first. Plug it in before you switch the board on: a reader
-that is unplugged later is not noticed. Do not take a PN7150 or PN7160 for use without a PC: the board does
-not find them by itself, only after you picked them in OmniSpool, and forgets that at every restart.
+Over I²C or SPI; the board looks for it on I²C first. Plug it in before you switch the board on. Do not
+take a PN7150 or PN7160 for use without a PC: the board does not find them by itself, only after you
+picked them in OmniSpool, and forgets that at every restart.
 
 | I²C | Board |
 |---|---|

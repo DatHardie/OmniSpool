@@ -56,7 +56,8 @@ again and checks that the reader reports the new version.
 - If a board does not enter its boot loader by itself (no auto-reset
   circuit, or DTR/RTS not passed on), the flash question and the error
   message describe the BOOT and EN/RST buttons. An ESP32 or ESP8266 with
-  reader firmware 42 or newer needs no button: its firmware takes the update. If the reader has not
+  reader firmware 42 or newer needs no button: its firmware takes the update, unless you gave the
+  board smaller partitions in your own build; the message then says so. If the reader has not
   reported about 5 s after flashing, the app reminds you to press EN/RST.
 - **Cancel flashing** appears while flashing and ends a flash tool that hangs
   or the wait for the board. The board may then have no working firmware;

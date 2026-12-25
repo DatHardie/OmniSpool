@@ -5,6 +5,7 @@
 #include "fakenfcv.h"
 #include "fakerc522.h"
 
+#include <utility>
 #include <QTest>
 
 #include <functional>
@@ -94,13 +95,14 @@ public:
 
 // The frames that find and open magic tags
 template<class Reader, class Chip>
-void magicFrames(Reader &rc, Chip &chip)
+void magicFrames(Reader &rc, Chip &chip, uint8_t offered = OSR_RAW_BITS | OSR_RAW_NOCRC)
 {
-    QCOMPARE(rc.raw(), uint8_t(OSR_RAW_BITS | OSR_RAW_NOCRC));
+    QCOMPARE(rc.raw(), offered);
     const Bytes uid{0xDE, 0xAD, 0xBE, 0xEF};
     for (const bool magic : {true, false}) {
         chip.setTag(magic ? std::make_shared<BackdoorTag>(uid) : std::make_shared<fake::Mfc1k>(uid));
         QVERIFY(rc.begin());
+        rc.field(true);
         for (const std::pair<uint8_t, uint8_t> f : {std::pair<uint8_t, uint8_t>{0x40, 7}, {0x43, 0}}) {
             uint8_t rx[4], n = sizeof(rx), bits = 0;
             const OsrStatus st = rc.transceive(&f.first, 1, f.second, false, rx, &n, &bits, 30);
@@ -214,6 +216,47 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
             QVERIFY2(rc.read16(4, out), c.name);
         }
     }
+}
+
+// Loses its next answer to a page write
+class LossyNtag : public fake::Ntag
+{
+public:
+    using Ntag::Ntag;
+    fake::Reply command(const Bytes &frame, bool authed) override
+    {
+        const bool write = frame.size() == 8 && frame[0] == 0xA2;
+        writes += write;
+        const fake::Reply r = Ntag::command(frame, authed);
+        return write && std::exchange(lose, false) ? std::nullopt : r;
+    }
+    bool lose = false;
+    int writes = 0;
+};
+
+// A page is written again: the tag still listens
+template<class Reader, class Chip>
+void lostPageAnswer(Reader &rc, Chip &chip)
+{
+    auto tag = std::make_shared<LossyNtag>(Bytes{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, 0x83, 0x11);
+    chip.setTag(tag);
+    QVERIFY(rc.begin());
+    OsrTag t{};
+    QVERIFY(rc.wakeup(t));
+    const uint8_t page[4] = {0xCA, 0xFE, 0x00, 0x01};
+    static std::vector<uint16_t> waits;
+    waits.clear();
+    const auto wait = [](uint16_t ms) { waits.push_back(ms); };
+    tag->lose = true;
+    QVERIFY(rc.ulWriteSure(4, page, wait));
+    QCOMPARE(tag->writes, 2);
+    QCOMPARE(waits, std::vector<uint16_t>{OSR_FRAME_MS});
+    uint8_t out[16];
+    QVERIFY(rc.read16(4, out));
+    QCOMPARE(Bytes(out, out + 4), Bytes(page, page + 4));
+    QVERIFY(rc.ulWriteSure(5, page, wait));
+    QCOMPARE(tag->writes, 3); // once is enough
+    QVERIFY(!rc.ulWriteSure(0xF0, page, wait)); // refused stays refused
 }
 
 // Wakeup without halt: the old session must end
