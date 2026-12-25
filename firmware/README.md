@@ -19,8 +19,7 @@ firmware/
 │   └── src/
 └── OmniSpool/                           the firmware
     └── OmniSpool.ino                    ESP8266, ESP32 family, RP2040, RP2350, Arduino,
-                                         SAMD21, SAMD51, nRF52840, SAM3X8E, STM32F4,
-                                         toolhead boards (STM32G0B1/G431/H723, RP2040),
+                                         RP2040 toolhead boards,
                                          LCDWIKI ES3C40P (ESP32-S3 with display)
 ```
 
@@ -82,20 +81,13 @@ To check on real modules:
      with DTR unless `ignoreFlowControl()` is set.
    - Arduino with 8-bit AVR: the flash of the Leonardo is full (24 bytes left with firmware 41);
      build it after every change of the sketch, `OsrMfrc522` or `OsrFrameReader`.
-   - Maker boards: one image per board, pins per board macro (`ADAFRUIT_FEATHER_M0_EXPRESS`,
-     `SEEED_XIAO_M0`, `ARDUINO_BLACKPILL_F411CE` …). `Serial` is the USB
-     port and sends only with DTR; the Due listens on the Programming Port
-     (`Serial`) and the native port (`SerialUSB`). Black Pill pins are core
-     indices (A4 = 4), since `PA0`–`PB1` are 192 and up.
    - Toolhead boards: one image per board from the core's generic chip entry; `cmake/firmware.cmake` adds
      the board define as `FQBN+OMNISPOOL_BOARD_<name>`
      (`compiler.cpp.extra_flags`). The board block sets `SS_PIN`,
      `RST_PIN`, `OMNI_SCK`/`OMNI_MISO`/`OMNI_MOSI` (SPI moved to the
-     connector), `OMNI_SDA`/`OMNI_SCL`, `OMNI_HOLD` (driven high: CS of
-     other chips, the H36 V2.0 USB switch), `OMNI_LOW` (driven low: heater
-     gate) and `OMNI_NO_SPI` (I²C only). STM32 pins are `digitalPin[]`
-     indices of the core variant. `tst_firmwareflasher` checks the blocks
-     against `makerBoards()`. arduino-pico's `mksthr36`/`mksthr42` entries have wrong I²C pins and
+     connector), `OMNI_SDA`/`OMNI_SCL`, `OMNI_LOW` (driven low: heater
+     gate) and `OMNI_NO_SPI` (I²C only). `tst_firmwareflasher` checks the blocks
+     against `connectorBoards()`. arduino-pico's `mksthr36`/`mksthr42` entries have wrong I²C pins and
      flash size, so the MKS boards use `generic` too.
    - Board images (LCDWIKI ES3C40P): the board block sets `OMNI_BOARD` (the image ID, sent as
      `board`), `FW_VERSION_<ID>` (own version count, above `FW_VERSION`; read by
@@ -159,25 +151,18 @@ To check on real modules:
    # Raspberry Pi Pico; Pico 2: rp2040:rp2040:rpipico2
    arduino-cli compile --fqbn rp2040:rp2040:rpipico \
        --libraries firmware/libraries firmware/OmniSpool
-
-   # nRF52 boards: stop after the .hex, without adafruit-nrfutil
-   arduino-cli compile --fqbn adafruit:nrf52:feather52840 \
-       --build-property "recipe.objcopy.zip.pattern=cmake -E true" \
-       --libraries firmware/libraries firmware/OmniSpool
    ```
 
    For the sidebar, add the board to `mcus()` and its pins to `chipPins()`
    or `arduinoPins()` in `src/core/hardware.cpp`. For **Flash firmware** in
    the app, add it to `cmake/firmware.cmake` (id and FQBN;
    `cmake/build_firmware.cmake` builds the shipped `.bin`, for `rp2040:`
-   FQBNs `.uf2`, for AVR and nRF52 `.hex`, and `.json`), to
+   FQBNs `.uf2`, for AVR `.hex`, and `.json`), to
    `firmware/images` (see [CONTRIBUTING.md](../CONTRIBUTING.md#4-code)) and to
    `FirmwareFlasher::tool()` and `arguments()` (the settings of the board's
-   Arduino core upload). Boards with a UF2 boot loader drive go to
-   `Uf2Boards` instead (Board-IDs, UF2 family, application area); boards
-   whose port changes around the flash (1200-baud reset, DFU) to
-   `PortBoards`. Maker and toolhead boards keep their header pins, USB IDs
-   and supply notes in `makerBoards()`.
+   Arduino core upload). Boards flashed after a 1200-baud reset go to
+   `PortBoards`. Toolhead boards keep their connector pins, USB IDs
+   and supply notes in `connectorBoards()`.
 
 5. **Document the board** on its page in [docs/hardware](../docs/hardware/README.md).
 6. **Verify**: Connect in the app; the log must show "Reader ready" with

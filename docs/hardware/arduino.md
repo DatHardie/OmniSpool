@@ -14,5 +14,3 @@ RST.
 
 **Uno R4 Minima and WiFi**: also readers over I²C on the pins SDA and SCL. The firmware is not shipped,
 [build it yourself](../building.md#boards-without-a-shipped-image).
-
-More Arduino boards: [Maker boards](maker-boards.md).

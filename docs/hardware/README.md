@@ -23,11 +23,10 @@ writes tags by itself.
 | LCDWIKI ES3C40P, ESP32-S3 with a touch display | [Reader with a display](lcdwiki-es3c40p.md) |
 | Raspberry Pi Pico, Pico W, Pico 2, Pico 2 W | [Raspberry Pi Pico](raspberry-pi-pico.md) |
 | Arduino Uno, Nano, Mega 2560, Leonardo, Nano Every, Uno R4 ¹ | [Arduino](arduino.md) |
-| Adafruit Feather, QT Py, ItsyBitsy, Metro; Seeed XIAO; Arduino MKR WiFi 1010, Nano 33 IoT, Due; WeAct Black Pill ¹ | [Maker boards](maker-boards.md) |
-| BTT EBB, FYSETC H36, LDO Nitehawk-SB, Mellow SB2040 and SHT36, MKS THR ¹ | [Toolhead boards](toolhead-boards.md) |
+| BTT EBB SB2209 USB, LDO Nitehawk-SB V1, Mellow Fly SB2040 and SHT36 V3, MKS THR, all with an RP2040 | [Toolhead boards](toolhead-boards.md) |
 
-¹ The licenses do not allow us to ship the firmware for the Uno R4 and the boards
-with an STM32 chip. [Build it yourself](../building.md#boards-without-a-shipped-image).
+¹ The licenses do not allow us to ship the firmware for the Uno R4.
+[Build it yourself](../building.md#boards-without-a-shipped-image).
 
 ## Reader modules
 

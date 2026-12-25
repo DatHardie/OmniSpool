@@ -77,8 +77,6 @@ public:
     static QString stepText(const QString &line);
     // Empty if the UF2 image fits the chip
     static QString uf2Problem(const QString &mcuId, const QByteArray &image);
-    // UF2, .bin or Intel HEX to UF2; empty and error if impossible
-    static QByteArray toUf2(const QString &mcuId, const QByteArray &file, QString *error = nullptr);
     static QStringList uf2Drives();
     static QStringList findUf2Drives(const QString &mcuId);
     // Device files of Pico drives nobody mounted (Linux)
@@ -152,7 +150,6 @@ private:
     QString m_portFile;
     QString m_portProgram;
     QString m_portOriginal;
-    QString m_portSerial;
     QString m_bootKey; // port, vid, pid of the boot loader
     QElapsedTimer m_bootClock;
     QElapsedTimer m_portClock;

@@ -15,7 +15,7 @@ Start with [Getting started](getting-started.md).
   finished. A MIFARE Classic tag taken away while it is written can lose a
   sector for good.
 - **Board and reader** are chosen in the sidebar. The search field finds boards
-  by name, e.g. *Uno*, *Pico* or *XIAO*.
+  by name, e.g. *Uno* or *Pico*.
 - **Language**: English or German, *Language* menu, after a restart.
 - **Scripts**: `omnispool-cli` does the same from the [command line](CLI.md).
 

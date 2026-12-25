@@ -11,6 +11,8 @@ tested on hardware: [test status](docs/test-status.md).
 - **Builds and packages** of app and firmware for Windows, Linux and macOS, x86_64 and ARM64, built and tested
   automatically.
 - **Tests of the user interface**: state of every control, every dialog, keyboard use, both languages.
+- **Licenses**: the Espressif SDK in the ESP8266 firmware may be used "on ESPRESSIF SYSTEMS ESP8266 only". Clarify
+  whether that fits the AGPL.
 
 ## More tags
 
@@ -22,6 +24,8 @@ tested on hardware: [test status](docs/test-status.md).
 ## More hardware
 
 - NFC-V with the ST25R3916
+- Boards with an STM32, SAM3X8E, SAMD21, SAMD51 or nRF52840 chip, once it is clear whether the licenses of the
+  chip makers' code allow shipping their firmware
 - Seeed XIAO MG24 and LGT8F328P boards
 - Readers without our firmware: ACR122U, ACR1552U, ACR1581U, Proxmark3 Easy, Chameleon Ultra
 
@@ -33,5 +37,5 @@ Candidates and requirements: [research](docs/research/readers-and-controllers.md
 - Update the filament database and the Bambu dumps from within the app
 - Write back to Spoolman, connect other programs such as Home Assistant
 - Command line: a lasting connection for front ends in other languages
-- Updates over Wi-Fi for the Arduino MKR WiFi 1010 and Nano 33 IoT (more libraries) and the Raspberry Pi Pico W
+- Updates over Wi-Fi for the Raspberry Pi Pico W
 - Hardware buttons on the reader

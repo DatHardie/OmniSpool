@@ -728,9 +728,6 @@ void ReaderPanel::updatePinNote()
     if (board.flags & hw::Logic5V)
         lines << tr("A level shifter on the board puts 5 V signals on the I\u00B2C "
                     "connector.");
-    if (board.flags & hw::FpcAdapter)
-        lines << tr("The pins are on an FPC connector: use an FPC adapter and check pin 1 "
-                    "with a continuity test.");
     if (board.flags & hw::Needs24V)
         lines << tr("The board runs only with 24 V at its power input; USB alone does not "
                     "power it.");
@@ -743,24 +740,11 @@ void ReaderPanel::updatePinNote()
                            "Elechouse module with its solder pad I2C closed.")
                       : tr("ST25R3916 on SPI: the Elechouse module as delivered."));
         lines << tr("The Elechouse module needs 5 V; its signals are 3.3 V.");
-        if (!board.fiveVolt.isEmpty())
-            //: %1 = connector pins, e.g. P3-1
-            lines << tr("5 V for the module: %1.").arg(board.fiveVolt);
         lines << tr("IRQ may stay unconnected.");
     }
     // PN5180 data sheet Tables 124, 128
     if (selectedReader() == u"pn5180"_s && !roles.isEmpty()) {
         lines << tr("The PN5180 module needs 5 V (up to 250 mA) and 3.3 V (about 40 mA); its signals are 3.3 V.");
-        if (!board.fiveVolt.isEmpty())
-            //: %1 = connector pins, e.g. P3-1
-            lines << tr("5 V for the PN5180: %1.").arg(board.fiveVolt);
-        if (board.flags & hw::FiveVoltJumper)
-            lines << tr("Pin VUSB carries the USB 5 V only with solder bridge SJ1 closed.");
-        if (board.flags & hw::FiveVoltUnclear)
-            lines << tr("Before wiring, measure whether pin 5V carries 5 V.");
-        if (board.flags & hw::UsbBudget500)
-            lines << tr("USB supplies 500 mA for all outputs together; the PN5180 takes up to "
-                        "about 290 mA of it.");
         if (pinGpio(u"BUSY"_s) < 0)
             lines << tr("Choose a free pin for BUSY.");
     }

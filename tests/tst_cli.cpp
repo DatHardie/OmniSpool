@@ -3806,40 +3806,35 @@ void TestCli::firmwareCheck()
              int(cli::Ok));
     verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"bogus"_s}),
                 cli::Usage, u"invalid_argument"_s);
-    // Level 7: maker boards
-    for (const QString &id : {u"samd21_xiao"_s, u"samd51_metro_m4"_s, u"nrf52840_feather"_s,
-                              u"sam3x8e"_s, u"stm32f411_blackpill"_s}) {
-        r = run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, id});
-        QCOMPARE(r.exit, int(cli::Ok));
-        QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s).toString(), id);
-    }
-    // SAMD21 without USB IDs: board unknown
+    // A chip without a board
     QJsonObject samd = object(Fw11);
     samd.insert(u"mcu"_s, u"SAMD21"_s);
     m_reader->identity = samd;
     verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s}), cli::Usage, u"missing_argument"_s);
     // Level 8: toolhead boards
-    for (const QString &id : {u"stm32g0b1_btt_sb2209"_s, u"stm32g431_fysetc_h36_v2"_s,
-                              u"stm32h723_btt_ebb_pro"_s, u"rp2040_mks_thr"_s}) {
+    for (const QString &id : {u"rp2040_mellow_sb2040_v3"_s, u"rp2040_btt_sb2209_usb"_s, u"rp2040_mks_thr"_s}) {
         r = run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, id});
         QCOMPARE(r.exit, int(cli::Ok));
         QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s).toString(), id);
     }
-    // Eight G0B1 boards share chip and USB ID
-    QJsonObject g0 = object(Fw11);
-    g0.insert(u"mcu"_s, u"STM32G0B1"_s);
-    m_reader->identity = g0;
-    r = run({u"--json"_s, u"firmware"_s, u"check"_s});
+    // Six toolhead boards share chip and USB ID
+    QJsonObject head = object(Fw11);
+    head.insert(u"mcu"_s, u"RP2040"_s);
+    m_reader->identity = head;
+    FirmwareFlasher::setPortSource([] {
+        return QList<FirmwareFlasher::Port>{
+            {u"OMNISPOOL_TEST_NO_PORT"_s, u"OMNISPOOL_TEST_NO_PORT"_s, 0x2e8a, 0xf00a, {}}};
+    });
+    const auto ports = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    const QStringList check{u"--json"_s, u"--port"_s, u"OMNISPOOL_TEST_NO_PORT"_s, u"firmware"_s, u"check"_s};
+    r = run(check);
     verifyError(r, cli::Usage, u"missing_argument"_s);
-    QVERIFY(r.json.value(u"message"_s).toString().contains(u"stm32g0b1_btt_ebb36_v1"_s));
-    r = run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"stm32g0b1_btt_ebb42_gen2"_s});
-    QCOMPARE(r.exit, int(cli::Ok));
-    // One G431 board: found without --board
-    g0.insert(u"mcu"_s, u"STM32G431"_s);
-    m_reader->identity = g0;
-    r = run({u"--json"_s, u"firmware"_s, u"check"_s});
-    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s).toString(),
-             u"stm32g431_fysetc_h36_v2"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"rp2040_mellow_sb2040_v1"_s));
+    QCOMPARE(run(check + QStringList{u"--board"_s, u"rp2040_mks_thr"_s}).exit, int(cli::Ok));
+    // Another USB ID: the Pico
+    FirmwareFlasher::setPortSource({});
+    r = run(check);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"board"_s).toString(), u"rp2040"_s);
     // Level 16: unknown reported board
     QJsonObject image = object(Fw32);
     image.insert(u"mcu"_s, u"ESP32-S3"_s);
@@ -4112,14 +4107,12 @@ void TestCli::firmwareFlashArguments_data()
         << u"invalid_argument"_s;
     QTest::newRow("no port")
         << QStringList{u"--board"_s, u"esp8266_d1mini"_s} << u"missing_argument"_s;
-    // Due and MKR: 1200-baud reset needs the port
-    QTest::newRow("due without port")
-        << QStringList{u"--board"_s, u"sam3x8e"_s, u"--file"_s, QCoreApplication::applicationFilePath()}
+    // Nano Every and Leonardo: 1200-baud reset needs the port
+    QTest::newRow("nano every without port")
+        << QStringList{u"--board"_s, u"atmega4809"_s, u"--file"_s, QCoreApplication::applicationFilePath()}
         << u"missing_argument"_s;
-    QTest::newRow("mkr without port")
-        << QStringList{u"--board"_s, u"samd21_mkrwifi1010"_s} << u"missing_argument"_s;
-    QTest::newRow("board without firmware")
-        << QStringList{u"--board"_s, u"samd21"_s, u"--port"_s, u"X"_s} << u"invalid_argument"_s;
+    QTest::newRow("leonardo without port")
+        << QStringList{u"--board"_s, u"atmega32u4"_s} << u"missing_argument"_s;
     QTest::newRow("extra word") << QStringList{u"now"_s} << u"invalid_argument"_s;
 }
 

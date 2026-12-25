@@ -54,96 +54,8 @@ static SPIClass g_spi3(HSPI);
 #endif
 
 // Toolhead boards: one image each (FQBN+define)
-// STM32: digitalPin[] index numbers of the core variant
-// OMNI_HOLD: driven high (CS of board chips, USB switch)
 // OMNI_LOW: driven low (heater MOSFET gates)
-#if defined(OMNISPOOL_BOARD_H36_V13)       // FYSETC H36 Combo V1.3, G0B1
-#define SS_PIN  22   // PB6, P3-2; PC13 cannot source
-#define RST_PIN 39   // PD2, P3-4
-#define OMNI_SCK 19  // PB3, P2-5
-#define OMNI_MISO 20 // PB4, P2-4
-#define OMNI_MOSI 21 // PB5, P2-3
-#define OMNI_SDA 20  // PB4, P2-4
-#define OMNI_SCL 19  // PB3, P2-5
-#define OMNI_LOW { 7 }        // PA7 heater
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_SB2209) || defined(OMNISPOOL_BOARD_SB2240) // BTT, G0B1
-#define SS_PIN  10   // PA10, P18-3
-#define RST_PIN 8    // PA8, P18-8
-#define OMNI_SCK 26  // PB10, P18-4
-#define OMNI_MISO 18 // PB2, P18-6
-#define OMNI_MOSI 27 // PB11, P18-5
-#define OMNI_SDA 10  // PA10, P18-3
-#define OMNI_SCL 9   // PA9, P18-7
-#if defined(OMNISPOOL_BOARD_SB2240)
-#define OMNI_HOLD { 28, 15 }  // PB12 ADXL345, PA15 TMC2240
-#else
-#define OMNI_HOLD { 28 }      // PB12 ADXL345
-#endif
-#define OMNI_LOW { 29 }       // PB13 heater
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_EBB36_V1)    // BTT EBB36 CAN V1.1/V1.2, G0B1
-#define OMNI_NO_SPI  // MOSI only through the 22 nF filter
-#define SS_PIN  -1
-#define RST_PIN -1
-#define OMNI_SDA 20  // PB4, P8-4
-#define OMNI_SCL 19  // PB3, P8-3
-#define OMNI_LOW { 2, 29 }    // heater: PA2 V1.1, PB13 V1.2
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_EBB42_V1)    // BTT EBB42 CAN V1.1/V1.2, G0B1
-#define SS_PIN  25   // PB9, P7-3
-#define RST_PIN 24   // PB8, P7-5
-#define OMNI_SCK 19  // PB3, P8-3
-#define OMNI_MISO 20 // PB4, P8-4
-#define OMNI_MOSI 21 // PB5, P10-2 (1 kOhm)
-#define OMNI_SDA 20  // PB4, P8-4
-#define OMNI_SCL 19  // PB3, P8-3
-#define OMNI_LOW { 2, 29 }    // heater: PA2 V1.1, PB13 V1.2
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_EBB36_GEN2)  // BTT EBB36 Gen2, G0B1
-#define OMNI_NO_SPI
-#define SS_PIN  -1
-#define RST_PIN -1
-#define OMNI_SDA 6   // PA6, P14-4
-#define OMNI_SCL 7   // PA7, P14-3
-#define OMNI_LOW { 20 }       // PB4 heater
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_EBB42_GEN2)  // BTT EBB42 Gen2, G0B1
-#define OMNI_NO_SPI
-#define SS_PIN  -1
-#define RST_PIN -1
-#define OMNI_SDA 10  // PA10, P14-4
-#define OMNI_SCL 9   // PA9, P14-3
-#define OMNI_LOW { 16 }       // PB0 heater
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_NITEHAWK_SB_V2) // LDO Nitehawk-SB V2, G0B1
-#define OMNI_NO_SPI
-#define SS_PIN  -1
-#define RST_PIN -1
-#define OMNI_SDA 20  // PB4, P10-3
-#define OMNI_SCL 19  // PB3, P10-4
-#define OMNI_LOW { 7 }        // PA7 heater
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_H36_V2)      // FYSETC H36 Combo V2.0, G431
-#define OMNI_NO_SPI
-#define SS_PIN  -1
-#define RST_PIN -1
-#define OMNI_SDA 23  // PB7, P2-5
-#define OMNI_SCL 15  // PA15, P2-4
-#define OMNI_HOLD { 2 }       // PA2: USB switch to the MCU
-#define OMNI_LOW { 29 }       // PB13 heater
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_EBB_PRO)     // BTT EBB PRO R1, H723
-#define SS_PIN  16   // PB0, FPC-15
-#define RST_PIN 35   // PC5, FPC-16
-#define OMNI_SCK 40  // PC10, FPC-8
-#define OMNI_MISO 41 // PC11, FPC-9
-#define OMNI_MOSI 42 // PC12, FPC-10
-#define OMNI_SDA 25  // PB9, FPC-14
-#define OMNI_SCL 24  // PB8, FPC-13
-#define OMNI_LOW { 62 }       // PE0 heater
-#define UART_PORT Serial      // USB CDC
-#elif defined(OMNISPOOL_BOARD_SB2040_V3)   // Mellow Fly SB2040 (Pro) V3
+#if defined(OMNISPOOL_BOARD_SB2040_V3)   // Mellow Fly SB2040 (Pro) V3
 #define OMNI_NO_SPI  // SPI lines carry 100 nF
 #define SS_PIN  -1
 #define RST_PIN -1
@@ -250,35 +162,6 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #define SS_PIN  10   // Uno layout, also Leonardo
 #define RST_PIN 9
 #define UART_PORT Serial
-#elif defined(ARDUINO_SAM_DUE)
-#define SS_PIN  10   // Uno layout
-#define RST_PIN 9
-#define UART_PORT Serial     // Programming Port
-#define USB_PORT SerialUSB   // Native USB port
-#elif defined(ADAFRUIT_FEATHER_M0_EXPRESS) || defined(ADAFRUIT_FEATHER_M4_EXPRESS) || \
-    defined(ARDUINO_NRF52840_FEATHER)
-#define SS_PIN  10   // Feather M0: D9 is battery sense
-#define RST_PIN 11
-#define UART_PORT Serial     // USB CDC
-#elif defined(ADAFRUIT_QTPY_M0) || defined(SEEED_XIAO_M0) || \
-    defined(ARDUINO_Seeed_XIAO_nRF52840)
-#define SS_PIN  3    // XIAO footprint; core SS is SDA
-#define RST_PIN 2
-#define UART_PORT Serial     // USB CDC
-#elif defined(ARDUINO_SAMD_MKRWIFI1010)
-#define SS_PIN  4    // core SS
-#define RST_PIN 5
-#define UART_PORT Serial     // SerialUSB
-#elif defined(ARDUINO_SAMD_NANO_33_IOT) || defined(ADAFRUIT_ITSYBITSY_M4_EXPRESS) || \
-    defined(ADAFRUIT_METRO_M4_EXPRESS)
-#define SS_PIN  10   // Uno layout
-#define RST_PIN 9
-#define UART_PORT Serial     // USB CDC
-#elif defined(ARDUINO_BLACKPILL_F401CC) || defined(ARDUINO_BLACKPILL_F411CE)
-// Index numbers: the PA0-PB1 macros are 192+
-#define SS_PIN  4    // PA4, core SS
-#define RST_PIN 16   // PB0
-#define UART_PORT Serial     // USB CDC (usb=CDCgen)
 #else
 #error "Unsupported platform"
 #endif
@@ -296,9 +179,6 @@ HWCDC HWCDCSerial;           // core defines it only with CDC on boot
 #define WITH_NET 1 // apps in the network
 #include <OsuNet.h>
 #endif
-#endif
-#if defined(OMNI_HOLD)
-static const int8_t g_hold[] = OMNI_HOLD;
 #endif
 #if defined(OMNI_LOW)
 static const int8_t g_low[] = OMNI_LOW;
@@ -473,9 +353,6 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
 #endif
 #if WITH_NET
   SP_CMD_WIFI_GET, SP_CMD_WIFI_PWD,
-#endif
-#if defined(ARDUINO_ARCH_NRF52)
-  SP_CMD_BOOTLOADER, // 1200 baud starts serial DFU only
 #endif
 };
 
@@ -1257,24 +1134,6 @@ static void mcuName(char out[16]) {
   strcpy_P(out, PSTR("ATMEGA4809"));
 #elif defined(ARDUINO_ARCH_RENESAS_UNO)
   strcpy(out, "RA4M1");
-#elif defined(__SAMD51__)
-  strcpy(out, "SAMD51");
-#elif defined(ARDUINO_ARCH_SAMD)
-  strcpy(out, "SAMD21");
-#elif defined(NRF52840_XXAA)
-  strcpy(out, "NRF52840");
-#elif defined(ARDUINO_ARCH_SAM)
-  strcpy(out, "SAM3X8E");
-#elif defined(STM32F401xC)
-  strcpy(out, "STM32F401");
-#elif defined(STM32F411xE)
-  strcpy(out, "STM32F411");
-#elif defined(STM32G0B1xx)
-  strcpy(out, "STM32G0B1");
-#elif defined(STM32G431xx)
-  strcpy(out, "STM32G431");
-#elif defined(STM32H723xx)
-  strcpy(out, "STM32H723");
 #else
   size_t n = 0;
   for (const char *t = CONFIG_IDF_TARGET; *t && n < 14; t++) {
@@ -2612,10 +2471,6 @@ static bool pinOk(long p) {
   for (int8_t f : g_pins) listed = listed || p == f;
   if (!listed) return false; // display, touch, SD, audio
 #endif
-#if defined(OMNI_HOLD)
-  for (int8_t h : g_hold)
-    if (p == h) return false; // CS of a board chip
-#endif
 #if defined(OMNI_LOW)
   for (int8_t l : g_low)
     if (p == l) return false; // heater gate
@@ -2624,14 +2479,6 @@ static bool pinOk(long p) {
   return p >= 0 && p <= 16 && (p < 6 || p > 11) && p != 1 && p != 3; // flash, UART0
 #elif defined(ARDUINO_ARCH_ESP32)
   return p >= 0 && p < 64 && digitalPinCanOutput(p) && !espReserved(p) && p != TX && p != RX;
-#elif defined(ARDUINO_ARCH_SAMD)
-  // USB pins are PIO_COM in the variants
-  return p >= 0 && p < (long)PINS_COUNT && g_APinDescription[p].ulPinType != PIO_COM &&
-         g_APinDescription[p].ulPinType != PIO_NOT_A_PIN;
-#elif defined(ARDUINO_ARCH_SAM)
-  return p > 1 && p < (long)PINS_COUNT; // 0/1: Programming Port
-#elif defined(ARDUINO_ARCH_STM32)
-  return p >= 0 && p < (long)NUM_DIGITAL_PINS && p != PA11 && p != PA12; // USB
 #elif defined(NUM_DIGITAL_PINS)
   return p >= 0 && p < (long)NUM_DIGITAL_PINS;
 #else
@@ -2668,12 +2515,7 @@ static bool spiPin(long p) {
   const long pins[] = { PIN_SPI_SCK, PIN_SPI_MISO, PIN_SPI_MOSI };
 #endif
   for (long s : pins) {
-#if defined(ARDUINO_ARCH_STM32)
-    // PA0-PB1 aliases are 192+
-    if (digitalPinToPinName(p) == digitalPinToPinName(s)) return true;
-#else
     if (p == s) return true;
-#endif
   }
   return false;
 #endif
@@ -2696,14 +2538,12 @@ static bool wireBegin() {
 }
 #else
 static void wireEnd() {
-#if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2040) || defined(ARDUINO_ARCH_STM32)
+#if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_RP2040)
   if (g_wireOn) g_wire->end();
 #endif
-#if defined(ARDUINO_ARCH_STM32) && !defined(OMNI_NO_SPI)
-  if (g_wireOn) SPI.begin(); // shared pins: back to SPI
-#elif !defined(OMNI_NO_SPI)
+#if !defined(OMNI_NO_SPI)
   if (g_wireOn) { // I2C setting may have used SPI pins
-#if defined(ARDUINO_ARCH_ESP32) || defined(ARDUINO_ARCH_NRF52) || defined(ARDUINO_ARCH_SAM)
+#if defined(ARDUINO_ARCH_ESP32)
     SPI.end(); // begin() alone skips a running bus
 #endif
     SPI.begin();
@@ -2735,10 +2575,6 @@ static bool wireBegin() {
     g_wire->setSCL(scl);
   }
   g_wire->begin();
-#elif defined(ARDUINO_ARCH_STM32) && defined(OMNI_SDA)
-  Wire.setSDA(sda); // peripheral follows the pins
-  Wire.setSCL(scl);
-  Wire.begin();
 #else
   (void)sda; (void)scl; // core pins only
   Wire.begin();
@@ -3358,12 +3194,6 @@ void setup() {
     digitalWrite(l, LOW); // heater off
   }
 #endif
-#if defined(OMNI_HOLD)
-  for (int8_t h : g_hold) {
-    pinMode(h, OUTPUT);
-    digitalWrite(h, HIGH); // before USB: H36 V2.0 switch
-  }
-#endif
 #if WITH_UPDATE
   UART_PORT.setRxBufferSize(LINE_BUF + 2); // fast blocks must fit
 #endif
@@ -3378,11 +3208,7 @@ void setup() {
 #elif defined(USB_PORT)
   USB_PORT.begin(115200);
 #endif
-#if defined(OMNI_SCK) && defined(ARDUINO_ARCH_STM32)
-  SPI.setSCLK(OMNI_SCK);
-  SPI.setMISO(OMNI_MISO);
-  SPI.setMOSI(OMNI_MOSI);
-#elif defined(OMNI_SCK) && defined(ARDUINO_ARCH_RP2040)
+#if defined(OMNI_SCK) && defined(ARDUINO_ARCH_RP2040)
   SPI.setSCK(OMNI_SCK);
   SPI.setRX(OMNI_MISO);
   SPI.setTX(OMNI_MOSI);
@@ -3510,9 +3336,6 @@ static void handleRequest() {
 #if WITH_NET
       || strcmp_P(cmd, SP_CMD_WIFI_GET) == 0 || strcmp_P(cmd, SP_CMD_WIFI_PWD) == 0
 #endif
-#if defined(ARDUINO_ARCH_NRF52)
-      || strcmp_P(cmd, SP_CMD_BOOTLOADER) == 0
-#endif
       ;
 #if WITH_NET
   const bool changes = !general || strcmp_P(cmd, SP_CMD_CFG_SET) == 0 || strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0
@@ -3589,14 +3412,6 @@ static void handleRequest() {
   } else if (strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0) {
     handlePwdSave();
 #endif
-#if defined(ARDUINO_ARCH_NRF52)
-  } else if (strcmp_P(cmd, SP_CMD_BOOTLOADER) == 0) {
-    jBegin(SP_ST_OK);
-    jEnd();
-    g_out->flush();
-    delay(100);
-    enterUf2Dfu();
-#endif
 #if WITH_UPDATE
   } else if (strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0) {
     handleFwUpdate();
@@ -3646,12 +3461,12 @@ void loop() {
       return;
     }
 #endif
-    // AVR, Due: 115 bytes in 10 ms
+    // AVR: 115 bytes in 10 ms
 #if defined(OMNI_DISPLAY)
     delay(2); // the screens wait for every answer
 #elif WITH_NET
     delay(osu::net::lineBuffer() ? 1 : 10);
-#elif !defined(__AVR__) && !defined(ARDUINO_ARCH_SAM)
+#elif !defined(__AVR__)
     delay(10);
 #endif
     return;

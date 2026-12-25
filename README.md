@@ -30,7 +30,7 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
 - **Tag tools**: identify, analyse, reset and clone tags, magic cards included
 - **Filament data built in**: 87 manufacturers from SpoolmanDB, 33413 TigerTag products, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
-- **Reader included**: firmware for 48 boards, flashed from the app; 14 of them need a
+- **Reader included**: firmware for 25 boards, flashed from the app; the two Arduino Uno R4 need a
   [build of their firmware](docs/building.md#boards-without-a-shipped-image) first
 - **USB or Wi-Fi**: readers with an ESP32 or ESP8266 also work [without a cable](docs/getting-started.md#5-use-the-reader-over-wi-fi), firmware updates included
 - **Without a PC**: the [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with its touch display
@@ -54,7 +54,7 @@ More is planned, see the [roadmap](ROADMAP.md).
 ✅ tested on hardware · ☑️ implemented, not tested · ❌ not possible ·
 [all tags](docs/supported-tags.md)
 
-**Reader:** ESP8266, ESP32, Raspberry Pi Pico, Arduino, maker and toolhead boards with one of eight
+**Reader:** ESP8266, ESP32, Raspberry Pi Pico, Arduino and toolhead boards with one of eight
 reader modules: [hardware](docs/hardware/README.md). Tested so far: NodeMCU and Pico with an RC522, ESP32
 with a PN532, LCDWIKI ES3C40P with a CLRC663 ([test status](docs/test-status.md#boards-and-readers)).
 
@@ -124,15 +124,9 @@ OmniSpool stands on the work of these projects. Thank you!
   [libsodium](https://github.com/jedisct1/libsodium)
 - **Firmware:** Arduino cores for [ESP8266](https://github.com/esp8266/Arduino),
   [ESP32](https://github.com/espressif/arduino-esp32), [Pico](https://github.com/earlephilhower/arduino-pico),
-  [STM32](https://github.com/stm32duino/Arduino_Core_STM32); Arduino
   [AVR](https://github.com/arduino/ArduinoCore-avr),
-  [megaAVR](https://github.com/arduino/ArduinoCore-megaavr), [SAM](https://github.com/arduino/ArduinoCore-sam),
-  [SAMD](https://github.com/arduino/ArduinoCore-samd),
-  [Renesas](https://github.com/arduino/ArduinoCore-renesas); Adafruit
-  [SAMD](https://github.com/adafruit/ArduinoCore-samd),
-  [nRF52](https://github.com/adafruit/Adafruit_nRF52_Arduino); Seeed
-  [SAMD](https://github.com/Seeed-Studio/ArduinoCore-samd),
-  [nRF52](https://github.com/Seeed-Studio/Adafruit_nRF52_Arduino); for the LCDWIKI ES3C40P
+  [megaAVR](https://github.com/arduino/ArduinoCore-megaavr) and
+  [Renesas](https://github.com/arduino/ArduinoCore-renesas); for the LCDWIKI ES3C40P
   [LVGL](https://github.com/lvgl/lvgl), the font [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) and
   Espressif's [es8311](https://github.com/espressif/esp-bsp/tree/850ee485e9b03c32bc2a2bbc433dbfe98c132a6d/components/es8311).
   What the cores and LVGL contain: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)

@@ -723,16 +723,6 @@ Boards that can take a new firmware while the old one runs list `fwupdate` in
   ESP8266 has no way back, and no power failure may happen while its boot loader
   copies the new firmware after the restart.
 
-### Boot loader drive
-
-nRF52840 boards list `bootloader` in `cmds`. After the reply `ok` the board restarts into its boot
-loader, whose drive takes the firmware; without a new firmware a reset starts the old one.
-
-```json
-{"cmd":"bootloader"}
-{"status":"ok","cmd":"bootloader"}
-```
-
 ### Over Wi-Fi
 
 ESP8266 and ESP32 boards with Wi-Fi load a firmware from the web themselves, except boards with a
@@ -852,7 +842,7 @@ release.
 | 19 | `ready`, `ping`: `board` (firmware 38) |
 | 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
 | 21 | error `several_tags` (firmware 41) |
-| 22 | `fwupdate`, `wifiget`, `wifiset`, `wifipwd`, `login`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`; `ready`, `ping`: `name`, `address`; TCP; `bootloader` (firmware 42) |
+| 22 | `fwupdate`, `wifiget`, `wifiset`, `wifipwd`, `login`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`; `ready`, `ping`: `name`, `address`; TCP (firmware 42) |
 
 ### Compatibility rule
 

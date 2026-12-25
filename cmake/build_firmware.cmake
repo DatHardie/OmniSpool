@@ -29,7 +29,7 @@ if(_define)
 endif()
 # No local paths in the images
 set(_c_flags)
-if(FQBN MATCHES "^(esp32:|rp2040:|adafruit:samd:)")
+if(FQBN MATCHES "^(esp32:|rp2040:)")
     execute_process(COMMAND ${ARDUINO_CLI} config get directories.data
                     OUTPUT_VARIABLE _data ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
     if(_data)
@@ -39,9 +39,6 @@ if(FQBN MATCHES "^(esp32:|rp2040:|adafruit:samd:)")
     if(EXTRA_LIBRARIES)
         set(_c_flags "${_c_flags} \"-fmacro-prefix-map=${EXTRA_LIBRARIES}=libraries\"")
     endif()
-elseif(FQBN MATCHES "^Seeeduino:samd:")
-    # GCC 7 has no -fmacro-prefix-map
-    set(_c_flags "-Wno-builtin-macro-redefined '-D__FILE__=\"\"'")
 elseif(FQBN MATCHES "^arduino:renesas_uno:")
     # This core embeds its build path
     set(_flags "-UPROJECT_NAME -DPROJECT_NAME=OmniSpool")
@@ -52,12 +49,6 @@ if(_c_flags)
 endif()
 if(_flags)
     list(APPEND _cli --build-property "compiler.cpp.extra_flags=${_flags}")
-endif()
-# nRF52: stop after the .hex, no adafruit-nrfutil
-if(FQBN MATCHES "^[^:]+:nrf52:")
-    list(APPEND _cli
-         --build-property "recipe.objcopy.zip.pattern=\"${CMAKE_COMMAND}\" -E true"
-         --build-property "recipe.objcopy.uf2.pattern=\"${CMAKE_COMMAND}\" -E true")
 endif()
 # Two 6.25 MB app slots; no menu entry
 if(FQBN MATCHES "^esp32:.*FlashSize=16M")
@@ -80,9 +71,8 @@ foreach(_line ${_lines})
     endif()
 endforeach()
 # AVR: avrdude writes the .hex
-# nRF52: the app makes the UF2
 set(_ext bin)
-if(FQBN MATCHES "^arduino:(avr|megaavr):" OR FQBN MATCHES "^[^:]+:nrf52:")
+if(FQBN MATCHES "^arduino:(avr|megaavr):")
     set(_ext hex)
 endif()
 if(NOT _rc EQUAL 0 OR NOT EXISTS ${WORK_DIR}/${FW_ID}-out/OmniSpool.ino.${_ext})

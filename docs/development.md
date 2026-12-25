@@ -122,7 +122,7 @@ python3 tests/release_tests.py --reader /dev/ttyUSB0=04A1B2C3D4E5F6 --reader /de
 | `--spoolman URL` | Link, move, find and unlink on an **empty** Spoolman server; one with data is refused. For example `podman run --rm -p 127.0.0.1:7915:8000 ghcr.io/donkie/spoolman:0.27.1` |
 | `--keychain` | `tst_keychain` with the system keychain |
 | `--build build` | Use this build instead of a fresh clone |
-| `-DNAME=VALUE` | For CMake, e.g. `-DCMAKE_PREFIX_PATH=<Qt install path>`; `-DOMNISPOOL_BUILD_FIRMWARE=ON` for boards without a shipped image (Uno R4, STM32) |
+| `-DNAME=VALUE` | For CMake, e.g. `-DCMAKE_PREFIX_PATH=<Qt install path>`; `-DOMNISPOOL_BUILD_FIRMWARE=ON` for boards without a shipped image (Uno R4) |
 
 On Windows and macOS the round uses your OmniSpool settings, on Linux its own. It asks before it writes a tag, except
 with `--yes`. Nothing permanent is ever confirmed: no lock, no capability container,

@@ -45,13 +45,12 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
 
 ### Boards without a shipped image
 
-`firmware/images` holds the firmware for 34 of the 48 boards. For the **Arduino Uno R4** and
-all boards with an **STM32** chip the licenses do not allow that
+`firmware/images` holds the firmware for 23 of the 25 boards. For the **Arduino Uno R4**
+(Minima and WiFi) the licenses do not allow that
 ([details](../THIRD_PARTY_NOTICES.md#reader-firmware-images)). To build it yourself:
 
-1. Install [arduino-cli](https://arduino.github.io/arduino-cli/) and the Arduino core of your
-   board: `arduino:renesas_uno` or `STMicroelectronics:stm32`
-   ([package index](https://github.com/stm32duino/Arduino_Core_STM32#getting-started)).
+1. Install [arduino-cli](https://arduino.github.io/arduino-cli/) and the Arduino core
+   `arduino:renesas_uno`.
 2. Build OmniSpool with `-DOMNISPOOL_BUILD_FIRMWARE=ON`. **Flash firmware** then finds the
    image. Boards whose core is not installed keep the shipped one.
 

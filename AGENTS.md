@@ -14,7 +14,7 @@ for, given for that specific action:
   anywhere else;
 - send write commands to a real reader: the firmware commands `ntagwrite`,
   `ntagprotect`, `ntagunprotect`, `ntaglock`, `mfcwrite`, `scan` (writes
-  blocks back), `raw`, `fwupdate`, `fwload`, `bootloader` (they replace or leave the firmware), and `i15xfer` with any code but 20h, 23h, 2Bh, 2Ch,
+  blocks back), `raw`, `fwupdate`, `fwload` (they replace the firmware), and `i15xfer` with any code but 20h, 23h, 2Bh, 2Ch,
   30h, 33h, 3Bh and 3Ch ([PROTOCOL.md](firmware/PROTOCOL.md#i15xfer)); or
   `omnispool-cli openspool write`, `openspool unprotect`,
   `openprinttag write`, `openprinttag unprotect`, `tigertag write`, `type5 write`,

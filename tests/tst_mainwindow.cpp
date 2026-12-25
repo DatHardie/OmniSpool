@@ -116,7 +116,6 @@ private slots:
     void configurationOutsideTabs();
     void plannedEntriesDisabled();
     void vendorListFiltersChips();
-    void makerBoardPins();
     void toolheadBoards();
     void mcuFollowsReader();
     void mcuSearch();
@@ -1075,18 +1074,15 @@ void TestMainWindow::vendorListFiltersChips()
     auto *view = qobject_cast<QListView *>(mcu->view());
     QVERIFY(view);
     // Makers with firmware, planned ones greyed
-    QCOMPARE(vendor->count(), 6);
+    QCOMPARE(vendor->count(), 4);
     QCOMPARE(vendor->itemText(0), u"Espressif"_s);
     QCOMPARE(vendor->itemText(1), u"Raspberry Pi (Pico, BTT, LDO, Mellow, MKS)"_s);
-    QCOMPARE(vendor->itemText(2), u"Microchip (Arduino, Adafruit, Seeed XIAO \u2026)"_s);
+    QCOMPARE(vendor->itemText(2), u"Microchip (Arduino)"_s);
     QCOMPARE(vendor->itemText(3), u"Renesas (Arduino Uno R4)"_s);
-    QCOMPARE(vendor->itemText(4), u"Nordic Semiconductor (Adafruit, Seeed XIAO)"_s);
-    QCOMPARE(vendor->itemText(5), u"STMicroelectronics (Black Pill, BTT, FYSETC, LDO)"_s);
-    for (const QString &id : {u"espressif"_s, u"raspberrypi"_s, u"microchip"_s, u"renesas"_s,
-                              u"nordic"_s, u"st"_s})
+    for (const QString &id : {u"espressif"_s, u"raspberrypi"_s, u"microchip"_s, u"renesas"_s})
         QVERIFY2(enabled(vendor, id), qPrintable(id));
     // "Planned" tooltip only for makers without firmware
-    for (int i : {2, 3, 4, 5})
+    for (int i : {2, 3})
         QVERIFY2(vendor->itemData(i, Qt::ToolTipRole).isNull(), qPrintable(QString::number(i)));
     QVERIFY(vendor->itemData(0, Qt::ToolTipRole).isNull());
 
@@ -1158,21 +1154,9 @@ void TestMainWindow::mcuFollowsReader()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-RA4M1","fw":32,"proto":16,"mcu":"RA4M1"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"ra4m1"_s);
     QCOMPARE(vendor->currentData().toString(), u"renesas"_s);
-    // One board per chip; SAMD21 needs the USB ID
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32F411","fw":32,"proto":16,"mcu":"STM32F411"})" "\n");
-    QCOMPARE(mcu->currentData().toString(), u"stm32f411_blackpill"_s);
-    QCOMPARE(vendor->currentData().toString(), u"st"_s);
+    // A chip without a board keeps the choice
     m_device->feed(R"({"status":"ready","device":"OmniSpool-SAMD21","fw":32,"proto":16,"mcu":"SAMD21"})" "\n");
-    QCOMPARE(mcu->currentData().toString(), u"stm32f411_blackpill"_s);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAM3X8E","fw":32,"proto":16,"mcu":"SAM3X8E"})" "\n");
-    QCOMPARE(mcu->currentData().toString(), u"sam3x8e"_s);
-    QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
-    // Toolhead boards: one per chip follows, several keep the choice
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G431","fw":32,"proto":16,"mcu":"STM32G431"})" "\n");
-    QCOMPARE(mcu->currentData().toString(), u"stm32g431_fysetc_h36_v2"_s);
-    mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_sb2240"_s));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-STM32G0B1","fw":32,"proto":16,"mcu":"STM32G0B1"})" "\n");
-    QCOMPARE(mcu->currentData().toString(), u"stm32g0b1_btt_sb2240"_s);
+    QCOMPARE(mcu->currentData().toString(), u"ra4m1"_s);
     // Board image: the board, not the chip
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":1001,"proto":19,"mcu":"ESP32-S3",)"
                    R"("board":"esp32s3_lcdwiki_es3c40p"})" "\n");
@@ -1268,12 +1252,7 @@ void TestMainWindow::plannedEntriesDisabled()
                                    u"esp32c5"_s, u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s,
                                    u"esp32s31"_s, u"rp2350"_s, u"avr"_s,
                                    u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s,
-                                   u"ra4m1"_s, u"ra4m1_wifi"_s, u"samd21_feather_m0"_s,
-                                   u"samd21_qtpy_m0"_s, u"samd21_xiao"_s, u"samd21_mkrwifi1010"_s,
-                                   u"samd21_nano33iot"_s, u"samd51_feather_m4"_s,
-                                   u"samd51_itsybitsy_m4"_s, u"samd51_metro_m4"_s, u"sam3x8e"_s,
-                                   u"nrf52840_feather"_s, u"nrf52840_xiao"_s,
-                                   u"stm32f401_blackpill"_s, u"stm32f411_blackpill"_s};
+                                   u"ra4m1"_s, u"ra4m1_wifi"_s};
     for (const QString &id : tested + experimental)
         QVERIFY2(enabled(mcu, id), qPrintable(id));
     QCOMPARE(mcu->findData(u"picow"_s), -1); // one entry per chip
@@ -1355,8 +1334,7 @@ void TestMainWindow::avrPinNote_data()
     QTest::newRow("Mega") << u"atmega2560"_s << u"D53 D5"_s;
     QTest::newRow("Leonardo") << u"atmega32u4"_s << u"D10 D9"_s;
     QTest::newRow("Nano Every") << u"atmega4809"_s << u"D10 D9"_s;
-    for (const char *id : {"esp8266_d1mini", "esp32", "rp2040", "ra4m1", "samd21_xiao", "sam3x8e",
-                           "stm32g0b1_btt_ebb42_v1"})
+    for (const char *id : {"esp8266_d1mini", "esp32", "rp2040", "ra4m1", "rp2040_mks_thr"})
         QTest::newRow(id) << QString::fromLatin1(id) << QString();
 }
 
@@ -1664,33 +1642,6 @@ void TestMainWindow::picoPinsAndConnections()
     }
 }
 
-void TestMainWindow::makerBoardPins()
-{
-    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
-    auto *vendor = child<QComboBox>(u"vendorCombo"_s);
-    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
-    // XIAO footprint: D3/D2, SPI on D8-D10
-    mcu->setCurrentIndex(mcu->findData(u"samd21_xiao"_s));
-    QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
-    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 3);
-    QCOMPARE(panel->pinGpio(u"RST"_s), 2);
-    QCOMPARE(panel->pinGpio(u"SCK"_s), 8);
-    auto *rst = child<QComboBox>(u"pin_RST"_s);
-    QCOMPARE(rst->currentText(), u"D2"_s);
-    QVERIFY(rst->findData(11) < 0); // TX LED, not on the header
-    QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
-    // Black Pill: index numbers, labels as printed
-    mcu->setCurrentIndex(mcu->findData(u"stm32f401_blackpill"_s));
-    QCOMPARE(vendor->currentData().toString(), u"st"_s);
-    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 4);
-    QCOMPARE(child<QComboBox>(u"pin_RST"_s)->currentText(), u"B0"_s);
-    QVERIFY(child<QComboBox>(u"pin_RST"_s)->findData(11) < 0); // USB D-
-    mcu->setCurrentIndex(mcu->findData(u"nrf52840_feather"_s));
-    QCOMPARE(vendor->currentData().toString(), u"nordic"_s);
-    QCOMPARE(panel->pinGpio(u"RST"_s), 11);
-    QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
-}
-
 void TestMainWindow::toolheadBoards()
 {
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
@@ -1698,31 +1649,30 @@ void TestMainWindow::toolheadBoards()
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
     reader->setCurrentIndex(reader->findData(u"rc522"_s));
-    // EBB36 V1.x: I2C on P8 only, 5 V, jumper for USB power
-    mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_ebb36_v1"_s));
-    QCOMPARE(vendor->currentData().toString(), u"st"_s);
-    QCOMPARE(panel->pinGpio(u"SDA"_s), 20);
-    QCOMPARE(panel->pinGpio(u"SCL"_s), 19);
+    // SB2040 V1: I2C on the fan board header only, 5 V
+    mcu->setCurrentIndex(mcu->findData(u"rp2040_mellow_sb2040_v1"_s));
+    QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
+    QCOMPARE(panel->pinGpio(u"SDA"_s), 16);
+    QCOMPARE(panel->pinGpio(u"SCL"_s), 17);
     QVERIFY(!child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel)); // I2C only
     QVERIFY(!panel->findChild<QComboBox *>(u"pin_RST"_s));
     QString note = panel->pinNote();
     QVERIFY(note.contains(u"supplies 5 V"_s));
-    QVERIFY(note.contains(u"jumper JP3 VUSB"_s));
+    QVERIFY(note.contains(u"fan board"_s));
     QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
-    // SB2209: SPI on P18, RST free to choose
-    mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_sb2209"_s));
+    // SB2209 USB: 24 V and a level shifter
+    mcu->setCurrentIndex(mcu->findData(u"rp2040_btt_sb2209_usb"_s));
+    note = panel->pinNote();
+    QVERIFY(note.contains(u"only with 24 V"_s));
+    QVERIFY(note.contains(u"5 V signals"_s));
+    // MKS THR: SPI on the pads, RST free to choose
+    mcu->setCurrentIndex(mcu->findData(u"rp2040_mks_thr"_s));
     QVERIFY(child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel));
     child<QComboBox>(u"busCombo"_s)->setCurrentIndex(child<QComboBox>(u"busCombo"_s)->findData(hw::BusSpi));
-    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 10);
-    QCOMPARE(child<QComboBox>(u"pin_RST"_s)->currentText(), u"P18-8 PA8"_s);
-    QVERIFY(child<QComboBox>(u"pin_RST"_s)->findData(26) < 0); // SCK, fixed
+    QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 17);
+    QCOMPARE(child<QComboBox>(u"pin_RST"_s)->currentText(), u"T5"_s);
+    QVERIFY(child<QComboBox>(u"pin_RST"_s)->findData(18) < 0); // SCK, fixed
     QVERIFY(!panel->pinNote().contains(u"no SPI"_s));
-    // 24 V boards and pads
-    mcu->setCurrentIndex(mcu->findData(u"stm32h723_btt_ebb_pro"_s));
-    note = panel->pinNote();
-    QVERIFY(note.contains(u"supplies 3.3 V"_s));
-    QVERIFY(note.contains(u"FPC adapter"_s));
-    QVERIFY(note.contains(u"only with 24 V"_s));
     mcu->setCurrentIndex(mcu->findData(u"rp2040_mks_thr"_s));
     QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
     note = panel->pinNote();
@@ -2441,12 +2391,8 @@ void TestMainWindow::pn5180SupplyNotes_data()
 {
     QTest::addColumn<QString>("mcu");
     QTest::addColumn<QString>("text");
-    QTest::newRow("Nano 33 IoT") << u"samd21_nano33iot"_s << u"solder bridge SJ1"_s;
-    QTest::newRow("MKR WiFi 1010") << u"samd21_mkrwifi1010"_s << u"Before wiring, measure whether pin 5V"_s;
-    QTest::newRow("Metro M4") << u"samd51_metro_m4"_s << u"500 mA for all outputs"_s;
-    QTest::newRow("H36 V1.3") << u"stm32g0b1_fysetc_h36_v13"_s << u"5 V for the PN5180: P3-1."_s;
-    QTest::newRow("EBB PRO") << u"stm32h723_btt_ebb_pro"_s << u"5 V for the PN5180: FPC-3, FPC-18."_s;
-    QTest::newRow("SB2209: 5 V only") << u"stm32g0b1_btt_sb2209"_s << u"needs a 3.3 V regulator"_s;
+    QTest::newRow("ESP32") << u"esp32"_s << u"The PN5180 module needs 5 V"_s;
+    QTest::newRow("Pico") << u"rp2040"_s << u"The PN5180 module needs 5 V"_s;
 }
 void TestMainWindow::pn5180SupplyNotes()
 {
@@ -3609,16 +3555,18 @@ void TestMainWindow::firmwareUpdateNotice()
     QCOMPARE(logText().count(unknownText), 1); // says why
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     // Known board image: chosen, its own firmware offered
-    shipFirmware(dir, u"samd21_xiao"_s, 34, SP_PROTOCOL_VERSION);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAMD21","fw":33,"proto":19,"mcu":"SAMD21",)"
-                   R"("board":"samd21_xiao"})" "\n");
-    QCOMPARE(mcu->currentData().toString(), u"samd21_xiao"_s);
+    shipFirmware(dir, u"rp2040_mks_thr"_s, 34, SP_PROTOCOL_VERSION);
+    QVERIFY(QFile::rename(dir.filePath(u"OmniSpool-rp2040_mks_thr.bin"_s),
+                          dir.filePath(u"OmniSpool-rp2040_mks_thr.uf2"_s)));
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":19,"mcu":"RP2040",)"
+                   R"("board":"rp2040_mks_thr"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"rp2040_mks_thr"_s);
     QVERIFY(!note->isHidden());
     QCOMPARE(note->text(), u"Firmware update available: v33 → v34"_s);
     // Board without mcu: the board decides
     mcu->setCurrentIndex(mcu->findData(u"esp8266_d1mini"_s));
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAMD21","fw":33,"proto":19,"board":"samd21_xiao"})" "\n");
-    QCOMPARE(mcu->currentData().toString(), u"samd21_xiao"_s);
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":19,"board":"rp2040_mks_thr"})" "\n");
+    QCOMPARE(mcu->currentData().toString(), u"rp2040_mks_thr"_s);
     QVERIFY(!note->isHidden());
     // Unknown board, sidebar on its chip: no offer
     mcu->setCurrentIndex(mcu->findData(u"esp32s3"_s));
@@ -3737,7 +3685,9 @@ void TestMainWindow::firmwareUpdateNamesBoard()
     };
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     shipFirmware(dir, u"esp8266_d1mini"_s, 35, SP_PROTOCOL_VERSION);
-    shipFirmware(dir, u"stm32g0b1_btt_ebb36_gen2"_s, 35, SP_PROTOCOL_VERSION);
+    shipFirmware(dir, u"rp2040_mks_thr"_s, 35, SP_PROTOCOL_VERSION);
+    QVERIFY(QFile::rename(dir.filePath(u"OmniSpool-rp2040_mks_thr.bin"_s),
+                          dir.filePath(u"OmniSpool-rp2040_mks_thr.uf2"_s)));
 
     // One board fits: named, no warning
     connectLoopback();
@@ -3750,11 +3700,17 @@ void TestMainWindow::firmwareUpdateNamesBoard()
     m_window->connection()->close();
 
     // Several fit: warning, "Later" is the default
-    mcu->setCurrentIndex(mcu->findData(u"stm32g0b1_btt_ebb36_gen2"_s));
+    FirmwareFlasher::setPortSource(
+        [] { return QList<FirmwareFlasher::Port>{{u"ttyACM7"_s, u"/dev/ttyACM7"_s, 0x2e8a, 0xf00a, {}}}; });
+    const auto noPorts = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    auto *port = child<QComboBox>(u"portCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"rp2040_mks_thr"_s));
+    port->clear();
+    port->addItem(u"ttyACM7"_s, u"ttyACM7"_s);
     connectLoopback();
-    old("STM32G0B1");
+    old("RP2040");
     QVERIFY(box());
-    QVERIFY2(box()->text().contains(u"BTT EBB36 Gen2"_s), qPrintable(box()->text()));
+    QVERIFY2(box()->text().contains(u"MKS THR"_s), qPrintable(box()->text()));
     QVERIFY(box()->text().contains(u"other boards"_s));
     QVERIFY(box()->text().contains(u"heater"_s));
     QCOMPARE(box()->defaultButton()->text(), u"Later"_s);
@@ -3762,6 +3718,7 @@ void TestMainWindow::firmwareUpdateNamesBoard()
     QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
     QVERIFY(m_window->connection()->isOpen());
     m_window->connection()->close();
+    port->clear();
 
     // Boot loader drive: the desktop may open it
     shipFirmware(dir, u"rp2040"_s, 35, SP_PROTOCOL_VERSION);

@@ -60,7 +60,7 @@ newer and offers the update after connecting.
   **Reset tag**, instead of ending with "Reading failed"
 - PN5180: a field that does not switch on is reported as a missing reader instead of "No tag" (tried with a simulated
   chip only). Needs firmware 51
-- Arduino Leonardo, Uno R4 Minima and the Native USB port of the Due: the program now sets DTR, without which they send
+- Arduino Leonardo and Uno R4 Minima: the program now sets DTR, without which they send
   nothing; meant for Windows, not tested
 - MIFARE Classic tags are faster, most of all with a PN532 over I²C: writing an OpenSpool tag took 19 s, now 11 s,
   resetting it 22 s, now 14 s. Needs firmware 50, on the LCDWIKI ES3C40P 1038
@@ -96,7 +96,7 @@ newer and offers the update after connecting.
 - LCDWIKI ES3C40P: one tile for Bambu Lab, as for every other format. An original tag is saved from the page of the
   tag: tap it on the start screen. Needs firmware 1035
 - Flashing: when a board has no room to take the new firmware itself, the message says how to flash it
-- PN7150 and PN7160 over I²C on the ESP32-H2, FYSETC H36 V1.3, BTT EBB42 V1 and EBB SB2209/SB2240 CAN: the app
+- PN7150 and PN7160 over I²C on the ESP32-H2: the app
   proposes an IRQ pin that is not used for SPI
 - Reset tag: when a tag refuses the write although the key fits, the message says so instead of naming a missing key
 
@@ -162,7 +162,6 @@ newer and offers the update after connecting.
   ([how to](docs/getting-started.md#5-use-the-reader-over-wi-fi))
 - They also load firmware themselves from the latest GitHub release (**Wi-Fi...**, `firmware flash --release`),
   scripts from any address (`--url`, [building.md](docs/building.md#updates-over-wi-fi))
-- nRF52840 boards with firmware 42 open their boot loader drive for an update by themselves
 - A full flash of an ESP32 board keeps what is saved on it
 - Several NTAG or MIFARE Classic tags on the reader: every action ends with "Several tags on the reader.
   Leave only one." (code `several_tags`) before a command goes to a tag; before, some readers took one of them
@@ -311,8 +310,7 @@ newer and offers the update after connecting.
 
 **2026-12-14**
 - Reader modules PN532, CLRC663, PN5180, PN7150 and PN7160
-- Maker boards (SAMD21, SAMD51, nRF52840, Due, Black Pill) and toolhead boards (BTT, FYSETC, LDO,
-  Mellow, MKS)
+- Toolhead boards with an RP2040 (BTT, LDO, Mellow, MKS)
 
 **2026-12-13**
 - RC522 also over I²C, M5Stack RFID2; the app sends reader, bus and pins to the board
