@@ -21,8 +21,8 @@ newer and offers the update after connecting.
 - LCDWIKI ES3C40P: "Try again" after a stopped clone from the collection no longer gives a second tag the same UID.
   Needs firmware 1034
 - Bambu Lab clones go onto Gen 2/CUID tags in use, too, also over an older clone, and onto FUID tags whose UID is not
-  written yet: after the question OmniSpool empties the tag itself (tried with simulated tags only). On the LCDWIKI
-  ES3C40P from firmware 1035 on
+  written yet (FUID tried with simulated tags only): after the question OmniSpool empties the tag itself. On the
+  LCDWIKI ES3C40P from firmware 1035 on
 - LCDWIKI ES3C40P: running step names, values nobody can change and texts that repeat "Done" are gone. Needs
   firmware 1035
 - A failed Wi-Fi connection tells what to do instead of a number. Needs firmware 47, on the LCDWIKI ES3C40P 1035

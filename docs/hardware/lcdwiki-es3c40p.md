@@ -5,7 +5,7 @@ on a tag, writes OpenSpool, OpenPrintTag and TigerTag tags, clones Bambu Lab tag
 resets tags. Plugged into a PC it is also a normal reader for OmniSpool. We test it with a CLRC663 over SPI.
 
 **Not tested:** permanent lock of an OpenPrintTag tag, moving and unlinking tags on a real Spoolman server, WPA3,
-original Bambu Lab tags, magic tags other than Gen 2/CUID, a clone onto a tag in use, an RC522 or an I²C reader on the board itself, and
+original Bambu Lab tags, magic tags other than Gen 2/CUID, an RC522 or an I²C reader on the board itself, and
 whether a speaker can be heard
 ([test status](../test-status.md#lcdwiki-es3c40p)).
 
