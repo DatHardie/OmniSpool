@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
 names as string literals.
 
-This document describes **protocol 22** (firmware 51). Parts marked
+This document describes **protocol 22** (firmware 52). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them
 yet.
 

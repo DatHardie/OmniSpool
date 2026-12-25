@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-Reader firmware 51, protocol 22, command line level 24. The program needs reader firmware 32 or
+Reader firmware 52, protocol 22, command line level 24. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
 **2026-12-25**
@@ -16,6 +16,8 @@ newer and offers the update after connecting.
   a reader is that much shorter. It still waits for a board that restarts when its port opens
 - ESP32-S3, C3, C5, C6, H2, P4 and S31: a command that arrived while the board started blocked its USB port until it was
   unplugged. Tried with the ESP32-S3. Needs firmware 51, on the LCDWIKI ES3C40P 1039
+- MIFARE Classic: writing and resetting ended now and then with "Writing failed" although the tag had stored the keys; the
+  reader now looks a second time. Seen with a Gen 2 tag on the CLRC663. Needs firmware 52, on the LCDWIKI ES3C40P 1040
 - Flashing a Pico: the drive of another board that was mounted meanwhile is no longer written
 - Flashing a Pico on Linux: OmniSpool mounts the boot loader drive itself with udisks2 when the desktop does not, e.g.
   while the screen is locked

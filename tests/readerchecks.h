@@ -117,6 +117,16 @@ class LossyClassic : public fake::Mfc1k
 {
 public:
     using Mfc1k::Mfc1k;
+    // Still saving: misses frames after the lost answer
+    fake::Reply handle(const Bytes &frame, uint8_t txBits, bool readerCrypto) override
+    {
+        if (isLost && deaf > 0) {
+            if (--deaf == 0)
+                toIdle();
+            return std::nullopt;
+        }
+        return Mfc1k::handle(frame, txBits, readerCrypto);
+    }
     fake::Reply command(const Bytes &frame, bool authed) override
     {
         const bool write = frame.size() == 4 && frame[0] == 0xA0;
@@ -126,8 +136,10 @@ public:
         }
         writes += authed && write;
         fake::Reply r = Mfc1k::command(frame, authed);
-        if (r && lose > 0 && --lose == 0)
+        if (r && lose > 0 && --lose == 0) {
+            isLost = true;
             return std::nullopt;
+        }
         if (r && hideKeyB && frame[0] == 0x30 && frame[1] % 4 == 3) {
             Bytes b(r->bytes.begin(), r->bytes.end() - 2);
             std::fill(b.begin() + 10, b.end(), 0);
@@ -136,7 +148,9 @@ public:
         return r;
     }
     int lose = 0;
+    int deaf = 0;
     int writes = 0;
+    bool isLost = false;
     bool refuse = false;
     bool hideKeyB = false;
 };
@@ -206,7 +220,8 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
         {"block 0, not stored", 0, block0, 1, false, false, false, false, true, 2},
         {"another tag", 5, data, 1, false, false, false, true, false, 1},
     };
-    for (const Case &c : cases) {
+    for (int i = 0; i < int(2 * std::size(cases)); i++) {
+        const Case &c = cases[i / 2];
         auto tag = std::make_shared<LossyClassic>(uid, true);
         const uint8_t oldB[6] = {9, 8, 7, 6, 5, 4};
         const uint8_t *const key = c.keyB ? oldB : KeyA;
@@ -217,6 +232,7 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
         QVERIFY2(rc.wakeup(t), c.name);
         QVERIFY2(rc.mfcAuth(c.block, key, c.keyB, t), c.name);
         tag->lose = c.lose;
+        tag->deaf = i % 2 * 2; // the halt and the wakeup
         tag->refuse = c.refuse;
         tag->hideKeyB = c.hideKeyB;
         const Bytes before = tag->blocks;

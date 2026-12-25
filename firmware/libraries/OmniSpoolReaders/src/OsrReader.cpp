@@ -60,11 +60,16 @@ bool OsrReader::mfcWrite(uint8_t block, const uint8_t data[16]) {
 #if !defined(__AVR__)
 // Many clones need the halt before another login
 bool OsrReader::mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) {
-  OsrTag now;
-  halt();
-  mfcStop();
-  return wakeup(now) && now.uidLen == tag.uidLen && memcmp(now.uid, tag.uid, tag.uidLen) == 0
-         && mfcAuth(block, key, keyB, now);
+  // A tag still saving misses the first try
+  for (uint8_t tries = 2; tries--;) {
+    OsrTag now;
+    halt();
+    mfcStop();
+    if (wakeup(now) && now.uidLen == tag.uidLen && memcmp(now.uid, tag.uid, tag.uidLen) == 0
+        && mfcAuth(block, key, keyB, now))
+      return true;
+  }
+  return false;
 }
 
 bool OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
