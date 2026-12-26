@@ -153,7 +153,8 @@ Required for every mode that writes tags, now and in the future:
   other input is no reason to refuse; the write flow asks for it. Only a
   display, where no password can be typed, refuses a tag whose password it
   does not know.
-- When writing still fails (write error), the flow gives a short reason and
+- When writing still fails (write error) and a reset can help, as for OpenSpool and
+  the Bambu Lab clone, the flow gives a short reason and
   sets `FlowNext::Hint::Reset`. Not for "no tag". `src/core` reports hints as
   `Hint`; tabs turn them into log links with `ui::linkFor()`, the command
   line prints them.

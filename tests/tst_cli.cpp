@@ -282,6 +282,9 @@ private slots:
     void bambuCloneFinishes();
     void bambuCloneStops_data();
     void bambuCloneStops();
+    void bambuCloneSealFails_data();
+    void bambuCloneSealFails();
+    void tagResetStops();
     void bambuCloneArguments();
     void bambuCloneDumpBlock0();
     void bambuCloneForeignKeys();
@@ -3331,6 +3334,54 @@ void TestCli::bambuCloneStops()
                        u"--confirm"_s, u"magic-cuid"_s});
     verifyError(r, code == u"tag_mismatch"_s ? cli::Refused : cli::Failed, code);
     QCOMPARE(card.memory != before, goodWrites > 0);
+}
+
+// Sealing and a stopped reset have their own codes
+void TestCli::bambuCloneSealFails_data()
+{
+    QTest::addColumn<bool>("refused");
+    QTest::addColumn<QString>("code");
+    QTest::newRow("seal refused") << true << u"seal_failed"_s;
+    QTest::newRow("still a UFUID tag") << false << u"seal_unconfirmed"_s;
+}
+
+void TestCli::bambuCloneSealFails()
+{
+    QFETCH(bool, refused);
+    QFETCH(QString, code);
+    storeBambuDump(bambuCard());
+    FakeClassic card(64);
+    card.gen1a = true;
+    card.extraMagic = {u"uscuid"_s};
+    m_reader->tag = [&](const QJsonObject &cmd) -> QJsonObject {
+        const QString data = cmd.value(u"data"_s).toString();
+        const bool raw = cmd.value(u"cmd"_s).toString() == u"raw"_s;
+        if (raw && data == u"E100"_s && refused)
+            return {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}, {u"message"_s, u"tag_lost"_s}};
+        // Answered, but the tag stays as it is
+        if (raw && (data == u"E100"_s || data.startsWith(u"85"_s)))
+            return {{u"status"_s, u"ok"_s}, {u"data"_s, u"0A"_s}};
+        const QJsonObject reply = card.handle(cmd);
+        card.uid = QString::fromLatin1(card.memory.left(4).toHex().toUpper());
+        return reply;
+    };
+    const Run r = run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s,
+                       u"--confirm"_s, u"magic-ufuid"_s});
+    verifyError(r, cli::Failed, code);
+}
+
+void TestCli::tagResetStops()
+{
+    FakeClassic clone = bambuCard();
+    clone.block0Writable = true;
+    storeBambuDump(clone);
+    int writes = 0;
+    m_reader->tag = [&](const QJsonObject &cmd) -> QJsonObject {
+        if (cmd.value(u"cmd"_s).toString() == u"mfcwrite"_s && ++writes > 1)
+            return {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}, {u"message"_s, u"tag_lost"_s}};
+        return clone.handle(cmd);
+    };
+    verifyError(run({u"--json"_s, u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s}), cli::Failed, u"reset_failed"_s);
 }
 
 void TestCli::bambuCloneArguments()
