@@ -41,6 +41,10 @@ FAILURES = (("ntag213", "write", "ntagwrite", 1, ""),
             ("classic", "unprotect", "mfcwrite", 16, ""),  # the password in sector 0 only
             ("classic", "clone", "mfcwrite", 1, "all"),  # the UID is changed
             ("classic", "clone", "mfcwrite", 7, ""),
+            ("obeying", "clone", "mfcwrite", 1, "all"),
+            ("obeying", "clone", "mfcwrite", 7, ""),
+            ("obeying", "clone after the reset", "mfcwrite", 1, "all"),
+            ("obeying", "clone after the reset", "mfcwrite", 7, ""),
             ("slix2", "set up and write", "21", 10, ""),
             ("slix2", "set up and write", "21", 10, "all"),
             ("slix2", "set a password", "21", 1, ""),
@@ -54,7 +58,8 @@ FAILURES = (("ntag213", "write", "ntagwrite", 1, ""),
             ("slix2", "unprotect", "B40402", 1, ""))
 # Only a warning there: the next check fails
 NOTICED = {("set a password", "B40404"): "all passwords are set"}
-UIDS = {"ntag213": "04A1B2C3D4E5F6", "ntag215": "04A1B2C3D4E5F6", "classic": "3A1C6DAE", "slix2": "E0040108662F6FBC"}
+UIDS = {"ntag213": "04A1B2C3D4E5F6", "ntag215": "04A1B2C3D4E5F6", "classic": "3A1C6DAE", "obeying": "3A1C6DAE",
+        "slix2": "E0040108662F6FBC"}
 
 
 class Rounds(unittest.TestCase):
@@ -117,8 +122,8 @@ class Rounds(unittest.TestCase):
         # Every format twice, in any order
         order = next(line for line in self.said if line.startswith("  order: ")).split()[1:]
         self.assertEqual(sorted(order), sorted(parts * 2))
-        # As announced; endurance: write, reset, block 0 back
-        self.assertEqual(r.written, sum(release_round.WRITES[p] for p in parts) + 4 * len(parts) + ("bambu" in parts))
+        # As announced
+        self.assertEqual(r.written, release_round.writes(parts, 2)[kind == "obeying"])
         self.assertEqual(r.empty()["tag"]["uid"], UIDS[kind])
         self.assertTrue(self.state()["open"])
 
@@ -130,6 +135,22 @@ class Rounds(unittest.TestCase):
 
     def test_classic(self):
         self.all_of("classic", ["openspool", "bambu"])
+        self.assertIn("  AMS check: writable", self.said)
+        self.assertIn("  ok  clone over a clone", self.said)
+
+    # Block 0 of a clone needs a reset
+    def test_classic_obeying(self):
+        self.all_of("obeying", ["openspool", "bambu"])
+        self.assertIn("  AMS check: safe", self.said)
+        self.assertIn("  ok  clone over a clone", self.said)
+        self.assertIn("  ok  clone after the reset", self.said)
+
+    def test_writes(self):
+        for parts, endurance, count in ((["openspool"], 0, (7,)), (["openspool", "tigertag"], 3, (24,)),
+                                        (["openspool", "bambu"], 0, (11, 12)), (["openspool", "bambu", "app"], 2, (27, 28)),
+                                        (["protocol"], 0, (0,))):
+            with self.subTest(parts, endurance=endurance):
+                self.assertEqual(release_round.writes(parts, endurance), count)
 
     # A reader without raw frames
     def test_no_magic_search(self):
@@ -247,14 +268,20 @@ class Rounds(unittest.TestCase):
 
     def test_program(self):
         """release_tests.py itself: the tag named, and another one."""
-        for uid, state, code, text in ((UIDS["ntag213"], "ok", 0, "openspool, tigertag; not run: app (needs a serial port)"),
-                                       (release_round.NOBODY, "FAILED", 1, "nothing written. tag analyse: ")):
-            with self.subTest(state):
-                port = self.reader("ntag213")
+        for kind, uid, state, code, text, told, written in (
+                ("ntag213", UIDS["ntag213"], "ok", 0, "openspool, tigertag; not run: app (needs a serial port)", "12", 12),
+                ("classic", UIDS["classic"], "ok", 0, "openspool, bambu; not run: app", "11 or 12", 11),
+                ("obeying", UIDS["obeying"], "ok", 0, "openspool, bambu; not run: app", "11 or 12", 12),
+                ("ntag213", release_round.NOBODY, "FAILED", 1, "nothing written. tag analyse: ", None, 0)):
+            with self.subTest(kind, state=state):
+                port = self.reader(kind)
                 got, said = run_main("--build", Path(CLI).parent, "--skip", "tests", "--skip", "firmware", "--yes",
                                      "--reader", f"{port}={uid}")
                 self.assertEqual(got, code, said)
                 self.assertRegex(said, rf"(?m)^{state} +{re.escape(port)} with {uid}: .*{re.escape(text)}")
+                if told:
+                    self.assertIn(f"This writes the tag about {told} times", said)
+                    self.assertIn(f"  written {written} times", said)
                 self.assertEqual(self.state()["writes"] > 0, state == "ok")
                 self.assertTrue(self.state()["open"])
 

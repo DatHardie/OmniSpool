@@ -14,7 +14,7 @@ import urllib.request
 from pathlib import Path
 
 sys.dont_write_bytecode = True
-from release_round import FORMATS, WRITES, Cli, Failed, Round  # noqa: E402
+from release_round import Cli, Failed, Round, writes  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 EXE = ".exe" if os.name == "nt" else ""
@@ -291,7 +291,7 @@ def readers(options, cli, folder, scratch):
             except (Failed, KeyError, TypeError) as error:
                 result(name, "FAILED", f"nothing written. {error if isinstance(error, Failed) else repr(error)}")
                 continue
-            count = sum(WRITES[p] for p in parts) + 2 * options.endurance * sum(p in FORMATS for p in parts)
+            count = " or ".join(map(str, writes(parts, options.endurance)))
             print(f"  {one.tag}: {', '.join(parts)}. This writes the tag about {count} times and leaves it empty.",
                   flush=True)
             if not options.yes and ask("  Type yes to start: ").strip().lower() != "yes":

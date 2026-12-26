@@ -13,7 +13,7 @@
 using namespace Qt::StringLiterals;
 
 // Network reader with one tag, for tst_release.py
-// fake_reader ntag213|ntag215|classic|unprobed|slix2 FIRMWARE
+// fake_reader ntag213|ntag215|classic|obeying|unprobed|slix2 FIRMWARE
 // "fakestate" answers what the test asks
 // "fakefail": writes "on" fail from number "at"
 // "on": command, or start of its data
@@ -27,9 +27,12 @@ int main(int argc, char *argv[])
         return 2;
     // unprobed: a reader that finds no magic tags
     const bool unprobed = args.at(1) == "unprobed"_L1;
-    const QString kind = unprobed ? u"classic"_s : args.at(1);
+    // obeying: block 0 keeps to access bits
+    const bool obeying = args.at(1) == "obeying"_L1;
+    const QString kind = unprobed || obeying ? u"classic"_s : args.at(1);
     FakeClassic classic(64);
     classic.block0Writable = true;
+    classic.block0Obeys = obeying;
     classic.probesMagic = !unprobed;
     // As from factory: block 0 matches the UID
     classic.memory.replace(0, 16, QByteArray::fromHex("3A1C6DAEE5080400") + QByteArray(8, '\0'));

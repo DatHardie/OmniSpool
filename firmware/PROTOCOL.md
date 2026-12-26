@@ -102,11 +102,11 @@ Readers send upper case.
 `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-ESP8266","fw":39,"proto":20,
- "mcu":"ESP8266","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
+{"status":"ready","device":"OmniSpool-RP2040","fw":54,"proto":23,
+ "mcu":"RP2040","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
- "readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],
+ "readers":[{"chip":"MFRC522","ver":"82","rf":["14a"],
  "raw":["crc","bits","nocrc"],"bus":"spi"}],
  "chips":["mfrc522","pn532","clrc663","pn5180","pn7150","pn7160","st25r3916"],
  "maxline":300,"maxdata":300,"events":["progress"]}

@@ -27,6 +27,14 @@ FORMATS = ("openspool", "bambu", "tigertag", "openprinttag")
 PERMANENT = {"lock-permanent", "ntag-cc", "magic-fuid", "magic-ufuid", "tigertag-signed"}
 
 
+def writes(parts, endurance=0):
+    """Writes of a whole round. A Gen 2 tag that keeps to the access bits takes one more, known after the first clone."""
+    bambu = "bambu" in parts
+    count = sum(WRITES[p] for p in parts) + 2 * endurance * sum(p in FORMATS for p in parts)
+    count += bool(bambu and endurance)  # block 0 back
+    return (count, count + 1) if bambu else (count,)
+
+
 class Failed(Exception):
     pass
 
@@ -154,13 +162,22 @@ class Round:
         self.now = dump
         self.check("the clone is verified", r["verified"], r)
         self.say(f"  AMS check: {r['ams']}")
+        self.check("the AMS check has a result", r["ams"] in ("safe", "writable"), r)
+        # Safe: block 0 keeps to the access bits
+        obeys = r["ams"] == "safe"
         first = self.ok("read the clone", "bambu", "read", "--no-save")["dump"]
         self.check("it has the UID of the dump", first["uid"] == dump, first["uid"])
-        self.refused("clone over a clone unconfirmed", ("declined",), "bambu", "clone", "--dump", other)
+        clone = ("bambu", "clone", "--dump", other)
+        confirmed = (*clone, "--confirm", "magic-cuid")
+        self.refused("clone over a clone unconfirmed", ("refused",) if obeys else ("declined",), *clone)
+        if obeys:
+            self.refused("clone over a clone", ("refused",), *confirmed)
         self.open_spool_write("PLA", name="OpenSpool over a clone", refused=("refused", "not_possible"))
         again = self.ok("read the clone again", "bambu", "read", "--no-save")["dump"]
         self.check("all 64 blocks are the same", again["blocks"] == first["blocks"] and len(first["blocks"]) == 64)
-        r = self.ok("clone over a clone", "bambu", "clone", "--dump", other, "--confirm", "magic-cuid", writes=True)
+        if obeys:
+            self.reset()
+        r = self.ok("clone after the reset" if obeys else "clone over a clone", *confirmed, writes=True)
         self.now = self.dump = other
         self.check("the second clone is verified", r["verified"], r)
         self.reset()
