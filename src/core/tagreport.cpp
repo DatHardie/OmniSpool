@@ -1,25 +1,15 @@
 #include "tagreport.h"
 
+#include "corebridge.h"
 #include "ndef.h"
 #include "protocol.h"
 #include "tagreset.h"
 
-#include <QCoreApplication>
 #include <QJsonArray>
 
 using namespace Qt::StringLiterals;
 
 namespace {
-
-QString tr(const char *text)
-{
-    return QCoreApplication::translate("tagreport", text);
-}
-
-QString hexSpaced(const QByteArray &bytes)
-{
-    return QString::fromLatin1(bytes.toHex(' ').toUpper());
-}
 
 QString hex(const QByteArray &bytes)
 {
@@ -126,25 +116,6 @@ QJsonArray numbers(const QList<int> &list)
     return out;
 }
 
-// Lines of an NDEF message
-QStringList ndefLines(const QByteArray &message, bool found)
-{
-    bool ok = false;
-    const QList<ndef::Record> records = ndef::decodeMessage(message, &ok);
-    if (!found)
-        return {tr("  No NDEF message.")};
-    if (!ok)
-        return {tr("  NDEF message (%1 bytes) is empty or damaged.").arg(message.size())};
-    QStringList lines;
-    for (const ndef::Record &r : records) {
-        lines << tr("  NDEF record: TNF %1, type \"%2\", %3 bytes")
-                     .arg(r.tnf)
-                     .arg(QString::fromUtf8(r.type))
-                     .arg(r.payload.size());
-    }
-    return lines;
-}
-
 QJsonObject ndefJson(const QByteArray &message, bool found)
 {
     bool ok = false;
@@ -166,18 +137,7 @@ namespace tagreport {
 
 QStringList tagInfoLines(const tagid::Identity &identity)
 {
-    QStringList lines{tagid::describe(identity)};
-    for (const QString &line : tagid::magicDescriptions(identity))
-        lines << u"  "_s + line;
-    lines << tr("Modes:");
-    for (const tagid::ModeFit &fit : tagid::modes(identity)) {
-        const QString fits = fit.possible ? tr("possible") : tr("not possible");
-        // Without a note no empty brackets
-        //: %1 = mode, %2 = possible or not, %3 = note
-        lines << (fit.note.isEmpty() ? u"  %1: %2"_s.arg(tagid::modeName(fit.mode), fits)
-                                     : tr("  %1: %2 (%3)").arg(tagid::modeName(fit.mode), fits, fit.note));
-    }
-    return lines;
+    return corebridge::toQStringList(osc::tagreport::tagInfoLines(tagid::toCore(identity)));
 }
 
 QJsonValue textJson(const QString &text)
@@ -237,33 +197,26 @@ QJsonObject tagInfoJson(const tagid::Identity &identity)
     return {{u"tag"_s, identityJson(identity)}, {u"modes"_s, modes}};
 }
 
+// Objects of "sectors" in a scan answer
+static std::vector<osc::JsonObject> scanSectors(const QJsonObject &response)
+{
+    std::vector<osc::JsonObject> sectors;
+    for (const QJsonValue &v : response.value(proto::str(SP_KEY_SECTORS)).toArray())
+        sectors.push_back(corebridge::toJsonObject(v.toObject()));
+    return sectors;
+}
+
 QStringList scanLines(const QJsonObject &response)
 {
-    QStringList lines{tr("Scan of tag UID %1, type %2:")
-                          .arg(response.value(proto::str(SP_KEY_UID)).toString(),
-                               response.value(proto::str(SP_KEY_TYPE)).toString())};
-    const QJsonArray sectors = response.value(proto::str(SP_KEY_SECTORS)).toArray();
-    for (const QJsonValue &v : sectors) {
-        const QJsonObject s = v.toObject();
-        lines << tr("  Sector %1: key %2 (%3), read: %4, write: %5")
-                     .arg(s.value(proto::str(SP_KEY_SECTOR)).toInt(), 2, 10, QLatin1Char(' '))
-                     .arg(s.value(proto::str(SP_KEY_KEY)).toString(), 12, QLatin1Char(' '))
-                     .arg(s.value(proto::str(SP_KEY_SLOT)).toString(),
-                          s.value(proto::str(SP_KEY_READ)).toBool() ? tr("yes") : tr("NO"),
-                          s.value(proto::str(SP_KEY_WRITE)).toBool() ? tr("yes") : tr("NO"));
-    }
-    lines << tr("%1 of %2 sectors writable.").arg(scanWritable(response)).arg(sectors.size());
-    return lines;
+    return corebridge::toQStringList(
+        osc::tagreport::scanLines(corebridge::toStd(response.value(proto::str(SP_KEY_UID)).toString()),
+                                  corebridge::toStd(response.value(proto::str(SP_KEY_TYPE)).toString()),
+                                  scanSectors(response)));
 }
 
 int scanWritable(const QJsonObject &response)
 {
-    int writable = 0;
-    for (const QJsonValue &v : response.value(proto::str(SP_KEY_SECTORS)).toArray()) {
-        if (v.toObject().value(proto::str(SP_KEY_WRITE)).toBool())
-            ++writable;
-    }
-    return writable;
+    return osc::tagreport::scanWritable(scanSectors(response));
 }
 
 QJsonObject scanJson(const tagid::Identity &identity, const QJsonObject &response)
@@ -286,23 +239,7 @@ QJsonObject scanJson(const tagid::Identity &identity, const QJsonObject &respons
 
 QStringList ntagLines(const ntag::TagInfo &tag)
 {
-    QStringList lines{ntag::describe(tag)};
-    lines << tr("  Capability container: %1").arg(hexSpaced(tag.cc));
-    lines << tr("  Lock bytes (static, dynamic): %1").arg(hexSpaced(tag.lock));
-    //: ACCESS byte bits of the NTAG configuration (datasheet table 10)
-    lines << tr("  AUTH0 %1, ACCESS %2 (PROT %3, CFGLCK %4, AUTHLIM %5)")
-                 .arg(tag.auth0)
-                 .arg(tag.access, 2, 16, QLatin1Char('0'))
-                 .arg((tag.access >> 7) & 1)
-                 .arg((tag.access >> 6) & 1)
-                 .arg(tag.access & 7);
-    bool found = false;
-    const QByteArray message = ndef::findTlvMessage(tag.data, &found);
-    lines << ndefLines(message, found);
-    // Memory by page, from page 4
-    for (qsizetype i = 0; i + 4 <= tag.data.size(); i += 16)
-        lines << u"  %1: %2"_s.arg(4 + i / 4, 3).arg(hexSpaced(tag.data.mid(i, 16)));
-    return lines;
+    return corebridge::toQStringList(osc::tagreport::ntagLines(ntag::toCore(tag)));
 }
 
 QJsonObject ntagJson(const ntag::TagInfo &tag)
@@ -324,24 +261,7 @@ QJsonObject ntagJson(const ntag::TagInfo &tag)
 
 QStringList type5Lines(const taganalysis::Report &report)
 {
-    QStringList lines{tagid::describe(report.identity)};
-    const type5::Memory &memory = report.type5;
-    if (!memory.isRead())
-        return lines << tr("  The memory could not be read.");
-    bool found = false;
-    const QByteArray message = type5::ndefMessage(memory.data(report.identity.uid), &found);
-    lines << ndefLines(message, found);
-    for (int i = 0; i < memory.blocks.size(); ++i) {
-        const type5::Block &b = memory.blocks.at(i);
-        QString line = u"  %1: %2"_s.arg(i, 3).arg(b.data.isEmpty() ? tr("not readable")
-                                                                    : hexSpaced(b.data));
-        if (b.locked == 1)
-            line += u' ' + tr("(locked)");
-        if (type5::isCounterBlock(report.identity.uid, i))
-            line += u' ' + tr("(counter)");
-        lines << line;
-    }
-    return lines;
+    return corebridge::toQStringList(osc::tagreport::type5Lines(taganalysis::toCore(report)));
 }
 
 QJsonValue type5Json(const taganalysis::Report &report)
@@ -486,10 +406,7 @@ QStringList bambuKeys(const QString &uid)
 
 QStringList bambuKeyLines(const QString &uid, const QStringList &keys)
 {
-    QStringList lines{tr("Bambu keys (key A) for UID %1:").arg(uid)};
-    for (qsizetype i = 0; i < keys.size(); ++i)
-        lines << tr("  Sector %1: %2").arg(i, 2, 10, QLatin1Char(' ')).arg(keys.at(i));
-    return lines;
+    return corebridge::toQStringList(osc::tagreport::bambuKeyLines(corebridge::toStd(uid), corebridge::toStrings(keys)));
 }
 
 } // namespace tagreport

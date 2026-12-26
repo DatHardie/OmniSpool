@@ -580,10 +580,10 @@ void TestTagReset::lockedClassic()
     const tagreset::Plan p = tagreset::plan(m_analyzer->report());
     QVERIFY(!p.possible());
     QVERIFY(p.blockers.join(u' ').contains(u"can never be changed again"_s));
-    const Field reset = tagreset::summary(p);
-    QCOMPARE(reset.label, u"Reset:"_s);
-    QCOMPARE(reset.lines.first(), u"not possible"_s);
-    QCOMPARE(reset.lines.size(), 1 + int(p.blockers.size()));
+    const osc::tagreport::Field reset = tagreset::summary(p);
+    QCOMPARE(reset.label.render(), std::string("Reset:"));
+    QCOMPARE(reset.lines.front().render(), std::string("not possible"));
+    QCOMPARE(int(reset.lines.size()), 1 + int(p.blockers.size()));
 }
 
 void TestTagReset::bambuClone()
@@ -598,7 +598,7 @@ void TestTagReset::bambuClone()
     QCOMPARE(r.block0Writable, 1);
     QCOMPARE(r.sectors.at(9).kind, SectorKind::Bambu);
     QCOMPARE(r.sectors.at(9).keyB.source, tagkeys::Source::Dump);
-    QVERIFY(details(r).contains(u"0–15    per sector (Bambu)  per sector (dump)  878787"_s));
+    QVERIFY(describe(r).contains(u"0–15    per sector (Bambu)  per sector (dump)  878787"_s));
     const tagreset::Plan p = tagreset::plan(r);
     QVERIFY(p.possible());
     QVERIFY(!p.strongConfirm);

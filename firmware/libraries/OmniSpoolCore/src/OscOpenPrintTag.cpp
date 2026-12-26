@@ -856,6 +856,53 @@ std::string summary(const Spec &spec, const Bytes &data)
     return out;
 }
 
+namespace {
+
+// RFC 4122 4.3, version 5
+Bytes uuid5(const char *space, const Bytes &name, const Sha1 &sha1)
+{
+    Bytes ns;
+    parseUuid(space, &ns);
+    Bytes hash = slice(sha1(ns + name), 0, 16);
+    if (hash.size() != 16)
+        return {};
+    hash[6] = char((std::uint8_t(hash[6]) & 0x0F) | 0x50);
+    hash[8] = char((std::uint8_t(hash[8]) & 0x3F) | 0x80);
+    return hash;
+}
+
+} // namespace
+
+Uuids uuids(const Fields &main, const std::string &uid, const Sha1 &sha1)
+{
+    const auto given = [&main](const char *name, const Bytes &derived) {
+        Bytes own;
+        return parseUuid(trimmed(textAt(main, name)), &own) ? own : derived;
+    };
+    const std::string brandName = textAt(main, "brand_name");
+    const Bytes brand =
+        given("brand_uuid", brandName.empty() ? Bytes() : uuid5("5269dfb7-1559-440a-85be-aba5f3eff2d2", brandName, sha1));
+    const std::string materialName = textAt(main, "material_name");
+    const Bytes material = given("material_uuid", brand.empty() || materialName.empty()
+                                                      ? Bytes()
+                                                      : uuid5("616fc86d-7d99-4953-96c7-46d2836b9be9",
+                                                              brand + materialName, sha1));
+    const Value gtin = valueAt(main, "gtin");
+    const bool hasGtin = gtin.kind == Value::Kind::Integer || gtin.kind == Value::Kind::Double;
+    const Bytes package = given("package_uuid", brand.empty() || !hasGtin
+                                                    ? Bytes()
+                                                    : uuid5("6f7d485e-db8d-4979-904e-a231cd6602b2",
+                                                            brand + std::to_string(static_cast<long long>(gtin.toDouble())),
+                                                            sha1));
+    // NFC-V UID with E0 first: 3.2.1
+    Bytes tagUid;
+    const bool uidOk = fromHex(uid, &tagUid) && tagUid.size() == 8 && std::uint8_t(tagUid[0]) == 0xE0;
+    const Bytes instance =
+        given("instance_uuid", uidOk ? uuid5("31062f81-b5bd-4f86-a5f8-46367e841508", tagUid, sha1) : Bytes());
+    const auto text = [](const Bytes &uuid) { return uuid.empty() ? std::string() : uuidText(uuid); };
+    return {text(brand), text(material), text(package), text(instance)};
+}
+
 std::vector<std::pair<const char *, double>> dbFields(const DbValues &v)
 {
     std::vector<std::pair<const char *, double>> out;

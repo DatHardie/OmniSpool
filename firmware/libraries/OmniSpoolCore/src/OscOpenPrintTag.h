@@ -159,6 +159,16 @@ std::string summary(const Spec &spec, const Bytes &data);
 // Listed type in the name, else empty
 std::string materialTypeFor(const Spec &spec, const std::string &material);
 
+// SHA-1 of the bytes, from the host
+using Sha1 = std::function<Bytes(const Bytes &)>;
+// nfc_data_format.md 3.2.1; empty: not derivable
+struct Uuids
+{
+    std::string brand, material, package, instance;
+};
+// A given *_uuid field wins over the derived one
+Uuids uuids(const Fields &main, const std::string &uid, const Sha1 &sha1);
+
 // Numbers of a filament database entry, 0: none
 struct DbValues
 {

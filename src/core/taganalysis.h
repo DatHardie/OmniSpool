@@ -7,6 +7,7 @@
 #include "type5.h"
 
 #include <OscTagAnalysis.h>
+#include <OscTagReport.h>
 
 #include <QByteArray>
 #include <QList>
@@ -70,18 +71,8 @@ osc::taganalysis::Report toCore(const Report &report);
 Report fromCore(const osc::taganalysis::Report &report);
 QString contentName(Content content);
 
-// One labelled entry of the summary
-struct Field
-{
-    QString label;
-    QStringList lines;
-};
-QList<Field> summary(const Report &report);
-QStringList details(const Report &report);
 // Summary first, then the details
-QStringList describe(const Report &report, const QList<Field> &extra = {});
-// e.g. "0–3, 5"
-QString sectorList(const QList<int> &sectors);
+QStringList describe(const Report &report, const std::vector<osc::tagreport::Field> &extra = {});
 
 } // namespace taganalysis
 

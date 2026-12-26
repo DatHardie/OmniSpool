@@ -32,7 +32,7 @@ struct Plan
 Plan plan(const taganalysis::Report &report, bool passwordSaved = false);
 Plan fromCore(const osc::tagreset::Plan &plan);
 // "Reset:" entry for taganalysis::describe
-taganalysis::Field summary(const Plan &plan);
+osc::tagreport::Field summary(const Plan &plan);
 
 } // namespace tagreset
 

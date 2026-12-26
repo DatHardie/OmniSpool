@@ -35,6 +35,16 @@ inline QList<int> toList(const std::vector<int> &v)
 
 } // namespace qtcore
 
+namespace taganalysis {
+
+// e.g. "0–3, 5"
+inline QString sectorList(const QList<int> &sectors)
+{
+    return corebridge::orNull(osc::taganalysis::sectorList(std::vector<int>(sectors.begin(), sectors.end())));
+}
+
+} // namespace taganalysis
+
 namespace mfc {
 
 using corebridge::toBytes;

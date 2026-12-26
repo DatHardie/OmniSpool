@@ -1,6 +1,8 @@
 #ifndef HARDWARE_H
 #define HARDWARE_H
 
+#include <OscHardware.h>
+
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -30,7 +32,9 @@ struct Mcu
 };
 
 // Buses of a reader module (flags)
-enum ReaderBus { BusSpi = 1, BusI2c = 2 };
+using osc::hw::BusI2c;
+using osc::hw::BusSpi;
+using osc::hw::ReaderBus;
 
 struct Reader
 {
@@ -83,14 +87,14 @@ QStringList mcuCandidates(const QString &reported, quint16 usbProductId = 0,
 QString boardImage(const QString &reported, const QString &board);
 
 // Toolhead boards: what the reader connector offers
-enum BoardFlag {
-    Needs24V = 1,    // USB alone does not power the board
-    SolderPads = 2,  // reader pins are pads, no connector
-    FanBoard = 4,    // I2C on the fan board header
-    Logic5V = 8,     // level shifter, 5 V signals
-    DisplayBoard = 512,    // I2C shared with touch, SPI header without supply
-    BoardImage = 1024      // firmware for this board only
-};
+using osc::hw::BoardFlag;
+using osc::hw::BoardImage;
+using osc::hw::DisplayBoard;
+using osc::hw::FanBoard;
+using osc::hw::Logic5V;
+using osc::hw::Needs24V;
+using osc::hw::SolderPads;
+
 struct BoardInfo
 {
     int supplyMv = 0;  // supply at the reader connector, 0: none

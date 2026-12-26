@@ -76,7 +76,7 @@ To check on real modules:
 2. **Platform notes**:
    - ESP32 family: pins and serial ports per chip are set with `#if` at the top of the sketch. A new
      chip needs its `ESP_RESERVED` list, the same pins as `chipPins()` in
-     `src/core/hardware.cpp` (`tst_firmwareflasher` compares them).
+     `OscHardware.cpp` of `OmniSpoolCore` (`tst_firmwareflasher` compares them).
    - RP2040/RP2350 (Pico): arduino-pico core; `Serial` is the board's USB port and sends only
      with DTR unless `ignoreFlowControl()` is set.
    - Arduino with 8-bit AVR: the flash of the Leonardo is full (24 bytes left with firmware 41);
@@ -154,7 +154,7 @@ To check on real modules:
    ```
 
    For the sidebar, add the board to `mcus()` and its pins to `chipPins()`
-   or `arduinoPins()` in `src/core/hardware.cpp`. For **Flash firmware** in
+   or `arduinoPins()` in `OscHardware.cpp` of `OmniSpoolCore`. For **Flash firmware** in
    the app, add it to `cmake/firmware.cmake` (id and FQBN;
    `cmake/build_firmware.cmake` builds the shipped `.bin`, for `rp2040:`
    FQBNs `.uf2`, for AVR `.hex`, and `.json`), to

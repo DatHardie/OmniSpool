@@ -5,7 +5,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QUuid>
+#include <QCryptographicHash>
 #include <QVariant>
 
 using namespace Qt::StringLiterals;
@@ -263,35 +263,17 @@ QString sizeText(const Spec &spec, const QJsonObject &main)
 
 QJsonObject uuids(const QJsonObject &main, const QString &uid)
 {
-    const auto uuid5 = [](const char *ns, const QByteArray &data) {
-        return QUuid::createUuidV5(QUuid::fromString(QLatin1StringView(ns)), data);
+    const auto sha1 = [](const osc::Bytes &bytes) {
+        return toBytes(QCryptographicHash::hash(toQByteArray(bytes), QCryptographicHash::Sha1));
     };
-    const auto explicitOr = [&main](const QString &name, const QUuid &derived) {
-        const QUuid given = QUuid::fromString(main.value(name).toString());
-        return given.isNull() ? derived : given;
+    const osc::opt::Uuids u = osc::opt::uuids(toCore(main), corebridge::toStd(uid), sha1);
+    const auto text = [](const std::string &uuid) {
+        return uuid.empty() ? QJsonValue(QJsonValue::Null) : QJsonValue(corebridge::fromStd(uuid));
     };
-    const auto text = [](const QUuid &u) {
-        return u.isNull() ? QJsonValue(QJsonValue::Null) : QJsonValue(u.toString(QUuid::WithoutBraces));
-    };
-    const QString brandName = main.value(u"brand_name"_s).toString();
-    const QUuid brand = explicitOr(u"brand_uuid"_s, brandName.isEmpty()
-        ? QUuid() : uuid5("5269dfb7-1559-440a-85be-aba5f3eff2d2", brandName.toUtf8()));
-    const QString materialName = main.value(u"material_name"_s).toString();
-    const QUuid material = explicitOr(u"material_uuid"_s, brand.isNull() || materialName.isEmpty()
-        ? QUuid() : uuid5("616fc86d-7d99-4953-96c7-46d2836b9be9", brand.toRfc4122() + materialName.toUtf8()));
-    const QJsonValue gtin = main.value(u"gtin"_s);
-    const QUuid package = explicitOr(u"package_uuid"_s, brand.isNull() || !gtin.isDouble()
-        ? QUuid() : uuid5("6f7d485e-db8d-4979-904e-a231cd6602b2",
-                          brand.toRfc4122() + QByteArray::number(gtin.toInteger())));
-    // NFC-V UID with E0 first: 3.2.1
-    const QByteArray tagUid = QByteArray::fromHex(uid.toLatin1());
-    const bool uidOk = tagUid.size() == 8 && quint8(tagUid.at(0)) == 0xE0;
-    const QUuid instance = explicitOr(u"instance_uuid"_s, uidOk
-        ? uuid5("31062f81-b5bd-4f86-a5f8-46367e841508", tagUid) : QUuid());
-    return {{u"brand_uuid"_s, text(brand)},
-            {u"material_uuid"_s, text(material)},
-            {u"package_uuid"_s, text(package)},
-            {u"instance_uuid"_s, text(instance)}};
+    return {{u"brand_uuid"_s, text(u.brand)},
+            {u"material_uuid"_s, text(u.material)},
+            {u"package_uuid"_s, text(u.package)},
+            {u"instance_uuid"_s, text(u.instance)}};
 }
 
 } // namespace opt

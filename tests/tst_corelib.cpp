@@ -298,6 +298,7 @@ private slots:
     void analysisClassic();
     void analysisNtagAndType5();
     void analysisHelpers();
+    void reportLines();
     void commandJson();
     void magicCloneSteps();
     void resetPlans();
@@ -2654,6 +2655,115 @@ void TestCoreLib::analysisHelpers()
     QCOMPARE(a::sectorList({4}), std::string("4"));
     QCOMPARE(a::sectorList({0, 1, 2, 3, 5, 7, 8}), std::string("0\xE2\x80\x93" "3, 5, 7\xE2\x80\x93" "8"));
     QCOMPARE(a::sectorList({3, 2, 1}), std::string("3, 2, 1"));
+}
+
+void TestCoreLib::reportLines()
+{
+    namespace r = osc::tagreport;
+    namespace a = osc::taganalysis;
+    const auto plain = [](const char *, const char *source) { return std::string(source); };
+    const auto has = [](const std::vector<std::string> &lines, const std::string &line) {
+        return std::find(lines.begin(), lines.end(), line) != lines.end();
+    };
+    const auto texts = [](const std::vector<osc::Text> &lines) {
+        std::vector<std::string> out;
+        for (const osc::Text &t : lines)
+            out.push_back(t.render());
+        return out;
+    };
+    // No tag: nothing but the chip line
+    const std::vector<std::string> none = r::describe({}, {}, plain);
+    QCOMPARE(none.size(), size_t(2));
+    QCOMPARE(none.at(1), std::string("Chip:  No tag identified."));
+
+    a::Report report;
+    report.identity.uid = "01020304";
+    report.family = a::Family::Classic;
+    for (int i = 0; i < 3; ++i) {
+        a::Sector s;
+        s.index = i;
+        if (i < 2) {
+            s.keyA = {osc::Bytes(6, '\xFF'), osc::tagkeys::Source::Transport};
+            s.access = osc::Bytes("\xFF\x07\x80", 3);
+        }
+        report.sectors.push_back(s);
+    }
+    report.block0Writable = 0;
+    osc::tagreset::Plan plan;
+    QCOMPARE(r::resetField(plan).lines.size(), size_t(1));
+    QCOMPARE(r::resetField(plan).lines.front().render(), std::string("not possible"));
+    plan.blockers.push_back(OSC_TR("tagreset", "No key."));
+    const std::vector<std::string> lines = r::describe(report, {r::resetField(plan)}, plain);
+    // Title and rule: 40 characters and the frame
+    QCOMPARE(lines.front(), std::string("\xE2\x94\x80\xE2\x94\x80 Tag 01020304 ") + [] {
+        std::string rule;
+        for (int i = 0; i < 28; ++i)
+            rule += "\xE2\x94\x80";
+        return rule;
+    }());
+    QVERIFY(has(lines, "Sectors:  2 of 3 open with known keys"));
+    QVERIFY(has(lines, "Reset:    not possible"));
+    QVERIFY(has(lines, "          No key."));
+    // Like sectors share a row; columns by width
+    QVERIFY(has(lines, "Sector  Key A                     Key B    Access bits"));
+    QVERIFY(has(lines, "0\xE2\x80\x93" "1     FFFFFFFFFFFF (transport)  unknown  FF0780"));
+    QVERIFY(has(lines, "2       no known key fits"));
+    QVERIFY(lines.back().rfind("FF0780  data: ", 0) == 0);
+    QVERIFY(lines.back().find("\n        trailer: ") != std::string::npos);
+    // Invalid access bits are named, not decoded
+    report.sectors[0].access = osc::Bytes("\x00\x00\x00", 3);
+    QVERIFY(has(r::describe(report, {}, plain), "000000  invalid"));
+
+    // Scan: numbers and keys right-aligned
+    const osc::JsonObject open{{SP_KEY_SECTOR, osc::jsonNumber(0)}, {SP_KEY_KEY, osc::jsonString("FFFFFFFFFFFF")},
+                               {SP_KEY_SLOT, osc::jsonString("A")}, {SP_KEY_READ, osc::jsonBool(true)},
+                               {SP_KEY_WRITE, osc::jsonBool(true)}};
+    const osc::JsonObject closed{{SP_KEY_SECTOR, osc::jsonNumber(1)}, {SP_KEY_KEY, osc::jsonString("-")},
+                                 {SP_KEY_SLOT, osc::jsonString("-")}, {SP_KEY_READ, osc::jsonBool(false)}};
+    QCOMPARE(texts(r::scanLines("AA", "MIFARE_1K", {open, closed})),
+             (std::vector<std::string>{"Scan of tag UID AA, type MIFARE_1K:",
+                                       "  Sector  0: key FFFFFFFFFFFF (A), read: yes, write: yes",
+                                       "  Sector  1: key            - (-), read: NO, write: NO",
+                                       "1 of 2 sectors writable."}));
+    QCOMPARE(r::scanWritable({}), 0);
+    QCOMPARE(texts(r::scanLines("", "", {})).back(), std::string("0 of 0 sectors writable."));
+
+    // NTAG: configuration, NDEF, pages of four bytes
+    osc::ntag::TagInfo ntag;
+    ntag.cc = osc::Bytes("\xE1\x10\x12\x00", 4);
+    ntag.lock = osc::Bytes(5, '\0');
+    ntag.auth0 = 4;
+    ntag.access = 0x85;
+    ntag.data = osc::Bytes("\x03\x00\xFE\x00", 4) + osc::Bytes(16, '\x11');
+    const std::vector<std::string> pages = texts(r::ntagLines(ntag));
+    QVERIFY(has(pages, "  Capability container: E1 10 12 00"));
+    QVERIFY(has(pages, "  Lock bytes (static, dynamic): 00 00 00 00 00"));
+    QVERIFY(has(pages, "  AUTH0 4, ACCESS 85 (PROT 1, CFGLCK 0, AUTHLIM 5)"));
+    QVERIFY(has(pages, "  NDEF message (0 bytes) is empty or damaged."));
+    QVERIFY(has(pages, "    4: 03 00 FE 00 11 11 11 11 11 11 11 11 11 11 11 11"));
+    QCOMPARE(pages.back(), std::string("    8: 11 11 11 11"));
+    // Nothing read: no page, no message
+    const std::vector<std::string> empty = texts(r::ntagLines({}));
+    QCOMPARE(empty.back(), std::string("  No NDEF message."));
+
+    // NFC-V: blocks with their marks
+    a::Report v;
+    v.identity.uid = "E004010812345678";
+    v.family = a::Family::Type5;
+    QCOMPARE(texts(r::type5Lines(v)).back(), std::string("  The memory could not be read."));
+    v.type5.blockSize = 4;
+    v.type5.blocks = {{osc::Bytes(4, '\0'), 1}, {osc::Bytes(), -1}};
+    const std::vector<std::string> blocks = texts(r::type5Lines(v));
+    QVERIFY(has(blocks, "    0: 00 00 00 00 (locked)"));
+    QCOMPARE(blocks.back(), std::string("    1: not readable"));
+
+    QCOMPARE(texts(r::bambuKeyLines("AA", {"112233445566"})),
+             (std::vector<std::string>{"Bambu keys (key A) for UID AA:", "  Sector  0: 112233445566"}));
+    QCOMPARE(texts(r::bambuKeyLines("", {})).size(), size_t(1));
+    // Modes: one line each, a note in brackets
+    const std::vector<std::string> info = texts(r::tagInfoLines(report.identity));
+    QVERIFY(has(info, "Modes:"));
+    QVERIFY(info.back().rfind("  ", 0) == 0 && info.back().find(": ") != std::string::npos);
 }
 
 void TestCoreLib::commandJson()

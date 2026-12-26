@@ -37,11 +37,9 @@ Plan fromCore(const osc::tagreset::Plan &c)
     return p;
 }
 
-taganalysis::Field summary(const Plan &p)
+osc::tagreport::Field summary(const Plan &p)
 {
-    if (!p.possible())
-        return {tr("Reset:"), QStringList{tr("not possible")} + p.blockers};
-    return {tr("Reset:"), QStringList{tr("possible")} + p.steps + p.keeps};
+    return osc::tagreport::resetField(p.core);
 }
 
 } // namespace tagreset

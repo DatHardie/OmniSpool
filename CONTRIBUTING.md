@@ -143,8 +143,7 @@ After a change that users can see:
 Required for every mode that writes tags, now and in the future:
 
 - Check before writing. Add a function `osc::writecheck::<mode>()` in
-  `OscWriteCheck.cpp` of `OmniSpoolCore` (modes only the PC has:
-  `writecheck::<mode>()` in `src/core/writecheck.cpp`) that returns the
+  `OscWriteCheck.cpp` of `OmniSpoolCore` that returns the
   reasons why the mode cannot write the analysed tag (empty if it can). Start
   every write through `WriteGate::start()`, on a display as an `osd::Mode`
   with `writes()`. Both run the read-only tag analysis, let `osc::gate`

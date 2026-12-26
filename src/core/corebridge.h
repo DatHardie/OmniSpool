@@ -66,12 +66,16 @@ inline QString fromStd(const std::string &text)
     return decode(QByteArrayView(text.data(), qsizetype(text.size())));
 }
 
+// The app's translations, for osc::Text
+inline std::string translate(const char *context, const char *source)
+{
+    return toStd(QCoreApplication::translate(context, source));
+}
+
 // Translated with the app's translations, then filled
 inline QString toQString(const osc::Text &text)
 {
-    return fromStd(text.render([](const char *context, const char *source) {
-        return toStd(QCoreApplication::translate(context, source));
-    }));
+    return fromStd(text.render(translate));
 }
 
 // Text that is already translated

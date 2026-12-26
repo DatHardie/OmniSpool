@@ -31,19 +31,19 @@ Every rule exists once. App, command line and display use the same one:
 | `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` for reader commands (8-bit boards cannot build it) |
 
 A rule that app and command line share is in `OmniSpoolCore`, also when the display has no use for
-it, such as the tag clone and the sector scan. Still in `src/core` and to be moved: text reports,
-NTAG details, the UUIDs of OpenPrintTag, own colors and the board tables for flashing. `src/core`
-keeps what needs the PC: refreshing the filament database, running the flashing tools, the system
-keychain and sending passwords to a display.
+it, such as the tag clone, the sector scan, the text reports of a tag and the tables of boards,
+readers and their pins. `src/core` keeps what needs the PC: refreshing the filament database, running
+the flashing tools, the system keychain, own colors in the settings and sending passwords to a
+display.
 
 `OmniSpoolCore` holds byte and text helpers,
 NDEF, CBOR, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool,
 OpenPrintTag, TigerTag with its signature and database, tag keys, tag identity, reader info, the tag analysis, magic card steps, the reset plan,
-the write checks, the tag clone, the sector scan, the splitting of long reader commands, the reset itself, the export file
+the write checks, the tag clone, the sector scan, the text reports, the boards and readers with their pins, the splitting of long reader commands, the reset itself, the export file
 of tag passwords and what an import adds (the encryption is in `src/core/exportcrypto`, on the display
 in `OsdKdf`), and the Spoolman requests; `src/core/ndef`, `mfc`,
 `ntag`, `type5`, `BambuDump`, `openspool`, `openprinttag`, `tagkeys`, `tagidentity`,
-`readerinfo`, `magicclone`, `tagclone`, and `taganalysis` and `tagreset` are thin Qt wrappers, except
+`readerinfo`, `magicclone`, `tagclone`, `hardware`, `tagreport` (which also builds the JSON of the command line), and `taganalysis` and `tagreset` are thin Qt wrappers, except
 for the PC-only parts named above. A wrapper has a caller in `src`; what only tests need is in
 `tests/qtcore.h`. The app loads the OpenPrintTag field
 tables from `data/openprinttag.json` and hands them to the library as `osc::opt::Spec`.
