@@ -150,7 +150,7 @@ void PasswordTransfer::sendNext()
     processes->progress(m_process, int(m_next), int(m_lines.size()));
     processes->setStep(m_process, last ? tr("Confirm on the screen of the device") : QString());
     if (!m_action->start(tr("Send passwords"), line, last ? AskMs + SaveMs : 0))
-        finish(u"busy"_s, tr("The reader did not take the command."));
+        finish(u"busy"_s, corebridge::toQString(osc::notAcceptedText()));
 }
 
 void PasswordTransfer::onReply(const QJsonObject &reply)

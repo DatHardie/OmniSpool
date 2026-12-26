@@ -73,11 +73,6 @@ bool Identity::isNfcV() const
     return toCore(*this).isNfcV();
 }
 
-int Identity::classicBlocks() const
-{
-    return toCore(*this).classicBlocks();
-}
-
 QString Identity::ntagModel() const
 {
     return corebridge::orNull(toCore(*this).ntagModel());

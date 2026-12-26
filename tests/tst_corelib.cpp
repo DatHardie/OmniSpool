@@ -213,6 +213,7 @@ private slots:
     void hexInvalid_data();
     void hexInvalid();
     void hexLoose();
+    void hexTyped();
     void substitute_data();
     void substitute();
     void textArgs();
@@ -387,6 +388,21 @@ void TestCoreLib::hexInvalid()
     osc::Bytes out = "unchanged";
     QVERIFY(!osc::fromHex(std::string_view(hex.constData(), size_t(hex.size())), &out));
     QCOMPARE(out, std::string("unchanged"));
+}
+
+void TestCoreLib::hexTyped()
+{
+    // Spaces, colons and dashes may separate bytes
+    for (const char *text : {"CAFE0001", "ca:fe 00-01", " CA\tFE 00 01 ", "ca-fe:00 01"}) {
+        osc::Bytes bytes = "old";
+        QVERIFY2(osc::typedHex(text, &bytes), text);
+        QCOMPARE(bytes, hex("CAFE0001"));
+    }
+    for (const char *text : {"", "- -", "::", "CAFE000", "CAFE000G", "0xCAFE0001", "CA FE 0", "\xC3\x84""0"}) {
+        osc::Bytes bytes = "old";
+        QVERIFY2(!osc::typedHex(text, &bytes), text);
+        QCOMPARE(bytes, osc::Bytes("old"));
+    }
 }
 
 void TestCoreLib::hexLoose()
@@ -1711,6 +1727,9 @@ void TestCoreLib::tigerOwnValues()
         QCOMPARE(std::string(g::diameterMm(std::uint8_t(other))), std::string());
     for (const char *other : {"", "3", "1.750", "1,75", "175", "1.75 "})
         QCOMPARE(int(g::diameterFor(other)), 0);
+    QCOMPARE(g::MaxMeasure, std::uint32_t(0xFFFFFF));
+    QCOMPARE(int(g::TdMin), 10);
+    QCOMPARE(int(g::TdMax), 1000);
     // Limits as inputErrors uses them
     d = own;
     d.material = 1;

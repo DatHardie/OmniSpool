@@ -186,7 +186,7 @@ void TestHardware::initTestCase()
     if (!m_only.isEmpty())
         QCOMPARE(sel.value(u"uid").toString(), m_only);
     const tagid::Identity id = tagid::fromResponse(sel);
-    const int blocks = id.classicBlocks();
+    const int blocks = tagid::toCore(id).classicBlocks();
     if (blocks != 64 && blocks != 256)
         m_mfcSkip = u"No MIFARE Classic 1K/4K on the reader: use a blank one"_s;
     // Remove what a stopped run left
@@ -808,7 +808,7 @@ void TestHardware::firmwareTagAccess()
         qInfo("  sig %s: %s", id.sig.toHex().toUpper().constData(),
               id.origin() == ntagsig::Origin::Nxp ? "NXP original" : "no NXP original");
     // MIFARE Classic 1K: range past the tag, unwritten
-    if (id.classicBlocks() == 64) {
+    if (tagid::toCore(id).classicBlocks() == 64) {
         // Transport, NDEF or MAD key, as tests left
         QJsonObject read4, before;
         for (const QString &k : {key, u"D3F7D3F7D3F7"_s, u"A0A1A2A3A4A5"_s}) {

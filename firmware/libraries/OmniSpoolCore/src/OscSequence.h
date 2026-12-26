@@ -22,7 +22,7 @@ struct Step
     int timeoutMs = 0;
     Text text;                     // status bar step
     std::vector<std::string> uids; // allowed reply "uid", empty: any
-    // Garbled or missing answer: steps to repeat
+    // Bad answer: again from so many steps before
     // -1: stop
     int back = -1;
 };

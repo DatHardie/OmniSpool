@@ -1,6 +1,7 @@
 #include "devicetexts.h"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
@@ -220,13 +221,28 @@ QList<Entry> read(const QString &tsFile, QString *error)
     }
     // Left out only with all its uses
     QHash<QPair<QByteArray, QByteArray>, QSet<QByteArray>> guards;
+    // All library files: locations may be stale
+    QSet<QString> folders;
     for (const QString &name : std::as_const(sources)) {
-        QFile code(QFileInfo(tsFile).dir().filePath(name));
+        for (const QLatin1StringView library : {"/OmniSpoolCore/"_L1, "/OmniSpoolDevice/"_L1}) {
+            if (const qsizetype at = name.indexOf(library); at >= 0)
+                folders.insert(QFileInfo(tsFile).dir().filePath(name.left(at + library.size())));
+        }
+    }
+    QStringList files;
+    for (const QString &folder : std::as_const(folders)) {
+        QDirIterator it(folder, {u"*.cpp"_s, u"*.h"_s, u"*.inc"_s}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext())
+            files << it.next();
+    }
+    files.sort();
+    for (const QString &name : std::as_const(files)) {
+        QFile code(name);
         if (!code.open(QIODevice::ReadOnly))
             continue;
         const QList<Use> uses = scan(code.readAll(), error);
         if (!error->isEmpty()) {
-            *error = name + u": "_s + *error;
+            *error = QFileInfo(tsFile).dir().relativeFilePath(name) + u": "_s + *error;
             return {};
         }
         for (const Use &use : uses)

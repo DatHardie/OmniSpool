@@ -35,7 +35,6 @@ struct Identity
     bool isClassic() const;
     bool isNfcV() const;
     // Blocks of a MIFARE Classic tag, 0 otherwise
-    int classicBlocks() const;
     // NTAG213/215/216 from GET_VERSION, empty otherwise
     QString ntagModel() const;
     // NTAG and ICODE SLIX2; Unknown otherwise

@@ -24,7 +24,7 @@ FilamentChecks::FilamentChecks(FilamentDb *db, const Fields &fields, QWidget *di
 {
     // Checks choices, not keystrokes
     // Focus leaves on press: dialogs await the release
-    // Editable combos emit activated on focus loss
+    // Combos with matching text emit activated on blur
     if (QComboBox *type = m_fields.type) {
         connect(type, &QComboBox::activated, this, [this] { later([this] { checkType(true); }); });
         connect(type->lineEdit(), &QLineEdit::editingFinished, this,

@@ -2,10 +2,12 @@
 #define OSC_FEATURES_H
 
 // Parts a build can leave out
+#ifndef OSC_FEATURE_DEFAULT
 #ifdef ARDUINO
 #define OSC_FEATURE_DEFAULT 0 // boards: only what their screens use
 #else
 #define OSC_FEATURE_DEFAULT 1
+#endif
 #endif
 
 // Boards, readers, pins and wiring notes
@@ -28,13 +30,19 @@
 #ifndef OSC_FEATURE_BLOCK_WRITE
 #define OSC_FEATURE_BLOCK_WRITE OSC_FEATURE_DEFAULT
 #endif
-// Read flows that write a log
+// Reading for app and command line
 #ifndef OSC_FEATURE_READ_FLOWS
 #define OSC_FEATURE_READ_FLOWS OSC_FEATURE_DEFAULT
 #endif
 // Single messages of app and command line
 #ifndef OSC_FEATURE_PC_MESSAGES
 #define OSC_FEATURE_PC_MESSAGES OSC_FEATURE_DEFAULT
+#endif
+// Not access::passwordError: its guard grows proof()
+
+// The tag clone uses parts of both
+#if OSC_FEATURE_TAG_CLONE && !(OSC_FEATURE_TAG_REPORT && OSC_FEATURE_BLOCK_WRITE)
+#error "OSC_FEATURE_TAG_CLONE needs OSC_FEATURE_TAG_REPORT and OSC_FEATURE_BLOCK_WRITE"
 #endif
 
 #endif // OSC_FEATURES_H

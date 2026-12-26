@@ -5936,11 +5936,6 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <source>Confirm on the screen of the device</source>
         <translation>Am Bildschirm des Geräts bestätigen</translation>
     </message>
-    <message>
-        <location filename="../src/core/passwordtransfer.cpp" line="153"/>
-        <source>The reader did not take the command.</source>
-        <translation>Der Reader hat den Befehl nicht angenommen.</translation>
-    </message>
 </context>
 <context>
     <name>Planned</name>

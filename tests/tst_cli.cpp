@@ -1,4 +1,5 @@
 #include "cli/cli.h"
+#include "core/passwordtransfer.h"
 #include "core/bambudumpstore.h"
 #include "core/exportcrypto.h"
 #include "core/firmwareflasher.h"
@@ -3267,6 +3268,27 @@ void TestCli::bambuCloneCuid()
     verifyTag(res.value(u"tag"_s), u"11223344"_s, u"classic"_s, u"MIFARE_1K"_s);
     QCOMPARE(card.uid, u"C0FFEE01"_s);
     QCOMPARE(card.block(1), dumpTag.block(1));
+    // A blank FUID tag: its own question, final
+    FakeClassic once(64);
+    once.block0Writable = true;
+    once.extraMagic << u"fuid"_s;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        const QJsonObject reply = once.handle(cmd);
+        once.uid = QString::fromLatin1(once.memory.left(4).toHex().toUpper());
+        return reply;
+    };
+    r = run(args);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm magic-fuid"_s));
+    QCOMPARE(once.block(1), QByteArray(16, '\0'));
+    // The answer to another question does not count
+    verifyError(run(args + QStringList{u"--confirm"_s, u"magic-cuid"_s}), cli::Refused, u"declined"_s);
+    QCOMPARE(once.block(1), QByteArray(16, '\0'));
+    r = run(args + QStringList{u"--confirm"_s, u"magic-fuid"_s});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out + r.err));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"method"_s).toString(), u"fuid"_s);
+    QCOMPARE(once.uid, u"C0FFEE01"_s);
+    QCOMPARE(once.block(1), dumpTag.block(1));
 }
 
 // Another random dump: a stopped clone keeps its
@@ -4613,13 +4635,16 @@ void TestCli::passwordsSend()
     verifyError(run(send + QStringList{u"--password"_s, u"Nope"_s}), cli::Failed, u"not_found"_s);
     QVERIFY(m_reader->commands.isEmpty());
     // Not without the OK
-    verifyError(run(send + QStringList{u"--all"_s}), cli::Refused, u"declined"_s);
+    Run r = run(send + QStringList{u"--all"_s});
+    verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(lines().isEmpty());
-    Run r = run(send + QStringList{u"--password"_s, u"Shelf"_s} + yes);
+    // The question names the clear text
+    QVERIFY2(r.err.contains(PasswordTransfer::warningText()), qPrintable(r.err));
+    r = run(send + QStringList{u"--password"_s, u"Shelf"_s} + yes);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(r.json.value(u"result"_s).toObject(),
              (QJsonObject{{u"count"_s, 1}, {u"added"_s, 1}, {u"renamed"_s, 1}}));
-    QVERIFY(r.err.contains(u"Confirm it on the screen of the device"_s));
+    QVERIFY(r.err.contains(PasswordTransfer::confirmText()) && r.err.contains(u"(60 seconds)"_s));
     QVERIFY(!(r.out + r.err).contains(u"11223344"_s));
     QList<QJsonObject> sent = lines();
     QCOMPARE(sent.size(), 1);

@@ -117,7 +117,7 @@ void TestTagIdentity::parsesSelectReply()
     QCOMPARE(id.magic, (QStringList{u"gen2"_s, u"futurething"_s}));
     QVERIFY(tagid::toCore(id).hasMagic(SP_MAGIC_GEN2));
     QVERIFY(id.isClassic());
-    QCOMPARE(id.classicBlocks(), 64);
+    QCOMPARE(tagid::toCore(id).classicBlocks(), 64);
     QVERIFY(tagid::describe(id).contains(u"MIFARE Classic 1K, UID 3A1C6DAE, ATQA 0004, SAK 08, ATS 0978"_s));
 
     // No "magic": reader did not probe
@@ -327,12 +327,12 @@ void TestTagIdentity::slix2Origin()
 
 void TestTagIdentity::classicChips()
 {
-    QCOMPARE(classic("[]", "3A1C6DAE", "MIFARE_MINI").classicBlocks(), 20);
-    QCOMPARE(classic("[]", "3A1C6DAE", "MIFARE_4K").classicBlocks(), 256);
+    QCOMPARE(tagid::toCore(classic("[]", "3A1C6DAE", "MIFARE_MINI")).classicBlocks(), 20);
+    QCOMPARE(tagid::toCore(classic("[]", "3A1C6DAE", "MIFARE_4K")).classicBlocks(), 256);
     QCOMPARE(classic("[]", "04AABBCCDDEEFF").chipName(), u"MIFARE Classic 1K (7-byte UID)"_s);
     QCOMPARE(classic("[]", "3A1C6DAE", "MIFARE_4K").chipName(), u"MIFARE Classic 4K"_s);
     const tagid::Identity unknown = classic("[]", "3A1C6DAE", "UNKNOWN");
-    QCOMPARE(unknown.classicBlocks(), 0);
+    QCOMPARE(tagid::toCore(unknown).classicBlocks(), 0);
     QVERIFY(!unknown.isClassic());
     QCOMPARE(unknown.chipName(), u"Unknown tag (SAK 08)"_s);
 }

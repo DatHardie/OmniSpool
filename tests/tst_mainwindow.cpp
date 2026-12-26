@@ -1,3 +1,4 @@
+#include "core/passwordtransfer.h"
 #include "core/bambuclone.h"
 #include "core/bambudumpstore.h"
 #include "core/exportcrypto.h"
@@ -6453,6 +6454,11 @@ void TestMainWindow::sendPasswordsDialog()
 {
     const QString tooLong(65, u'x');
     SendPasswordsDialog dialog({u"Shelf"_s, tooLong, u"Box"_s});
+    // Says that they go in clear text
+    const QList<QLabel *> labels = dialog.findChildren<QLabel *>();
+    QVERIFY(std::any_of(labels.begin(), labels.end(), [](const QLabel *l) {
+        return l->text() == PasswordTransfer::warningText() && l->text().contains(u"clear text"_s);
+    }));
     auto *names = dialog.findChild<QListWidget *>(u"passwordList"_s);
     auto *all = dialog.findChild<QCheckBox *>(u"selectAll"_s);
     auto *ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);

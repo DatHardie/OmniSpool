@@ -20,7 +20,7 @@ enum : uint8_t {
 };
 // Protocols, Tables 47 and 48
 const uint8_t Proto14A = 0, Proto15693 = 10; // 106 kBd; 1 of 4, 26 kbit/s
-// 28h..39h for 14443-A (Table 278), measured
+// 28h..39h for 14443-A (Table 278); quieter, measured
 // Carrier 1000 mV below TVDD, CwMax off (9.8.2)
 // MinLevel (Table 164) above the reader noise
 // Above that of a saving tag, too (measured)

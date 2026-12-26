@@ -998,7 +998,7 @@ void Ui::questionScreen(const osc::Question &q, std::function<void(bool)> answer
     lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, tick ? 168 : 240);
     label(area, 4, 0, 288, render(q.text), Size::Small, color::Text);
 
-    // "Cancel" first: late taps never accept
+    // "Cancel" stays in place: late taps never accept
     actionButton(0, 1, q.acceptText.isEmpty() ? render(OSC_TR("OsdUi", "No")) : render(OSC_TR("OsdUi", "Cancel")),
                  color::Raised, [answer] { answer(false); });
     lv_obj_t *yes = button(m_screen, 12, 340, 296, 56,

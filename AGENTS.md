@@ -160,7 +160,7 @@ python3 tests/release_tests.py                         # before a release, docs/
 cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
 cmake --build build --target update_device_screenshots # after changes of the device screens
-cmake --build build --target update_device_texts       # after translating texts of OmniSpoolCore or device screens
+cmake --build build --target update_device_texts       # after translating texts of OmniSpoolCore or device screens, or putting them behind a feature
 cmake --build build --target update_device_filaments   # after data/filament_db.json changes
 cmake --build build --target update_device_openprinttag # after data/openprinttag.json changes
 cmake --build build --target update_device_tigertag    # after data/tigertag changes

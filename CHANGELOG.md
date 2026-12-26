@@ -9,7 +9,6 @@ newer and offers the update after connecting.
 - **Clone tag**: a Gen 2 tag whose access bits lock block 0 is refused before anything is written, with the
   hint to reset it; until now the other sectors were written first
 - App: the dialog for sending passwords to the display says that they go over USB in clear text
-- Display: the firmware image leaves out the texts of functions that only the app and the command line offer
 - Before a permanent lock and before writing a FUID or UFUID tag, the app asks with a check box that has to be
   ticked, as the display does
 - **Clone tag**: a Bambu Lab tag is copied only onto a tag that takes its UID; with another UID nothing could open

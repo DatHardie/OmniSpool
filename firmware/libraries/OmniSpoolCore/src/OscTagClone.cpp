@@ -514,8 +514,8 @@ std::vector<Text> Flow::check(const Report &target) const
 
 bool Flow::resetHelps(const Report &target) const
 {
-    // It changes neither the kind of tag
-    const int blocks = m_source.identity.classicBlocks();
+    // A reset keeps the kind of tag
+    const int blocks = m_source.identity.classicBlocks(); // 0: NTAG, NFC-V
     if (target.wrongType())
         return blocks == 64; // becomes a 1K tag
     return blocks > 0 && target.identity.classicBlocks() == blocks;

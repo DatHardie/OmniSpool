@@ -319,6 +319,20 @@ if(_fw_lvgl AND _fw_font)
     target_compile_definitions(tst_deviceui PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
         TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
     target_link_libraries(tst_deviceui PRIVATE omnispool_lvgl)
+    # As the display image: without the PC features
+    get_target_property(_ui_sources tst_deviceui SOURCES)
+    set(_display_sources ${OMNISPOOL_CORELIB_SOURCES})
+    foreach(_source ${_ui_sources})
+        if(_source MATCHES "/OmniSpoolDevice/src/.*\\.cpp$")
+            list(APPEND _display_sources ${_source})
+        endif()
+    endforeach()
+    add_library(omnispool_display_check OBJECT ${_display_sources})
+    target_compile_definitions(omnispool_display_check PRIVATE OSC_FEATURE_DEFAULT=0)
+    target_include_directories(omnispool_display_check PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd} ${_osdd}
+        $<TARGET_PROPERTY:omnispool_corelib,INCLUDE_DIRECTORIES>)
+    target_link_libraries(omnispool_display_check PRIVATE omnispool_lvgl)
+    add_dependencies(tst_deviceui omnispool_display_check)
     # Pictures of docs/hardware/lcdwiki-es3c40p.md
     set(_screens ${PROJECT_BINARY_DIR}/device-screens)
     set(_shots ${PROJECT_SOURCE_DIR}/docs/screenshots)

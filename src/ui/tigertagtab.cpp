@@ -152,7 +152,7 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     m_td = new QDoubleSpinBox(dataBox);
     m_td->setObjectName(u"tigerTd"_s);
     m_td->setDecimals(1);
-    m_td->setRange(0, 100);
+    m_td->setRange(0, tiger::TdMax / 10.0); // 0: not given
     m_td->setSingleStep(0.1);
     m_td->setSpecialValueText(unset);
     m_message = new QLineEdit(dataBox);

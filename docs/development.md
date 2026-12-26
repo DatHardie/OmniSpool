@@ -176,7 +176,7 @@ Environment variables, also honored by the programs:
 | Changed | Command |
 |---|---|
 | Texts in the app | `cmake --build build --target update_translations`, then translate `translations/OmniSpool_de.ts` |
-| Texts of `OmniSpoolCore` or the device screens | as for the app, then `cmake --build build --target update_device_texts` (`tst_devicetexts` fails while the table is stale) |
+| Texts of `OmniSpoolCore` or the device screens, or a feature around them | as for the app, then `cmake --build build --target update_device_texts` (`tst_devicetexts` fails while the table is stale) |
 | `data/filament_db.json` | `cmake --build build --target update_device_filaments` (`tst_devicefilaments` fails while the list is stale) |
 | `data/openprinttag.json` | `cmake --build build --target update_device_openprinttag` (`tst_deviceopenprinttag` fails while the tables are stale) |
 | `data/tigertag/` | `cmake --build build --target update_device_tigertag` (`tst_devicetigertag` fails while the names are stale) |
