@@ -34,7 +34,7 @@ bool g_joined = false;
 
 // As port/OsdDevice.cpp, the screens in the same task
 template<typename T>
-osd::SaveReply await(T *what, uint32_t waitMs)
+osd::SaveReply await(T *what, uint32_t waitMs, Stream &port)
 {
     osd::Transfer &transfer = g_screens->transfer;
     osd::Transfer::Answer answer;
@@ -44,7 +44,9 @@ osd::SaveReply await(T *what, uint32_t waitMs)
         transfer.tick(sim::ms());
         if (transfer.takeAnswer(&answer))
             return {answer.code, answer.message.render(), answer.saved, answer.added, answer.renamed};
-        if (g_screens->user != User::Away)
+        if (port.available() > 0)
+            transfer.cancel();
+        else if (g_screens->user != User::Away)
             transfer.answer(g_screens->user == User::Accepts);
     }
     return {SP_ERR_INTERNAL, "The screens do not answer"};
@@ -86,19 +88,19 @@ void showUpdate(std::uint32_t, std::uint32_t) {}
 void prepareRestart() {}
 void waitsForTag(bool) {}
 SaveReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4], const std::uint8_t pack[2],
-                       const char *uid, std::uint32_t waitMs, Stream &)
+                       const char *uid, std::uint32_t waitMs, Stream &port)
 {
     Transfer::Line line{index, count,
                         {name, std::string(reinterpret_cast<const char *>(pwd), 4),
                          std::string(reinterpret_cast<const char *>(pack), 2)},
                         uid, waitMs};
-    return await(&line, waitMs);
+    return await(&line, waitMs, port);
 }
 void dropPasswords() { g_screens->transfer.drop(); }
-SaveReply saveServer(const char *address, const char *user, const char *password, std::uint32_t waitMs, Stream &)
+SaveReply saveServer(const char *address, const char *user, const char *password, std::uint32_t waitMs, Stream &port)
 {
     Transfer::Server server{address, user, password, waitMs};
-    return await(&server, waitMs);
+    return await(&server, waitMs, port);
 }
 } // namespace osd
 
@@ -110,19 +112,12 @@ const QJsonObject Server{{u"url"_s, Url}, {u"user"_s, u"hans"_s}, {u"password"_s
 
 } // namespace
 
-class TestSketchDisplay : public QObject, private SketchLine
+// Over the USB port, as the app
+class TestSketchDisplay : public QObject, private UsbApp
 {
     Q_OBJECT
 
 private:
-    // Over the USB port, as the app
-    QList<QByteArray> talk(const QByteArray &data) override
-    {
-        sim::usb.toBoard.insert(sim::usb.toBoard.end(), data.begin(), data.end());
-        for (int i = 0; i < 3 || !sim::usb.toBoard.empty(); i++)
-            loop();
-        return linesOf(&sim::usb.fromBoard);
-    }
     bool nothingSaved() const
     {
         return g_screens->vault.records.empty() && g_screens->card.files.empty() && !g_screens->spoolman.hasRecord();
@@ -352,6 +347,26 @@ private slots:
         QVERIFY(nothingSaved());
     }
 
+    // Any byte from the app ends the question
+    void withdrawn_data() { notSaved_data(); }
+    void withdrawn()
+    {
+        QFETCH(QString, cmd);
+        QFETCH(QJsonObject, args);
+        const QByteArray line = QJsonDocument(merged(args, {{u"cmd"_s, cmd}})).toJson(QJsonDocument::Compact) + '\n';
+        const uint32_t start = sim::ms();
+        for (const QByteArray &next : {"\n"_ba, "{\"cmd\":\"ping\"}\n"_ba}) {
+            const QList<QByteArray> lines = talk(line + next);
+            QCOMPARE(lines.size(), next.size() > 1 ? 2 : 1);
+            QCOMPARE(code(QJsonDocument::fromJson(lines[0]).object()), u"cancelled"_s);
+            QCOMPARE(code(QJsonDocument::fromJson(lines.last()).object()), next.size() > 1 ? u"ok"_s : u"cancelled"_s);
+            QVERIFY(lineIsWiped());
+        }
+        QVERIFY(sim::ms() - start < 1000);
+        QCOMPARE(g_screens->asked, 2);
+        QVERIFY(nothingSaved());
+    }
+
     void onlyOverUsb_data() { notSaved_data(); }
     void onlyOverUsb()
     {
@@ -421,12 +436,21 @@ private slots:
         QFETCH(QByteArray, line);
         QFETCH(QString, result);
         g_screens->user = User::Accepts;
-        QCOMPARE(code(reply(line)), result);
+        // The core drops a long line's end
+        const auto answered = [&] {
+            if (line.size() <= MaxLine)
+                return code(reply(line));
+            const bool early = !talk(line + '\n').isEmpty();
+            sim::us += 600000;
+            const QList<QByteArray> lines = talk({});
+            return early || lines.size() != 1 ? QString() : code(QJsonDocument::fromJson(lines[0]).object());
+        };
+        QCOMPARE(answered(), result);
         QVERIFY(lineIsWiped());
         // Another port keeps its unfinished line
         const QByteArray ping = "{\"cmd\":\"ping\"}\n";
         sim::serial.toBoard.insert(sim::serial.toBoard.end(), ping.begin(), ping.begin() + 5);
-        QCOMPARE(code(reply(line)), result);
+        QCOMPARE(answered(), result);
         sim::serial.toBoard.insert(sim::serial.toBoard.end(), ping.begin() + 5, ping.end());
         takeLines();
         talk({});

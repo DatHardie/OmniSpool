@@ -1,6 +1,7 @@
 #include "core/passwordtransfer.h"
 #include "core/bambuclone.h"
 #include "core/bambudumpstore.h"
+#include "core/corebridge.h"
 #include "core/exportcrypto.h"
 #include "core/filamentcolors.h"
 #include "core/filamentdb.h"
@@ -9,11 +10,13 @@
 #include "core/hardware.h"
 #include "core/protocol.h"
 #include "core/ndef.h"
+#include "core/networklink.h"
 #include "core/openprinttag.h"
 #include "core/openspool.h"
 #include "core/passwordstore.h"
 #include "core/readerconnection.h"
 #include "core/readersearch.h"
+#include "core/spoolmanclient.h"
 #include "fakeclassic.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
@@ -22,6 +25,7 @@
 #include "core/tigertagdb.h"
 #include "mainwindow.h"
 #include "ui/bambutab.h"
+#include "ui/dialogasker.h"
 #include "ui/filamentchecks.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openprinttagtab.h"
@@ -30,8 +34,14 @@
 #include "ui/passworddialogs.h"
 #include "ui/readerpanel.h"
 #include "ui/tigertagtab.h"
+#include "ui/uihelpers.h"
+
+#include <OscSectorScan.h>
+#include <OscSpoolman.h>
+#include <OscWriteCheck.h>
 
 #include <QAbstractButton>
+#include <QAbstractSpinBox>
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
@@ -44,6 +54,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QHelpEvent>
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -58,6 +69,7 @@
 #include <QRadioButton>
 #include <QUuid>
 #include <QScopeGuard>
+#include <QScreen>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QListView>
@@ -68,6 +80,7 @@
 #include <QStandardItemModel>
 #include <QStatusBar>
 #include <QStyleOptionComboBox>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QRegularExpression>
@@ -80,6 +93,7 @@
 #include <QTimer>
 #include <QtEndian>
 #include <QToolButton>
+#include <QToolTip>
 #include <QTextBlock>
 #include <functional>
 #include <QTranslator>
@@ -123,6 +137,7 @@ private slots:
     void toolheadBoards();
     void mcuFollowsReader();
     void mcuSearch();
+    void mcuSearchByKeyboard();
     void defaultPinsAndBootPinNotes();
     void avrPinNote_data();
     void avrPinNote();
@@ -136,10 +151,15 @@ private slots:
     void esp32PinsAndConnections();
     void readerInNetwork();
     void networkOtherChip();
+    void networkReaderLeaves();
     void networkNothingFound();
     void networkListStaysCurrent();
     void networkKeepsShownReader();
+    void networkKeepsLostReader();
     void portsFollowPlugging();
+    void portAfterWifi();
+    void longPortNames();
+    void longEntries();
     void connectNeedsPort();
     void networkPassword();
     void networkFlash();
@@ -250,6 +270,14 @@ private slots:
     void disconnectDuringActions();
     void readerPanelShowsAllText();
     void tabsShowWrappedTextInFull();
+    void startSize_data();
+    void startSize();
+    void fitsFullHd_data();
+    void fitsFullHd();
+    void dialogsFitFullHd_data();
+    void dialogsFitFullHd();
+    void questionsFitFullHd_data();
+    void questionsFitFullHd();
     void openSpoolWriteFailuresPointToReset();
     void logLinksStartResetAndAnalysis();
     void openSpoolSelectRoutesTags();
@@ -263,6 +291,7 @@ private slots:
     void exportPasswordDialog();
     void sendPasswordsDialog();
     void sendPasswords();
+    void sendSpoolmanDisconnected();
     void wiringLockedDuringTasks();
     void openSpoolWriteWithSessionPassword();
     void openSpoolWriteWithSavedPassword();
@@ -297,6 +326,45 @@ private:
     {
         return textRoom(combo) >= combo->fontMetrics().horizontalAdvance(combo->currentText());
     }
+    // Text in the closed field, maybe cut
+    static QString shownText(const QComboBox *combo)
+    {
+        struct Access : QComboBox
+        {
+            using QComboBox::initStyleOption;
+        };
+        QStyleOptionComboBox option;
+        (combo->*(&Access::initStyleOption))(&option);
+        return option.currentText;
+    }
+    // Tooltip under the pointer
+    static QString hoverText(QComboBox *combo)
+    {
+        const QPoint middle = combo->rect().center();
+        QHelpEvent hover(QEvent::ToolTip, middle, combo->mapToGlobal(middle));
+        QCoreApplication::sendEvent(combo, &hover);
+        QToolTip::hideText();
+        return combo->toolTip();
+    }
+    // 1920x1080 without frame, title bar and taskbar
+    static bool inFullHd(const QWidget *window)
+    {
+        const QSize size = window->size().expandedTo(window->minimumSizeHint());
+        return size.width() <= 1904 && size.height() <= 960;
+    }
+    static QString sizeText(const QWidget *window)
+    {
+        return u"%1: %2x%3"_s.arg(window->windowTitle()).arg(window->width()).arg(window->height());
+    }
+    // New sizes and wrapped texts take several rounds
+    static void settle()
+    {
+        for (int i = 0; i < 5; ++i)
+            QCoreApplication::processEvents();
+    }
+    // First visible text without enough room
+    static QString cutText(const QWidget *area);
+    void toldOnClose();
     template<typename T> T *child(const QString &name) const
     {
         T *w = m_window->findChild<T *>(name);
@@ -363,10 +431,14 @@ private:
     // Answers name dialogs (null: both); label and suggestion
     static QStringList namesDuring(const std::function<void()> &action, const QStringList &names,
                                    int waitMs = 0);
-    // Answers dialogs: button text, "name:<text>", "key:Escape", "key:Return"
+    // Answers dialogs: button text, "name:<text>", "file:<path>", "key:Escape", "key:Return"
     // Else it cancels
     static QStringList dialogsDuring(const std::function<void()> &action, QStringList answers,
                                      int waitMs = 0);
+    // Some dialog; each fits and is not cut
+    static void opens(const char *name, const std::function<void()> &action, const QStringList &answers = {});
+    // The same for the question before a write
+    void asks(const char *name, const QString &button, const std::function<QJsonObject(const QJsonObject &)> &tag);
     // Shown and active, like for a user
     void showWindow(int tab);
     // Connected reader with firmware 12, idle
@@ -406,6 +478,38 @@ private:
     LoopbackDevice *m_device = nullptr;
 };
 
+QString TestMainWindow::cutText(const QWidget *area)
+{
+    for (const QLabel *l : area->findChildren<QLabel *>()) {
+        if (!l->isVisible() || l->text().isEmpty())
+            continue;
+        // Wrapped: also one word can be too long
+        if (l->wordWrap() ? l->height() < l->heightForWidth(l->width()) || l->width() < l->minimumSizeHint().width()
+                          : l->width() < l->sizeHint().width())
+            return l->text();
+    }
+    for (const QComboBox *c : area->findChildren<QComboBox *>()) {
+        // Cut on purpose: see longEntries(); editable: formsShowWholeNames()
+        if (c->isVisible() && !c->isEditable() && shownText(c) == c->currentText() && !showsWholeEntry(c)
+            && c->toolTip() != c->currentText())
+            return c->currentText();
+    }
+    for (const QAbstractSpinBox *s : area->findChildren<QAbstractSpinBox *>()) {
+        if (s->isVisible() && s->width() < s->minimumSizeHint().width())
+            return s->text();
+    }
+    for (const QTabBar *tabs : area->findChildren<QTabBar *>()) {
+        if (tabs->isVisible() && tabs->width() < tabs->sizeHint().width())
+            return tabs->tabText(tabs->count() - 1);
+    }
+    for (const QAbstractButton *b : area->findChildren<QAbstractButton *>()) {
+        if (b->isVisible() && !b->text().isEmpty() && !qobject_cast<const QToolButton *>(b)
+            && b->width() < b->sizeHint().width())
+            return b->text();
+    }
+    return {};
+}
+
 QJsonArray TestMainWindow::blocks(const char *material, const char *name, const char *rgba,
                                   const QString &uid)
 {
@@ -426,6 +530,11 @@ QJsonArray TestMainWindow::blocks(const char *material, const char *name, const 
 
 void TestMainWindow::initTestCase()
 {
+    // ctest names the simulated screen it needs
+    if (const QString wanted = qEnvironmentVariable("OMNISPOOL_TEST_SCREEN"); !wanted.isEmpty()) {
+        const QSize size = QGuiApplication::primaryScreen()->size();
+        QCOMPARE(u"%1x%2"_s.arg(size.width()).arg(size.height()), wanted);
+    }
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
@@ -835,6 +944,12 @@ QStringList TestMainWindow::dialogsDuring(const std::function<void()> &action,
         QWidget *modal = QApplication::activeModalWidget();
         if (!modal || !modal->isVisible())
             return;
+        if (!inFullHd(modal))
+            seen << u"[too large] "_s + sizeText(modal);
+        // The desktop's own dialog on a real screen
+        const QString cut = qobject_cast<QFileDialog *>(modal) ? QString() : cutText(modal);
+        if (!cut.isEmpty())
+            seen << u"[cut] %1: %2"_s.arg(sizeText(modal), cut);
         const QString answer = answers.isEmpty() ? u"cancel"_s : answers.takeFirst();
         if (answer.startsWith(u"key:"_s)) {
             if (auto *input = qobject_cast<QInputDialog *>(modal))
@@ -842,6 +957,9 @@ QStringList TestMainWindow::dialogsDuring(const std::function<void()> &action,
             else if (auto *box = qobject_cast<QMessageBox *>(modal))
                 seen << box->text();
             QTest::keyClick(modal, answer == u"key:Escape"_s ? Qt::Key_Escape : Qt::Key_Return);
+        } else if (auto *file = qobject_cast<QFileDialog *>(modal); file && answer.startsWith(u"file:"_s)) {
+            file->findChild<QLineEdit *>(u"fileNameEdit"_s)->setText(answer.mid(5));
+            QMetaObject::invokeMethod(file, "accept");
         } else if (auto *input = qobject_cast<QInputDialog *>(modal)) {
             seen << input->labelText() + u" ["_s + input->textValue() + u']';
             if (answer.startsWith(u"name:"_s)) {
@@ -873,6 +991,28 @@ QStringList TestMainWindow::dialogsDuring(const std::function<void()> &action,
         QTest::qWait(waitMs);
     QCoreApplication::processEvents();
     return seen;
+}
+
+void TestMainWindow::opens(const char *name, const std::function<void()> &action, const QStringList &answers)
+{
+    const QStringList dialogs = dialogsDuring(action, answers, 50);
+    QVERIFY2(!dialogs.isEmpty(), name);
+    for (const QString &text : dialogs)
+        QVERIFY2(!text.startsWith(u"[too large]"_s) && !text.startsWith(u"[cut]"_s),
+                 qPrintable(QLatin1StringView(name) + u' ' + text));
+}
+
+void TestMainWindow::asks(const char *name, const QString &button,
+                          const std::function<QJsonObject(const QJsonObject &)> &tag)
+{
+    QTimer pump;
+    pump.setInterval(1);
+    connect(&pump, &QTimer::timeout, this, [&] { answerAllLines(tag); });
+    pump.start();
+    opens(name, [&] {
+        child<QPushButton>(button)->click();
+        QVERIFY2(QTest::qWaitFor([this] { return !m_window->connection()->isTaskRunning(); }, 20000), name);
+    });
 }
 
 bool TestMainWindow::typeKeys(QWidget *widget, const QString &text)
@@ -1249,6 +1389,18 @@ void TestMainWindow::mcuSearch()
     QCOMPARE(found(u"es3c40p"_s), QStringList{u"ESP32-S3 (LCDWIKI ES3C40P) \u00b7 Espressif"_s});
     QCOMPARE(found(u"lcdwiki"_s).size(), 1);
     QVERIFY(found(u"xyz"_s).isEmpty());
+    // Words apart, in any order
+    const QString nano = u"ATmega328P (Arduino Uno / Nano) \u00b7 Microchip"_s;
+    const QString every = u"ATmega4809 (Arduino Nano Every) \u00b7 Microchip"_s;
+    QCOMPARE(found(u"Arduino Nano"_s), (QStringList{nano, every}));
+    QCOMPARE(found(u" nano  arduino "_s), (QStringList{nano, every}));
+    QCOMPARE(found(u"nano every"_s), QStringList{every});
+    QCOMPARE(found(u"MKS THR42"_s), QStringList{u"RP2040 (MKS THR36 / THR42) \u00b7 Raspberry Pi"_s});
+    QCOMPARE(found(u"mellow sb2040"_s).size(), 2);
+    QCOMPARE(found(u"ESP32 S3"_s).size(), 3); // S3, S31, ES3C40P
+    QCOMPARE(found(u"2040 pico"_s), QStringList{u"RP2040 (Pico / Pico W) \u00b7 Raspberry Pi"_s});
+    for (const QString &none : {u"arduino xyz"_s, u"nano esp32"_s, u"(["_s, u".*"_s})
+        QVERIFY2(found(none).isEmpty(), qPrintable(none));
 
     // Choosing sets maker and chip, clears the field
     search->setText(u"pico 2"_s);
@@ -1275,6 +1427,39 @@ void TestMainWindow::mcuSearch()
     QCOMPARE(mcu->currentData().toString(), u"rp2350"_s);
     m_window->connection()->close();
     QVERIFY(search->isEnabled());
+}
+
+// Enter: the exact name or the only match
+void TestMainWindow::mcuSearchByKeyboard()
+{
+    showWindow(0);
+    auto *search = child<QLineEdit>(u"mcuSearch"_s);
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    const QString before = mcu->currentData().toString();
+    for (const QString &text : {u"uno"_s, u"xyz"_s, u"ESP32-S"_s}) {
+        QVERIFY(typeKeys(search, text));
+        QTest::keyClick(search, Qt::Key_Return);
+        QCoreApplication::processEvents();
+        QCOMPARE(mcu->currentData().toString(), before);
+        QCOMPARE(search->text(), text);
+        search->completer()->popup()->hide();
+    }
+    QVERIFY(typeKeys(search, u"leonardo"_s));
+    QTest::keyClick(search, Qt::Key_Return);
+    QCOMPARE(mcu->currentData().toString(), u"atmega32u4"_s);
+    QTRY_VERIFY(search->text().isEmpty());
+    // Others hold the name, too
+    for (const auto &[text, id] : {std::pair{u" esp32-s3 "_s, u"esp32s3"_s}, {u"ESP32"_s, u"esp32"_s}}) {
+        QVERIFY(typeKeys(search, text));
+        QVERIFY(search->completer()->completionCount() > 1);
+        QTest::keyClick(search, Qt::Key_Return);
+        QCOMPARE(mcu->currentData().toString(), id);
+        QTRY_VERIFY(search->text().isEmpty());
+    }
+    // Empty again: the last match does not count
+    mcu->setCurrentIndex(mcu->findData(before));
+    QTest::keyClick(search, Qt::Key_Return);
+    QCOMPARE(mcu->currentData().toString(), before);
 }
 
 void TestMainWindow::plannedEntriesDisabled()
@@ -1456,13 +1641,17 @@ void TestMainWindow::openSpoolFormFits()
 void TestMainWindow::formsShowWholeNames_data()
 {
     QTest::addColumn<bool>("german");
-    QTest::newRow("en") << false;
-    QTest::newRow("de") << true;
+    QTest::addColumn<QSize>("size");
+    for (const bool de : {false, true}) {
+        QTest::addRow("%s, opened", de ? "de" : "en") << de << MainWindow::StartSize;
+        QTest::addRow("%s, smallest", de ? "de" : "en") << de << QSize(1, 1);
+    }
 }
 
 void TestMainWindow::formsShowWholeNames()
 {
     QFETCH(bool, german);
+    QFETCH(QSize, size);
     QTranslator translator;
     if (german) {
         QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
@@ -1471,19 +1660,27 @@ void TestMainWindow::formsShowWholeNames()
     MainWindow window;
     auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
     window.show();
+    window.resize(size);
     const auto fits = [](const QWidget *field, const QString &text) {
         return field->width() >= field->fontMetrics().horizontalAdvance(text);
     };
     tabs->setCurrentIndex(1);
-    QCoreApplication::processEvents();
+    settle();
     auto *color = window.findChild<QComboBox *>(u"colorCombo"_s);
     QVERIFY2(fits(color->lineEdit(), u"Prusa Galaxy Black"_s), qPrintable(QString::number(color->width())));
     tabs->setCurrentIndex(2);
-    QCoreApplication::processEvents();
     auto *type = window.findChild<QComboBox *>(u"optType"_s);
-    type->setCurrentIndex(type->findData(u"PETG"_s));
-    QVERIFY(type->currentIndex() > 0);
-    QVERIFY2(showsWholeEntry(type), qPrintable(QString::number(textRoom(type))));
+    for (const QString &name : {u"PETG"_s, u"PCTG"_s}) { // PCTG: the longest
+        type->setCurrentIndex(type->findData(name));
+        QVERIFY(type->currentIndex() > 0);
+        settle();
+        QVERIFY2(showsWholeEntry(type), qPrintable(name + u' ' + QString::number(textRoom(type))));
+    }
+    // Nothing beyond the right edge
+    const auto *form = window.findChild<OpenPrintTagTab *>()->findChild<QScrollArea *>();
+    QVERIFY(form && form->widget()->width() <= form->viewport()->width());
+    // As light as the other forms
+    QVERIFY(!form->widget()->autoFillBackground() && !form->viewport()->autoFillBackground());
     auto *tags = window.findChild<QListWidget *>(u"optTags"_s);
     QCOMPARE(tags->horizontalScrollBar()->maximum(), 0);
     QVERIFY(tags->viewport()->height() >= 6 * tags->visualItemRect(tags->item(0)).height());
@@ -1498,6 +1695,7 @@ void TestMainWindow::formsUseTheWidth_data()
 void TestMainWindow::formsUseTheWidth()
 {
     QFETCH(bool, german);
+    QFETCH(QSize, size);
     QTranslator translator;
     if (german) {
         QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
@@ -1505,11 +1703,11 @@ void TestMainWindow::formsUseTheWidth()
     }
     MainWindow window;
     window.show();
+    window.resize(size);
     auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
     const auto show = [tabs](int tab) {
         tabs->setCurrentIndex(tab);
-        for (int i = 0; i < 5; ++i)
-            QCoreApplication::processEvents();
+        settle();
     };
     const auto rect = [&window](const QString &name) {
         const auto *w = window.findChild<QWidget *>(name);
@@ -1552,6 +1750,14 @@ void TestMainWindow::formsUseTheWidth()
     QCOMPARE(products->toolTip(), products->currentText());
     products->setCurrentIndex(0); // own values
     QVERIFY(products->toolTip().isEmpty());
+    // One row of equal buttons
+    show(5);
+    const QRect first = rect(u"tagInfoButton"_s);
+    for (const QString &name : {u"scanButton"_s, u"analyseButton"_s, u"ntagButton"_s}) {
+        QVERIFY2(rect(name).top() == first.top() && qAbs(rect(name).width() - first.width()) <= 1, qPrintable(name));
+        const auto *button = window.findChild<QPushButton *>(name);
+        QVERIFY2(button->width() >= button->sizeHint().width(), qPrintable(name));
+    }
 }
 
 // Beside every color code: shows it, sets it
@@ -1703,6 +1909,21 @@ void TestMainWindow::networkOtherChip()
     QTRY_VERIFY(!connection->isTaskRunning());
 }
 
+// The connection logs why, the window not again
+void TestMainWindow::networkReaderLeaves()
+{
+    FakeNetReader net;
+    auto *connection = m_window->findChild<ReaderConnection *>();
+    QVERIFY(connection->open(u"wifi:omnispool-1a2b3c"_s));
+    QTRY_VERIFY(connection->readerInfo().isValid() && !connection->isTaskRunning());
+    const qsizetype before = logText().size();
+    net.drop();
+    QTRY_VERIFY(!connection->isOpen());
+    const QString told = logText().mid(before);
+    QVERIFY2(told.contains(u"Reader disconnected: "_s), qPrintable(told));
+    QCOMPARE(told.count(u"Reader disconnected"_s), 1);
+}
+
 void TestMainWindow::networkNothingFound()
 {
     auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s),
@@ -1779,6 +2000,45 @@ void TestMainWindow::networkKeepsShownReader()
     QCOMPARE(port->currentData().toString(), saved);
 }
 
+// Not found any more: nothing chosen instead
+void TestMainWindow::networkKeepsLostReader()
+{
+    FakeNetReader net;
+    net.others = {"omnispool-0a0a0a"};
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s),
+         *port = child<QComboBox>(u"portCombo"_s);
+    auto *connect = child<QPushButton>(u"connectButton"_s);
+    auto *search = child<ReaderPanel>(u"readerPanel"_s)->findChild<ReaderSearch *>(Qt::FindDirectChildrenOnly);
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QTRY_COMPARE(port->count(), 2);
+    const QString shown = u"wifi:omnispool-0a0a0a"_s;
+    port->setCurrentIndex(port->findData(shown));
+    net.others.clear();
+    search->start();
+    QTRY_COMPARE_WITH_TIMEOUT(port->count(), 1, ReaderSearch::SearchMs + 1000);
+    QCOMPARE(port->currentIndex(), -1);
+    QVERIFY(!connect->isEnabled());
+    QCOMPARE(connect->toolTip(), u"No reader selected."_s);
+    // Back: chosen again
+    net.others = {"omnispool-0a0a0a"};
+    search->start();
+    QTRY_COMPARE(port->count(), 2);
+    QCOMPARE(port->currentData().toString(), shown);
+    QVERIFY(connect->isEnabled());
+    // Gone again: the user's choice counts
+    net.others.clear();
+    search->start();
+    QTRY_COMPARE_WITH_TIMEOUT(port->count(), 1, ReaderSearch::SearchMs + 1000);
+    port->setCurrentIndex(0);
+    emit port->activated(0);
+    const QString chosen = port->currentData().toString();
+    net.others = {"omnispool-0a0a0a"};
+    search->start();
+    QTRY_COMPARE(port->count(), 2);
+    QCOMPARE(port->currentData().toString(), chosen);
+}
+
 // Off without a port; the tooltip tells why
 void TestMainWindow::connectNeedsPort()
 {
@@ -1837,6 +2097,132 @@ void TestMainWindow::portsFollowPlugging()
     emit port->activated(port->currentIndex());
     panel->showPorts({b, d, e, f});
     QCOMPARE(now(), b.first);
+}
+
+// Wi-Fi in between: USB starts afresh
+void TestMainWindow::portAfterWifi()
+{
+    QSettings().setValue(u"reader/port"_s, u"ttyGone"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *port = child<QComboBox>(u"portCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s);
+    port->clear();
+    const std::pair a{u"ttyA"_s, u"ttyA"_s};
+    panel->showPorts({a}); // the saved one is missing
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QCOMPARE(port->count(), 0);
+    panel->showPorts({a});
+    QCOMPARE(port->currentData().toString(), a.first);
+    // The chosen reader is gone, another is listed
+    QSettings().setValue(u"reader/port"_s, u"ttyC"_s);
+    const std::pair b{u"ttyB"_s, u"ttyB"_s}, c{u"ttyC"_s, u"ttyC"_s};
+    FakeNetReader net;
+    net.others = {"omnispool-0a0a0a"};
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    transport->setCurrentIndex(transport->findData(u"usb"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QTRY_COMPARE(port->count(), 2);
+    port->setCurrentIndex(port->findData(u"wifi:omnispool-0a0a0a"_s));
+    net.others.clear();
+    panel->findChild<ReaderSearch *>(Qt::FindDirectChildrenOnly)->start();
+    QTRY_COMPARE_WITH_TIMEOUT(port->count(), 1, ReaderSearch::SearchMs + 1000);
+    QCOMPARE(port->currentIndex(), -1);
+    panel->showPorts({a, b, c});
+    QCOMPARE(port->currentData().toString(), c.first);
+    QVERIFY(child<QPushButton>(u"connectButton"_s)->isEnabled());
+}
+
+// Cut in the middle, whole in the tooltip
+void TestMainWindow::longPortNames()
+{
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *port = child<QComboBox>(u"portCombo"_s);
+    m_window->show();
+    const auto shown = [&](const QString &text) {
+        panel->showPorts({std::pair{u"ttyA"_s, text}});
+        settle();
+        return port->grab().toImage();
+    };
+    const QString fill(40, u'x');
+    const QImage narrow = shown(u"ttyA"_s);
+    const int width = panel->width(), least = m_window->minimumSizeHint().width();
+    const QString name = u"ttyA - "_s + fill + fill + u" one"_s;
+    const QImage one = shown(name);
+    QCOMPARE(port->currentText(), name);
+    QCOMPARE(hoverText(port), name);
+    QCOMPARE(port->itemData(0, Qt::ToolTipRole).toString(), name);
+    QVERIFY(!showsWholeEntry(port));
+    QCOMPARE(panel->width(), width);
+    QCOMPARE(m_window->minimumSizeHint().width(), least);
+    QVERIFY(one != narrow);
+    QVERIFY(one != shown(u"ttyA - "_s + fill + fill + u" two"_s)); // the end is visible
+    QVERIFY(one != shown(u"ttyB - "_s + fill + fill + u" one"_s)); // the start, too
+    QVERIFY(one == shown(u"ttyA - "_s + fill + u'y' + fill.mid(1) + u" one"_s));
+    shown(u"ttyA"_s);
+    QVERIFY(hoverText(port).isEmpty()); // whole again
+    panel->showPorts({});
+    QVERIFY(hoverText(port).isEmpty());
+}
+
+void TestMainWindow::longEntries()
+{
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    m_window->show();
+    settle();
+    const int width = panel->width();
+    const int most = ui::entryWidth(mcu, {QString(32, u'n')});
+    int usual = 0, shortened = 0;
+    for (QComboBox *combo : {child<QComboBox>(u"vendorCombo"_s), mcu, child<QComboBox>(u"readerCombo"_s)}) {
+        for (int i = 0; i < combo->count(); ++i) {
+            combo->setCurrentIndex(i);
+            settle();
+            const QString name = combo->currentText();
+            QVERIFY2(panel->width() == width, qPrintable(name));
+            for (const QComboBox *c : panel->findChildren<QComboBox *>())
+                QVERIFY2(!c->isVisible() || c->width() <= most, qPrintable(name + u": "_s + c->objectName()));
+            const QString shown = shownText(combo), note = u" (experimental)"_s;
+            if (name.size() < 32) {
+                ++usual;
+                QCOMPARE(shown, name);
+            }
+            // The note goes first, then the middle
+            if (shown != name && name.endsWith(note)) {
+                ++shortened;
+                const QString own = name.chopped(note.size());
+                QVERIFY2(shown == own || own.size() >= 32, qPrintable(shown));
+                QVERIFY2(!shown.contains(u"experimental"_s), qPrintable(shown));
+            }
+            QCOMPARE(hoverText(combo), shownText(combo) == name ? QString() : name);
+        }
+    }
+    QVERIFY(usual > 10 && shortened > 0);
+    for (const auto &[id, own] : {std::pair{u"avr"_s, u"ATmega328P (Arduino Uno / Nano)"_s},
+                                  {u"atmega2560"_s, u"ATmega2560 (Arduino Mega 2560)"_s}}) {
+        mcu->setCurrentIndex(mcu->findData(id));
+        settle();
+        QCOMPARE(shownText(mcu), own);
+        QCOMPARE(mcu->currentText(), own + u" (experimental)"_s);
+        QCOMPARE(hoverText(mcu), mcu->currentText());
+    }
+    // Longer still: cut here, whole in the list
+    const QString own = u"RP2040 ("_s + QString(60, u'x') + u" V1)"_s, name = own + u" (experimental)"_s;
+    mcu->setItemText(mcu->currentIndex(), name);
+    mcu->setItemData(mcu->currentIndex(), own, ui::NameRole);
+    settle();
+    const QString shown = shownText(mcu);
+    QVERIFY2(shown.size() < own.size() && shown.contains(u'\u2026'), qPrintable(shown));
+    QVERIFY(shown.startsWith(u"RP2040 ("_s) && shown.endsWith(u" V1)"_s));
+    QCOMPARE(hoverText(mcu), name);
+    mcu->showPopup();
+    settle();
+    const QAbstractItemView *list = mcu->view();
+    QVERIFY(list->isVisible());
+    QVERIFY(list->viewport()->width() >= list->sizeHintForIndex(list->currentIndex()).width());
+    QVERIFY(list->viewport()->width() >= list->fontMetrics().horizontalAdvance(name));
+    QVERIFY(mcu->screen()->geometry().contains(QRect(list->mapToGlobal(QPoint()), list->size())));
+    mcu->hidePopup();
+    QCOMPARE(panel->width(), width);
 }
 
 void TestMainWindow::networkPassword()
@@ -2254,6 +2640,7 @@ void TestMainWindow::cancelFlashButton()
     QCOMPARE(finished.at(0).at(1).toString(), u"Cancelled."_s);
     QVERIFY(logText().contains(u"Flashing cancelled. The board may have no working firmware"_s));
     QVERIFY(cancel->isHidden());
+    child<ReaderPanel>(u"readerPanel"_s)->showPorts({port}); // the port timer may have run
     QVERIFY(connect->isEnabled());
 }
 
@@ -3371,7 +3758,7 @@ void TestMainWindow::bambuReadSplit()
     QVERIFY(lines.first().contains(R"("cmd":"select")"));
     for (const QByteArray &l : lines.mid(1))
         QVERIFY2(l.contains(R"("cmd":"mfcread")") && l.size() <= 300, l.constData());
-    QVERIFY(logText().contains(u"Dump saved:"_s));
+    QVERIFY(logText().contains(u"Tag saved:"_s));
     const BambuDump dump = BambuDumpStore(m_dumpDir).readDump(u"C0FFEE01"_s);
     QVERIFY(dump.isValid());
     for (int b = 0; b < 64; ++b) {
@@ -4355,9 +4742,18 @@ void TestMainWindow::readerPanelShowsAllText()
         }
         MainWindow window;
         window.show();
-        QCoreApplication::processEvents();
-        auto *panel = window.findChild<QWidget *>(u"readerPanel"_s);
+        window.resize(1, 1);
+        auto *panel = window.findChild<ReaderPanel *>(u"readerPanel"_s);
         QVERIFY(panel);
+        const std::pair port{u"ttyUSB0"_s, QString(80, u'x')};
+        panel->showPorts({port});
+        settle();
+        const int width = panel->width();
+        // Only long entries are cut, see longEntries()
+        const auto whole = [](const QComboBox *c) {
+            return !c->isVisible()
+                   || (shownText(c) == c->currentText() ? showsWholeEntry(c) : c->currentText().size() > 31);
+        };
         for (QPushButton *b : panel->findChildren<QPushButton *>()) {
             if (b->isVisible())
                 QVERIFY2(b->width() >= b->sizeHint().width(), qPrintable(b->text()));
@@ -4366,10 +4762,8 @@ void TestMainWindow::readerPanelShowsAllText()
             if (l->isVisible() && !l->wordWrap())
                 QVERIFY2(l->width() >= l->sizeHint().width(), qPrintable(l->text()));
         }
-        for (QComboBox *c : panel->findChildren<QComboBox *>()) {
-            if (c->isVisible())
-                QVERIFY2(showsWholeEntry(c), qPrintable(c->objectName()));
-        }
+        for (QComboBox *c : panel->findChildren<QComboBox *>())
+            QVERIFY2(whole(c), qPrintable(c->objectName()));
         // Every wiring: note in full, buttons in view
         auto *mcu = window.findChild<QComboBox *>(u"mcuCombo"_s);
         auto *reader = window.findChild<QComboBox *>(u"readerCombo"_s);
@@ -4378,11 +4772,6 @@ void TestMainWindow::readerPanelShowsAllText()
         auto *area = window.findChild<QScrollArea *>(u"readerSettings"_s);
         int scrolled = 0, notes = 0;
         panel->setMaximumHeight(460); // lower than some settings need
-        // The texts wrap again beside a scroll bar
-        const auto settle = [] {
-            for (int i = 0; i < 5; ++i)
-                QCoreApplication::processEvents();
-        };
         for (int m = 0; m < mcu->count(); ++m) {
             mcu->setCurrentIndex(m);
             for (int r = 0; r < reader->count(); ++r) {
@@ -4396,7 +4785,8 @@ void TestMainWindow::readerPanelShowsAllText()
                         QVERIFY2(note->height() >= note->heightForWidth(note->width()), qPrintable(name));
                     }
                     for (const QComboBox *c : panel->findChildren<QComboBox *>())
-                        QVERIFY2(!c->isVisible() || showsWholeEntry(c), qPrintable(name + u": "_s + c->currentText()));
+                        QVERIFY2(whole(c), qPrintable(name + u": "_s + c->currentText()));
+                    QVERIFY2(panel->width() == width, qPrintable(name));
                     scrolled += area->verticalScrollBar()->maximum() > 0;
                     QVERIFY2(area->verticalScrollBar()->maximum() == 0 || area->height() < area->sizeHint().height(),
                              qPrintable(name));
@@ -4408,9 +4798,25 @@ void TestMainWindow::readerPanelShowsAllText()
             }
         }
         QVERIFY(notes > 100 && scrolled > 0);
+        // Any connection, any pin
+        mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+        auto *transport = window.findChild<QComboBox *>(u"transportCombo"_s);
+        QCOMPARE(transport->count(), 2);
+        for (const QString &kind : {u"wifi"_s, u"usb"_s}) {
+            transport->setCurrentIndex(transport->findData(kind));
+            settle();
+            QVERIFY2(panel->width() == width, qPrintable(kind));
+        }
+        for (QComboBox *pin : panel->findChildren<QComboBox *>(QRegularExpression(u"^pin_"_s))) {
+            for (int i = 0; i < pin->count(); ++i) {
+                pin->setCurrentIndex(i);
+                settle();
+                QVERIFY2(panel->width() == width, qPrintable(pin->currentText()));
+            }
+        }
         // A high window needs no scroll bar
         panel->setMaximumHeight(QWIDGETSIZE_MAX);
-        window.resize(1280, 1400);
+        window.resize(1480, 1400);
         for (int m = 0; m < mcu->count(); ++m) {
             mcu->setCurrentIndex(m);
             settle();
@@ -4439,12 +4845,12 @@ void TestMainWindow::tabsShowWrappedTextInFull()
         int notes = 0;
         for (int tab = 0; tab < tabs->count(); ++tab) {
             tabs->setCurrentIndex(tab);
-            for (const bool smallest : {false, true}) {
-                window.resize(smallest ? QSize(1, 1) : QSize(1280, 720));
-                for (int i = 0; i < 5; ++i)
-                    QCoreApplication::processEvents();
+            for (const QSize size : {QSize(1904, 960), MainWindow::StartSize, QSize(1, 1)}) {
+                window.resize(size);
+                settle();
                 QVERIFY(window.height() >= window.minimumSizeHint().height());
-                QVERIFY(!smallest || window.width() < 1280);
+                QVERIFY2(inFullHd(&window), qPrintable(sizeText(&window)));
+                QVERIFY2(size.width() > 1 || window.width() < 1280 * window.logicalDpiX() / 96, qPrintable(sizeText(&window)));
                 for (const QLabel *l : tabs->currentWidget()->findChildren<QLabel *>()) {
                     if (!l->isVisible() || !l->wordWrap())
                         continue;
@@ -4453,9 +4859,424 @@ void TestMainWindow::tabsShowWrappedTextInFull()
                 }
             }
         }
-        QCOMPARE(notes, 4); // two tabs, two sizes
+        QCOMPARE(notes, 6); // two tabs, three sizes
         QCoreApplication::removeTranslator(&german);
     }
+}
+
+void TestMainWindow::startSize_data()
+{
+    fitsFullHd_data();
+}
+
+// Never below the smallest size
+void TestMainWindow::startSize()
+{
+    QFETCH(bool, german);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+    }
+    MainWindow window;
+    window.show();
+    settle();
+    const QSize least = window.minimumSizeHint(), room = window.screen()->availableSize();
+    qInfo("start %dx%d, smallest %dx%d, sidebar %d", window.width(), window.height(), least.width(), least.height(),
+          window.findChild<ReaderPanel *>(u"readerPanel"_s)->width());
+    QCOMPARE(window.size(), MainWindow::StartSize.boundedTo(room).expandedTo(least));
+}
+
+void TestMainWindow::fitsFullHd_data()
+{
+    QTest::addColumn<bool>("german");
+    QTest::newRow("en") << false;
+    QTest::newRow("de") << true;
+}
+
+// Every page usable on a 1080p screen
+void TestMainWindow::fitsFullHd()
+{
+    QFETCH(bool, german);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+        delete m_window;
+        m_window = new MainWindow;
+        m_device = new LoopbackDevice(m_window);
+    }
+    m_window->show();
+    settle();
+    // Opened no larger than the screen
+    const QSize room = m_window->screen()->availableSize().expandedTo(m_window->minimumSizeHint());
+    QVERIFY2(m_window->width() <= room.width() && m_window->height() <= room.height(), qPrintable(sizeText(m_window)));
+
+    auto *tabs = child<QTabWidget>(u"formatTabs"_s), *pages = child<QTabWidget>(u"diagnosticsPages"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    const auto check = [&] {
+        for (int tab = 0; tab < tabs->count(); ++tab) {
+            tabs->setCurrentIndex(tab);
+            for (int page = 0; page < (tab == tabs->count() - 1 ? pages->count() : 1); ++page) {
+                pages->setCurrentIndex(page);
+                for (const QSize size : {QSize(1904, 960), MainWindow::StartSize, QSize(1, 1)}) {
+                    m_window->resize(size);
+                    settle();
+                    const QString at = u"%1 %2, %3"_s.arg(tabs->tabText(tab), pages->tabText(page), sizeText(m_window));
+                    QVERIFY2(inFullHd(m_window), qPrintable(at));
+                    const QString cut = cutText(m_window->centralWidget());
+                    QVERIFY2(cut.isEmpty(), qPrintable(at + u": "_s + cut));
+                }
+            }
+        }
+    };
+    // Longest entries, long port name
+    const auto pickLongest = [](QComboBox *combo) {
+        int longest = 0;
+        for (int i = 1; i < combo->count(); ++i) {
+            if (combo->itemText(i).size() > combo->itemText(longest).size())
+                longest = i;
+        }
+        combo->setCurrentIndex(longest);
+    };
+    const int width = panel->width();
+    pickLongest(child<QComboBox>(u"mcuCombo"_s));
+    pickLongest(child<QComboBox>(u"readerCombo"_s));
+    for (QComboBox *combo : panel->findChildren<QComboBox *>(QRegularExpression(u"^pin_"_s)))
+        pickLongest(combo);
+    const std::pair port{u"ttyUSB0"_s, QString(80, u'x')};
+    panel->showPorts({port});
+    for (QComboBox *combo : tabs->findChildren<QComboBox *>()) {
+        if (!combo->isEditable())
+            pickLongest(combo);
+    }
+    // Notes and errors below the forms
+    for (NtagProtectionBox *box : m_window->findChildren<NtagProtectionBox *>())
+        box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
+    child<QComboBox>(u"weightCombo"_s)->setEditText(u"-1"_s);
+    child<QComboBox>(u"diameterCombo"_s)->setEditText(u"x"_s);
+    child<QLineEdit>(u"optColor"_s)->setText(u"12"_s);
+    check();
+    if (QTest::currentTestFailed())
+        return;
+    QCOMPARE(panel->width(), width);
+
+    // Connected: Wi-Fi button and NFC-V tools, too
+    connectLoopback();
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    ready.insert(u"proto"_s, SP_PROTOCOL_VERSION);
+    QJsonArray commands = ready.value(u"cmds"_s).toArray();
+    commands << u"wifiget"_s;
+    ready.insert(u"cmds"_s, commands);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    QVERIFY(!child<QGroupBox>(u"nfcVBox"_s)->isHidden());
+    QVERIFY(!child<QPushButton>(u"wifiButton"_s)->isHidden());
+    check();
+    if (QTest::currentTestFailed())
+        return;
+    QCOMPARE(panel->width(), width);
+}
+
+void TestMainWindow::dialogsFitFullHd_data()
+{
+    fitsFullHd_data();
+}
+
+// dialogsDuring() measures each
+void TestMainWindow::dialogsFitFullHd()
+{
+    QFETCH(bool, german);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+        delete m_window;
+        m_window = new MainWindow;
+        m_device = new LoopbackDevice(m_window);
+    }
+    showWindow(1);
+
+    // Flashing: question, no firmware, update needed
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
+            qunsetenv(name);
+    });
+    auto *flash = child<QPushButton>(u"flashButton"_s);
+    opens("flash", [flash] { flash->click(); });
+    const QString own = dir.filePath(QString(200, u'x') + u".bin"_s);
+    QVERIFY(QFile::copy(dir.filePath(u"OmniSpool-esp8266_d1mini.bin"_s), own));
+    const QString otherFile = QCoreApplication::translate("ReaderPanel", "Other file...");
+    const auto flashOwn = [flash] { flash->click(); };
+    opens("flash own file", flashOwn, {otherFile, u"file:"_s + own});
+    QString asked = dialogsDuring(flashOwn, {otherFile, u"file:"_s + own}, 50).last();
+    QVERIFY2(asked.remove(QChar(0x200B)).contains(QFileInfo(own).fileName()), qPrintable(asked));
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.filePath(u"none"_s)).toUtf8());
+    opens("no firmware", [flash] { flash->click(); });
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8());
+    shipFirmware(dir, u"rp2040_mks_thr"_s, 35, SP_PROTOCOL_VERSION);
+    QVERIFY(QFile::rename(dir.filePath(u"OmniSpool-rp2040_mks_thr.bin"_s),
+                          dir.filePath(u"OmniSpool-rp2040_mks_thr.uf2"_s)));
+    FirmwareFlasher::setPortSource(
+        [] { return QList<FirmwareFlasher::Port>{{u"ttyACM7"_s, u"/dev/ttyACM7"_s, 0x2e8a, 0xf00a, {}}}; });
+    const auto noPorts = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *port = child<QComboBox>(u"portCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"rp2040_mks_thr"_s));
+    port->clear();
+    port->addItem(u"ttyACM7"_s, u"ttyACM7"_s);
+    opens("update needed", [this] {
+        connectLoopback();
+        m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":31,"proto":15,"cmds":["ping"],"mcu":"RP2040"})" "\n");
+    });
+    m_window->connection()->close();
+
+    // Wi-Fi, raw command
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32","fw":54,"proto":)"
+                   + QByteArray::number(SP_PROTOCOL_VERSION)
+                   + R"(,"mcu":"ESP32","cmds":["ping","select","wifiget","wifiset","wifipwd","fwload"]})" "\n");
+    m_device->takeWritten();
+    child<QLineEdit>(u"consoleInput"_s)->setText(u"{\"cmd\":\"raw\",\"data\":\""_s + QString(400, u'0') + u"\"}"_s);
+    opens("raw", [this] { child<QPushButton>(u"consoleSend"_s)->click(); });
+    // In a network or not; asks before updating
+    for (const bool joined : {true, false}) {
+        child<QPushButton>(u"wifiButton"_s)->click();
+        QCoreApplication::processEvents(); // the dialog asks now
+        QJsonObject network{{u"status"_s, u"ok"_s}, {u"ssid"_s, QString(32, u'W')}, {u"protected"_s, joined}};
+        if (joined) {
+            network.insert(u"address"_s, u"192.168.100.100"_s);
+            network.insert(u"name"_s, u"omnispool-1a2b3c"_s);
+        }
+        QJsonObject cmd = sent();
+        QCOMPARE(cmd.value(u"cmd"_s).toString(), u"wifiget"_s);
+        reply(cmd, network);
+        auto *dialog = m_window->findChild<QDialog *>(u"wifiDialog"_s);
+        QVERIFY(dialog && dialog->findChild<QLabel *>(u"wifiNetwork"_s)->text().contains(QString(32, u'W')));
+        dialog->findChild<QPushButton *>(u"wifiLook"_s)->click();
+        cmd = sent();
+        QCOMPARE(cmd.value(u"cmd"_s).toString(), u"fwcheck"_s);
+        reply(cmd, {{u"status"_s, u"ok"_s}, {u"fw"_s, 55}, {u"size"_s, 1400000}});
+        const QStringList shown = dialogsDuring([dialog] {
+            dialog->findChild<QPushButton *>(u"wifiInstall"_s)->click();
+        }, {}, 100);
+        QVERIFY2(shown.size() == 2 && shown.first().contains(u"v55"_s) && shown.last().startsWith(u"[dialog"_s),
+                 qPrintable(shown.join(u'\n')));
+    }
+    m_window->connection()->close(); // closes a dialog still asking
+    QTRY_VERIFY(!QApplication::activeModalWidget());
+    opens("access password",
+         [this] { emit m_window->connection()->network()->passwordNeeded(QString(63, u'x'), true); });
+
+    // Passwords
+    const QString longName(64, u'x');
+    opens("new password", [this] { child<QPushButton>(u"passwordNew"_s)->click(); });
+    PasswordStore *store = m_window->passwordStore();
+    store->add(NtagPassword::fromHex(longName, u"11223344AABB"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store->contains(longName));
+    QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(longName));
+    opens("delete password", [this] { child<QPushButton>(u"passwordDelete"_s)->click(); });
+    for (const QString &name : {u"exportPasswords"_s, u"importPasswords"_s}) {
+        auto *action = m_window->findChild<QAction *>(name);
+        QVERIFY(action->isEnabled());
+        opens("file dialog", [action] { action->trigger(); });
+    }
+    for (const auto purpose : {PassphraseDialog::Purpose::Export, PassphraseDialog::Purpose::Import}) {
+        PassphraseDialog dialog(purpose, m_window);
+        if (auto *device = dialog.findChild<QCheckBox *>(u"exportForDevice"_s)) {
+            device->setChecked(true);
+            for (const QString &name : {u"passphrase"_s, u"passphraseRepeat"_s})
+                dialog.findChild<QLineEdit *>(name)->setText(u"twelve chars"_s);
+        }
+        opens("export password", [&dialog] { dialog.exec(); });
+    }
+    SendPasswordsDialog send(QStringList(100, longName), m_window);
+    opens("send passwords", [&send] { send.exec(); });
+
+    // Form: colors and what does not fit
+    auto *color = child<QComboBox>(u"colorCombo"_s), *type = child<QComboBox>(u"typeCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    opens("color", [this] { child<QToolButton>(u"colorHexButton"_s)->click(); });
+    opens("color with alpha", [this] { child<QToolButton>(u"optColorButton"_s)->click(); });
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(child<QComboBox>(u"materialCombo"_s), u"PLA+"_s);
+    pick(color, u"Basic Black"_s);
+    opens("other color", [color] { pick(color, u"Basic White"_s); });
+    opens("color name", [hex] {
+        hex->setText(u"112233"_s);
+        emit hex->editingFinished();
+    }, {u"name:Night"_s});
+    opens("delete color", [this] { child<QToolButton>(u"deleteColor"_s)->click(); });
+    opens("type", [type] { pick(type, u"PETG"_s); });
+    // Names without a space
+    const QString endless(200, u'W');
+    hex->clear();
+    pick(color, u"Basic White"_s); // fills in its code
+    const auto setHex = [hex](const QString &code) {
+        hex->setText(code);
+        emit hex->editingFinished();
+    };
+    opens("long new name", [&] { setHex(u"445566"_s); }, {u"name:"_s + endless});
+    QCOMPARE(color->currentText(), endless);
+    opens("long color name", [&] { setHex(u"778899"_s); });
+    setHex(u"445566"_s);
+    opens("delete long color", [this] { child<QToolButton>(u"deleteColor"_s)->click(); });
+    child<QComboBox>(u"materialCombo"_s)->setEditText(u"PLA "_s + endless);
+    opens("long material", [type] { pick(type, u"PETG"_s); });
+
+    // Questions of the core, longest texts
+    DialogAsker asker(m_window);
+    const auto ask = [&](const char *name, const Question &question) {
+        opens(name, [&] { asker.ask(question, [](bool) {}); });
+    };
+    for (const hw::Mcu &board : hw::mcus()) {
+        FirmwareUpdate::Request request;
+        request.mcu = board.id;
+        request.mcuName = board.name;
+        request.port = u"ttyUSB0"_s;
+        request.firmware.fw = 54;
+        ask("flash question", FirmwareUpdate::flashQuestion(request));
+        request.overWifi = true;
+        ask("flash question over Wi-Fi", FirmwareUpdate::flashQuestion(request));
+    }
+    ask("send question", PasswordTransfer::question(100));
+    ask("remove password", corebridge::toQuestion(osc::writecheck::removesPassword(std::string(64, 'x'))));
+    ask("sector scan", corebridge::toQuestion(osc::sectorscan::question()));
+    const QString words = u"A tag with several words. "_s.repeated(30);
+    ask("long question", {u"test"_s, Question::Kind::Warning, u"Title"_s, words, u"Write anyway"_s,
+                          u"I know that this cannot be undone"_s});
+    opens("AMS", [this, &words] { emit m_window->findChild<BambuClone *>()->amsWarning(words); });
+
+    // Window: language, closing
+    for (QAction *action : m_window->findChildren<QAction *>()) {
+        if (action->data().toString() == u"en"_s)
+            opens("language", [action] { action->trigger(); });
+    }
+    const int task = m_window->connection()->processes()->begin(u"Other"_s);
+    opens("closing", [this] { m_window->close(); });
+    m_window->connection()->processes()->end(task);
+    QVERIFY(m_window->isVisible());
+}
+
+void TestMainWindow::questionsFitFullHd_data()
+{
+    fitsFullHd_data();
+}
+
+// Each write that asks, onto a fitting tag
+void TestMainWindow::questionsFitFullHd()
+{
+    QFETCH(bool, german);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+        delete m_window;
+        m_window = new MainWindow;
+        m_device = new LoopbackDevice(m_window);
+    }
+    const auto on = [](auto &tag) {
+        return [&tag](const QJsonObject &cmd) { return tag.handle(cmd); };
+    };
+    const QByteArray junk = QByteArray::fromHex("DEADBEEF");
+    showWindow(1);
+    connectLoopback();
+    feedReader();
+
+    // OpenSpool: other data, locking for good
+    fillOpenSpoolForm();
+    const QByteArray uri = QByteArray::fromHex("0310D1010C5504") + "example.org\xFE";
+    FakeNtag ntag = ntagFake("NTAG215", "E1103E00", 255, uri.leftJustified(504, '\0'));
+    asks("OpenSpool", u"openSpoolWrite"_s, on(ntag));
+    child<QRadioButton>(u"protectLock"_s)->setChecked(true);
+    asks("OpenSpool, lock", u"openSpoolWrite"_s, on(ntag));
+    FakeClassic used(64);
+    used.memory.replace(0, 16, QByteArray::fromHex("3A1C6DAEE50804006263646566676869"));
+    used.memory.replace(16, 16, QByteArray(16, '\x11'));
+    used.memory.replace(64, 16, QByteArray(16, '\x11'));
+    asks("OpenSpool, MIFARE Classic", u"openSpoolWrite"_s, on(used));
+
+    // Reset, also of an original tag
+    FakeClassic bambu(64);
+    makeBambuTag(bambu, true);
+    asks("reset", u"resetTagButton"_s, on(used));
+    asks("reset Bambu Lab", u"resetTagButton"_s, on(bambu));
+
+    // Clone
+    child<QPushButton>(u"cloneReadButton"_s)->click();
+    answerAllLines(on(used));
+    FakeClassic target(64);
+    target.uid = u"C0FFEE01"_s;
+    target.memory.replace(0, 5, QByteArray::fromHex("C0FFEE01D0"));
+    target.memory.replace(64, 16, QByteArray(16, '\x22'));
+    asks("clone", u"cloneWriteButton"_s, on(target));
+    target.block0Writable = true;
+    target.extraMagic = {u"fuid"_s};
+    asks("clone onto FUID", u"cloneWriteButton"_s, on(target));
+    selectBambuVariant();
+    for (const QStringList &magic : {QStringList{u"gen2"_s}, {u"fuid"_s}, {u"gen1a"_s, u"uscuid"_s}}) {
+        FakeClassic blank(64);
+        blank.block0Writable = true;
+        blank.extraMagic = magic;
+        asks(qPrintable(u"Bambu clone, "_s + magic.join(u' ')), u"bambuClone"_s, on(blank));
+    }
+
+    // TigerTag
+    auto *tiger = m_window->findChild<TigerTagTab *>();
+    auto *tigerBrand = tiger->findChild<QComboBox *>(u"tigerBrand"_s);
+    tigerBrand->setCurrentIndex(tigerBrand->findText(u"Acme 3D"_s));
+    auto *product = tiger->findChild<QComboBox *>(u"tigerProduct"_s);
+    product->setCurrentIndex(product->findText(u"Three colours"_s, Qt::MatchContains));
+    FakeNtag small = ntagFake("NTAG213", "E1101200", 255, junk + QByteArray(140, '\0'));
+    asks("TigerTag", u"tigerWrite"_s, on(small));
+    QCOMPARE(ntag.writes + small.writes + used.writes + bambu.writes + target.writes, 0);
+
+    // NFC-V: OpenPrintTag, one block
+    m_window->connection()->close();
+    connectLoopback();
+    auto slix2 = fake::slix2();
+    slix2->blocks[0] = slix2->blocks[1] = {1, 2, 3, 4};
+    FakeReaderV reader({slix2});
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    answerAllLines(on(reader)); // subscribe
+    child<QComboBox>(u"optBrand"_s)->setEditText(u"Acme"_s);
+    auto *type = child<QComboBox>(u"optType"_s);
+    type->setCurrentIndex(type->findData(u"PLA"_s));
+    asks("OpenPrintTag", u"optWrite"_s, on(reader));
+    child<QLineEdit>(u"nfcVHex"_s)->setText(u"CAFE0001"_s);
+    asks("one block", u"nfcVWriteButton"_s, on(reader));
+    QCOMPARE(slix2->writes, 0);
+    m_window->connection()->close();
+
+    // Spoolman: to the display, moving, unlinking, http://
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":1042,"proto":23,"mcu":"ESP32-S3",)"
+                   R"("cmds":["ping","select","spoolsave"]})" "\n");
+    const QString server = u"http://"_s + QString(60, u'x') + u".example:7912"_s;
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(server);
+    opens("send the server", [this] { child<QPushButton>(u"spoolmanSend"_s)->click(); });
+    DialogAsker asker(m_window);
+    const auto ask = [&asker](const char *name, const osc::spoolman::Flow::Next &next) {
+        QCOMPARE(next.kind, osc::spoolman::Flow::Next::Kind::Ask);
+        opens(name, [&] { asker.ask(corebridge::toQuestion(next.question), [](bool) {}); });
+    };
+    osc::spoolman::Flow flow(SpoolmanClient::parser());
+    const std::vector<std::string> uids(10, "04A1B2C3D4E5F6");
+    flow.unlink(12345, uids);
+    ask("unlink", flow.begin({}));
+    flow.link(12345, uids.front());
+    ask("http", flow.begin(server.toStdString()));
+    flow.answer(true);
+    flow.loggedIn();
+    const auto answer = [](int status, const char *body) {
+        return osc::spoolman::Response{osc::spoolman::Response::Kind::Answer, status, body, {}, {}};
+    };
+    flow.answered(answer(200, R"({"version":"0.27.1"})"));
+    ask("move", flow.answered(answer(409, R"({"message":"x","spool_id":54321})")));
 }
 
 void TestMainWindow::openSpoolMaterialRoundTrip()
@@ -4993,7 +5814,14 @@ void TestMainWindow::buttonsWithoutInput()
     QVERIFY(info->toolTip().startsWith(u"Chip, UID, magic tag features"_s));
     const int task = m_window->connection()->processes()->begin(u"Other"_s);
     QCOMPARE(info->toolTip(), m_window->connection()->busyMessage());
+    auto *flash = child<QPushButton>(u"flashButton"_s), *wifi = child<QPushButton>(u"wifiButton"_s);
+    for (const QPushButton *b : {flash, wifi}) {
+        QVERIFY(!b->isEnabled());
+        QCOMPARE(b->toolTip(), m_window->connection()->busyMessage());
+    }
     m_window->connection()->processes()->end(task);
+    QVERIFY(flash->isEnabled() && flash->toolTip().isEmpty());
+    QVERIFY(wifi->toolTip().startsWith(u"Network of the reader"_s));
     QVERIFY(!clone->isEnabled());
     QCOMPARE(clone->toolTip(), u"Select material and filament/color first."_s);
     material->setCurrentIndex(material->findText(u"PLA"_s));
@@ -5180,7 +6008,6 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
 
 void TestMainWindow::logLinksStartResetAndAnalysis()
 {
-    m_window->resize(1100, 720);
     m_window->show();
     QVERIFY(QTest::qWaitForWindowExposed(m_window));
     auto *log = child<QPlainTextEdit>(u"log"_s);
@@ -5342,7 +6169,7 @@ void TestMainWindow::bambuReadSavesDump()
     QCOMPARE(QJsonDocument::fromJson(saved.readAll()).object().value(u"blocks"_s).toArray().at(3)
                  .toString().left(12),
              QString::fromLatin1(keyA.toHex().toUpper()));
-    QVERIFY(logText().contains(u"Dump saved:"_s));
+    QVERIFY(logText().contains(u"Tag saved:"_s));
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
     QVERIFY(material->findText(u"PETG"_s) >= 0);
     QVERIFY(child<QLabel>(u"bambuDbInfo"_s)->isHidden());
@@ -5372,7 +6199,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerBambuRead(u"0E8976BB"_s, scan);
     QVERIFY(logText().contains(u"This tag is already saved."_s));
-    QVERIFY(!logText().contains(u"Dump saved:"_s));
+    QVERIFY(!logText().contains(u"Tag saved:"_s));
     QCOMPARE(fileBytes(), before);
     // AMS check: both keys follow from the UID
     QTest::mouseClick(child<QPushButton>(u"bambuAmsCheck"_s), Qt::LeftButton);
@@ -5396,7 +6223,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     f.close();
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerBambuRead(u"0E8976BB"_s, scan);
-    QVERIFY(logText().contains(u"Dump saved:"_s));
+    QVERIFY(logText().contains(u"Tag saved:"_s));
 
     QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"0E8976BB.json"_s)));
     QCOMPARE(fileBytes(), QByteArray("{\"uid\":"));
@@ -5412,7 +6239,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerBambuRead(u"0E8976BB"_s, scan);
     QVERIFY2(logText().contains(u"cannot be read or belongs to another tag"_s), qPrintable(logText()));
-    QVERIFY(!logText().contains(u"Dump saved:"_s));
+    QVERIFY(!logText().contains(u"Tag saved:"_s));
     QVERIFY(foreign.open(QIODevice::ReadOnly));
     QCOMPARE(foreign.readAll(), other);
     QVERIFY(!BambuDumpStore(m_dumpDir).readDump(u"0E8976BB"_s).isValid());
@@ -5462,7 +6289,6 @@ void TestMainWindow::resetOpenSpoolCard()
     // Analysis only: nothing written
     auto *view = child<QPlainTextEdit>(u"analysisOutput"_s);
     m_window->findChild<QTabWidget *>(u"formatTabs"_s)->setCurrentIndex(5);
-    m_window->resize(1100, 720);
     m_window->show();
     view->setFixedHeight(150); // shorter than the analysis
     for (int i = 0; i < 200; ++i)
@@ -7094,8 +7920,37 @@ void TestMainWindow::sendPasswords()
     const QString told = logText().mid(before.size()).trimmed();
     QVERIFY2(told.endsWith(u"Not confirmed on the screen of the device; nothing was saved."_s), qPrintable(told));
     QVERIFY2(!told.contains(u'\n'), qPrintable(told));
-    m_window->connection()->close();
+    // Disconnected meanwhile: one line
+    send(true);
+    written.clear();
+    QTRY_VERIFY((written += m_device->takeWritten()).contains("11223344"));
+    toldOnClose();
     QVERIFY(!action->isEnabled());
+}
+
+// Disconnects during a transfer
+void TestMainWindow::toldOnClose()
+{
+    const qsizetype before = logText().size();
+    m_window->connection()->close();
+    QTRY_VERIFY(!m_window->connection()->isTaskRunning());
+    settle();
+    const QString told = logText().mid(before).trimmed();
+    QVERIFY2(told.endsWith(u"Reader disconnected."_s) && !told.contains(u'\n'), qPrintable(told));
+}
+
+void TestMainWindow::sendSpoolmanDisconnected()
+{
+    connectLoopback();
+    m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":1042,"proto":23,"mcu":"ESP32-S3",)"
+                   R"("cmds":["ping","select","spoolsave"]})" "\n");
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(u"http://192.168.1.5:7912"_s);
+    auto *send = child<QPushButton>(u"spoolmanSend"_s);
+    QVERIFY(send->isEnabled());
+    m_device->takeWritten();
+    QCOMPARE(dialogsDuring([send] { send->click(); }, {u"&Yes"_s}, 50).size(), 1);
+    QVERIFY(m_device->takeWritten().contains("spoolsave"));
+    toldOnClose();
 }
 
 // Written down digits give the same key
@@ -7167,6 +8022,7 @@ void TestMainWindow::sessionPassword()
     emit otherNote->linkActivated(u"digits"_s);
     QTRY_VERIFY(otherNote->text().contains(temp.digits()));
     QVERIFY(!child<QPushButton>(u"opt_passwordDelete"_s)->isEnabled());
+    QCOMPARE(child<QPushButton>(u"opt_passwordDelete"_s)->toolTip(), u"Only saved passwords can be deleted."_s);
     // and must not use the name again
     QVERIFY(store->takenNames().contains(u"Temp"_s));
     QVERIFY(!store->contains(u"Temp"_s));
@@ -7194,6 +8050,7 @@ void TestMainWindow::deletePassword()
     QTRY_VERIFY(added);
     QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(u"Regal"_s));
     auto *remove = child<QPushButton>(u"passwordDelete"_s);
+    QVERIFY(remove->isEnabled() && remove->toolTip().isEmpty());
     answerNextMessageBox(QMessageBox::No);
     remove->click();
     QVERIFY(store->contains(u"Regal"_s));
@@ -7201,6 +8058,7 @@ void TestMainWindow::deletePassword()
     remove->click();
     QTRY_VERIFY(!store->contains(u"Regal"_s));
     QVERIFY(!remove->isEnabled());
+    QCOMPARE(remove->toolTip(), u"Only saved passwords can be deleted."_s);
 }
 
 // No reader setting between two steps
@@ -7619,9 +8477,21 @@ void TestMainWindow::tigerTagTabUpdate()
     QCOMPARE(button->text(), u"Update"_s);
     QVERIFY(logText().contains(u"Update cancelled."_s));
     QCOMPARE(info->text(), u"11 products, as of 2026-01-02"_s);
+    // A weight alone is no blank form
+    auto *weight = tab->findChild<QSpinBox *>(u"tigerWeight"_s);
+    auto *state = tab->findChild<QLabel *>(u"tigerState"_s);
+    QVERIFY(state->text().isEmpty());
+    weight->setValue(500);
+    for (const bool ok : {false, true}) {
+        QVERIFY2(state->text().contains(u"Choose a material."_s), qPrintable(state->text()));
+        emit m_window->findChild<TigerTagDb *>()->updated(ok, ok, {}, u"Data"_s);
+        QCOMPARE(weight->value(), 500);
+    }
+    QVERIFY2(state->text().contains(u"Choose a material."_s), qPrintable(state->text()));
+    weight->setValue(0);
+    QVERIFY(state->text().isEmpty());
     // New data leaves a color half typed
     auto *color = tab->findChild<QLineEdit *>(u"tigerColor1"_s);
-    auto *state = tab->findChild<QLabel *>(u"tigerState"_s);
     auto *material = tab->findChild<QComboBox *>(u"tigerMaterial"_s);
     material->setCurrentIndex(material->findText(u"PLA"_s));
     color->setText(u"12"_s);
@@ -7742,6 +8612,7 @@ void TestMainWindow::closingAsksWhileWorking()
     QVERIFY(m_window->connection()->processes()->isActive());
     const QString asked = close(QMessageBox::No);
     QVERIFY2(asked.contains(u"is still running"_s), qPrintable(asked));
+    QVERIFY2(asked.contains(u"it is writing"_s), qPrintable(asked)); // it may only read
     QVERIFY(m_window->isVisible());
     QVERIFY(!close(QMessageBox::Yes).isEmpty());
     QVERIFY(!m_window->isVisible());

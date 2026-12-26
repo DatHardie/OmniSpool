@@ -418,11 +418,17 @@ QString FirmwareFlasher::filePatterns(const QString &mcuId)
 }
 
 // Buttons and ports per board documentation
-QString FirmwareFlasher::preparation(const QString &mcuId, bool failed)
+QString FirmwareFlasher::preparation(const QString &mcuId, const QString &port, bool failed)
 {
+    if (isUf2(mcuId) && failed)
+        return {}; // a missing drive names its buttons
     if (mcuId.startsWith("rp2040_"_L1))
-        return tr("If no drive appears: hold BOOT while connecting USB, or hold BOOT and "
-                  "press RESET.");
+        return port.isEmpty() ? tr("Hold BOOT while connecting USB, or hold BOOT and press RESET.")
+                              : tr("If no drive appears: hold BOOT while connecting USB, or hold BOOT and "
+                                   "press RESET.");
+    if (isUf2(mcuId))
+        return port.isEmpty() ? tr("Hold BOOTSEL while plugging the board in.")
+                              : tr("If no drive appears, hold BOOTSEL while plugging the board in.");
     // No auto reset, or DTR/RTS not passed on
     if (tool(mcuId) == Tool::Esptool)
         return failed ? tr("Hold BOOT (FLASH on NodeMCU boards), press and release EN or RST, release BOOT "
@@ -590,6 +596,15 @@ QString FirmwareFlasher::uf2Problem(const QString &mcuId, const QByteArray &imag
     return chipBlock ? QString() : tr("The UF2 file is not for the %1.").arg(chipName(mcuId));
 }
 
+QString FirmwareFlasher::readUf2(const QString &mcuId, const QString &file, QByteArray *image)
+{
+    QFile in(file);
+    if (!in.open(QIODevice::ReadOnly))
+        return tr("%1 could not be read: %2").arg(QDir::toNativeSeparators(file), in.errorString());
+    *image = in.readAll();
+    return uf2Problem(mcuId, *image);
+}
+
 // OMNISPOOL_UF2_DRIVES, else mounted FAT volumes
 QStringList FirmwareFlasher::uf2Drives()
 {
@@ -699,14 +714,7 @@ void FirmwareFlasher::uf2Tick()
         m_uf2Timer->stop();
         return;
     case Uf2Step::Start: {
-        QFile in(m_uf2File);
-        if (!in.open(QIODevice::ReadOnly)) {
-            finishUf2(false, tr("%1 could not be read: %2")
-                                 .arg(QDir::toNativeSeparators(m_uf2File), in.errorString()));
-            return;
-        }
-        m_uf2Image = in.readAll();
-        if (const QString problem = uf2Problem(m_uf2Mcu, m_uf2Image); !problem.isEmpty()) {
+        if (const QString problem = readUf2(m_uf2Mcu, m_uf2File, &m_uf2Image); !problem.isEmpty()) {
             finishUf2(false, problem);
             return;
         }

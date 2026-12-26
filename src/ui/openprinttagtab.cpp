@@ -4,6 +4,7 @@
 #include "core/openprinttag.h"
 #include "core/openprinttagread.h"
 #include "core/openspool.h"
+#include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "filamentchecks.h"
 #include "ntagprotectionbox.h"
@@ -24,6 +25,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QTableWidget>
 #include <QTimeZone>
 #include <QToolButton>
@@ -169,10 +171,13 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto *dataBox = new QGroupBox(tr("Material data"));
     scroll->setWidget(dataBox);
+    // Same background as the other forms
+    dataBox->setAutoFillBackground(false);
+    scroll->viewport()->setAutoFillBackground(false);
     auto *form = new QFormLayout(dataBox);
     form->setRowWrapPolicy(QFormLayout::WrapLongRows); // narrow windows
     const auto combo = [dataBox](const QString &name, bool editable) {
-        auto *c = new QComboBox(dataBox);
+        auto *c = editable ? new QComboBox(dataBox) : ui::cutCombo(dataBox);
         c->setObjectName(name);
         // Long list texts must not widen the form
         c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -219,6 +224,8 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     }
     // Six and a half: the list goes on
     m_tags->setFixedHeight(m_tags->sizeHintForRow(0) * 13 / 2 + 2 * m_tags->frameWidth());
+    const int bar = scroll->verticalScrollBar()->sizeHint().width();
+    m_tags->setMinimumWidth(m_tags->sizeHintForColumn(0) + bar + 2 * m_tags->frameWidth());
 
     form->addRow(tr("Brand:"), m_brand);
     form->addRow(tr("Material in the database:"), m_dbMaterial);
@@ -258,6 +265,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_other->verticalHeader()->hide();
     m_other->setFixedHeight(m_other->fontMetrics().lineSpacing() * 7);
     m_otherField = combo(u"optOtherField"_s, false);
+    m_otherField->setMinimumContentsLength(4); // two buttons beside it
     for (opt::Region region : {opt::Region::Main, opt::Region::Aux}) {
         for (const opt::Field &f : spec().fields(region)) {
             const bool inForm = formFields().contains(f.name) || m_edits.contains(f.name)
@@ -277,6 +285,15 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     otherRow->addWidget(removeOther);
     form->addRow(tr("Other fields:"), m_other);
     form->addRow(QString(), otherRow);
+    // Scrolls never sideways: room for the longest type
+    QStringList types;
+    for (int i = 0; i < m_type->count(); ++i)
+        types << m_type->itemText(i);
+    m_type->setMinimumWidth(ui::entryWidth(m_type, types));
+    scroll->setMinimumWidth(dataBox->minimumSizeHint().width() + bar + 2 * scroll->frameWidth());
+    const auto fitType = [this] { m_type->setMinimumWidth(ui::entryWidth(m_type, {m_type->currentText()})); };
+    connect(m_type, &QComboBox::currentIndexChanged, this, fitType);
+    fitType();
     auto *columns = new QHBoxLayout;
     columns->addWidget(scroll, 1);
 
@@ -653,7 +670,7 @@ void OpenPrintTagTab::updateStatus()
 void OpenPrintTagTab::readTag()
 {
     // Other reasons are logged by the reader
-    if (!m_reader->start() && m_reader->result().code == u"busy"_s)
+    if (!m_reader->start() && m_reader->result().code == proto::str(SP_ERR_BUSY))
         emit logMessage(m_reader->result().message);
 }
 

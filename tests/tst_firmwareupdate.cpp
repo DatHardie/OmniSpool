@@ -639,7 +639,7 @@ void TestFirmwareUpdate::noRoom()
     QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 1, 20000);
     QCOMPARE(run.update.result().code, u"flash_failed"_s);
     const QString text = u"Flashing failed: The board has no room for a second firmware.\nThe reader keeps its firmware.\n"_s;
-    QCOMPARE(run.log.last(), text + FirmwareFlasher::preparation(u"esp32"_s, true));
+    QCOMPARE(run.log.last(), text + FirmwareFlasher::preparation(u"esp32"_s, run.port.name, true));
     QVERIFY(run.log.last().contains(u"Hold BOOT"_s));
     // No boot loader without esptool
     qputenv("OMNISPOOL_ESPTOOL", "/no/such/esptool");
@@ -748,9 +748,7 @@ void TestFirmwareUpdate::questionWithoutButtons()
     FirmwareUpdate::Request r{u"esp32"_s, u"ESP32"_s, u"COM3"_s, {u"fw.bin"_s, 43, 22}};
     // Only after a failure
     QVERIFY(!FirmwareUpdate::question(r).contains(u"BOOT"_s));
-    QVERIFY(FirmwareFlasher::preparation(r.mcu, true).contains(u"Hold BOOT"_s));
-    r.takesIt = true;
-    QVERIFY(!FirmwareUpdate::question(r).contains(u"BOOT"_s));
+    QVERIFY(FirmwareFlasher::preparation(r.mcu, r.port, true).contains(u"Hold BOOT"_s));
     QVERIFY(FirmwareUpdate::question(r).startsWith(u"Write the OmniSpool firmware v43"_s));
 }
 

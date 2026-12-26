@@ -130,6 +130,7 @@ private:
     FlowNext afterTagPassword();
     FlowNext sendProtectionStep();
     void protectedWith(const std::string &uid);
+    FlowNext failReader(const std::string &code, bool answer, bool resetHint = false);
     FlowNext fail(const std::string &code, const Text &text, bool resetHint = false);
     // Before the first write; false: not stored
     bool notePassword(const std::string &uid);

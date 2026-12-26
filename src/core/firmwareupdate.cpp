@@ -160,26 +160,21 @@ QString FirmwareUpdate::question(const Request &request)
     }
     const QString what = firmware.fw > 0 ? tr("the OmniSpool firmware v%1").arg(firmware.fw)
                                          : QDir::toNativeSeparators(firmware.path);
-    const QString prepare = FirmwareFlasher::preparation(request.mcu);
+    const QString prepare = FirmwareFlasher::preparation(request.mcu, request.port);
     const bool uf2 = FirmwareFlasher::isUf2(request.mcu);
     const QString port = NetworkReader::shownPort(request.port);
     QString text = port.isEmpty() ? tr("Write %1 to the %2?").arg(what, request.mcuName)
                                   : tr("Write %1 to the %2 on %3?").arg(what, request.mcuName, port);
-    if (uf2 && prepare.isEmpty())
-        text += u"\n\n"_s
-                + (port.isEmpty() ? tr("Hold BOOTSEL while plugging the board in.")
-                                  : tr("If no drive appears, hold BOOTSEL while plugging the board in."));
-    else if (!uf2)
-        text += u"\n\n"_s + tr("The firmware on the controller is replaced.");
-    if (uf2)
-        text += u"\n\n"_s + driveNote(request.mcu);
+    text += u"\n\n"_s
+            + (uf2 ? prepare + u"\n\n"_s + driveNote(request.mcu)
+                   : tr("The firmware on the controller is replaced."));
     // Image of one board: warn
     if (hw::boardInfo(request.mcu).flags & hw::BoardImage)
         //: %1 = board, e.g. ESP32-S3 (LCDWIKI ES3C40P)
         text += u"\n\n"_s + tr("This firmware is only for the %1; on another board it may drive "
                                "pins that are wired differently.")
                                 .arg(request.mcuName);
-    return prepare.isEmpty() ? text : text + u"\n\n"_s + prepare;
+    return uf2 || prepare.isEmpty() ? text : text + u"\n\n"_s + prepare;
 }
 
 QString FirmwareUpdate::driveNote(const QString &mcu)
@@ -435,7 +430,7 @@ void FirmwareUpdate::run()
     }
     // Known, too old: only the boot loader helps
     const ReaderInfo info = m_connection->readerInfo();
-    m_request.takesIt = !info.isValid() || FirmwareSender::canSend(info);
+    m_takesIt = !info.isValid() || FirmwareSender::canSend(info);
     const QString &path = m_request.firmware.path;
     if (NetworkReader::isPort(m_request.port) && !FirmwareSender::canSend(info)) {
         fail(u"not_connected"_s, ReaderConnection::notConnectedMessage());
@@ -454,9 +449,17 @@ void FirmwareUpdate::run()
         fail(proto::str(SP_ERR_INVALID_ARGUMENT), text);
         return;
     }
+    m_toolLines.clear();
+    // Before the reader is disconnected
+    if (FirmwareFlasher::isUf2(m_request.mcu)) {
+        QByteArray image;
+        if (const QString problem = FirmwareFlasher::readUf2(m_request.mcu, path, &image); !problem.isEmpty()) {
+            flashFailed(problem);
+            return;
+        }
+    }
     const bool wasOpen = m_connection->isOpen();
     m_connection->close();
-    m_toolLines.clear();
     bool started = false;
     QString error;
     if (FirmwareFlasher::isUf2(m_request.mcu)) {
@@ -492,7 +495,7 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
         return;
     }
     if (!ok) {
-        if (m_request.takesIt && !m_written
+        if (m_takesIt && !m_written
             && FirmwareFlasher::tool(m_request.mcu) == FirmwareFlasher::Tool::Esptool)
             askReader(error);
         else
@@ -544,7 +547,7 @@ void FirmwareUpdate::flashFailed(const QString &error)
     for (const QString &line : std::exchange(m_toolLines, {}))
         emit logMessage(line);
     // Boot buttons
-    const QString prepare = FirmwareFlasher::preparation(m_request.mcu, true);
+    const QString prepare = FirmwareFlasher::preparation(m_request.mcu, m_request.port, true);
     const QString text = tr("Flashing failed: %1").arg(error);
     fail(u"flash_failed"_s, prepare.isEmpty() ? text : text + u'\n' + prepare);
 }
@@ -598,7 +601,7 @@ void FirmwareUpdate::onSent(bool ok, const QString &error)
         if (m_sender->hasNoRoom()) {
             advice = NetworkReader::isPort(m_request.port) ? FirmwareSender::overUsbText()
                      : m_program.isEmpty()                 ? noEsptoolText()
-                                                           : FirmwareFlasher::preparation(m_request.mcu, true);
+                                                           : FirmwareFlasher::preparation(m_request.mcu, m_request.port, true);
         }
         endTaking(error, advice);
         return;

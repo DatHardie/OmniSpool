@@ -39,8 +39,8 @@ connection. The password goes only to the server you entered it for: after you c
 address to another server, enter it again.
 
 **Send server to the display device...** saves address and login on an
-[LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#wi-fi-and-spoolman) connected over USB.
-Confirm it on its screen.
+[LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#wi-fi-and-spoolman) connected over USB,
+with its microSD card inserted. Confirm it on its screen.
 
 ## OpenSpool
 

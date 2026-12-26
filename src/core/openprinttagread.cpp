@@ -89,7 +89,8 @@ QJsonObject OpenPrintTagRead::json(const Result &result)
         regions.insert(opt::regionName(region),
                        !a.present ? QJsonValue(QJsonValue::Null)
                                   : QJsonObject{{u"offset"_s, a.offset},
-                                                {u"size"_s, a.size},
+                                                {u"size"_s, a.size > 0 ? QJsonValue(a.size)
+                                                                       : QJsonValue(QJsonValue::Null)},
                                                 {u"used"_s, a.section.corrupt ? QJsonValue(QJsonValue::Null)
                                                                               : QJsonValue(a.section.used)}});
     }

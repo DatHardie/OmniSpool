@@ -764,7 +764,7 @@ ssize_t sdWrite(int file, const void *data, std::size_t size)
 
 int sdSync(int)
 {
-    const int error = fakeEsp().sdGone ? EIO : fakeEsp().sdSyncError;
+    const int error = fakeEsp().sdGone || !canChange() ? EIO : fakeEsp().sdSyncError;
     if (error)
         errno = error;
     return error ? -1 : 0;
@@ -773,7 +773,7 @@ int sdSync(int)
 int sdUnlink(const char *path)
 {
     const std::string name = onDisk(path);
-    return name.empty() ? -1 : ::unlink(name.c_str());
+    return name.empty() || !canChange() ? -1 : ::unlink(name.c_str());
 }
 
 int sdMakeDir(const char *path, int mode)

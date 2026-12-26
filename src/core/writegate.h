@@ -8,6 +8,7 @@
 #include <QObject>
 
 #include <functional>
+#include <string>
 #include <vector>
 
 class ReaderConnection;
@@ -37,6 +38,8 @@ public:
     const taganalysis::Report &report() const;
     // After refused(): "refused", or why the analysis failed
     const QString &code() const { return m_code; }
+    // As given, but busy without connection: no_answer
+    QString endCode(const std::string &code) const;
 
 signals:
     void logMessage(const QString &text);

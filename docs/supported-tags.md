@@ -39,11 +39,11 @@ NTAG215 or NTAG216; the tags after "Other Type 2 tags" are ❌ for it.
 ¹ Of the known OpenSpool readers, only OpenSpool's ESPHome firmware reads MIFARE Classic
 tags, with a 7-byte UID only from ESPHome 2026.10.0 on.
 
-² The AMS can overwrite these cards and make them unusable
+² The AMS can overwrite these tags and make them unusable
 ([RFID Tag Guide issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)).
-OmniSpool warns and [checks the card](user-guide.md#bambu-lab).
+OmniSpool warns and [checks the tag](user-guide.md#bambu-lab).
 
-³ The AMS recognizes these cards and refuses them
+³ The AMS recognizes these tags and refuses them
 ([RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide)).
 
 ⁴ Not with an RC522, see [reader modules](hardware/README.md#reader-modules).

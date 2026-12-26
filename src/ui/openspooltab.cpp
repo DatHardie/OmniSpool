@@ -74,6 +74,7 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_type->setToolTip(tr("Tag readers choose the printer profile by it."));
     m_material = editableCombo(dataBox, u"materialCombo"_s);
     m_color = editableCombo(dataBox, u"colorCombo"_s);
+    m_color->setMinimumContentsLength(18); // e.g. Prusa Galaxy Black
     m_deleteColor = new QToolButton(dataBox);
     m_deleteColor->setObjectName(u"deleteColor"_s);
     m_deleteColor->setIcon(QIcon::fromTheme(u"edit-delete"_s,

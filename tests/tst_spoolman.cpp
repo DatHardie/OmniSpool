@@ -4,6 +4,7 @@
 #include "core/spoolmanclient.h"
 #include "core/spoolmanlink.h"
 #include "core/spoolmantransfer.h"
+#include "fakeserial.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
 #include "ui/spoolmantab.h"
@@ -280,7 +281,10 @@ private slots:
     void tabSendButton();
     void tabSend();
     void tabSendFails();
+    void tabSendUnplugged();
     void sendUnreadablePassword();
+    void sendLosesReader_data();
+    void sendLosesReader();
 
 private:
     static bool logContains(const QSignalSpy &spy, const QString &text);
@@ -747,6 +751,46 @@ void TestSpoolman::loginStep()
         go(&link);
         QCOMPARE(secrets.reads, reads);
         QCOMPARE(next, 10);
+    }
+    {
+        // Every request without the password says why
+        struct Yes : Asker
+        {
+            void ask(const Question &, std::function<void(bool)> answer) override { answer(true); }
+        } asker;
+        QSettings().setValue(SpoolmanLink::passwordServerKey(), m_fake->url());
+        SpoolmanLink link(&asker);
+        QSignalSpy log(&link, &SpoolmanLink::logMessage);
+        link.setServer(m_fake->url());
+        link.setUser(u"alice"_s);
+        link.setCredentials([&](std::function<void()> then) { link.login(&secrets, {}, {}, std::move(then)); });
+        const auto spools = [&] {
+            bool ok = false;
+            m_fake->reply(200, "[]"_ba);
+            link.spools(false, [&ok](const SpoolmanLink::Result &r) { ok = r.ok(); });
+            return QTest::qWaitFor([&ok] { return ok; });
+        };
+        secrets.fails = true;
+        // Told once, also with the version check before
+        bool checked = false;
+        m_fake->reply(200, R"({"version":"0.27.1"})");
+        link.check([&checked](const SpoolmanLink::Result &r) { checked = r.ok(); });
+        QTRY_VERIFY(checked);
+        QVERIFY(spools());
+        QVERIFY(spools());
+        const auto told = [&log] {
+            return std::count_if(log.cbegin(), log.cend(), [](const QList<QVariant> &line) {
+                return line.first().toString().startsWith(u"Reading the saved"_s);
+            });
+        };
+        QCOMPARE(told(), 1);
+        QCOMPARE(log.at(0).at(0).toString(), u"Reading the saved Spoolman password failed: locked"_s);
+        // Unlocked: nothing to say
+        secrets.fails = false;
+        QVERIFY(spools());
+        QCOMPARE(told(), 1);
+        QCOMPARE(m_fake->requests.size(), 4);
+        QSettings().setValue(SpoolmanLink::passwordServerKey(), u"https://a.example"_s);
     }
     {
         // Nothing saved is no failure
@@ -2412,6 +2456,7 @@ void TestSpoolman::tabSendButton()
     auto *url = tab.findChild<QLineEdit *>(u"spoolmanUrl"_s);
     url->setText(Lan);
     QVERIFY(!send->isEnabled()); // no reader
+    QCOMPARE(send->toolTip(), ReaderConnection::notConnectedMessage());
     attachReader(ReadyWithSelect);
     QVERIFY(!send->isEnabled());
     QCOMPARE(send->toolTip(), SpoolmanTransfer::notSupportedMessage());
@@ -2426,10 +2471,13 @@ void TestSpoolman::tabSendButton()
     QVERIFY(send->isEnabled());
     const int token = m_reader->processes()->begin(u"Other"_s);
     QVERIFY(!send->isEnabled());
+    QCOMPARE(send->toolTip(), m_reader->busyMessage());
     m_reader->processes()->end(token);
     QVERIFY(send->isEnabled());
+    QVERIFY(send->toolTip().isEmpty());
     m_reader->close();
     QVERIFY(!send->isEnabled());
+    QCOMPARE(send->toolTip(), ReaderConnection::notConnectedMessage());
 }
 
 void TestSpoolman::tabSend()
@@ -2521,15 +2569,109 @@ void TestSpoolman::tabSendFails()
         QVERIFY(!logContains(log, SpoolmanTransfer::savedText()));
         QVERIFY(send->isEnabled());
     }
-    // Unplugged while the device asks
+    // Disconnected while the device asks
     send->click();
     QVERIFY(sent());
     QVERIFY(!logContains(log, ReaderConnection::lostText()));
     m_reader->close();
-    QTRY_VERIFY(logContains(log, ReaderConnection::lostText()));
     QTRY_VERIFY(!m_reader->isTaskRunning());
+    QCOMPARE(readerLog.size(), 0);
+    QVERIFY(!logContains(log, ReaderConnection::lostText())); // the main window tells it
     QVERIFY(!send->isEnabled());
     QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
+}
+
+// The connection tells it, the tab not again
+void TestSpoolman::tabSendUnplugged()
+{
+#ifdef Q_OS_LINUX
+    FakeSerial serial;
+    QVERIFY(m_reader->open(serial.name()));
+    QVERIFY(serial.feed(ReadyWithSave + '\n'));
+    QTRY_VERIFY(m_reader->readerInfo().isValid() && !m_reader->isBusy());
+    serial.takeWritten();
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), readerLog(m_reader, &ReaderConnection::logMessage);
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(Lan);
+    DialogGuard guard(QMessageBox::Yes);
+    tab.findChild<QPushButton *>(u"spoolmanSend"_s)->click();
+    QByteArray sent;
+    QVERIFY(QTest::qWaitFor([&] { return (sent += serial.takeWritten()).contains("spoolsave"); }));
+    serial.unplug();
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
+    QVERIFY(!m_reader->isOpen() && !m_reader->isTaskRunning());
+    QCOMPARE(readerLog.size(), 1);
+    QVERIFY(readerLog.first().first().toString().startsWith(u"Reader disconnected: "_s));
+    QVERIFY(!logContains(log, ReaderConnection::lostText()));
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
+}
+
+void TestSpoolman::sendLosesReader_data()
+{
+    QTest::addColumn<bool>("unplugged"); // false: disconnected by the user
+    QTest::addColumn<bool>("asking");    // false: the keychain is read
+    QTest::newRow("disconnected, keychain") << false << false;
+    QTest::newRow("disconnected, question") << false << true;
+#ifdef Q_OS_LINUX
+    QTest::newRow("unplugged, keychain") << true << false;
+    QTest::newRow("unplugged, question") << true << true;
+#endif
+}
+
+// Before the line is sent
+void TestSpoolman::sendLosesReader()
+{
+    QFETCH(bool, unplugged);
+    QFETCH(bool, asking);
+    struct Waiting : Asker
+    {
+        std::function<void(bool)> answer;
+        void ask(const Question &, std::function<void(bool)> done) override { answer = std::move(done); }
+    } asker;
+#ifdef Q_OS_LINUX
+    FakeSerial serial;
+    if (unplugged) {
+        QVERIFY(m_reader->open(serial.name()));
+        QVERIFY(serial.feed(ReadyWithSave + '\n'));
+        QTRY_VERIFY(m_reader->readerInfo().isValid() && !m_reader->isBusy());
+    }
+#endif
+    if (!unplugged)
+        attachReader(ReadyWithSave);
+    QSignalSpy readerLog(m_reader, &ReaderConnection::logMessage);
+    SpoolmanLink link(&asker);
+    link.setServer(Lan);
+    std::function<void()> keychain;
+    link.setCredentials([&keychain](std::function<void()> next) { keychain = std::move(next); });
+    SpoolmanTransfer transfer(m_reader, &link, &asker);
+    QList<SpoolmanTransfer::Result> results;
+    transfer.start([&results](const SpoolmanTransfer::Result &r) { results << r; });
+    QVERIFY(bool(keychain));
+    if (asking) {
+        keychain();
+        QTRY_VERIFY(bool(asker.answer));
+    }
+#ifdef Q_OS_LINUX
+    if (unplugged)
+        serial.unplug();
+#endif
+    if (!unplugged)
+        m_reader->close();
+    QTRY_VERIFY(!m_reader->isOpen());
+    if (asking)
+        asker.answer(true);
+    else
+        keychain();
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.first().code, u"no_answer"_s);
+    QCOMPARE(results.first().message, ReaderConnection::lostText());
+    // Told by the connection or the main window
+    QVERIFY(results.first().logged);
+    QCOMPARE(readerLog.size(), unplugged ? 1 : 0);
+    QCoreApplication::processEvents();
+    QCOMPARE(bool(asker.answer), asking); // no question without a reader
 }
 
 // The login on the device must stay

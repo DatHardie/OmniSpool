@@ -121,6 +121,7 @@ public:
 class Pn532Spi : public sim::SpiChip
 {
 public:
+    Pn532Spi() { maxHz = 5000000; } // PN532/C1 Rev 3.6, SPI interface
     Pn532Bus bus;
     void select(bool on) override
     {
@@ -263,6 +264,7 @@ public:
 class Pn71xxSpi : public Pn71xxPins, public sim::SpiChip
 {
 public:
+    Pn71xxSpi() { maxHz = 1000000000 / 142; } // ns, PN7160_PN7161 Rev 4.2 Table 42
     int cutPackets = 0; // NSS went up inside a packet
 
     void select(bool on) override

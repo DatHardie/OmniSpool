@@ -636,7 +636,7 @@ void TestTagReset::bambuClone()
     QCOMPARE(r.block0Writable, 1);
     QCOMPARE(r.sectors.at(9).kind, SectorKind::Bambu);
     QCOMPARE(r.sectors.at(9).keyB.source, tagkeys::Source::Dump);
-    QVERIFY(describe(r).contains(u"0–15    per sector (Bambu)  per sector (dump)  878787"_s));
+    QVERIFY(describe(r).contains(u"0–15    per sector (Bambu)  per sector (saved data)  878787"_s));
     const tagreset::Plan p = tagreset::plan(r);
     QVERIFY(p.possible());
     QVERIFY(!p.strongConfirm);

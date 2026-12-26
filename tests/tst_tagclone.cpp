@@ -1,4 +1,5 @@
 // Cloning tags: plan, write check and flow
+#include "core/bambuclone.h"
 #include "core/bambudumpstore.h"
 #include "core/mfc.h"
 #include "core/openspool.h"
@@ -10,6 +11,8 @@
 #include "core/taganalyzer.h"
 #include "core/tagcloneflow.h"
 #include "core/tagreset.h"
+#include "core/tagresetflow.h"
+#include "core/tigertagwrite.h"
 #include "core/type5write.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
@@ -22,6 +25,8 @@
 #include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QTest>
+
+#include <type_traits>
 
 using namespace Qt::StringLiterals;
 using osc::tagclone::Method;
@@ -39,6 +44,19 @@ QByteArray h(const char *hex)
 {
     return QByteArray::fromHex(hex);
 }
+
+// Unplugged while the keychain opens
+class ClosingBackend : public MemorySecretBackend
+{
+public:
+    std::function<void()> onRead;
+    void read(const QString &key, Done done) override
+    {
+        if (onRead)
+            onRead();
+        MemorySecretBackend::read(key, std::move(done));
+    }
+};
 
 const QByteArray Password = h("11223344AABB"); // PWD + PACK
 
@@ -1336,8 +1354,127 @@ private slots:
         QVERIFY(m_flow->source().isValid() && !m_flow->isRunning());
         m_conn->close();
         QVERIFY(!m_flow->readSource());
-        QCOMPARE(code(), u"busy"_s);
+        QCOMPARE(code(), u"no_answer"_s);
         QVERIFY(m_log.last().contains(u"Connect to the reader first"_s));
+    }
+
+    // Reader gone while the question is open
+    void unpluggedAtKeychain()
+    {
+        FakeClassic from = card("11223344"), to = card("A1B2C3D4");
+        writeOpenSpool(from, mfc::Protection::None);
+        writeOpenSpool(to, mfc::Protection::Password);
+        const QByteArray before = to.memory;
+        auto backend = std::make_unique<ClosingBackend>();
+        ClosingBackend *keychain = backend.get();
+        m_flow.reset();
+        m_store = std::make_unique<PasswordStore>(std::move(backend));
+        m_flow = std::make_unique<TagCloneFlow>(m_conn.get(), m_store.get(), &m_asker);
+        savePassword(to.uid);
+        QVERIFY(read(from));
+        bool closed = false;
+        keychain->onRead = [&] {
+            closed = true;
+            m_conn->close();
+        };
+        QVERIFY(!write(to));
+        QVERIFY(closed);
+        QCOMPARE(code(), u"no_answer"_s);
+        QVERIFY(m_writes.isEmpty() && m_asker.asked.isEmpty());
+        QCOMPARE(to.memory, before);
+        // Refused with the reader there: another code
+        connectReader(Fw32);
+        m_asker.yes = false;
+        QVERIFY(read(from));
+        to.setTrailer(5, h("010203040506"), h("FF0780"), 0x69, h("010203040506"));
+        QVERIFY(!write(to));
+        QCOMPARE(code(), u"refused"_s);
+    }
+
+    void unplugged()
+    {
+        const auto closes = [this] { m_asker.before = [this] { m_conn->close(); }; };
+        // Every mode ends with the same code
+        const auto ends = [this](auto &flow, const auto &start) {
+            m_asker.asked.clear();
+            bool ok = true, done = false;
+            connect(&flow, &std::decay_t<decltype(flow)>::finished, this, [&](bool o) { ok = o; done = true; });
+            if (!start())
+                return u"not started"_s;
+            serve();
+            if (ok || !done || m_asker.asked.size() != 1)
+                return u"not failed after one question"_s;
+            return flow.result().code;
+        };
+        FakeClassic from = card("11223344"), to = card("A1B2C3D4");
+        writeOpenSpool(from, mfc::Protection::None);
+        QVERIFY(read(from));
+        closes();
+        QVERIFY(!write(to));
+        QCOMPARE(m_asker.asked.size(), 1);
+        QCOMPARE(code(), u"no_answer"_s);
+        QCOMPARE(to.memory, card("A1B2C3D4").memory);
+
+        connectReader(Fw32);
+        closes();
+        const QByteArray before = from.memory;
+        place(from);
+        {
+            TagResetFlow flow(m_conn.get(), m_store.get(), &m_asker);
+            QString error;
+            QCOMPARE(ends(flow, [&] { return flow.start({}, &error); }), u"no_answer"_s);
+        }
+        QCOMPARE(from.memory, before);
+
+        connectReader(Fw32);
+        closes();
+        FakeClassic original = card("11223344");
+        writeBambu(original);
+        to.block0Writable = true;
+        place(to);
+        {
+            BambuClone flow(m_conn.get(), m_store.get(), &m_asker);
+            QCOMPARE(ends(flow, [&] { return flow.start({original.uid, original.memory}); }), u"no_answer"_s);
+        }
+        QCOMPARE(to.memory, card("A1B2C3D4").memory);
+
+        FakeNtag ntag(u"NTAG215"_s);
+        connectReader(Fw32);
+        closes();
+        place(ntag);
+        {
+            OpenSpoolWrite flow(m_conn.get(), m_store.get(), &m_asker);
+            OpenSpoolWrite::Request request;
+            request.data = openSpoolData();
+            request.protection = TagProtection::Lock;
+            QCOMPARE(ends(flow, [&] { return flow.start(request); }), u"no_answer"_s);
+        }
+        connectReader(Fw32);
+        closes();
+        place(ntag);
+        ntag.data.replace(0, 4, h("DEADBEEF")); // asks before replacing it
+        {
+            TigerTagWrite flow(m_conn.get(), m_store.get(), &m_asker);
+            tigertag::Data data;
+            data.kind = osc::tiger::Kind::Standard;
+            data.material = 38219;
+            data.diameter = osc::tiger::Diameter175;
+            data.brand = 65535;
+            data.measure = data.available = 1000;
+            QCOMPARE(ends(flow, [&] { return flow.start(data); }), u"no_answer"_s);
+        }
+        QCOMPARE(ntag.writes, 0);
+
+        connectReader(QByteArray(FakeReaderV::identity()).replace("{\"device\"", "{\"status\":\"ready\",\"device\""));
+        closes();
+        auto tag = fake::slix2();
+        FakeReaderV reader({tag});
+        place(reader);
+        {
+            Type5Write flow(m_conn.get(), &m_asker);
+            QCOMPARE(ends(flow, [&] { return flow.start(7, QByteArray::fromHex("CAFE0001")); }), u"no_answer"_s);
+        }
+        QCOMPARE(tag->writes, 0);
     }
 };
 

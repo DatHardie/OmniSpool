@@ -87,8 +87,11 @@ What the known readers accept:
 - OpenSpool ESPHome firmware:
   - requires `protocol`, `color_hex`, `type`, `min_temp`, `max_temp`,
     `brand` as string or number; extra fields are ignored;
-  - rejects tags whose pretty-printed JSON exceeds 1024 bytes
-    (`firmware/conf.d/pn532_rfid-solo.yaml:145-160`);
+  - when reading, ignores tags whose pretty-printed JSON exceeds 1024 bytes
+    (lambda `pretty_json` in `firmware/conf.d/pn532_rfid-solo.yaml` and
+    `pn532_rfid-ams.yaml`; ArduinoJson 7 indents with CRLF, two spaces per
+    level and `": "`, `src/ArduinoJson/Json/PrettyJsonSerializer.hpp`);
+    writing has no such limit;
   - when writing with alpha, stores an 8-digit `color_hex` itself
     (`pn532_rfid-solo.yaml:272`);
   - is built with the ESPHome 2025.8.1 built-in components

@@ -515,7 +515,7 @@ struct FakeEsp
     int sdSyncError = 0;  // errno of fsync(), 0: works
     bool sdGone = false;     // no answer, no file works
     std::size_t sdRoom = SIZE_MAX; // bytes that can still be written
-    bool sdBroken = false;   // writes and renames fail
+    bool sdBroken = false;   // nothing on it can be changed
     int sdFailingRename = 0; // 1: only the next one
     bool sdFlips = false;    // what is read is not what was written
 

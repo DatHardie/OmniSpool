@@ -60,7 +60,7 @@ const Entry German[] = {
     {"BambuClone", "Writing the clone failed: %1", "Schreiben des Klons fehlgeschlagen: %1"},
 #if OSC_FEATURE_READ_FLOWS
     {"BambuRead", "Read Bambu tag", "Bambu-Tag lesen"},
-    {"BambuRead", "Reading the Bambu tag ... (place it on the reader)", "Lese das Bambu-Tag \342\200\246 (auf den Reader legen)"},
+    {"BambuRead", "Reading the Bambu tag ... (place it on the reader)", "Lese das Bambu-Tag ... (auf den Reader legen)"},
 #endif
     {"BambuRead", "The stored file for tag %1 cannot be read or belongs to another tag. It stays; the tag was not saved.", "Die gespeicherte Datei zu Tag %1 ist nicht lesbar oder geh\303\266rt zu einem anderen Tag. Sie bleibt; das Tag wurde nicht gespeichert."},
     {"BambuRead", "The tag could not be saved in %1.", "Das Tag konnte nicht in %1 gespeichert werden."},
@@ -205,6 +205,9 @@ const Entry German[] = {
     {"OpenPrintTagWrite", "The tag already holds this data; nothing written.", "Das Tag enth\303\244lt diese Daten schon; nichts geschrieben."},
     {"OpenPrintTagWrite", "The tag holds other data (%1). It will be lost.", "Das Tag enth\303\244lt andere Daten (%1). Sie gehen verloren."},
     {"OpenPrintTagWrite", "The tag is password-protected. Choose its password and try again.", "Das Tag ist passwortgesch\303\274tzt. Sein Passwort ausw\303\244hlen und erneut versuchen."},
+#if OSC_FEATURE_PC_EXTRAS
+    {"OpenPrintTagWrite", "The tag is set up anew. Its OpenPrintTag data stays, all other data on it is lost.", "Das Tag wird neu eingerichtet. Seine OpenPrintTag-Daten bleiben erhalten, alle anderen Daten darauf gehen verloren."},
+#endif
     {"OpenPrintTagWrite", "The tag refused (error %1).", "Das Tag hat abgelehnt (Fehler %1)."},
     {"OpenPrintTagWrite", "Write a new password", "Neues Passwort schreiben"},
     {"OpenPrintTagWrite", "Write block %1", "Block %1 schreiben"},
@@ -214,7 +217,7 @@ const Entry German[] = {
     {"OpenPrintTagWrite", "Writing the data", "Daten schreiben"},
 #endif
 #if OSC_FEATURE_READ_FLOWS
-    {"OpenSpoolRead", "Checking the tag ... (place the tag on the reader)", "Pr\303\274fe das Tag \342\200\246 (Tag auf den Reader legen)"},
+    {"OpenSpoolRead", "Checking the tag ... (place the tag on the reader)", "Pr\303\274fe das Tag ... (Tag auf den Reader legen)"},
     {"OpenSpoolRead", "Identify tag", "Tag erkennen"},
     {"OpenSpoolRead", "Locked for good.", "Dauerhaft gesperrt."},
     {"OpenSpoolRead", "OpenSpool data read.", "OpenSpool-Daten gelesen."},
@@ -250,6 +253,7 @@ const Entry German[] = {
     {"OpenSpoolWrite", "Tag protected with password \"%1\" (saved).", "Tag mit Passwort \342\200\236%1\342\200\234 gesch\303\274tzt (gespeichert)."},
     {"OpenSpoolWrite", "Tag protected with password \"%1\". It is not saved: write down all 12 digits.", "Tag mit Passwort \342\200\236%1\342\200\234 gesch\303\274tzt. Es ist nicht gespeichert: alle 12 Ziffern aufschreiben."},
     {"OpenSpoolWrite", "The data is written and the tag is read-only from now on, but its lock could not be confirmed: %1 Analyse the tag to check it.", "Die Daten sind geschrieben und das Tag ist ab jetzt schreibgesch\303\274tzt, seine Sperre lie\303\237 sich aber nicht best\303\244tigen: %1 Das Tag analysieren, um sie zu pr\303\274fen."},
+    {"OpenSpoolWrite", "The data is written and the tag is read-only from now on, but its lock could not be confirmed: %1 Write the same data with the permanent lock again to finish it. If it is then refused as locked, the lock is complete.", "Die Daten sind geschrieben und das Tag ist ab jetzt schreibgesch\303\274tzt, aber seine Sperre lie\303\237 sich nicht best\303\244tigen: %1 Dieselben Daten noch einmal mit Dauersperre schreiben, um sie abzuschlie\303\237en. Wird das dann als gesperrt abgelehnt, ist die Sperre vollst\303\244ndig."},
     {"OpenSpoolWrite", "The data is written, but locking stopped half way: %1 The tag is read-only from now on, but its lock is not complete. Write the same data with the permanent lock again to finish it.", "Die Daten sind geschrieben, aber das Sperren brach auf halbem Weg ab: %1 Das Tag ist ab jetzt schreibgesch\303\274tzt, seine Sperre ist aber nicht vollst\303\244ndig. Dieselben Daten noch einmal mit der dauerhaften Sperre schreiben, um sie zu vollenden."},
     {"OpenSpoolWrite", "The data is written, but the protection could not be changed: %1", "Die Daten sind geschrieben, aber der Schutz konnte nicht ge\303\244ndert werden: %1"},
     {"OpenSpoolWrite", "The data is written, but the tag left while it was locked: %1 It may be locked partly or completely. Write the same data with the permanent lock again to finish it. If it is then refused as locked, the lock is complete.", "Die Daten sind geschrieben, aber das Tag wurde w\303\244hrend des Sperrens entfernt: %1 Es ist vielleicht teilweise oder ganz gesperrt. Dieselben Daten noch einmal mit der dauerhaften Sperre schreiben, um sie zu vollenden. Wird das Tag dann als gesperrt abgelehnt, ist die Sperre vollst\303\244ndig."},
@@ -419,7 +423,7 @@ const Entry German[] = {
     {"OsdSession", "Protected by Bambu Lab.", "Von Bambu Lab gesch\303\274tzt."},
     {"OsdSession", "The PC is using the reader. Try again when it is done.", "Der PC benutzt den Reader. Erneut versuchen, wenn er fertig ist."},
     {"OsdSpoolman", "The certificate file %1 cannot be read. It may have up to 8 KB.", "Die Zertifikatsdatei %1 l\303\244sst sich nicht lesen. Sie darf h\303\266chstens 8 KB haben."},
-    {"OsdSpoolman", "The saved server needs the microSD card with its key. Insert the card and try again.", "Der gespeicherte Server braucht die microSD-Karte mit seinem Schl\303\274ssel. Karte einstecken und erneut versuchen."},
+    {"OsdSpoolman", "The saved server needs the microSD card with its key. Insert the card and try again.", "Der gespeicherte Server braucht die microSD-Karte mit seinem Schl\303\274ssel. Karte einlegen und erneut versuchen."},
     {"OsdTiger", "The microSD card is full.", "Die microSD-Karte ist voll."},
     {"OsdUi", "%1 min", "%1 min"},
     {"OsdUi", "%1 of %2", "%1 von %2"},
@@ -497,7 +501,7 @@ const Entry German[] = {
     {"OsdUi", "In progress", "Vorgang l\303\244uft"},
     {"OsdUi", "Install", "Installieren"},
     {"OsdUi", "Installed", "Installiert"},
-    {"OsdUi", "Installed. The device restarts ...", "Installiert. Das Ger\303\244t startet neu \342\200\246"},
+    {"OsdUi", "Installed. The device restarts ...", "Installiert. Das Ger\303\244t startet neu ..."},
     {"OsdUi", "Language", "Sprache"},
     {"OsdUi", "Latest release", "Neuestes Release"},
     {"OsdUi", "Leave the device switched on.", "Das Ger\303\244t eingeschaltet lassen."},
@@ -506,7 +510,7 @@ const Entry German[] = {
     {"OsdUi", "Load the TigerTag products over Wi-Fi onto the microSD card, or copy the folder data/tigertag of OmniSpool into the folder OmniSpool of the card.", "Lade die TigerTag-Produkte \303\274ber WLAN auf die microSD-Karte oder kopiere den Ordner data/tigertag von OmniSpool in den Ordner OmniSpool der Karte."},
     {"OsdUi", "Loading spools ...", "Lade Spulen ..."},
     {"OsdUi", "Look again", "Erneut suchen"},
-    {"OsdUi", "Looking for an update ...", "Nach einem Update wird gesucht \342\200\246"},
+    {"OsdUi", "Looking for an update ...", "Nach einem Update wird gesucht ..."},
     {"OsdUi", "Looking for the reader", "Suche den Reader"},
     {"OsdUi", "Low, twice", "Tief, zweimal"},
     {"OsdUi", "Material", "Material"},
@@ -731,7 +735,6 @@ const Entry German[] = {
     {"ReaderPanel", "CLRC663 module switches: 1 OFF, 2 OFF for SPI.", "Schalter am CLRC663-Modul: 1 OFF, 2 OFF f\303\274r SPI."},
     {"ReaderPanel", "CLRC663 module switches: 1 ON, 2 ON for I\302\262C; address 0x2B unless J1 or J2 is bridged.", "Schalter am CLRC663-Modul: 1 ON, 2 ON f\303\274r I\302\262C; Adresse 0x2B, solange J1 und J2 offen sind."},
     {"ReaderPanel", "CLRC663 modules with a pin SD: connect SD to GND.", "CLRC663-Module mit einem Pin SD: SD mit GND verbinden."},
-    {"ReaderPanel", "Choose a free pin for BUSY.", "Einen freien Pin f\303\274r BUSY w\303\244hlen."},
     {"ReaderPanel", "Connect RST of the RC522 to 3.3 V.", "RST des RC522 mit 3,3 V verbinden."},
     {"ReaderPanel", "IRQ and VEN must both be connected.", "IRQ und VEN m\303\274ssen beide angeschlossen sein."},
     {"ReaderPanel", "IRQ may stay unconnected.", "IRQ darf offen bleiben."},
@@ -853,7 +856,7 @@ const Entry German[] = {
     {"TagResetFlow", "Reset of tag %1 stopped: %2 Place the tag again and repeat the reset to continue.", "Zur\303\274cksetzen von Tag %1 abgebrochen: %2 Tag erneut auflegen und das Zur\303\274cksetzen wiederholen, um fortzufahren."},
     {"TagResetFlow", "Reset tag", "Tag zur\303\274cksetzen"},
 #if OSC_FEATURE_STEP_TEXTS
-    {"TagResetFlow", "Resetting tag %1 ...", "Setze Tag %1 zur\303\274ck \342\200\246"},
+    {"TagResetFlow", "Resetting tag %1 ...", "Setze Tag %1 zur\303\274ck ..."},
 #endif
     {"TagResetFlow", "Tag %1 is on the reader instead of tag %2; nothing was reset.", "Auf dem Reader liegt Tag %1 statt Tag %2; nichts zur\303\274ckgesetzt."},
     {"TagResetFlow", "Tag reset.", "Tag zur\303\274ckgesetzt."},
@@ -894,7 +897,7 @@ const Entry German[] = {
     {"Type5Write", "Writing block %1 failed; it may be damaged, write it again.", "Schreiben von Block %1 fehlgeschlagen; er kann besch\303\244digt sein, bitte neu schreiben."},
 #endif
 #if OSC_FEATURE_PC_EXTRAS
-    {"WriteGate", "%1: checking the tag ... (place it on the reader)", "%1: Pr\303\274fe das Tag \342\200\246 (auf den Reader legen)"},
+    {"WriteGate", "%1: checking the tag ... (place it on the reader)", "%1: Pr\303\274fe das Tag ... (auf den Reader legen)"},
 #endif
     {"WriteGate", "%1: nothing written. %2", "%1: Nichts geschrieben. %2"},
     {"WriteGate", "Keep the tag on the reader until writing is done.", "Das Tag liegen lassen, bis das Schreiben fertig ist."},
@@ -983,11 +986,11 @@ const Entry German[] = {
     {"opt", "Only ICODE SLIX2 tags can be protected.", "Nur ICODE-SLIX2-Tags lassen sich sch\303\274tzen."},
     {"opt", "OpenPrintTag needs an NFC-V tag (ISO 15693).", "OpenPrintTag braucht ein NFC-V-Tag (ISO 15693)."},
     {"opt", "Recommended fields missing: %1.", "Empfohlene Felder fehlen: %1."},
-    {"opt", "Tag %1 is set, but the tag %2 it implies is not.", "Tag %1 ist gesetzt, der daraus folgende Tag %2 aber nicht."},
     {"opt", "The OpenPrintTag data on the tag is damaged.", "Die OpenPrintTag-Daten auf dem Tag sind besch\303\244digt."},
     {"opt", "The data does not fit on this tag: %1 bytes needed, %2 available.", "Die Daten passen nicht auf dieses Tag: %1 Bytes n\303\266tig, %2 vorhanden."},
     {"opt", "The field material_class is required.", "Das Feld material_class ist Pflicht."},
     {"opt", "The page protection does not end where the aux region starts.", "Der Seitenschutz endet nicht dort, wo der aux-Bereich beginnt."},
+    {"opt", "The property %1 is set, but the property %2 it implies is not.", "Die Eigenschaft %1 ist gesetzt, die daraus folgende Eigenschaft %2 aber nicht."},
     {"opt", "The protection of this tag can never be changed again.", "Der Schutz dieses Tags l\303\244sst sich nie mehr \303\244ndern."},
     {"opt", "The tag has no %1 region.", "Das Tag hat keinen %1-Bereich."},
     {"opt", "The tag holds no OpenPrintTag data.", "Das Tag enth\303\244lt keine OpenPrintTag-Daten."},
@@ -1167,9 +1170,9 @@ const Entry German[] = {
     {"tagkeys", "Bambu", "Bambu"},
     {"tagkeys", "MAD", "MAD"},
     {"tagkeys", "NDEF", "NDEF"},
-    {"tagkeys", "dump", "Dump"},
     {"tagkeys", "password", "Passwort"},
     {"tagkeys", "readable", "lesbar"},
+    {"tagkeys", "saved data", "gespeicherte Daten"},
     {"tagkeys", "transport", "Transport"},
     {"tagkeys", "zero", "Null"},
     {"tagreport", "  %1: %2 (%3)", "  %1: %2 (%3)"},

@@ -70,7 +70,7 @@ void BambuRead::keepDump()
         emit logMessage(corebridge::toQString(osc::bambu::keepText(keep, dump.uid)));
     } else if (m_store->saveScan(m_result.dump, &m_result.path)) {
         m_result.stored = Stored::Saved;
-        emit logMessage(tr("Dump saved: %1").arg(m_result.path));
+        emit logMessage(tr("Tag saved: %1").arg(m_result.path));
     } else {
         m_result.stored = Stored::SaveFailed;
         emit logMessage(corebridge::toQString(osc::bambu::notSavedText(corebridge::toStd(m_store->scanDir()))));

@@ -28,7 +28,6 @@ public:
         QString port;    // may be empty for UF2
         FirmwareFlasher::Firmware firmware;
         bool confirmed = false; // the caller asked already
-        bool takesIt = false;   // the running firmware can update itself
         // The reader loads it: only firmware.fw, 0: untold
         bool overWifi = false;
         QString address; // of the file, empty: the latest release
@@ -142,6 +141,7 @@ private:
     int m_reopenTries = 0;
     bool m_cancelled = false;
     int m_before = 0; // firmware at the start, if it runs on
+    bool m_takesIt = false; // the running firmware can update itself
     bool m_unsure = false; // the last reply got lost
     bool m_replyLost = false; // of a loading reader, not decided yet
     bool m_written = false;  // the tool has changed the flash

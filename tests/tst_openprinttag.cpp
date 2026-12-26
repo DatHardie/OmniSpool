@@ -235,6 +235,7 @@ private slots:
     void writeEmptyThenRead();
     void updateOnlyChanged();
     void foreignContent();
+    void unplugged();
     void damagedMain();
     void newSpool();
     void refusedWithoutWriting();
@@ -846,6 +847,26 @@ void TestOpenPrintTag::regionLimits()
     QVERIFY(over.aux.section.corrupt && over.main.size == 0 && over.aux.size == 0);
     QByteArray unchanged = good;
     QVERIFY(!opt::writeArea(&unchanged, over, opt::Region::Main, hex("a0"), &error));
+    // Main on the data of aux: both readable
+    const opt::Record under = withMeta(hex("a4001818011818021003182000000000"
+                                           "a1004c0000000000a10b6141000000"));
+    QVERIFY(under.found && !under.main.section.corrupt && !under.aux.section.corrupt);
+    QCOMPARE(under.main.section.entries.size(), 1);
+    QCOMPARE(under.aux.section.used, 15);
+    QVERIFY(under.main.size == 0 && under.aux.size == 0);
+    for (const opt::Region region : {opt::Region::Main, opt::Region::Aux})
+        QVERIFY(!opt::writeArea(&unchanged, under, region, hex("a0"), &error));
+    QCOMPARE(unchanged, good);
+    // No size in the output: not writable
+    OpenPrintTagRead::Result reading;
+    reading.record = under;
+    const auto mainOf = [&reading] {
+        return OpenPrintTagRead::json(reading).value(u"regions"_s).toObject().value(u"main"_s).toObject();
+    };
+    QVERIFY(mainOf().value(u"size"_s).isNull());
+    QCOMPARE(mainOf().value(u"used"_s).toInt(), 4);
+    reading.record = plain;
+    QCOMPARE(mainOf().value(u"size"_s).toInt(), plain.main.size);
     // Aux inside meta: main stays usable
     const opt::Record inMeta = withMeta(hex("a202010303a0"));
     QVERIFY(inMeta.main.size > 0 && !inMeta.main.section.corrupt);
@@ -1158,11 +1179,26 @@ void TestOpenPrintTag::foreignContent()
     longer.main = {{u"material_name"_s, QString(63, u'n')}};
     QVERIFY2(write(longer, &r), qPrintable(r.message));
     QCOMPARE(m_asker.asked, QStringList{u"openprinttag-overwrite"_s});
+    QCOMPARE(m_asker.text, u"The tag is set up anew. Its OpenPrintTag data stays, all other data on it is lost."_s);
     QVERIFY(r.initialized);
     QJsonObject expected = pla().main;
     expected.insert(u"material_name"_s, QString(63, u'n'));
     QCOMPARE(read().data.value(u"main"_s).toObject(), expected);
     QCOMPARE(opt::parseTag(memory(*small, 79)).capacity, 312);
+}
+
+// Reader gone while the question is open
+void TestOpenPrintTag::unplugged()
+{
+    auto tag = fake::slix2();
+    tag->blocks[9] = {1, 2, 3, 4};
+    connectReader({tag});
+    m_asker.before = [this] { m_conn->close(); };
+    OpenPrintTagWrite::Result r;
+    QVERIFY(!write(pla(), &r));
+    QCOMPARE(m_asker.asked, QStringList{u"openprinttag-overwrite"_s});
+    QCOMPARE(r.code, u"no_answer"_s);
+    QCOMPARE(tag->writes, 0);
 }
 
 // Printer notes stay, except for a new spool

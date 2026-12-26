@@ -44,6 +44,7 @@ struct Outcome
     bool lockIncomplete = false;
     // Data written, no lock command reached the tag
     bool notLocked = false;
+    bool silent = false; // no answer, the sender logged it
 };
 
 class Job

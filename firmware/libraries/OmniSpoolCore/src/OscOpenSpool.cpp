@@ -15,7 +15,7 @@ namespace {
 
 const char MimeJson[] = "application/json";
 
-// spuder/OpenSpool firmware/conf.d/pn532_rfid-solo.yaml:145-160
+// spuder/OpenSpool @c060a06 pn532_rfid-solo.yaml, pretty_json
 constexpr size_t FirmwareMaxJson = 1024;
 
 // Bambu Studio, PrintConfig.cpp "filament_type" (master, 2026-12-03)
@@ -277,6 +277,42 @@ Bytes toNdefMessage(const Data &d)
     return ndef::encodeMessage({{ndef::TnfMimeMedia, MimeJson, toJson(d)}});
 }
 
+// ArduinoJson 7: CRLF, two spaces per level
+std::size_t indentedSize(const std::string &json)
+{
+    std::size_t size = json.size();
+    std::size_t depth = 0;
+    bool inText = false;
+    const auto newLine = [&size, &depth] { size += 2 + 2 * depth; };
+    for (std::size_t i = 0; i < json.size(); ++i) {
+        const char c = json[i];
+        const char following = i + 1 < json.size() ? json[i + 1] : '\0';
+        if (inText) {
+            if (c == '\\')
+                ++i;
+            else if (c == '"')
+                inText = false;
+        } else if (c == '"') {
+            inText = true;
+        } else if (c == ':') {
+            ++size;
+        } else if (c == ',') {
+            newLine();
+        } else if (c == '{' || c == '[') {
+            if (following == '}' || following == ']') {
+                ++i; // empty: no line break
+                continue;
+            }
+            ++depth;
+            newLine();
+        } else if ((c == '}' || c == ']') && depth > 0) {
+            --depth;
+            newLine();
+        }
+    }
+    return size;
+}
+
 Text sizeText(const Bytes &ndefMessage)
 {
     const size_t size = ndef::wrapTlv(ndefMessage).size();
@@ -297,8 +333,7 @@ Text sizeText(const Bytes &ndefMessage)
     const Text text = OSC_TR("OpenSpoolTab", "Too much data for %1.").arg(small);
     bool ok = false;
     const std::vector<ndef::Record> records = ndef::decodeMessage(ndefMessage, &ok);
-    // The firmware counts more: it indents the JSON
-    if (records.empty() || records.front().payload.size() <= FirmwareMaxJson)
+    if (records.empty() || indentedSize(records.front().payload) <= FirmwareMaxJson)
         return text;
     return Text("", "%1\n%2").arg(text).arg(
         OSC_TR("OpenSpoolTab", "Too much data for readers with OpenSpool's own firmware."));

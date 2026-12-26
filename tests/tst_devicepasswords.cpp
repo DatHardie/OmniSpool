@@ -1418,6 +1418,18 @@ void TestDevicePasswords::transferTimes()
     s.transfer.tick(5000 + 60000);
     QCOMPARE(s.result(), std::string(SP_ERR_NOT_ACCEPTED));
     QVERIFY(!s.passwords.stored());
+    // Not longer for the question about the key
+    for (const bool server : {false, true}) {
+        QCOMPARE(server ? s.send(s.serverOf(), 5000) : s.send(s.line(0, 1), 5000), std::string("asks"));
+        s.transfer.tick(5000 + 59000);
+        s.transfer.answer(true);
+        QCOMPARE(s.transfer.asks(), Transfer::Asks::Key);
+        s.transfer.tick(5000 + 59999);
+        QCOMPARE(s.result(), std::string("asks"));
+        s.transfer.tick(5000 + 60000);
+        QCOMPARE(s.result(), std::string(SP_ERR_NOT_ACCEPTED));
+        QVERIFY(!s.passwords.stored() && !s.spoolman.hasRecord() && s.card.files.empty());
+    }
 }
 
 void TestDevicePasswords::transferCancelled()

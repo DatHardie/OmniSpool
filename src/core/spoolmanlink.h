@@ -102,6 +102,7 @@ private:
     bool m_passwordKnown = false;
     bool m_passwordTyped = false;
     QString m_loginError;
+    QString m_toldLoginError; // once until it is read
     QString m_hintedServer; // password hint shown for it
     bool m_busy = false;
 };

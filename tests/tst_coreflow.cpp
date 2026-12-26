@@ -212,7 +212,10 @@ public:
                 break;
             lines.push_back("step: " + n.step.render());
             lines.push_back(command(n.command));
-            n = failAt >= 0 && commands++ == failAt ? broken(&job) : job.reply(answer(n.command));
+            const bool quiet = !silent.empty() && osc::stringAt(n.command, "cmd") == silent;
+            n = failAt >= 0 && commands++ == failAt ? broken(&job)
+                : quiet                             ? job.noAnswer()
+                                                    : job.reply(answer(n.command));
         }
         if (n.kind == JobDo::Failed)
             lines.push_back("job " + n.code + ": " + n.error.render());
@@ -625,6 +628,7 @@ private slots:
     void writeNtagFails_data();
     void writeNtagFails();
     void writeNtagLockSilent();
+    void silentLoggedOnce();
     void writeNtagLockResumes();
     void writeNtagLockUnconfirmed();
     void writeRefusesDirectory_data();
@@ -2202,17 +2206,22 @@ void TestCoreFlow::writeNtagFails_data()
         << u"protect_failed"_s << u"The data is written, but the protection could not be changed: Writing failed."_s << false;
     const QString half = u"The data is written, but locking stopped half way: %1 The tag is read-only from now on, "
                          "but its lock is not complete. Write the same data with the permanent lock again to finish it."_s;
+    const QString open = u"The data is written and the tag is read-only from now on, but its lock could not be confirmed: %1 "_s;
+    const QString differs = open + u"Analyse the tag to check it."_s;
     // The last step may have worked
-    const QString open = u"The data is written and the tag is read-only from now on, but its lock could not be confirmed: %1 "
-                         "Analyse the tag to check it."_s;
+    const QString last = open + u"Write the same data with the permanent lock again to finish it. If it is then refused "
+                                "as locked, the lock is complete."_s;
     QTest::newRow("lock, later page")
         << u"ntaglock"_s << R"({"status":"error","code":"tag_lost","error":"Tag lost","page":130})"_ba << lock
         << u"lock_incomplete"_s << half.arg(u"The tag was lost during the command."_s) << false;
     QTest::newRow("lock, not verified") << u"ntaglock"_s << error("verify_failed", "No lock bits") << lock
-                                        << u"lock_incomplete"_s << open.arg(u"Reading back after writing failed."_s) << false;
+                                        << u"lock_incomplete"_s << differs.arg(u"Reading back after writing failed."_s) << false;
     QTest::newRow("lock, last page")
         << u"ntaglock"_s << R"({"status":"error","code":"tag_lost","error":"Tag lost","page":2})"_ba << lock
-        << u"lock_incomplete"_s << open.arg(u"The tag was lost during the command."_s) << false;
+        << u"lock_incomplete"_s << last.arg(u"The tag was lost during the command."_s) << false;
+    QTest::newRow("lock, last page not set")
+        << u"ntaglock"_s << R"({"status":"error","code":"write_failed","error":"Locking failed","page":2})"_ba << lock
+        << u"lock_incomplete"_s << last.arg(u"Writing failed."_s) << false;
     // No page named: every step may be done
     QTest::newRow("lock, lost somewhere")
         << u"ntaglock"_s << error("tag_lost", "gone") << lock << u"lock_incomplete"_s
@@ -2255,6 +2264,62 @@ void TestCoreFlow::writeNtagLockSilent()
     QVERIFY(d.end.message.render().find("It may be locked partly or completely") != std::string::npos);
 }
 
+// Before writing: told, but the sender logged it
+void TestCoreFlow::silentLoggedOnce()
+{
+    const std::string text = "The reader did not answer.";
+    for (const char *command : {"select", "ntagread"}) {
+        FakeNtag tag(u"NTAG215"_s);
+        Device d(&tag);
+        d.silent = command;
+        QVERIFY(d.write({data(), Protection::None, {}, false}));
+        QCOMPARE(d.lines.back(), "failed no_answer: " + text);
+        QVERIFY2(!contains(d.lines, "log: " + text), command);
+        QCOMPARE(tag.writes, 0);
+    }
+    {
+        FakeNtag tag(u"NTAG215"_s);
+        Device d(&tag);
+        QVERIFY(d.write({data(), Protection::Password, "one", false}));
+        d.silent = "ntagunprotect";
+        d.lines.clear();
+        QVERIFY(d.write({{}, Protection::Keep, "one", true}));
+        QCOMPARE(d.lines.back(), "failed write_failed: " + text);
+        QVERIFY(!contains(d.lines, "log: " + text));
+        QVERIFY(resetHint(d.end));
+    }
+    // MIFARE Classic, before and after the first write
+    for (const auto &[command, code] : {std::pair{"mfcread", "no_answer"}, {"mfcwrite", "write_failed"}}) {
+        FakeClassic tag(64);
+        Device d(&tag);
+        d.silent = command;
+        QVERIFY(d.write({data(), Protection::None, {}, false}));
+        QCOMPARE(d.lines.back(), std::string("failed ") + code + ": " + text);
+        QVERIFY2(!contains(d.lines, "log: " + text), command);
+        QCOMPARE(d.end.hint == osc::FlowNext::Hint::Reset, std::string(command) == "mfcwrite");
+    }
+    {
+        FakeClassic tag(64);
+        Device d(&tag);
+        d.silent = "mfcread";
+        osc::openspool::ReadFlow flow(corebridge::parseJsonObject);
+        const osc::FlowNext n = d.read(&flow);
+        QCOMPARE(d.lines.back(), "failed no_answer: " + text);
+        QVERIFY(n.readerError); // logged by the sender
+        // Any other error is told
+        d.silent.clear();
+        QVERIFY(!d.read(&flow).readerError);
+    }
+    FakeClassic magic(64);
+    magic.block0Writable = true;
+    Device d = magicDevice(&magic);
+    d.silent = "select";
+    d.clone(original("11223344"));
+    QCOMPARE(d.lines.back(), "failed no_answer: " + text);
+    QVERIFY(!contains(d.lines, "log: " + text));
+    QCOMPARE(magic.writes, 0);
+}
+
 // The same data again finishes it
 void TestCoreFlow::writeNtagLockResumes()
 {
@@ -2269,6 +2334,9 @@ void TestCoreFlow::writeNtagLockResumes()
             tag.lockStopsAt = stop;
             QVERIFY(d.write(lock));
             QVERIFY2(d.end.code == "lock_incomplete", what + d.lines.back().c_str());
+            const std::string told = d.end.message.render();
+            QVERIFY(told.find("Write the same data with the permanent lock again to finish it.") != std::string::npos);
+            QCOMPARE(told.find("If it is then refused as locked, the lock is complete.") != std::string::npos, stop == 2);
             QCOMPARE(tag.cc, QByteArray::fromHex("E1103E0F"));
             QCOMPARE(tag.lock.left(2), QByteArray(2, '\0'));
             // Other data or no lock: refused
@@ -3768,7 +3836,7 @@ void TestCoreFlow::cloneInUseStopped()
 // Stopped before the first write: nothing changed
 void TestCoreFlow::cloneInUseUntouched()
 {
-    for (const char *code : {"no_tag", "several_tags", "tag_mismatch", "no_reader", "busy"}) {
+    for (const char *code : {"no_tag", "several_tags", "tag_mismatch", "no_reader", "busy", "auth_failed"}) {
         FakeClassic tag(64);
         tag.block0Writable = true;
         bool armed = false, gone = false;
@@ -3788,6 +3856,17 @@ void TestCoreFlow::cloneInUseUntouched()
         QVERIFY(!resetHint(d.end) && !d.end.uidMayDiffer);
         QCOMPARE(tag.memory, before);
     }
+    // Not even sent
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    Device d = magicDevice(&tag);
+    QVERIFY(d.write({data(), Protection::None, {}, false}));
+    const QByteArray before = tag.memory;
+    d.cut = "> mfcwrite";
+    d.clone(original("11223344"));
+    QCOMPARE(d.end.code, std::string("busy"));
+    QVERIFY(!resetHint(d.end) && !d.end.uidMayDiffer);
+    QCOMPARE(tag.memory, before);
 }
 
 // Reading back unanswered: the text says so
@@ -4241,6 +4320,10 @@ void TestCoreFlow::resetForgetsPassword()
     QVERIFY(flow.answered(true).kind == Do::Run);
     QVERIFY(flow.ended(false, raw("stopped")).kind == Do::Failed);
     QVERIFY(known());
+    // An NTAG may be changed then
+    asked(&flow);
+    QVERIFY(flow.answered(true).kind == Do::Run);
+    QCOMPARE(flow.ended(false, raw("stopped"), "auth_failed").code, std::string("reset_failed"));
     flow.start({});
     QVERIFY(flow.refused("no_tag", raw("no tag")).kind == Do::Failed);
     QVERIFY(known());
@@ -4973,7 +5056,7 @@ void TestCoreFlow::openPrintTagPlans()
     request.main["tags"] = tags;
     const Lines warnings = texts(osc::opt::plan(spec, d.analyze(), request).warnings);
     QVERIFY(contains(warnings, "min_print_temperature (220) is greater than max_print_temperature (200)."));
-    QVERIFY(contains(warnings, "Tag emi_shielding is set, but the tag conductive it implies is not."));
+    QVERIFY(contains(warnings, "The property emi_shielding is set, but the property conductive it implies is not."));
     // Against a value that stays on the tag
     const TagV second = fake::slix2();
     FakeReaderV secondReader({second});
@@ -5111,8 +5194,19 @@ void TestCoreFlow::openPrintTagOverlap()
     off.unprotectOnly = true;
     const osc::opt::Plan plan = osc::opt::plan(spec, d.analyze(), off);
     QVERIFY(!plan.initialize && plan.blocks.empty());
+    // Only starting anew loses the data
+    osc::opt::Request anew = pla();
+    anew.clear = true;
+    d.yes = false;
+    QVERIFY(d.write(anew));
+    QCOMPARE(d.asked.id, std::string("openprinttag-overwrite"));
+    QVERIFY(d.asked.text.render().find("It will be lost.") != std::string::npos);
+    d.yes = true;
     QVERIFY(d.write(used));
     QVERIFY2(d.end.kind == Do::Finished, d.end.message.render().c_str());
+    QCOMPARE(d.asked.id, std::string("openprinttag-overwrite"));
+    QCOMPARE(d.asked.text.render(),
+             std::string("The tag is set up anew. Its OpenPrintTag data stays, all other data on it is lost."));
     QVERIFY(d.openPrintTag.result().initialized);
     const osc::opt::Reading moved = osc::opt::read(spec, d.analyze());
     QVERIFY(moved.code.empty() && moved.record.main.size > 0 && moved.record.aux.size > 0);

@@ -95,7 +95,7 @@ private:
     QComboBox *m_port;
     QLabel *m_portLabel = nullptr;
     Ports m_serialPorts; // last seen
-    QString m_lostPort;  // chosen, then unplugged
+    QString m_lostPort;  // chosen, then unplugged or not found
     QTimer *m_portTimer;
     QComboBox *m_reader;
     QComboBox *m_bus;
@@ -104,6 +104,8 @@ private:
     QGroupBox *m_pinsBox;
     QFormLayout *m_pinsLayout;
     QMap<QString, QComboBox *> m_pinCombos;
+    int m_pinWidth = 0; // of the longest pin name
+    int m_labelWidth = 0; // of the longest label
     QLabel *m_pinNote;
     QPushButton *m_flash; // names a newer firmware
     QPushButton *m_cancelFlash; // only while flashing

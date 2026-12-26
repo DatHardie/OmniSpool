@@ -150,7 +150,7 @@ Text sourceName(Source source)
     case Source::Bambu:
         return OSC_TR("tagkeys", "Bambu");
     case Source::Dump:
-        return OSC_TR("tagkeys", "dump");
+        return OSC_TR("tagkeys", "saved data");
     case Source::Zero:
         return OSC_TR("tagkeys", "zero");
     case Source::Password:

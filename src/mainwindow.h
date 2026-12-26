@@ -4,6 +4,7 @@
 #include "ui/uihelpers.h"
 
 #include <QMainWindow>
+#include <QSize>
 
 class DiagnosticsTab;
 class FilamentDb;
@@ -24,6 +25,9 @@ class MainWindow : public QMainWindow
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+
+    // Smaller on a small screen
+    static constexpr QSize StartSize{1280, 720};
 
     ReaderConnection *connection() const { return m_connection; }
     PasswordStore *passwordStore() const { return m_passwords; }

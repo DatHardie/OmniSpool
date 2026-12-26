@@ -81,19 +81,6 @@ QString text(const osc::Text &t) { return QString::fromStdString(t.render()); }
 QString text(Online what) { return text(osc::onlineText(what)); }
 QByteArray hexOf(const std::string &data) { return QByteArray::fromStdString(data).toHex(); }
 
-// The same lines over the native USB port
-class UsbApp : public SketchLine
-{
-public:
-    QList<QByteArray> talk(const QByteArray &data) override
-    {
-        sim::sendUsb(data.toStdString());
-        for (int i = 0; i < 3 || !sim::usb.toBoard.empty(); i++)
-            loop();
-        return linesOf(&sim::usb.fromBoard);
-    }
-};
-
 } // namespace
 
 Q_DECLARE_METATYPE(sim::WebAnswer)
@@ -135,11 +122,11 @@ private:
         sim::us = ((((sim::us / 1000) >> 32) + 1) << 32) * 1000 - uint64_t(ms) * 1000;
     }
     // Between the tries to join
-    static void checkPauses(uint32_t before, const QList<int> &pauses)
+    static void checkPauses(uint32_t before, const QList<int> &pauses, const std::vector<uint32_t> &tries = sim::tries)
     {
-        QCOMPARE(qsizetype(sim::tries.size()), pauses.size());
+        QCOMPARE(qsizetype(tries.size()), pauses.size());
         for (qsizetype i = 0; i < pauses.size(); i++) {
-            const uint32_t at = sim::tries[size_t(i)];
+            const uint32_t at = tries[size_t(i)];
             QVERIFY2(qAbs(int(at - before) - pauses[i]) <= 50, qPrintable(u"pause %1: %2 ms"_s.arg(i).arg(at - before)));
             before = at;
         }
@@ -669,6 +656,24 @@ private slots:
         loop();
         QVERIFY(!osu::net::lineBuffer() && !g_watched);
         QCOMPARE(g_freed, std::string(MaxLine, '\0'));
+        QVERIFY(lineIsWiped());
+    }
+
+    // After a wrong proof the rest waits
+    void unreadPasswordsAreWiped()
+    {
+        join();
+        QCOMPARE(protect()["protected"_L1], QJsonValue(true));
+        NetApp app;
+        QCOMPARE(code(app.firstLine()), u"login_needed"_s);
+        QCOMPARE(code(app.request(u"ping"_s)), u"login_needed"_s);
+        QVERIFY(lineIsWiped());
+        QCOMPARE(app.talk("{\"cmd\":\"login\",\"proof\":\"\"}\n{\"cmd\":\"ntagprotect\",\"newpwd\":\"11223344\"}\n").size(), 1);
+        QVERIFY(!lineIsWiped());
+        app.socket->open = false;
+        loop();
+        QVERIFY(!osu::net::lineBuffer());
+        QVERIFY(lineIsWiped());
     }
 
     // --- Native USB port -------------------------------------------------
@@ -708,10 +713,12 @@ private slots:
         QCOMPARE(usb.talk(QByteArray(9000, 'x') + '\n').size(), 0);
         sim::us += 400000;
         QCOMPARE(usb.talk({}).size(), 0);
+        QVERIFY(!lineIsWiped());
         sim::us += 200000;
         const QList<QByteArray> lines = usb.talk({});
         QCOMPARE(lines.size(), 1);
         QCOMPARE(code(QJsonDocument::fromJson(lines[0]).object()), u"line_too_long"_s);
+        QVERIFY(lineIsWiped());
         QCOMPARE(code(usb.request(u"ping"_s)), u"ok"_s);
         // UART0 loses nothing: it waits for the end
         QCOMPARE(talk(QByteArray(9000, 'x')).size(), 0);
@@ -862,6 +869,24 @@ private slots:
         run(110000);
         checkPauses(first, {0, 15000, 30000, 60000});
         sim::router = true;
+        run(60000);
+        QVERIFY(hasAddress());
+    }
+
+    // The same pauses if the radio fails
+    void radioDoesNotStart()
+    {
+        join();
+        sim::radio = false;
+        sim::tries.clear();
+        sim::radioStarts.clear();
+        boot();
+        QVERIFY(!sim::radioStarts.empty());
+        const uint32_t first = sim::radioStarts[0];
+        run(230000);
+        checkPauses(first, {0, 15000, 30000, 60000, 60000, 60000}, sim::radioStarts);
+        QVERIFY(sim::tries.empty());
+        sim::radio = true;
         run(60000);
         QVERIFY(hasAddress());
     }

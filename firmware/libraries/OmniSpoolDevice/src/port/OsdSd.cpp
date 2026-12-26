@@ -157,8 +157,10 @@ Storage::Written write(const std::string &path, const osc::Bytes &content, bool 
     ssize_t n = 1;
     while (size < content.size() && (n = ::write(file, content.data() + size, content.size() - size)) > 0)
         size += static_cast<size_t>(n);
-    const bool full = n == 0 || (n < 0 && errno == ENOSPC); // 0: no room, too
+    bool full = n == 0 || (n < 0 && errno == ENOSPC); // 0: no room, too
+    errno = 0;
     bool ok = size == content.size() && fsync(file) == 0;
+    full = full || errno == ENOSPC;
     ok = close(file) == 0 && ok;
     if (ok && holds(path, content))
         return Storage::Written::Ok;

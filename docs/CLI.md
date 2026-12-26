@@ -76,7 +76,7 @@ work:
 | `--spoolman-password-stdin` | `spoolman` commands | Read the Spoolman password from stdin, for this call; otherwise the one the app saved in the keychain, only for the server it was entered for |
 | `--spool <id>` | `spoolman link`, `spoolman unlink` | The spool |
 | `--archived` | `spoolman list` | Include archived spools |
-| `--board <id>` | `firmware check`, `firmware flash` | Board ID (e.g. `esp8266_d1mini`), when the reader does not report it or several boards fit; `missing_argument` then names them |
+| `--board <id>` | `firmware check`, `firmware flash` | Board ID (e.g. `esp8266_d1mini`), when the reader does not report it or several boards fit; `missing_argument` then names them. The message for an unknown ID lists all |
 | `--file <path>` | `firmware flash` | This file instead of the shipped firmware |
 | `--release` | `firmware check`, `firmware flash` | The firmware of the latest release on GitHub, which the reader loads itself over Wi-Fi. Not with `--url`, `--board` or `--file` |
 | `--url <address>` | `firmware check`, `firmware flash` | Any other firmware file, which the reader loads itself over Wi-Fi: http or https, ends with `.bin`, at most 200 characters, no spaces or user name. Not with `--release`, `--board` or `--file` |
@@ -89,9 +89,10 @@ work:
 No option takes a password as its value: other users and the shell history
 would see it. `reader send` gets a line that holds a password or key from
 stdin, too: `reader send -`. In a terminal the CLI asks for each password and
-for the line of `reader send -` on stderr and does not show what you type. It
-asks twice for the password of `--protect password`, `passwords export` and
-`wifi protect`.
+for the line of `reader send -`, also when stderr is redirected, and does not
+show what you type. It asks twice for the password of `--protect password`,
+`passwords add`, `passwords export` and `wifi protect`. With
+stdin redirected it reads each of them once, from one line.
 
 ## Commands
 
@@ -113,7 +114,7 @@ asks twice for the password of `--protect password`, `passwords export` and
 | `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`; MIFARE Classic: the strongest of all sectors), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, `color_name`, `material`, `weight` (g), `diameter` (mm), `note` |
 | `openspool write` | yes | `tag`, `protection`, `warnings` |
 | `openspool unprotect` | yes | `tag` |
-| `openprinttag read` | yes | `tag`, `data` (`meta`, `main`, `aux`), `unknown_fields`, `uuids` (`brand_uuid`, `material_uuid`, `package_uuid`, `instance_uuid`: from the tag or derived, else `null`), `uri` (first URI record or `null`), `regions` (`meta`, `main`, `aux`: `offset`, `size`, `used`), `protection` (`none`, `password`, `lock` or `null`) |
+| `openprinttag read` | yes | `tag`, `data` (`meta`, `main`, `aux`), `unknown_fields`, `uuids` (`brand_uuid`, `material_uuid`, `package_uuid`, `instance_uuid`: from the tag or derived, else `null`), `uri` (first URI record or `null`), `regions` (`meta`, `main`, `aux`: `offset`, `size` (`null`: overlaps another region or lies outside the data, not writable), `used`), `protection` (`none`, `password`, `lock` or `null`) |
 | `openprinttag write` | yes | `tag`, `initialized` (`true`: the tag was set up anew), `blocks_written`, `protection`, `warnings`. Needs `--data` |
 | `openprinttag unprotect` | yes | `tag`, `warnings` (e.g. privacy and destroy passwords that could not be changed). Removes the password protection of an ICODE SLIX2 |
 | `tigertag read` | yes | `tag`, `signature` (`valid`: certified TigerTag+ of a manufacturer, `none`, `invalid`: not made for this tag), `data` (see [below](#tigertag-data)) |
@@ -130,7 +131,7 @@ asks twice for the password of `--protect password`, `passwords export` and
 | `spoolman link` | without `--uid` | `uid`, `spool_id`, `moved_from` (`spool_id` or `filament_id`, or `null`) |
 | `spoolman unlink` | no | `spool_id`, `unlinked` |
 | `spoolman find` | without `--uid` | `uid`, `spool` (as in `spoolman list`) or `null`, `filament` (as there, with `tags`) or `null`; exit code 0 also without a link |
-| `spoolman send` | yes | `server`, `user` (`null`: none), `password_sent`. Saves the Spoolman server and login on the LCDWIKI ES3C40P and replaces those saved there; asks the server nothing. Confirm it on the screen of the board within 60 seconds |
+| `spoolman send` | yes | `server`, `user` (`null`: none), `password_sent`. Saves the Spoolman server and login on the LCDWIKI ES3C40P, with its microSD card inserted, and replaces those saved there; asks the server nothing. Confirm it on the screen of the board within 60 seconds |
 | `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version); with `--release` or `--url` also `web_firmware` (`null`: the file has no description), `web_bytes` |
 | `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified`; with `--release` or `--url` only `web_firmware` (as above), `reader_firmware`, `verified` |
 | `wifi search` | no | `readers`: `port` (for `--port`), `name`, `address`, `mcu`, `board`, `firmware`, `protocol` (`null`: not told), `protected`. Takes about 4 s |
@@ -144,7 +145,7 @@ asks twice for the password of `--protect password`, `passwords export` and
 | `passwords remove <name>` | no | `name` |
 | `passwords export <file>` | no | `file`, `count`; never overwrites a file |
 | `passwords import <file>` | no | `added`, `renamed` |
-| `passwords send` | yes | `count` (sent), `added`, `renamed`. Saves passwords on the LCDWIKI ES3C40P, with the UIDs of their tags; needs `--password` or `--all`. Confirm it on the screen of the board within 60 seconds |
+| `passwords send` | yes | `count` (sent), `added`, `renamed`. Saves passwords on the LCDWIKI ES3C40P, with the UIDs of their tags; needs `--password` or `--all`; with `--all` one name the board cannot store (longer than 64 bytes or with control characters) ends it with `invalid_argument`, nothing is sent. Confirm it on the screen of the board within 60 seconds |
 
 Every command that writes onto a tag runs the read-only tag analysis first
 and refuses without a write command when the tag does not fit (exit code 3),
@@ -162,7 +163,7 @@ no NXP original.
 also those OmniSpool does not know; with `--clear` it starts from empty main
 and aux sections, after the question `openprinttag-replace` if the tag holds
 data. A blank tag is set up for OpenPrintTag; a tag with other
-content, or whose OpenPrintTag regions are too small, only after the
+content, or whose OpenPrintTag regions are too small or overlap, only after the
 question `openprinttag-overwrite`. Only the blocks that change are written.
 Missing recommended fields and values that contradict each other (e.g. a
 preheat temperature above the lowest print temperature) are `warnings`, not
@@ -384,8 +385,10 @@ The same situation has the same code in every command. Failed (1):
 - after the first write command, so the tag may be partly written:
   `write_failed`, `verify_failed`, `protect_failed` (data written, password or
   lock not), `lock_incomplete` (data written, permanent lock stopped half
-  way, or the lock could not be confirmed; the same command again finishes it,
-  or is refused as locked if the lock is complete), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
+  way or its last step not confirmed: the same command again finishes it,
+  or is refused as locked if the lock is complete. When `message` says to analyse the tag, its lock
+  read back differently than written: the same command is refused as locked then,
+  too, although the lock may not be complete; use `tag analyse`), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
 - `not_found`: no password, dump or spool of this name;
 - Spoolman and `database update`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also `too_old`, `conflict`,
   `database update` also `save_failed`; `no_database`: the TigerTag data is missing;
@@ -393,9 +396,9 @@ The same situation has the same code in every command. Failed (1):
   `version_mismatch`, `cancelled` (Ctrl+C); over Wi-Fi `wifi_failed`, `download_failed`,
   `update_refused` (no firmware there, not for this board, another version since the question, or it cannot be used); the firmware did not change;
 - passwords: `no_keychain`, `no_passwords`, `password` (the keychain did not
-  return, save or delete it), `save_failed` (it could not be saved which password the tag
+  return, save or delete it; also `spoolman send`), `save_failed` (it could not be saved which password the tag
   gets; nothing written);
-- `passwords send`, `spoolman send`: `no_storage` (the board could not save it),
+- `passwords send`, `spoolman send`: `no_storage` (the board could not save it, e.g. without its microSD card),
   `cancelled` (stopped before the answer);
 - `failed`: anything else.
 
@@ -427,7 +430,7 @@ the message names the missing `--confirm`).
 | `spoolman-send` | `spoolman send` | sending the Spoolman server and login to the board, the password in clear text over USB | |
 | `reader-send` | `reader send` | sending a command that skips every check | always |
 | `block-write` | `type5 write` | overwriting the block (shows old and new bytes) | |
-| `openprinttag-overwrite` | `openprinttag write` | setting up a tag anew that holds other data | |
+| `openprinttag-overwrite` | `openprinttag write` | setting up a tag anew that holds other data or whose OpenPrintTag regions are too small or overlap (their fields stay, except with `--clear`) | |
 | `openprinttag-replace` | `openprinttag write --clear` | replacing all OpenPrintTag data of the tag | |
 | `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
 | `tigertag-overwrite` | `tigertag write` | overwriting a tag that holds other data | |

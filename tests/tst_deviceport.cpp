@@ -124,6 +124,8 @@ private slots:
     void panelScrolls();
 };
 
+int sdSync(int file); // of fakesdcard.h
+
 namespace {
 
 FakeEsp &esp()
@@ -653,6 +655,11 @@ void TestDevicePort::storageFaults()
         QCOMPARE(card.get("/old"), osc::Bytes("old"));
         QVERIFY(!card.has("/old.new"));
     }
+    // A broken card deletes nothing
+    card.fail(Written::Failed);
+    esp().sdBroken = true;
+    QVERIFY(!s.remove("/old"));
+    QVERIFY(card.has("/old"));
     // Deleting needs no room
     card.fail(Written::Full);
     QVERIFY(s.remove("/old"));
@@ -705,14 +712,24 @@ void TestDevicePort::cardChecksFiles()
     esp().sdFlips = false;
     QCOMPARE(card.get("/old"), osc::Bytes("old"));
     QVERIFY(!card.has("/x") && !card.has("/old.new"));
-    // The renames fail
+    // Nothing can be changed, the new file stays
     QCOMPARE(s.begin("/old"), Written::Ok);
     QCOMPARE(s.add(osc::Bytes(5000, 'n').data(), 5000), Written::Ok);
+    QCOMPARE(sdSync(-1), 0);
     esp().sdBroken = true;
+    QCOMPARE(sdSync(-1), -1);
     QCOMPARE(s.commit(), Written::Failed);
     QCOMPARE(card.get("/old"), osc::Bytes("old"));
-    QVERIFY(!card.has("/old.new"));
+    QVERIFY(card.has("/old.new"));
     esp().sdBroken = false;
+    // The old file cannot be moved away
+    QCOMPARE(s.begin("/old"), Written::Ok);
+    QCOMPARE(s.add("new", 3), Written::Ok);
+    esp().sdFailingRename = 1;
+    QCOMPARE(s.commit(), Written::Failed);
+    QCOMPARE(esp().sdFailingRename, 0);
+    QCOMPARE(card.get("/old"), osc::Bytes("old"));
+    QVERIFY(!card.has("/old.old") && !card.has("/old.new"));
     // Only the second: the old file comes back
     QCOMPARE(s.begin("/old"), Written::Ok);
     QCOMPARE(s.add("new", 3), Written::Ok);
@@ -764,6 +781,8 @@ void TestDevicePort::cardFailsAtTheEnd()
     // Not all of it reaches the card
     esp().sdSyncError = ENOSPC;
     QCOMPARE(rewrite(), Written::Full);
+    QCOMPARE(s.write("/x", "new", false), Written::Full);
+    QVERIFY(!card.has("/x"));
     esp().sdSyncError = EIO;
     QCOMPARE(rewrite(), Written::Failed);
     QCOMPARE(s.write("/x", "new", false), Written::Failed);

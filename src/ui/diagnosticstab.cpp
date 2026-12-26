@@ -151,7 +151,15 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
     m_ntag = new QPushButton(tr("NTAG details"), page);
     m_ntag->setObjectName(u"ntagButton"_s);
     m_ntag->setToolTip(tr("Type, protection, lock bits and memory of an NTAG213/215/216."));
-    grid->addWidget(m_ntag, 1, 0);
+    grid->addWidget(m_ntag, 0, 3);
+    // Equally wide in every window
+    int widest = 0;
+    for (const QPushButton *b : {m_tagInfo, m_scan, m_analyse, m_ntag})
+        widest = qMax(widest, b->sizeHint().width());
+    for (int column = 0; column < grid->columnCount(); ++column) {
+        grid->setColumnMinimumWidth(column, widest);
+        grid->setColumnStretch(column, 1);
+    }
     root->addLayout(grid);
 
     m_analysisOut = ui::outputView(page);
@@ -370,7 +378,7 @@ void DiagnosticsTab::onScanFinished(bool ok)
     const SectorScan::Result &r = m_sectorScan->result();
     if (ok)
         showScan(r.response);
-    else if (r.code == u"declined"_s)
+    else if (r.code == proto::str(osc::code::Declined))
         m_analysisOut->appendPlainText(r.message);
     else if (!r.message.isEmpty())
         m_analysisOut->appendPlainText(tr("Error: %1").arg(r.message));
@@ -388,7 +396,7 @@ void DiagnosticsTab::onNtagRead(bool ok)
     if (ok) {
         for (const QString &line : tagreport::ntagLines(r.ntag))
             m_analysisOut->appendPlainText(line);
-    } else if (r.code == u"no_answer"_s) {
+    } else if (r.code == proto::str(osc::code::NoAnswer)) {
         m_analysisOut->appendPlainText(tr("No answer from the reader; see the log."));
     } else if (!r.message.isEmpty()) {
         m_analysisOut->appendPlainText(tr("Error: %1").arg(r.message));
@@ -522,11 +530,11 @@ void DiagnosticsTab::onResetFinished()
     // Where each outcome is shown
     if (r.code == u"not_possible"_s) {
         emit logMessage(r.message);
-    } else if (r.code == u"failed"_s) {
+    } else if (r.code == proto::str(osc::code::Failed)) {
         m_toolsOut->appendPlainText(tr("Error: %1").arg(r.message));
     } else {
         m_toolsOut->appendPlainText(r.message);
-        if (r.code != u"declined"_s)
+        if (r.code != proto::str(osc::code::Declined))
             emit logMessage(r.message);
     }
 }

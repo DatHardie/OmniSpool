@@ -6,7 +6,7 @@ tested on hardware: [test status](docs/test-status.md).
 ## Next: towards the first release
 
 - **Hardware tests** of everything marked "not tested", above all NTAGs from NXP, MIFARE Classic 4K, the
-  permanent lock, more magic cards, the other reader modules and boards, NFC-V tags other than the
+  permanent lock, more magic tags, the other reader modules and boards, NFC-V tags other than the
   ICODE SLIX2, OpenPrintTag tags written by others, and reading our tags with OpenSpool's ESPHome firmware.
 - **Builds and packages** of app and firmware for Windows, Linux and macOS, x86_64 and ARM64, built and tested
   automatically.
@@ -18,7 +18,7 @@ tested on hardware: [test status](docs/test-status.md).
 
 - OpenSpool on MIFARE Ultralight EV1 and other Type 2 tags with enough memory
 - OpenSpool on MIFARE Classic tags that another tool has formatted
-- Bambu Lab clones onto Gen 3 and GDM cards, and resetting these cards
+- Bambu Lab clones onto Gen 3 and GDM tags, and resetting these tags
 - OpenPrintTag: write protection on NFC-V tags other than ICODE SLIX2
 
 ## More hardware

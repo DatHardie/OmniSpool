@@ -250,9 +250,10 @@ void SpoolmanTab::updateButtons()
     const bool possible = SpoolmanTransfer::isSupported(m_connection->readerInfo());
     const bool any = !m_serverUrl->text().trimmed().isEmpty();
     m_send->setEnabled(free && possible && any);
-    m_send->setToolTip(!possible ? SpoolmanTransfer::notSupportedMessage()
-                       : any     ? QString()
-                                 : SpoolmanTransfer::addressProblem({}));
+    m_send->setToolTip(!reason.isEmpty() ? reason
+                       : !possible       ? SpoolmanTransfer::notSupportedMessage()
+                       : any             ? QString()
+                                         : SpoolmanTransfer::addressProblem({}));
 }
 
 void SpoolmanTab::sendToDevice()

@@ -678,7 +678,9 @@ Only boards that save tag passwords themselves list `pwdsave` in `cmds`.
 - `name`: 1 to 64 bytes of UTF-8 without control characters and without
   white space at the start or end.
 - After the last line the device asks on its screen and answers when the
-  user has chosen; `timeout` is the time for that. Nothing is saved before.
+  user has chosen; `timeout` is the time for all its questions together
+  (without a key on the microSD card it asks a second one). Nothing is saved
+  before.
 - `index` 0 starts anew. Another gap or an invalid line is
   `invalid_argument`; then, and 10 seconds after a line, the device forgets
   the lines so far.
@@ -706,9 +708,9 @@ Only boards that work with Spoolman themselves list `spoolsave` in `cmds`.
   `?` or `#` in it, and not `localhost` or `127.…`, which the device cannot reach: `invalid_argument`.
 - `user` at most 64 bytes, `password` at most 128; without `user` the password is ignored. The whole line must
   fit `maxline`.
-- The device asks on its screen and answers when the user has chosen; `timeout` is the time for that. Nothing
-  is saved before. Then the server and login replace the saved ones, also when no login was sent. The device does not
-  connect to the server before it answers.
+- The device asks on its screen and answers when the user has chosen; `timeout` is the time for all its questions
+  together, as for `pwdsave`. Nothing is saved before. Then the server and login replace the saved ones, also when
+  no login was sent. The device does not connect to the server before it answers.
 - Bytes from the app while the device asks withdraw the question (`cancelled`).
 - No command returns server or login. The line is not encrypted: send it only over the cable.
 

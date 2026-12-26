@@ -4,6 +4,7 @@
 #include "core/frontend.h"
 
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -34,8 +35,16 @@ inline constexpr char16_t LinkScheme[] = u"omnispool";
 inline constexpr char16_t LinkReset[] = u"reset";
 inline constexpr char16_t LinkAnalyse[] = u"analyse";
 
+// For long entries, whole only in the list
+QComboBox *cutCombo(QWidget *parent);
+// Its data: the entry without a note
+inline constexpr int NameRole = Qt::UserRole + 1;
 // Text set by the program shows its start
 void showStart(QComboBox *editable);
+// Width that shows every one in full
+int entryWidth(const QComboBox *combo, const QStringList &entries);
+// Text of a dialog: long words can wrap
+QString breakable(QString text);
 // "from – to", both equally wide
 QHBoxLayout *rangeRow(QWidget *from, QWidget *to);
 // Shows the code of edit, opens a dialog

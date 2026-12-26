@@ -59,7 +59,8 @@ public:
     // File dialog pattern, e.g. "*.bin"
     static QString filePatterns(const QString &mcuId);
     // What the user does before flashing; empty: nothing
-    static QString preparation(const QString &mcuId, bool failed = false);
+    // port empty: no reset into the boot loader
+    static QString preparation(const QString &mcuId, const QString &port, bool failed = false);
     static QString portLocation(const QString &portName);
     // ESP32: esptool writes the file from 0
     static bool isWholeImage(const QString &mcu, const QString &path);
@@ -77,6 +78,8 @@ public:
     static QString stepText(const QString &line);
     // Empty if the UF2 image fits the chip
     static QString uf2Problem(const QString &mcuId, const QByteArray &image);
+    // The same for a file, read into image
+    static QString readUf2(const QString &mcuId, const QString &file, QByteArray *image);
     static QStringList uf2Drives();
     static QStringList findUf2Drives(const QString &mcuId);
     // Device files of Pico drives nobody mounted (Linux)

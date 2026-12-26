@@ -74,7 +74,7 @@ bool BambuClone::start(const BambuDump &dump, const std::function<BambuDump(cons
         proceed(m_flow.cleared());
     });
     if (!started) {
-        m_result.code = proto::str(SP_ERR_BUSY); // the gate logged why
+        m_result.code = m_gate->endCode(SP_ERR_BUSY); // the gate logged why
         m_running = false;
     }
     return started;
@@ -142,7 +142,7 @@ void BambuClone::proceed(const osc::FlowNext &next)
     m_result.path = r.path;
     m_result.verified = r.verified;
     m_result.ams = r.ams;
-    m_result.code = corebridge::fromStd(next.code);
+    m_result.code = m_gate->endCode(next.code);
     if (!next.message.isEmpty())
         m_result.message = corebridge::toQString(next.message);
     if (r.ams == Ams::Writable)

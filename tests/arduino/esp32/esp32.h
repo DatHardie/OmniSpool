@@ -44,6 +44,9 @@ inline std::map<int, std::shared_ptr<Socket>> &sockets()
     static std::map<int, std::shared_ptr<Socket>> all;
     return all;
 }
+// Where the firmware puts what an app sends
+inline const uint8_t *netInput = nullptr;
+inline size_t netInputSize = 0; // the most so far
 inline bool listens = false;
 inline std::map<std::string, std::string> announced; // TXT, empty: concealed
 
@@ -56,6 +59,7 @@ inline int joinMs = 0;              // until a try ends
 inline std::deque<int> refusals;    // reasons, one per try
 inline int leaveReason = 8;         // when the board disconnects
 inline std::vector<uint32_t> tries; // times of WiFi.begin()
+inline std::vector<uint32_t> radioStarts; // the same of WiFi.mode()
 
 inline bool taskMemory = true; // for another task
 
@@ -83,6 +87,7 @@ inline void resetNet()
     refusals.clear();
     leaveReason = 8;
     tries.clear();
+    radioStarts.clear();
     slot.clear();
     slotSize = 0;
     flashFails = false;
@@ -140,13 +145,17 @@ public:
         if (n) {
             memcpy(data, m_socket->toBoard.data(), n);
             m_socket->toBoard.erase(0, n);
+            sim::netInputSize = std::max(n, sim::netInput == data ? sim::netInputSize : 0);
+            sim::netInput = data;
         }
         return n ? int(n) : -1;
     }
     int read() override
     {
-        uint8_t b;
-        return read(&b, 1) == 1 ? b : -1;
+        const int b = peek();
+        if (b >= 0)
+            m_socket->toBoard.erase(0, 1);
+        return b;
     }
     int peek() override { return available() ? uint8_t(m_socket->toBoard[0]) : -1; }
     using Print::write;
@@ -287,7 +296,9 @@ public:
     void setHostname(const char *) {}
     bool mode(int m)
     {
-        if (m == WIFI_OFF)
+        if (m == WIFI_STA)
+            sim::radioStarts.push_back(sim::ms());
+        if (m == WIFI_OFF || !sim::radio)
             m_state = Idle;
         return sim::radio;
     }

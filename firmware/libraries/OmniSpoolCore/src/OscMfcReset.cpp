@@ -151,7 +151,7 @@ JobNext Job::writeKeyB()
 {
     const std::vector<Bytes> &keysB = m_request.keysB[size_t(m_sector)];
     if (m_keyB >= keysB.size())
-        return notSent();
+        return fail(notAcceptedText());
     const Bytes &keyB = keysB[m_keyB];
     const Bytes ff = mfc::transportKey();
     const Bytes data = trailerWrite() == TrailerWrite::KeyB
@@ -250,6 +250,7 @@ JobNext Job::reply(const Reply &reply)
     case State::Present: {
         if (ok && equalNoCase(stringAt(reply.message, SP_KEY_UID), m_request.uid))
             return fail(m_pendingError);
+        m_code = ok ? SP_ERR_TAG_MISMATCH : code;
         if (code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_NO_READER || code == SP_ERR_BUSY)
             return fail(errorText(reply.message));
         //: %1 = tag UID
@@ -262,12 +263,18 @@ JobNext Job::reply(const Reply &reply)
 
 JobNext Job::notSent()
 {
+    if (m_state == State::Idle)
+        return {}; // no command is out
+    m_code = SP_ERR_BUSY;
     return fail(notAcceptedText());
 }
 
 JobNext Job::noAnswer()
 {
-    m_written = true; // it may have reached the tag
+    if (m_state == State::Idle)
+        return {}; // no command is out
+    m_written = m_written || m_state != State::Present; // it may have reached the tag
+    m_code = code::NoAnswer;
     return fail(noAnswerText());
 }
 

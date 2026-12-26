@@ -8,6 +8,7 @@
 #include <QColor>
 #include <QComboBox>
 #include <QInputDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -345,7 +346,7 @@ void FilamentChecks::deleteOwnColor()
     const QString material = text(m_fields.material);
     //: %1 = color name, %2 = brand, %3 = material
     QMessageBox box(QMessageBox::Question, tr("Delete own color"),
-                    tr("Delete the own color %1 of %2 %3?").arg(name, brand, material),
+                    ui::breakable(tr("Delete the own color %1 of %2 %3?").arg(name, brand, material)),
                     QMessageBox::NoButton, m_dialogParent);
     QPushButton *remove = box.addButton(tr("Delete"), QMessageBox::DestructiveRole);
     QPushButton *keep = box.addButton(QMessageBox::Cancel);
@@ -379,7 +380,7 @@ std::optional<ColorEntry> FilamentChecks::ownColor(const QString &name) const
 
 bool FilamentChecks::keepBoth(const QString &title, const QString &message, const QString &adjust)
 {
-    QMessageBox box(QMessageBox::Question, title, message, QMessageBox::NoButton, m_dialogParent);
+    QMessageBox box(QMessageBox::Question, title, ui::breakable(message), QMessageBox::NoButton, m_dialogParent);
     QPushButton *keep = box.addButton(tr("Keep both"), QMessageBox::RejectRole);
     QPushButton *use = box.addButton(adjust, QMessageBox::AcceptRole);
     box.setDefaultButton(use);
@@ -402,7 +403,9 @@ QString FilamentChecks::askColorName(const QString &color, const QString &knownH
     dialog.setTextValue(filamentcolors::nearestName(hex));
     QString problem;
     for (;;) {
-        dialog.setLabelText(problem.isEmpty() ? question : question + u"\n\n"_s + problem);
+        dialog.setLabelText(ui::breakable(problem.isEmpty() ? question : question + u"\n\n"_s + problem));
+        if (auto *label = dialog.findChild<QLabel *>())
+            label->setWordWrap(true); // names of any length
         if (dialog.exec() != QDialog::Accepted)
             return {};
         const QString name = dialog.textValue().trimmed();

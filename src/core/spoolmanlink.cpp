@@ -7,6 +7,8 @@
 #include <QSettings>
 #include <QUrl>
 
+#include <utility>
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -55,6 +57,7 @@ void SpoolmanLink::setPassword(const QString &password)
 {
     m_client->setPassword(password);
     m_passwordKnown = true;
+    m_toldLoginError.clear();
 }
 
 void SpoolmanLink::login(SecretBackend *secrets, const std::optional<QString> &typed, const QString &hintEnd,
@@ -142,8 +145,13 @@ void SpoolmanLink::step(const std::shared_ptr<Flow> &flow, const Flow::Next &nex
     }
     case Flow::Next::Kind::Login: {
         const auto loggedIn = [self, flow, done] {
-            if (self)
-                self->step(flow, flow->loggedIn(), done);
+            if (!self)
+                return;
+            // The request goes out without a password
+            const QString &error = self->m_loginError;
+            if (!error.isEmpty() && std::exchange(self->m_toldLoginError, error) != error)
+                emit self->logMessage(error);
+            self->step(flow, flow->loggedIn(), done);
         };
         prepareLogin(loggedIn);
         return;

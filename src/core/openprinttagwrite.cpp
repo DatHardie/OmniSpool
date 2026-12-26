@@ -94,7 +94,7 @@ bool OpenPrintTagWrite::start(const opt::Request &request, const QString &passwo
             if (m_running)
                 proceed(m_flow.cleared());
         })) {
-        m_result.code = proto::str(SP_ERR_BUSY); // the gate logged why
+        m_result.code = m_gate->endCode(SP_ERR_BUSY); // the gate logged why
         stop();
         return false;
     }
@@ -141,7 +141,7 @@ void OpenPrintTagWrite::proceed(const osc::FlowNext &next)
     m_result.main = opt::fromCore(r.main);
     m_result.aux = opt::fromCore(r.aux);
     m_result.warnings = corebridge::toQStringList(r.warnings);
-    m_result.code = corebridge::fromStd(next.code);
+    m_result.code = m_gate->endCode(next.code);
     if (!next.message.isEmpty())
         m_result.message = corebridge::toQString(next.message);
     if (next.hint == osc::FlowNext::Hint::Analyse)

@@ -60,7 +60,7 @@ bool Type5Write::start(int block, const QByteArray &data)
             if (m_running)
                 proceed(m_flow.cleared());
         })) {
-        m_result.code = proto::str(SP_ERR_BUSY); // the gate logged why
+        m_result.code = m_gate->endCode(SP_ERR_BUSY); // the gate logged why
         return false;
     }
     m_running = true;
@@ -92,7 +92,7 @@ void Type5Write::proceed(const osc::FlowNext &next)
     }
     m_result.identity = tagid::fromCore(m_flow.identity());
     m_result.before = corebridge::toQByteArray(m_flow.before());
-    m_result.code = corebridge::fromStd(next.code);
+    m_result.code = m_gate->endCode(next.code);
     m_result.message = corebridge::toQString(next.message);
     m_running = false;
     emit finished(next.kind == Kind::Finished);

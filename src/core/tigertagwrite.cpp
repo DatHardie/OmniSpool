@@ -53,7 +53,7 @@ bool TigerTagWrite::start(tigertag::Data data)
             if (m_running)
                 proceed(m_flow.cleared());
         })) {
-        m_result.code = proto::str(SP_ERR_BUSY); // the gate logged why
+        m_result.code = m_gate->endCode(SP_ERR_BUSY); // the gate logged why
         stop();
         return false;
     }
@@ -82,7 +82,7 @@ void TigerTagWrite::proceed(const osc::FlowNext &next)
     }
     const bool ok = next.kind == Kind::Finished;
     m_result.identity = tagid::fromCore(m_flow.result().identity);
-    m_result.code = corebridge::fromStd(next.code);
+    m_result.code = m_gate->endCode(next.code);
     if (!next.message.isEmpty()) {
         const QString text = corebridge::toQString(next.message);
         if (ok || next.code == osc::code::Declined)

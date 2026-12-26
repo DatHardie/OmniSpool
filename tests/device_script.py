@@ -16,6 +16,7 @@ import argparse
 import collections
 import os
 import select
+import signal
 import sys
 import termios
 import time
@@ -181,12 +182,20 @@ class Display:
         return self.ask(command)
 
 
+def stop(number, _frame):
+    signal.signal(number, signal.SIG_IGN)  # SIGHUP may come twice
+    sys.exit(128 + number)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("port", help="USB-C port of the display board")
     p.add_argument("command", nargs="*", help='e.g. "tap 160 200"; none: one per line from the standard input')
     p.add_argument("--reader", metavar="PORT", help="board whose reader answers the screens instead of their own")
     options = p.parse_args()
+    for number in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        if signal.getsignal(number) != signal.SIG_IGN:  # as nohup sets it
+            signal.signal(number, stop)
     display = None
     try:
         display = Display(Port(options.port), Port(options.reader) if options.reader else None)
@@ -203,8 +212,6 @@ def main():
             if options.reader:
                 display.release()
             raise
-    except KeyboardInterrupt:
-        return 130
     except Failed as error:
         print(error, file=sys.stderr)
         return 1

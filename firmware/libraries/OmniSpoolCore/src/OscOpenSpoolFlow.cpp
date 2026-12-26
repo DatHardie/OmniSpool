@@ -109,8 +109,11 @@ FlowNext ReadFlow::ended(const mfcndef::Outcome &outcome)
 {
     if (m_state != State::Mfc)
         return {};
-    if (!outcome.ok)
-        return fail(outcome.code, outcome.error);
+    if (!outcome.ok) {
+        FlowNext next = fail(outcome.code, outcome.error);
+        next.readerError = outcome.silent;
+        return next;
+    }
     m_result.protectionKnown = outcome.protectionKnown;
     m_result.protection = outcome.protection;
     if (outcome.protectionKnown) {
@@ -408,14 +411,14 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
     m_readerError = stringAt(reply.message, SP_KEY_ERROR);
     switch (m_state) {
     case State::Select:
-        return ok ? onSelected(reply) : fail(code, answer ? Text() : silent);
+        return ok ? onSelected(reply) : failReader(code, answer);
     case State::Inspect: {
         const ntag::TagInfo tag = ntag::fromReply(reply);
         if (tag.isValid())
             return onInspected(tag);
         if (code == SP_ERR_TAG_MISMATCH)
             return fail(code, gate::tagChanged());
-        return ok ? fail("unexpected_reply", ntag::unexpectedReply()) : fail(code, answer ? Text() : silent);
+        return ok ? fail("unexpected_reply", ntag::unexpectedReply()) : failReader(code, answer);
     }
     case State::Write:
         if (ok) {
@@ -438,12 +441,21 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
     case State::Lock:
         if (!ok && m_state == State::Lock && !notSent) {
             const int page = intAt(reply.message, SP_KEY_PAGE, 3);
-            // Page 2 comes last: it may be done
-            if (code == SP_ERR_VERIFY_FAILED || page == 2) {
+            // Locked, but other bits: repeating is refused
+            if (code == SP_ERR_VERIFY_FAILED) {
                 //: %1 = reason
                 const Text text = OSC_TR("OpenSpoolWrite", "The data is written and the tag is read-only from now on, "
                                                            "but its lock could not be confirmed: %1 Analyse the tag "
                                                            "to check it.");
+                return fail("lock_incomplete", Text(text).arg(error));
+            }
+            // Page 2 comes last: it may be done
+            if (page == 2) {
+                //: %1 = reason
+                const Text text = OSC_TR("OpenSpoolWrite", "The data is written and the tag is read-only from now on, "
+                                                           "but its lock could not be confirmed: %1 Write the same "
+                                                           "data with the permanent lock again to finish it. If it is "
+                                                           "then refused as locked, the lock is complete.");
                 return fail("lock_incomplete", Text(text).arg(error));
             }
             // ntaglock past page 3: read-only already
@@ -467,7 +479,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         if (!ok) {
             // Sent: the tag may be half changed
             const bool open = !answer || code == SP_ERR_TAG_LOST;
-            return fail(open ? SP_ERR_WRITE_FAILED : code, answer ? Text() : silent, !notSent);
+            return failReader(open ? SP_ERR_WRITE_FAILED : code, answer, !notSent);
         }
         m_names->clearUid(m_tag.uid);
         m_protection = m_state == State::Lock ? TagProtection::Lock : TagProtection::None;
@@ -617,7 +629,7 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
         const std::string &code = outcome.code;
         const bool unchanged = code == code::NoAnswer || code == SP_ERR_BUSY || code == SP_ERR_TAG_LOST
                                || notSentToTag(code);
-        return fail(code, outcome.error, !unchanged);
+        return outcome.silent ? failReader(code, false, !unchanged) : fail(code, outcome.error, !unchanged);
     }
     // Directory kept: a hidden linked password stays
     const bool untried = !outcome.keptMad.empty() && m_names->namesForTag(m_identity.uid).empty();
@@ -796,6 +808,14 @@ FlowNext WriteFlow::failProtection(const Text &reason, bool resetHint)
     //: %1 = reason
     const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but the protection could not be changed: %1");
     return fail("protect_failed", Text(text).arg(reason), resetHint);
+}
+
+FlowNext WriteFlow::failReader(const std::string &code, bool answer, bool resetHint)
+{
+    FlowNext end = fail(code, {}, resetHint); // the sender logged it
+    if (!answer)
+        end.message = noAnswerText();
+    return end;
 }
 
 FlowNext WriteFlow::fail(const std::string &code, const Text &text, bool resetHint)

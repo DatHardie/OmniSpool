@@ -41,6 +41,7 @@ private slots:
     void ownError();
     void forgets();
     void readerFirst();
+    void sameClaimAgain();
     void fromPc();
     void offline();
     void looksAfterTheLast();
@@ -245,6 +246,26 @@ void TestDeviceUpdate::readerFirst()
     s.update.tick(5);
     s.update.tick(5 + Update::RestartMs);
     QCOMPARE(s.restarts, 1);
+    QCOMPARE(s.claims, 1);
+}
+
+// Found before the last claim is given back
+void TestDeviceUpdate::sameClaimAgain()
+{
+    Setup s;
+    s.found();
+    s.update.install();
+    s.reply = UpdatePort::Reply{404, {}, {}, {}};
+    s.update.tick(1);
+    QCOMPARE(s.state(), State::Failed);
+    s.update.look(true);
+    s.ends = true; // the search itself
+    s.offers(1016);
+    s.update.tick(2);
+    QCOMPARE(s.state(), State::Found);
+    QCOMPARE(s.claims, 1);
+    s.update.install();
+    QCOMPARE(s.state(), State::Loading);
     QCOMPARE(s.claims, 1);
 }
 

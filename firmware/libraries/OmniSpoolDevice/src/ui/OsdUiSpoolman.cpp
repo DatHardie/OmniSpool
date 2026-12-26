@@ -2,6 +2,8 @@
 #include "OsdUi.h"
 #include "OsdWidgets.h"
 
+#include <OscProtocol.h>
+
 #include <utility>
 
 // Pages for Spoolman
@@ -291,8 +293,12 @@ void Ui::spoolmanResultScreen()
     if (working)
         return void(actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, back));
     if (!done) {
-        actionButton(0, 2, render(OSC_TR("OsdUi", "Back")), color::Raised, back);
-        actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] { m_hooks.spoolman->retry(); });
+        // The same address is refused again
+        const bool refused = view.code == SP_ERR_INVALID_ARGUMENT;
+        actionButton(0, refused ? 1 : 2, render(OSC_TR("OsdUi", "Back")), color::Raised, back);
+        if (!refused)
+            actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary,
+                         [this, check] { check ? connectSpoolman() : m_hooks.spoolman->retry(); });
         return;
     }
     actionButton(0, unsaved ? 2 : 1, "OK", unsaved ? color::Raised : color::Primary, [this, check] {
@@ -372,15 +378,18 @@ void Ui::spoolmanSettingsScreen()
         tapped(forget, [this] { open(Page::SpoolmanForget); });
     }
     if (!m_server.empty())
-        actionButton(0, 1, render(OSC_TR("OsdUi", "Connect")), color::Primary, [this] {
-            std::optional<std::string> password;
-            if (!keepsPassword())
-                password = m_password;
-            m_hooks.spoolman->setUp(m_server, m_user, password);
-            if (password)
-                osc::wipe(&*password);
-            open(Page::SpoolmanResult);
-        });
+        actionButton(0, 1, render(OSC_TR("OsdUi", "Connect")), color::Primary, [this] { connectSpoolman(); });
+}
+
+void Ui::connectSpoolman()
+{
+    std::optional<std::string> password;
+    if (!keepsPassword())
+        password = m_password;
+    m_hooks.spoolman->setUp(m_server, m_user, password);
+    if (password)
+        osc::wipe(&*password);
+    open(Page::SpoolmanResult);
 }
 
 void Ui::spoolmanForgetScreen()

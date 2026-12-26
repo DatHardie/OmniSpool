@@ -57,6 +57,7 @@ void connect(const std::string &ssid, const std::string &password)
 
 void connectStored()
 {
+    g_triedMs = millis(); // also if nothing starts
     const Stored stored = load();
     if (!stored.ssid.empty() && start())
         connect(stored.ssid, stored.password);

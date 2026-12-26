@@ -439,6 +439,7 @@ private slots:
     void spoolmanScreens();
     void spoolmanHttps();
     void spoolmanSetUp();
+    void spoolmanRefused();
     void spoolmanPassword();
     void spoolmanLink();
     void spoolmanDoubleTap();
@@ -3078,6 +3079,7 @@ void TestDeviceUi::spoolmanScreens()
         s.server.needsPassword.clear();
         QVERIFY(s.tap(again));
         s.net();
+        QCOMPARE(s.server.password, "Blau-Wal 7");
         shot("key-question");
         QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
         shot("connected-not-saved");
@@ -3284,6 +3286,57 @@ void TestDeviceUi::spoolmanSetUp()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Forget server")));
     QVERIFY(!s.shows("10.0.0.7:7912") && !s.shows("Connect"));
     QVERIFY(!s.vault.records.count("spoolman"));
+}
+
+// "Try again" only checks the new address
+void TestDeviceUi::spoolmanRefused()
+{
+    const auto done = [](Screens *s) { return s->key(u"OK"_s) || (s->key(u"ABC"_s) && s->key(u"OK"_s)); };
+    const osc::Text address = OSC_TR("OsdUi", "Address"), connect = OSC_TR("OsdUi", "Connect");
+    for (const bool stored : {false, true}) {
+        Screens s(Language::English, Rc522, false, true);
+        fillServer(&s.server);
+        if (stored)
+            storeServer(&s, {}, {}, "http://10.0.0.7:7912");
+        s.net();
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(tapText(&s, "Spoolman"));
+        QVERIFY(s.tap(address));
+        for (int i = 0; stored && i < 13; ++i)
+            QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
+        QVERIFY(typeExact(&s, u"localhost:7912"_s) && done(&s));
+        QVERIFY(s.shows("localhost:7912"));
+        QVERIFY(s.tap(connect));
+        s.net();
+        QCOMPARE(s.ui->page(), Page::SpoolmanResult);
+        QVERIFY(s.contains("only works on the computer itself"));
+        QVERIFY(!s.shows("Try again"));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Back")));
+        s.net();
+        QCOMPARE(s.ui->page(), Page::SpoolmanSettings);
+        QCOMPARE(s.server.calls(), "");
+        QCOMPARE(s.spoolman->view().server, std::string(stored ? "http://10.0.0.7:7912" : ""));
+        QCOMPARE(s.spoolman->hasRecord(), stored);
+    }
+    // The card with the password is missing
+    Screens s(Language::English, Rc522, false, true);
+    storeServer(&s, "hans", "Blau-Wal 7");
+    s.net();
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(tapText(&s, "Spoolman"));
+    QVERIFY(s.tap(address));
+    QVERIFY(typeExact(&s, u"/a"_s) && done(&s));
+    s.card.state = osd::Storage::State::NoCard;
+    QVERIFY(s.tap(connect));
+    QVERIFY(s.contains("Insert the card"));
+    s.card.state = osd::Storage::State::Ready;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.net();
+    QCOMPARE(s.server.server, "http://spoolman.local:7912/a");
+    QCOMPARE(s.server.password, "Blau-Wal 7");
 }
 
 // Kept only for the same server and user
@@ -4238,6 +4291,7 @@ void TestDeviceUi::transferLateTap()
     s.net();
     QVERIFY(s.shows("Link tag") && s.shows("not linked"));
     s.server.calls();
+    s.device->now += 1000; // the page is no surprise
     s.press(160, 440);
     addServer(&s, "http://10.0.0.7:7912", {});
     QCOMPARE(s.ui->page(), Page::Spool);

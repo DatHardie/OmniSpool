@@ -10,6 +10,8 @@
 #include <QMessageAuthenticationCode>
 #include <QTest>
 
+#include <algorithm>
+
 // After Qt: Arduino has a macro F
 #include "arduino/esp32/esp32.h"
 #include "arduino/esp32/hal/usb_serial_jtag_ll.h"
@@ -62,8 +64,22 @@ bool lineIsWiped()
     const std::string lines = lineBuffers();
     const char *net = osu::net::lineBuffer();
     return lines == std::string(lines.size(), '\0')
-        && (!net || std::string(net, MaxLine) == std::string(MaxLine, '\0'));
+        && (!net || std::string(net, MaxLine) == std::string(MaxLine, '\0'))
+        && std::all_of(sim::netInput, sim::netInput + sim::netInputSize, [](uint8_t b) { return b == 0; });
 }
+
+// The same lines over the native USB port
+class UsbApp : public SketchLine
+{
+public:
+    QList<QByteArray> talk(const QByteArray &data) override
+    {
+        sim::sendUsb(data.toStdString());
+        for (int i = 0; i < 3 || !sim::usb.toBoard.empty(); i++)
+            loop();
+        return linesOf(&sim::usb.fromBoard);
+    }
+};
 
 // An app in the network
 class NetApp : public SketchLine

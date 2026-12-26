@@ -162,6 +162,11 @@ FlowNext WriteFlow::cleared()
     Question first;
     if (p.overwrite) {
         first = writecheck::overwrites("openprinttag-overwrite", m_report.content, m_report.contentDetail);
+#if OSC_FEATURE_PC_EXTRAS // displays always clear
+        if (p.keepsMain)
+            first.text = OSC_TR("OpenPrintTagWrite", "The tag is set up anew. Its OpenPrintTag data stays, all other "
+                                                     "data on it is lost.");
+#endif
     } else if (p.replace) {
         const Text text = OSC_TR("OpenPrintTagWrite", "Writing replaces all OpenPrintTag data on the tag. What the new "
                                                       "data does not contain is lost.");

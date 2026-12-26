@@ -28,7 +28,7 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
   TigerTag+ with a product of its database; checks the signature of certified tags
 - **Bambu Lab**: read original tags and clone known ones onto magic tags
 - **Tag tools**: identify, analyse, reset and clone tags, magic tags included
-- **Filament data built in**: 87 manufacturers from SpoolmanDB, 33413 TigerTag products, 9536 Bambu Lab tag dumps
+- **Filament data built in**: 87 brands from SpoolmanDB, 33413 TigerTag products, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
 - **Reader included**: firmware for 25 boards, flashed from the app; the two Arduino Uno R4 need a
   [build of their firmware](docs/building.md#boards-without-a-shipped-image) first
@@ -108,7 +108,7 @@ OmniSpool stands on the work of these projects. Thank you!
   [Spoolman](https://github.com/Donkie/Spoolman),
   [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide) and
   [queengooborg's fork](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide) (Bambu Lab tags),
-  [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) (magic cards, NXP signature keys, MIFARE Classic keys),
+  [Proxmark3](https://github.com/RfidResearchGroup/proxmark3) (magic tags, NXP signature keys, MIFARE Classic keys),
   [mfoc](https://github.com/nfc-tools/mfoc) (MIFARE Classic keys),
   [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag),
   [TigerTag](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), [ESPHome](https://github.com/esphome/esphome),

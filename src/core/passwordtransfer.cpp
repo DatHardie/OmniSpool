@@ -19,8 +19,10 @@ PasswordTransfer::PasswordTransfer(ReaderConnection *connection, PasswordStore *
     connect(m_action, &ReaderAction::finished, this, &PasswordTransfer::onReply);
     // While the password store asks the user
     connect(connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
-        if (!open && m_collecting)
-            finish(proto::str(osc::code::NoAnswer), ReaderConnection::noAnswerText(), true);
+        if (open || !m_collecting)
+            return;
+        const Failure f = failure(*m_connection, {});
+        finish(f.code, f.message, f.logged);
     });
 }
 
@@ -70,14 +72,15 @@ QStringList PasswordTransfer::quietErrors()
 
 PasswordTransfer::Failure PasswordTransfer::failure(const ReaderConnection &connection, const QJsonObject &reply)
 {
-    if (reply.isEmpty() && !connection.isOpen()) // close() logs nothing
-        return {proto::str(osc::code::NoAnswer), ReaderConnection::lostText()};
+    // Closed: the window or the connection tells it
     if (reply.isEmpty())
-        return {proto::str(osc::code::NoAnswer), ReaderConnection::noAnswerText(), true};
+        return {proto::str(osc::code::NoAnswer),
+                connection.isOpen() ? ReaderConnection::noAnswerText() : ReaderConnection::lostText(), true};
     if (reply.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK))
         return {};
     const QString code = ReaderConnection::errorCode(reply);
-    return {code.isEmpty() ? u"failed"_s : code, ReaderConnection::errorText(reply), !quietErrors().contains(code)};
+    return {code.isEmpty() ? QString(proto::str(osc::code::Failed)) : code, ReaderConnection::errorText(reply),
+            !quietErrors().contains(code)};
 }
 
 bool PasswordTransfer::isSupported(const ReaderInfo &info)

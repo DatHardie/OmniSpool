@@ -54,6 +54,8 @@ std::vector<std::pair<std::string, std::string>> jsonMembers(const Data &data);
 // Compact JSON, keys sorted as QJsonDocument writes them
 std::string toJson(const Data &data);
 Bytes toNdefMessage(const Data &data);
+// Compact JSON as OpenSpool's own firmware indents it
+std::size_t indentedSize(const std::string &json);
 // Bytes on the tag, and which tags fit
 Text sizeText(const Bytes &ndefMessage);
 bool fromJson(const JsonObject &json, Data *data, Text *error);

@@ -500,6 +500,7 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         pc.println(g_cardAsked ? "timeout" : g_cardAnswer);
     } else if (sscanf(line, "!reader %d", &x) == 1) {
         g_pcReader = x != 0;
+        screenLink().print('\n'); // ends a reply cut short
         pc.println("!ok");
     } else if (strncmp(line, "!reply+ ", 8) == 0) {
         screenLink().print(line + 8);

@@ -2396,16 +2396,28 @@ void TestCoreLib::openSpoolSizeText()
     QCOMPARE(text(868), u"Too much data for NTAG215, NTAG216, MIFARE Classic 1K."_s);
     QCOMPARE(text(3356), u"Too much data for NTAG215, NTAG216, MIFARE Classic 1K."_s);
     QCOMPARE(text(3357), u"Too much data for NTAG215, NTAG216, MIFARE Classic 1K, MIFARE Classic 4K."_s);
-    // OpenSpool's firmware takes 1024 bytes of JSON
+    // As ArduinoJson 7 indents it
+    using osc::openspool::indentedSize;
+    QCOMPARE(indentedSize(R"({"a":1,"b":2})"), std::string("{\r\n  \"a\": 1,\r\n  \"b\": 2\r\n}").size());
+    QCOMPARE(indentedSize(R"({"a":1,"b":2})"), size_t(25));
+    QCOMPARE(indentedSize(R"({"a":[1,{}],"b":[]})"),
+             std::string("{\r\n  \"a\": [\r\n    1,\r\n    {}\r\n  ],\r\n  \"b\": []\r\n}").size());
+    QCOMPARE(indentedSize("{\"a\":\"{,:\\\"[]\"}"), std::string("{\r\n  \"a\": \"{,:\\\"[]\"\r\n}").size());
+    for (const char *flat : {"", "{}", "[]", "1", "}"})
+        QCOMPARE(indentedSize(flat), std::string(flat).size());
+    // OpenSpool's firmware takes 1024 bytes, indented
     osc::openspool::Data d;
     const auto note = [&d](size_t letters) {
         d.note = std::string(letters, 'n');
         return osc::openspool::sizeText(osc::openspool::toNdefMessage(d)).render();
     };
     const std::string tags = "Too much data for NTAG215, NTAG216, MIFARE Classic 1K.";
-    const size_t most = 1025 - osc::openspool::toJson(d).size() - std::string(",\"note\":\"\"").size();
-    QCOMPARE(note(most - 1), tags);
-    QCOMPARE(note(most), tags + "\nToo much data for readers with OpenSpool's own firmware.");
+    // Flat: 5 more bytes per member, 2 more
+    const std::string bare = osc::openspool::toJson(d);
+    const size_t members = size_t(std::count(bare.begin(), bare.end(), ':')) + 1;
+    const size_t most = 1024 - bare.size() - std::string(",\"note\":\"\"").size() - 5 * members - 2;
+    QCOMPARE(note(most), tags);
+    QCOMPARE(note(most + 1), tags + "\nToo much data for readers with OpenSpool's own firmware.");
     QVERIFY(note(10).empty());
 }
 
@@ -2613,6 +2625,7 @@ void TestCoreLib::tagKeys()
     QCOMPARE(keys.classicA[0].back().key, osc::Bytes(6, '\x11'));
     QCOMPARE(keys.classicA[1].size(), keys.classicA[2].size());
     QCOMPARE(k::sourceName(k::Source::Read).render(), std::string("readable"));
+    QCOMPARE(k::sourceName(k::Source::Dump).render(), std::string("saved data"));
 }
 
 void TestCoreLib::readerInfo()
@@ -5464,23 +5477,50 @@ void TestCoreLib::mfcResetCodes()
         {{"auth_failed", "tag_mismatch", "tag_mismatch"}, "tag_mismatch"},
         {{"busy", "busy"}, "busy"},
         {{"no_reader", "no_reader"}, "no_reader"},
+        {{"auth_failed", "auth_failed", "auth_failed"}, "auth_failed"},
+        // The select tells the reason
+        {{"auth_failed", "auth_failed", "no_tag"}, "no_tag"},
+        {{"auth_failed", "auth_failed", "several_tags"}, "several_tags"},
+        {{"auth_failed", "auth_failed", "no_reader"}, "no_reader"},
+        {{"auth_failed", "auth_failed", "busy"}, "busy"},
+        {{"auth_failed", "auth_failed", "other tag"}, "tag_mismatch"},
+        {{"auth_failed", "auth_failed", "same tag"}, "auth_failed"},
+        {{"ok", "auth_failed", "no_reader"}, "write_failed"},
+        {{"ok", "auth_failed", "other tag"}, "write_failed"},
         {{"tag_lost", "no_tag"}, "write_failed"},
         {{"ok", "no_tag", "no_tag"}, "write_failed"},
         {{"ok", "ok", "no_tag"}, "write_failed"}};
+    const auto answer = [](const std::string &name) {
+        if (name == "ok")
+            return reply(R"({"status":"ok"})");
+        if (name == "same tag")
+            return reply(R"({"status":"ok","uid":"3a1c6dae"})");
+        return name == "other tag" ? reply(R"({"status":"ok","uid":"11223344"})") : error(name.c_str());
+    };
     osc::mfcreset::Job job;
     for (const auto &[replies, code] : cases) {
         osc::JobNext n = job.start(resetRequest(20, std::vector<Write>(5, Write::KeyA)));
         for (const char *r : replies) {
             QCOMPARE(n.kind, JobKind::Send);
-            n = job.reply(std::string(r) == "ok" ? reply(R"({"status":"ok"})") : error(r));
+            n = job.reply(answer(r));
         }
         QCOMPARE(n.kind, JobKind::Failed);
         QCOMPARE(n.code, std::string(code));
     }
     job.start(resetRequest(20, std::vector<Write>(5, Write::KeyA)));
-    QCOMPARE(job.notSent().code, std::string());
+    QCOMPARE(job.notSent().code, std::string("busy"));
+    // Ended: no command is out
+    QVERIFY(job.notSent().error.isEmpty() && job.noAnswer().error.isEmpty());
     job.start(resetRequest(20, std::vector<Write>(5, Write::KeyA)));
     QCOMPARE(job.noAnswer().code, std::string("write_failed")); // it may have arrived
+    // Only the select without an answer writes nothing
+    for (const bool written : {false, true}) {
+        osc::JobNext n = job.start(resetRequest(20, std::vector<Write>(5, Write::KeyA)));
+        n = job.reply(written ? reply(R"({"status":"ok"})") : error("auth_failed"));
+        n = job.reply(error("auth_failed"));
+        QCOMPARE(line(n), std::string("select"));
+        QCOMPARE(job.noAnswer().code, std::string(written ? "write_failed" : "no_answer"));
+    }
 }
 
 void TestCoreLib::mfcResetInvalid()
@@ -5612,6 +5652,9 @@ void TestCoreLib::tagResetFlow()
                                           std::tuple{"no_tag", "no_tag", "The tag changed after the check; nothing written."},
                                           std::tuple{"several_tags", "several_tags", "Several tags on the reader. Leave only one."},
                                           std::tuple{"no_reader", "no_reader", "Gone."},
+                                          std::tuple{"auth_failed", "auth_failed", "Gone."},
+                                          std::tuple{"no_answer", "no_answer", "Gone."},
+                                          std::tuple{"busy", "busy", "Gone."},
                                           std::tuple{"write_failed", "reset_failed", "Reset of tag 3A1C6DAE stopped: Gone. Place the tag "
                                                                                      "again and repeat the reset to continue."}}) {
         f.start({});

@@ -59,6 +59,12 @@ const taganalysis::Report &WriteGate::report() const
     return m_analyzer->report();
 }
 
+QString WriteGate::endCode(const std::string &code) const
+{
+    const bool closed = code == SP_ERR_BUSY && !m_connection->isOpen();
+    return closed ? QString(proto::str(osc::code::NoAnswer)) : corebridge::fromStd(code);
+}
+
 void WriteGate::onFinished(bool ok, const QString &error)
 {
     const taganalysis::Report &report = m_analyzer->report();
@@ -67,7 +73,7 @@ void WriteGate::onFinished(bool ok, const QString &error)
         ok ? osc::gate::decide(mode, taganalysis::toCore(report), m_check(report))
            : osc::gate::failed(mode, corebridge::toStd(error), corebridge::toStd(m_analyzer->errorCode()));
     const QString text = corebridge::toQString(verdict.message);
-    m_code = corebridge::fromStd(verdict.code);
+    m_code = endCode(verdict.code);
     if (!text.isEmpty())
         emit logMessage(text);
     if (!ok) {

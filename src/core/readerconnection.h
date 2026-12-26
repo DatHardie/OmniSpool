@@ -72,6 +72,8 @@ public:
     void close();
 
     bool isOpen() const;
+    // It ended by itself; the reason was logged
+    bool isLossTold() const { return m_lossTold; }
     bool isBusy() const;
     QString currentAction() const;
     // Also between two commands of a task
@@ -156,6 +158,7 @@ private:
     QByteArray m_buffer;
     bool m_discardLine = false;
     bool m_stopped = false;
+    bool m_lossTold = false;
     bool m_bootFailed = false; // told once, until the reader answers
     QTimer m_timer;
     QTimer m_greetingTimer;

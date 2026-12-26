@@ -6,6 +6,7 @@
 #include <QApplication>
 #include <QColor>
 #include <QColorDialog>
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFontDatabase>
@@ -17,14 +18,73 @@
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QRegularExpression>
+#include <QScreen>
+#include <QScrollBar>
+#include <QStyleOptionComboBox>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 #include <QUrlQuery>
 
+#include <algorithm>
+
 using namespace Qt::StringLiterals;
 
+namespace {
+
+// Long entries: the name, or start and end
+class CutCombo : public QComboBox
+{
+public:
+    explicit CutCombo(QWidget *parent)
+        : QComboBox(parent)
+    {
+        view()->setTextElideMode(Qt::ElideMiddle); // wider than the screen
+    }
+    // The list shows whole entries
+    void showPopup() override
+    {
+        const int whole = view()->sizeHintForColumn(0) + view()->verticalScrollBar()->sizeHint().width()
+                          + 2 * view()->frameWidth();
+        view()->setMinimumWidth(qMin(whole, screen()->availableSize().width()));
+        QComboBox::showPopup();
+    }
+
+protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip) {
+            QStyleOptionComboBox option;
+            initStyleOption(&option);
+            setToolTip(option.currentText == currentText() ? QString() : currentText());
+        }
+        return QComboBox::event(event);
+    }
+    void initStyleOption(QStyleOptionComboBox *option) const override
+    {
+        QComboBox::initStyleOption(option);
+        const QRect field =
+            style()->subControlRect(QStyle::CC_ComboBox, option, QStyle::SC_ComboBoxEditField, this);
+        const QString name = currentData(ui::NameRole).toString();
+        for (const QString &text : {option->currentText, name}) {
+            if (text.isEmpty())
+                continue;
+            option->currentText = fontMetrics().elidedText(text, Qt::ElideMiddle, field.width() - 4);
+            if (option->currentText == text)
+                break; // fits
+        }
+    }
+};
+
+} // namespace
+
 namespace ui {
+
+QComboBox *cutCombo(QWidget *parent)
+{
+    return new CutCombo(parent);
+}
 
 void showStart(QComboBox *editable)
 {
@@ -34,6 +94,25 @@ void showStart(QComboBox *editable)
         if (!edit->isModified())
             edit->setCursorPosition(0);
     });
+}
+
+int entryWidth(const QComboBox *combo, const QStringList &entries)
+{
+    const QFontMetrics metrics = combo->fontMetrics();
+    int widest = 0;
+    for (const QString &entry : entries)
+        widest = std::max(widest, metrics.horizontalAdvance(entry));
+    QStyleOptionComboBox option;
+    option.initFrom(combo);
+    const QSize text(widest + 4, metrics.height());
+    return combo->style()->sizeFromContents(QStyle::CT_ComboBox, &option, text, combo).width();
+}
+
+QString breakable(QString text)
+{
+    // Zero-width spaces, not visible
+    static const QRegularExpression longWord(u"(\\S{40})(?=\\S)"_s);
+    return text.replace(longWord, u"\\1\u200B"_s);
 }
 
 QHBoxLayout *rangeRow(QWidget *from, QWidget *to)

@@ -75,7 +75,7 @@ void SectorScan::scan()
     m_result.keysSent = scan.keysSent;
     if (!m_scan->start(tr("Sector scan"), corebridge::toQJsonObject(scan.command))) {
         // Unplugged while the question was open
-        m_result.code = proto::str(m_connection->isOpen() ? SP_ERR_BUSY : osc::code::NoAnswer);
+        m_result.code = m_gate->endCode(SP_ERR_BUSY);
         m_result.message = m_connection->blockedMessage();
         m_running = false;
         emit finished(false);

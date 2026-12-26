@@ -52,6 +52,7 @@ struct Plan
     std::vector<Text> warnings;
     bool initialize = false; // new layout
     bool overwrite = false;  // ask before replacing content
+    bool keepsMain = false;  // overwrite: only other data is lost
     bool replace = false;    // ask before replacing OpenPrintTag data
     bool others = false;     // records in front of the data stay
     std::string othersUri;   // of the first one, may be empty

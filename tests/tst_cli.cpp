@@ -4,6 +4,7 @@
 #include "core/bambudumpstore.h"
 #include "core/exportcrypto.h"
 #include "core/firmwareflasher.h"
+#include "core/hardware.h"
 #include "core/mfc.h"
 #include "core/ndef.h"
 #include "core/openprinttag.h"
@@ -336,8 +337,9 @@ private slots:
     void questionsInTerminal();
     void secretsInTerminal();
     void newPasswordRepeated();
-    void hiddenInput_data();
-    void hiddenInput();
+    void newPasswordHidden_data();
+    void newPasswordHidden();
+    void newPasswordPiped();
     void hiddenInputStopped_data();
     void hiddenInputStopped();
     void helpAndJson();
@@ -346,6 +348,7 @@ private slots:
     void usageErrors();
     void readerCommandNeedsPort();
     void notIdentified();
+    void goneBeforeStart();
     void bambuKeys_data();
     void bambuKeys();
     void info();
@@ -774,11 +777,18 @@ void TestCli::secretsInTerminal()
     });
     const QString prompt = u"Tag password (12 or 8 hex digits): "_s;
     for (const bool terminal : {true, false}) {
-        const Run r = run({u"passwords"_s, u"add"_s, terminal ? u"Shelf"_s : u"Box"_s}, false, u"11223344\n"_s, terminal);
+        const Run r = run({u"passwords"_s, u"add"_s, terminal ? u"Shelf"_s : u"Box"_s}, false,
+                          terminal ? u"11223344\n11223344\n"_s : u"11223344\n"_s, terminal);
         QCOMPARE(r.exit, int(cli::Ok));
         QCOMPARE(r.err.contains(prompt), terminal);
+        QCOMPARE(r.err.contains(u"Repeat the password: "_s), terminal);
         QVERIFY(!(r.out + r.err).contains(u"11223344"_s));
     }
+    QCOMPARE(secrets.size(), 2);
+    // Not the same twice
+    const Run differs = run({u"--json"_s, u"passwords"_s, u"add"_s, u"Spare"_s}, false, u"11223344\n11223345\n"_s, true);
+    verifyError(differs, cli::Usage, u"invalid_argument"_s);
+    QCOMPARE(differs.json.value(u"message"_s).toString(), PasswordStore::noMatchText());
     QCOMPARE(secrets.size(), 2);
     // Nothing typed
     verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Spare"_s}, false, u"\n"_s, true), cli::Usage,
@@ -834,32 +844,87 @@ void TestCli::newPasswordRepeated()
     QCOMPARE(tag.keyB(1), QByteArray::fromHex("5A6B7C8DE1F2"));
 }
 
-void TestCli::hiddenInput_data()
+void TestCli::newPasswordHidden_data()
 {
+    QTest::addColumn<QStringList>("args");
+    QTest::addColumn<QByteArray>("prompt");
+    QTest::addColumn<QByteArray>("typed");
+    QTest::addColumn<QByteArray>("again");
     QTest::addColumn<bool>("withErrors");
-    QTest::newRow("terminal") << true;
-    QTest::newRow("stderr redirected") << false;
+    QTest::addColumn<int>("exit");
+    QTest::addColumn<QString>("code");
+    const QStringList port{u"--port"_s, u"OMNISPOOL_TEST_NO_PORT"_s};
+    const QStringList protect = port + QStringList{u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s,
+                                                   u"Acme"_s, u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s,
+                                                   u"--max-temp"_s, u"220"_s, u"--password-stdin"_s, u"--protect"_s,
+                                                   u"password"_s};
+    const QStringList wifi = port + QStringList{u"wifi"_s, u"protect"_s, u"--reader-password-stdin"_s};
+    const QStringList add{u"passwords"_s, u"add"_s, u"Shelf"_s};
+    for (const bool withErrors : {true, false}) {
+        const char *where = withErrors ? "terminal" : "stderr redirected";
+        const auto row = [&](const char *name, const QStringList &args, const QByteArray &prompt, const QByteArray &typed,
+                             const QByteArray &other, int exit, const QString &code) {
+            QTest::addRow("%s, not the same, %s", name, where)
+                << args << prompt << typed << other << withErrors << int(cli::Usage) << u"invalid_argument"_s;
+            // Goes on: no reader, no keychain
+            QTest::addRow("%s, the same, %s", name, where)
+                << args << prompt << typed << typed << withErrors << exit << code;
+        };
+        const QByteArray tagPassword = "Tag password (12 or 8 hex digits): ";
+        row("write", protect, tagPassword, "5A6B7C8DE1F2", "5A6B7C8DE1F3", cli::ReaderProblem, u"connect_failed"_s);
+        row("wifi protect", wifi, "Access password of the reader: ", "geheim 12", "geheim 13", cli::ReaderProblem, u"connect_failed"_s);
+        row("passwords add", add, tagPassword, "11223344", "11223345", cli::Failed, u"no_keychain"_s);
+    }
 }
 
-void TestCli::hiddenInput()
+// What nobody sees is asked twice
+void TestCli::newPasswordHidden()
 {
 #ifdef Q_OS_LINUX
+    QFETCH(QStringList, args);
+    QFETCH(QByteArray, prompt);
+    QFETCH(QByteArray, typed);
+    QFETCH(QByteArray, again);
     QFETCH(bool, withErrors);
     Terminal terminal;
     QVERIFY(terminal.isOpen() && terminal.showsInput());
-    terminal.start({u"--json"_s, u"passwords"_s, u"add"_s, u"Shelf"_s}, m_dir.filePath(u"program"_s), withErrors);
+    terminal.start(QStringList{u"--json"_s} + args, m_dir.filePath(u"program"_s), withErrors);
     QTRY_VERIFY_WITH_TIMEOUT(!terminal.showsInput(), 20000);
-    QVERIFY(terminal.type("11223344\n"));
+    QVERIFY(terminal.type(typed + '\n'));
+    QTRY_VERIFY_WITH_TIMEOUT(terminal.screen().contains("Repeat the password: ") && !terminal.showsInput(), 20000);
+    QVERIFY(terminal.type(again + '\n'));
     QTRY_COMPARE_WITH_TIMEOUT(terminal.program.state(), QProcess::NotRunning, 20000);
-    // The digits arrived; there is no keychain
-    const QByteArray out = terminal.program.readAllStandardOutput();
-    QCOMPARE(QJsonDocument::fromJson(out).object().value(u"code"_s).toString(), u"no_keychain"_s);
-    QCOMPARE(terminal.program.exitCode(), int(cli::Failed));
-    QVERIFY2(!terminal.screen().contains("11223344"), terminal.screen().constData());
-    QCOMPARE(terminal.screen().contains("Tag password (12 or 8 hex digits): "), withErrors);
+    QTEST(terminal.program.exitCode(), "exit");
+    const QJsonObject answer = QJsonDocument::fromJson(terminal.program.readAllStandardOutput()).object();
+    QTEST(answer.value(u"code"_s).toString(), "code");
+    QCOMPARE(answer.value(u"message"_s).toString() == PasswordStore::noMatchText(), typed != again);
+    QVERIFY2(!terminal.screen().contains(typed) && !terminal.screen().contains(again), terminal.screen().constData());
+    QVERIFY2(terminal.screen().contains(prompt), terminal.screen().constData());
+    const QByteArray errors = terminal.program.readAllStandardError();
+    QVERIFY(!errors.contains("Repeat") && !errors.contains(prompt));
     QVERIFY(terminal.showsInput());
 #else
     QSKIP("Needs a pseudo terminal");
+#endif
+}
+
+// Scripts: one line, no prompt
+void TestCli::newPasswordPiped()
+{
+#ifdef Q_OS_UNIX
+    QProcess program;
+    startProgram(&program, {u"--json"_s, u"passwords"_s, u"add"_s, u"Shelf"_s}, m_dir.filePath(u"program"_s));
+    QVERIFY(program.waitForStarted());
+    program.write("11223344\n");
+    program.closeWriteChannel();
+    QTRY_COMPARE_WITH_TIMEOUT(program.state(), QProcess::NotRunning, 20000);
+    const QJsonObject answer = QJsonDocument::fromJson(program.readAllStandardOutput()).object();
+    QCOMPARE(answer.value(u"code"_s).toString(), u"no_keychain"_s);
+    QCOMPARE(program.exitCode(), int(cli::Failed));
+    const QByteArray errors = program.readAllStandardError();
+    QVERIFY2(!errors.contains("Tag password") && !errors.contains("Repeat"), errors.constData());
+#else
+    QSKIP("Unix only");
 #endif
 }
 
@@ -868,6 +933,7 @@ void TestCli::hiddenInputStopped_data()
     QTest::addColumn<int>("number");
     QTest::newRow("Ctrl+C") << int(SIGINT);
     QTest::newRow("kill") << int(SIGTERM);
+    QTest::newRow("Ctrl+\\") << int(SIGQUIT);
 }
 
 // The terminal shows input again
@@ -1122,6 +1188,35 @@ void TestCli::notIdentified()
     m_reader->silent = true;
     const Run r = run({u"--json"_s, u"reader"_s, u"info"_s});
     verifyError(r, cli::ReaderProblem, u"not_identified"_s);
+}
+
+// Gone after the greeting, before the first command
+void TestCli::goneBeforeStart()
+{
+    const auto reset = qScopeGuard([] { cli::setSecretsFactory({}); });
+    for (const bool gone : {true, false}) {
+        for (const QString &command : {u"reset"_s, u"analyse"_s}) {
+            cleanup();
+            init();
+            cli::setSecretsFactory([this, gone] {
+                if (gone)
+                    m_device->close();
+                return std::make_unique<MemorySecretBackend>();
+            });
+            const Run r = run({u"--json"_s, u"--wait"_s, u"100"_s, u"tag"_s, command});
+            if (!gone) {
+                verifyError(r, cli::Failed, u"no_tag"_s);
+                continue;
+            }
+            verifyError(r, cli::ReaderProblem, u"no_answer"_s);
+            QCOMPARE(r.json.value(u"message"_s).toString(), ReaderConnection::lostText());
+            // Told once
+            cleanup();
+            init();
+            const QString err = run({u"tag"_s, command}).err;
+            QVERIFY2(err.count(ReaderConnection::lostText()) == 1, qPrintable(err));
+        }
+    }
 }
 
 void TestCli::bambuKeys_data()
@@ -4761,8 +4856,15 @@ void TestCli::firmwareCheck()
     verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s}), cli::Usage, u"missing_argument"_s);
     QCOMPARE(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"esp8266_d1mini"_s}).exit,
              int(cli::Ok));
-    verifyError(run({u"--json"_s, u"firmware"_s, u"check"_s, u"--board"_s, u"bogus"_s}),
-                cli::Usage, u"invalid_argument"_s);
+    // The answer names every ID
+    for (const QString &command : {u"check"_s, u"flash"_s}) {
+        r = run({u"--json"_s, u"firmware"_s, command, u"--board"_s, u"bogus"_s});
+        verifyError(r, cli::Usage, u"invalid_argument"_s);
+        const QString message = r.json.value(u"message"_s).toString();
+        QVERIFY2(message.startsWith(u"Unknown board: bogus. "_s), qPrintable(message));
+        for (const hw::Mcu &mcu : hw::mcus())
+            QVERIFY2(message.contains(mcu.id), qPrintable(mcu.id));
+    }
     // A chip without a board
     QJsonObject samd = object(Fw11);
     samd.insert(u"mcu"_s, u"SAMD21"_s);

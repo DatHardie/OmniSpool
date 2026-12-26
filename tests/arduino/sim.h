@@ -43,7 +43,7 @@ public:
     virtual void select(bool on) = 0;
     virtual uint8_t transfer(uint8_t mosi) = 0;
     int mode = 0; // in another mode it hears nothing
-    uint32_t maxHz = UINT32_MAX; // faster: the same
+    uint32_t maxHz = UINT32_MAX; // faster: it hears nothing
 };
 inline std::map<int, SpiChip *> spi; // by NSS pin
 

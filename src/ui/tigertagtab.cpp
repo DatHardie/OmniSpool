@@ -308,6 +308,9 @@ void TigerTagTab::refillLists()
     QStringList typed; // also unfinished ones
     for (const QLineEdit *edit : std::as_const(m_colors))
         typed << edit->text();
+    // Entered values are not the new blank form
+    if (!blank)
+        setData(m_blank);
     fillLists();
     if (!blank)
         setData(kept);

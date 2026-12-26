@@ -71,6 +71,7 @@ void ReaderConnection::attachSocket(QTcpSocket *socket, const QByteArray &ready)
     m_socket = socket;
     m_socket->setParent(this);
     connect(m_socket, &QTcpSocket::disconnected, this, [this] {
+        m_lossTold = true;
         emit logMessage(tr("Reader disconnected: %1").arg(m_socket->errorString()));
         close();
     });
@@ -113,6 +114,7 @@ void ReaderConnection::attachDevice(QIODevice *device)
 {
     m_device = device;
     m_stopped = false;
+    m_lossTold = false;
     m_buffer.clear();
     m_discardLine = false; // the old connection's line
     m_bootFailed = false;
@@ -737,6 +739,7 @@ void ReaderConnection::onSerialError(QSerialPort::SerialPortError error)
 {
     if (error != QSerialPort::ResourceError)
         return;
+    m_lossTold = true;
     emit logMessage(tr("Reader disconnected: %1").arg(m_serial->errorString()));
     close();
 }

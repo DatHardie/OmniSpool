@@ -466,7 +466,7 @@ FlowNext CloneFlow::emptied(const JobNext &job)
             m_names->clearUid(m_checked.uid);
         return writeCuid();
     }
-    const bool nothing = notSentToTag(job.code) || job.code == SP_ERR_BUSY;
+    const bool nothing = job.code != SP_ERR_WRITE_FAILED;
     return fail(nothing ? job.code : SP_ERR_WRITE_FAILED,
                 OSC_TR("BambuClone", "Writing the clone failed: %1").arg(job.error), !nothing);
 }
@@ -653,7 +653,10 @@ FlowNext CloneFlow::succeed()
 
 FlowNext CloneFlow::failReader(const Reply &reply, bool answer)
 {
-    return answer ? fail(reply.code(), {}) : fail(code::NoAnswer, noAnswerText());
+    FlowNext end = fail(answer ? reply.code() : code::NoAnswer, {}); // the sender logged it
+    if (!answer)
+        end.message = noAnswerText();
+    return end;
 }
 
 FlowNext CloneFlow::fail(const std::string &code, const Text &text, bool resetHint)

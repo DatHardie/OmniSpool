@@ -50,6 +50,8 @@ signals:
 private:
     // False after finish()
     bool readerReady();
+    // The same for a reader present at start()
+    bool readerKept();
     void prepare();
     void send();
     void onReply(const QJsonObject &reply);

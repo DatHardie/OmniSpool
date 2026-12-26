@@ -1,5 +1,7 @@
 #include "dialogasker.h"
 
+#include "uihelpers.h"
+
 #include <QCheckBox>
 #include <QCoreApplication>
 #include <QMessageBox>
@@ -11,12 +13,12 @@ void DialogAsker::ask(const Question &question, std::function<void(bool)> answer
                                                                            : QMessageBox::Question;
     bool yes = false;
     if (question.acceptText.isEmpty()) {
-        QMessageBox box(icon, question.title, question.text, QMessageBox::Yes | QMessageBox::No,
+        QMessageBox box(icon, question.title, ui::breakable(question.text), QMessageBox::Yes | QMessageBox::No,
                         m_parent);
         box.setDefaultButton(QMessageBox::No);
         yes = box.exec() == QMessageBox::Yes;
     } else {
-        QMessageBox box(icon, question.title, question.text, QMessageBox::Cancel, m_parent);
+        QMessageBox box(icon, question.title, ui::breakable(question.text), QMessageBox::Cancel, m_parent);
         QPushButton *accept = box.addButton(question.acceptText, QMessageBox::AcceptRole);
         box.setDefaultButton(QMessageBox::Cancel);
         if (!question.checkText.isEmpty()) {

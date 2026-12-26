@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <utility>
 
 #if defined(ESP8266)
 #include <ESP8266WiFi.h>
@@ -146,6 +147,7 @@ void drop()
 {
     g_client.stop();
     g_packed = g_filled = g_taken = 0;
+    std::fill_n(g_received, sizeof g_received, 0); // unread requests
     g_welcome = false;
     g_nonce.clear();
     if (!g_line)
@@ -230,7 +232,8 @@ int Port::available()
 
 int Port::read()
 {
-    return available() > 0 ? g_received[g_taken++] : -1;
+    // It may be part of a password
+    return available() > 0 ? std::exchange(g_received[g_taken++], 0) : -1;
 }
 
 int Port::peek()

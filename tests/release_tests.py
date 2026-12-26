@@ -64,9 +64,14 @@ def build(options):
     return True
 
 
+def plain_env():
+    """The shell's variables without those of OmniSpool."""
+    return {k: v for k, v in os.environ.items() if not k.startswith("OMNISPOOL_")}
+
+
 def tests(options, folder):
-    env = {k: v for k, v in os.environ.items() if k not in ("OMNISPOOL_TEST_PORT", "OMNISPOOL_TEST_KEYCHAIN")}
-    text = step("tests", "ctest", "--test-dir", folder, "--output-on-failure", "--no-tests=error", "-j", options.jobs, env=env)
+    text = step("tests", "ctest", "--test-dir", folder, "--output-on-failure", "--no-tests=error", "-j", options.jobs,
+                env=plain_env())
     if text is not None:
         result("tests", "ok", next((line for line in text.splitlines() if "% tests passed" in line), ""))
 
@@ -134,7 +139,7 @@ def images(shipped, built, configured, system=sys.platform):
 
 
 def keychain(folder):
-    env = dict(os.environ, OMNISPOOL_TEST_KEYCHAIN="1")
+    env = dict(plain_env(), OMNISPOOL_TEST_KEYCHAIN="1")
     text = step("keychain", "ctest", "--test-dir", folder, "-R", "^tst_keychain$", "-V", "--no-tests=error", env=env)
     if text is not None:
         skipped = "SKIP  " in text
@@ -239,8 +244,8 @@ def ask(text):
 
 
 def own_cli(folder, scratch):
-    """omnispool-cli with firmware and data of this build, whatever the shell names."""
-    cli = Cli(folder / f"omnispool-cli{EXE}", scratch)
+    """omnispool-cli with firmware, data and tools of this build, whatever the shell names."""
+    cli = Cli(folder / f"omnispool-cli{EXE}", scratch, plain_env())
     data = folder / "data"
     cli.env.update(OMNISPOOL_FIRMWARE_DIR=str(folder / "firmware"), OMNISPOOL_BAMBU_DUMPS_DIR=str(data / "bambu_dumps"),
                    OMNISPOOL_FILAMENT_DB=str(data / "filament_db.json"), OMNISPOOL_TIGERTAG_DATA=str(data / "tigertag"))

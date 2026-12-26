@@ -127,6 +127,7 @@ void TestScreenshots::init()
     QVERIFY(status);
     QTRY_COMPARE(status->percent(), -1);
     m_window->show();
+    m_window->resize(MainWindow::StartSize); // the same on every screen
     QVERIFY(QTest::qWaitForWindowExposed(m_window));
 }
 

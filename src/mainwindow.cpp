@@ -31,6 +31,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QScreen>
 #include <QSplitter>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -56,7 +57,7 @@ MainWindow::MainWindow(QWidget *parent)
     });
     //: %1 = version number, e.g. 0.0.1
     setWindowTitle(tr("OmniSpool %1").arg(QCoreApplication::applicationVersion()));
-    resize(1280, 720);
+    resize(StartSize.boundedTo(screen()->availableSize()));
 
     const bool dbLoaded = m_filamentDb->load();
     m_tigerTagDb->load();
@@ -100,7 +101,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_connection, &ReaderConnection::logMessage, this, &MainWindow::appendLog);
     connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
         m_readyTold = false;
-        if (!open)
+        if (!open && !m_connection->isLossTold())
             appendLog(tr("Reader disconnected."));
     });
     connect(m_connection, &ReaderConnection::readerReady, this, [this] {
@@ -237,14 +238,14 @@ void MainWindow::sendPasswords()
                   : error);
 }
 
-// A stopped write or flash leaves damage
+// A stopped write or flash can leave damage
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     const ProcessTracker *running = m_connection->processes();
     if (running->isActive()) {
         //: %1 = what runs, e.g. Flash firmware
-        const QString text = tr("\"%1\" is still running. Stopped now, it can leave a tag half written or a board "
-                                "without firmware.\n\nClose anyway?").arg(running->name());
+        const QString text = tr("\"%1\" is still running. A tag or firmware it is writing stays incomplete if you "
+                                "close now.\n\nClose anyway?").arg(running->name());
         if (QMessageBox::warning(this, tr("Close OmniSpool"), text, QMessageBox::Yes | QMessageBox::No, QMessageBox::No)
             != QMessageBox::Yes) {
             event->ignore();

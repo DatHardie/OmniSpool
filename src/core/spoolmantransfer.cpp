@@ -81,6 +81,15 @@ bool SpoolmanTransfer::readerReady()
     return false;
 }
 
+bool SpoolmanTransfer::readerKept()
+{
+    if (m_connection->isOpen())
+        return readerReady();
+    const PasswordTransfer::Failure f = PasswordTransfer::failure(*m_connection, {});
+    finish(f.code, f.message, f.logged);
+    return false;
+}
+
 void SpoolmanTransfer::start(Done done)
 {
     if (m_done)
@@ -100,6 +109,8 @@ void SpoolmanTransfer::start(Done done)
 
 void SpoolmanTransfer::prepare()
 {
+    if (!readerKept()) // the keychain can take long
+        return;
     // Without it the device would lose its password
     if (const QString error = m_spoolman->loginError(); !error.isEmpty())
         return finish(u"password"_s, error);
@@ -141,7 +152,7 @@ void SpoolmanTransfer::prepare()
 
 void SpoolmanTransfer::send()
 {
-    if (!readerReady()) // the question can take long
+    if (!readerKept()) // the question can take long
         return;
     ProcessTracker *processes = m_connection->processes();
     m_process = processes->begin(tr("Send the Spoolman server"));

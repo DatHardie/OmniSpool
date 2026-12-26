@@ -431,12 +431,29 @@ class Program(unittest.TestCase):
         folder = Path(CLI).parent
         named = dict.fromkeys(("OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_BAMBU_DUMPS_DIR", "OMNISPOOL_FILAMENT_DB",
                                "OMNISPOOL_TIGERTAG_DATA"), "elsewhere")
-        with tempfile.TemporaryDirectory() as scratch, mock.patch.dict(os.environ, named):
+        tools = dict.fromkeys(("OMNISPOOL_ESPTOOL", "OMNISPOOL_AVRDUDE", "OMNISPOOL_DFU_UTIL", "OMNISPOOL_BOSSAC",
+                               "OMNISPOOL_UF2_DRIVES"), "elsewhere")
+        with tempfile.TemporaryDirectory() as scratch, mock.patch.dict(os.environ, named | tools):
             env = release_tests.own_cli(folder, Path(scratch)).env
+        self.assertFalse(tools.keys() & env.keys())
+        self.assertEqual(env.get("PATH"), os.environ.get("PATH"))
         for name in named:
             with self.subTest(name):
                 self.assertTrue(Path(env[name]).is_relative_to(folder), env[name])
                 self.assertTrue(Path(env[name]).exists(), env[name])
+
+    def test_own_environment(self):
+        """ctest sees no OmniSpool variable of the shell, only what is asked for."""
+        seen = {}
+
+        def step(name, *command, env=None):
+            seen[name] = {k: v for k, v in env.items() if k.startswith("OMNISPOOL_") or k == "OTHER"}
+
+        named = dict.fromkeys(("OMNISPOOL_TEST_PORT", "OMNISPOOL_UPDATE_SCREENSHOTS", "OMNISPOOL_ESPTOOL", "OTHER"), "1")
+        with mock.patch.dict(os.environ, named), mock.patch.object(release_tests, "step", step):
+            release_tests.tests(argparse.Namespace(jobs=1), "build")
+            release_tests.keychain("build")
+        self.assertEqual(seen, {"tests": {"OTHER": "1"}, "keychain": {"OTHER": "1", "OMNISPOOL_TEST_KEYCHAIN": "1"}})
 
     def test_spoolman_with_data(self):
         url, _ = serve(self, Server)

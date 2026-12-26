@@ -826,8 +826,8 @@ std::vector<Text> impliedTagWarnings(const Spec &spec, const Fields &main)
             return v.kind == Value::Kind::Text && v.text == name;
         });
     };
-    //: %1, %2 = material tags
-    const Text text = OSC_TR("opt", "Tag %1 is set, but the tag %2 it implies is not.");
+    //: %1, %2 = material properties
+    const Text text = OSC_TR("opt", "The property %1 is set, but the property %2 it implies is not.");
     std::vector<Text> out;
     for (const Item &i : spec.items("tags")) {
         if (!isSet(i.name))

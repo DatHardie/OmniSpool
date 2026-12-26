@@ -58,8 +58,8 @@ shorter, for example **Reset**.
 - **Bambu Lab** writes a clone onto a [magic tag](../user-guide.md#bambu-lab), after a question also onto one
   in use, and needs an RC522, a PN532 or a CLRC663. Choose material and color from OmniSpool's collection, or one of your own scans. For the
   collection, copy the folder `data/bambu_dumps` with its `index.json` to `OmniSpool/bambu_dumps` on the
-  card. For each clone the board picks one of its tags at random; a few colors have only one, so their
-  clones share the UID. To save an original tag as your own scan, lay it on the reader, tap it on the start
+  card. For each clone the board picks one of the saved tags of this color at random; a few colors have
+  only one, so their clones share the UID. To save an original tag as your own scan, lay it on the reader, tap it on the start
   screen and tap **Save scan**: the card gets `OmniSpool/bambu_scans/<UID>.json`, which the app uses once you copy
   it into your [own dumps](../user-guide.md#where-your-data-is).
 - **Reset tag** makes a used tag blank again. Do not reset original Bambu Lab tags: without

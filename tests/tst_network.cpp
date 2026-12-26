@@ -473,6 +473,13 @@ void TestNetwork::readerLeaves()
     QVERIFY(!connection.isBusy());
     QVERIFY(!connection.readerInfo().isValid());
     QVERIFY(log.last().startsWith(u"Reader disconnected:"_s));
+    QVERIFY(connection.isLossTold());
+    // The next connection ends on request
+    QVERIFY(connection.open(Port));
+    QTRY_VERIFY(connection.isOpen());
+    QVERIFY(!connection.isLossTold());
+    connection.close();
+    QVERIFY(!connection.isLossTold());
 }
 
 // The way to a reader no search reaches

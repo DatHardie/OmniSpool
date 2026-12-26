@@ -1052,7 +1052,8 @@ void TestDevice::tooLongCommand()
     QVERIFY(d.until(State::Ask));
     d.session.answer(true, d.now);
     QCOMPARE(d.session.view().state, State::Failed);
-    QCOMPARE(d.session.view().code, "reset_failed");
+    QCOMPARE(d.session.view().code, "busy");
+    QCOMPARE(d.session.view().message.render(), std::string("The reader did not accept the command."));
     QCOMPARE(a.memory, before);
     QCOMPARE(d.releases, 1);
 }

@@ -39,7 +39,7 @@ public:
     {
         QString code; // empty: saved
         QString message;
-        bool logged = false; // the connection logged why
+        bool logged = false; // told elsewhere
     };
     // From the reply of the device
     static Failure failure(const ReaderConnection &connection, const QJsonObject &reply);

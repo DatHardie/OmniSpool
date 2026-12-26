@@ -146,6 +146,7 @@ JobNext Job::noAnswer()
     if (m_state == State::Idle)
         return {}; // no command is out
     m_replyCode = code::NoAnswer;
+    m_out.silent = true;
     if (m_state == State::Write)
         sent(); // it may have reached the tag
     return writeFailed(noAnswerText());

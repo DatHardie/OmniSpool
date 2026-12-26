@@ -303,7 +303,6 @@ std::vector<BoardPin> boardPins(const std::string &mcuId)
     return pins;
 }
 
-// Drivers: MFRC522 family, PN532, CLRC663
 std::vector<PinRole> readerPins(const std::string &mcuId, const std::string &readerId, int bus)
 {
     const Reader *reader = nullptr;
@@ -716,11 +715,8 @@ std::vector<Text> wiringNotes(const std::string &mcu, const std::string &reader,
         lines.push_back(OSC_TR("ReaderPanel", "IRQ may stay unconnected."));
     }
     // PN5180 data sheet Tables 124, 128
-    if (reader == "pn5180" && !roles.empty()) {
+    if (reader == "pn5180" && !roles.empty())
         lines.push_back(OSC_TR("ReaderPanel", "The PN5180 module needs 5 V (up to 250 mA) and 3.3 V (about 40 mA); its signals are 3.3 V."));
-        if (pin(pins, "BUSY", -1) < 0)
-            lines.push_back(OSC_TR("ReaderPanel", "Choose a free pin for BUSY."));
-    }
     // Elechouse module schematics; UM10936, UM11495
     const bool pn7150 = reader == "pn7150", pn7160 = reader == "pn7160";
     if ((pn7150 || pn7160) && !roles.empty()) {

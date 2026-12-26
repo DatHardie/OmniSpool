@@ -236,8 +236,12 @@ FlowNext Flow::ended(bool ok, const Text &error, const std::string &code)
 {
     if (m_state != State::Running)
         return {};
-    if (!ok && (code == SP_ERR_BUSY || notSentToTag(code)))
-        return fail(code, gate::nothingWritten(code, error));
+    const bool classic = m_plan.strategy == Strategy::Classic;
+    // Its job says write_failed once something was sent
+    const bool nothing = classic ? !code.empty() && code != SP_ERR_WRITE_FAILED
+                                 : code == SP_ERR_BUSY || notSentToTag(code);
+    if (!ok && nothing)
+        return fail(code, classic && code == SP_ERR_BUSY ? error : gate::nothingWritten(code, error));
     if (!ok)
         return fail("reset_failed", OSC_TR("TagResetFlow", "Reset of tag %1 stopped: %2 Place the tag again and "
                                                            "repeat the reset to continue.")

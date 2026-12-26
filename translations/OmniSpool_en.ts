@@ -4,7 +4,7 @@
 <context>
     <name>PasswordTransfer</name>
     <message numerus="yes">
-        <location filename="../src/core/passwordtransfer.cpp" line="52"/>
+        <location filename="../src/core/passwordtransfer.cpp" line="54"/>
         <source>Send %n saved password(s) to the display device?</source>
         <translation>
             <numerusform>Send %n saved password to the display device?</numerusform>

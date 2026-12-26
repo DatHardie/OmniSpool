@@ -1,5 +1,6 @@
 #include "fakeesp.h"
 #include "fakeosu.h"
+#include "fakentag.h"
 
 #include <OmniSpoolCore.h>
 #include <OmniSpoolDevice.h>
@@ -13,11 +14,13 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QtTest>
 
 #include <clocale>
+#include <csignal>
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
@@ -47,6 +50,7 @@ private slots:
     void cardFaults();
     void readerOnPc();
     void tagAway();
+    void searchSound();
     void sharesReader();
     void savesPasswords();
     void passwordsRefused();
@@ -59,6 +63,8 @@ private slots:
     void pcScript_data();
     void pcScript();
     void pcScriptReader();
+    void pcScriptStopped_data();
+    void pcScriptStopped();
     void stops(); // last: the screens end
 };
 
@@ -87,17 +93,22 @@ constexpr char Identity[] = R"({"status":"ok","cmd":"ping","id":%1,"device":"Omn
                             R"("cmds":["ping","select","ntagread","mfcread"],"readers":[{"chip":"MFRC522","ver":"92",)"
                             R"("rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}],"maxline":300,"maxdata":300})";
 
+FakeNtag *g_tag = nullptr; // on the reader
+
 QByteArray answerTo(const QByteArray &line)
 {
     const QJsonObject o = QJsonDocument::fromJson(line).object();
     const QString id = QString::number(o.value(u"id"_s).toInt());
     if (o.value(u"cmd"_s) == "ping"_L1)
         return QString::fromLatin1(Identity).arg(id).toLatin1();
+    if (g_tag)
+        return QJsonDocument(g_tag->handle(o)).toJson(QJsonDocument::Compact);
     return R"({"status":"error","code":"no_tag","message":"No tag","id":%1})"_L1.toString().arg(id).toLatin1();
 }
 
 // loop() of the sketch: requests of the screens
 int g_requests = 0;
+bool g_held = false; // only a search is answered
 
 void loopOnce()
 {
@@ -113,6 +124,8 @@ void loopOnce()
         if (osd::script(request.constData(), &link, g_pc))
             continue;
         ++g_requests;
+        if (g_held && !request.contains("select"))
+            continue;
         if (!request.contains("ping") && !osd::admit(&link))
             link.print("{\"status\":\"error\",\"code\":\"busy\"}\n");
         else
@@ -187,7 +200,7 @@ void TestDeviceScript::initTestCase()
     fakeEsp().preferences["omnispool"] = {{"lang", "de"}, {"makers", "Acme\n\nBeta\nno end"}, {"tones", "x"}};
     fakeEsp().i2c = [](int address, const std::vector<std::uint8_t> &, std::vector<std::uint8_t> *read) {
         std::fill(read->begin(), read->end(), std::uint8_t(0)); // no finger
-        return address == 0x38;
+        return address == 0x38 || address == 0x18; // touch, codec
     };
     fakeEsp().lcd = [](int command, const std::vector<std::uint8_t> &data) {
         if (command == 0x37) // ST7796S: vertical scroll start
@@ -367,6 +380,8 @@ void TestDeviceScript::readerOnPc()
     QCOMPARE(script("!reply 6DAE\",\"sak\":\"08\",\"atqa\":\"0400\",\"type\":\"MIFARE Classic 1K\",\"id\":"
                     + QByteArray::number(o.value(u"id"_s).toInt()) + "}"), "!more"_ba);
     QVERIFY(until([] { return g_pc.text.contains("!request {"); })); // goes on with it
+    // Cut short: spoils no later answer
+    QCOMPARE(script("!reply+ {"), "!more"_ba);
     QCOMPARE(script("!reader 0"), "!ok"_ba);
     // The request nobody answered times out
     fakeEsp().skippedUs += 130 * 1000000LL;
@@ -382,6 +397,42 @@ void TestDeviceScript::tagAway()
     QVERIFY(osd::isTagAway());
     fakeEsp().skippedUs += 3 * 1000000LL;
     QVERIFY(!osd::isTagAway());
+}
+
+// Silent while the reader searches the tag
+void TestDeviceScript::searchSound()
+{
+    const auto sounds = [](const char *number) {
+        return until([number] { return value(script("!tone state"), "running") == number; });
+    };
+    FakeNtag tag(u"NTAG215"_s);
+    const auto lift = qScopeGuard([] {
+        g_tag = nullptr;
+        g_held = false;
+        osd::waitsForTag(false);
+    });
+    g_tag = &tag;
+    QVERIFY(untilState("tag", "5"));
+    QVERIFY(untilState("on", "1"));
+    // Reset: its check does not end
+    g_held = true;
+    QCOMPARE(script("!tap 237 246"), "!ok"_ba);
+    QVERIFY(untilState("state", "2"));
+    QVERIFY(sounds("1"));
+    // Told again: the time goes on
+    QVERIFY(until([] {
+        osd::waitsForTag(true);
+        return value(script("!tone state"), "running") == "0";
+    }));
+    osd::waitsForTag(false);
+    QVERIFY(sounds("1"));
+    g_tag = nullptr;
+    g_held = false;
+    fakeEsp().skippedUs += 1000000LL; // no tap right after a new screen
+    QCOMPARE(script("!tap 160 440"), "!ok"_ba); // cancel
+    QVERIFY(untilState("state", "0"));
+    QVERIFY(sounds("0"));
+    QVERIFY(untilState("tag", "3"));
 }
 
 void TestDeviceScript::sharesReader()
@@ -639,14 +690,16 @@ struct Ended
 };
 
 // reader: answers on a second port
+// signal: sent at the first state, left unanswered
 Ended runPython(const QStringList &commands, const std::function<QByteArray(const QByteArray &)> &reader = {},
-                const QByteArray &input = {})
+                const QByteArray &input = {}, int signal = 0)
 {
     Terminal board, second;
     QStringList arguments{QStringLiteral(DEVICE_SCRIPT), board.name};
     if (reader)
         arguments << u"--reader"_s << second.name;
     QProcess python;
+    python.setUnixProcessParameters(QProcess::UnixProcessFlag::ResetSignalHandlers); // none ignored
     python.start(QStringLiteral(PYTHON), arguments + commands);
     python.write(input);
     python.closeWriteChannel();
@@ -655,6 +708,10 @@ Ended runPython(const QStringList &commands, const std::function<QByteArray(cons
         for (const QByteArray &line : board.lines()) {
             if (line.size() > 300)
                 qFatal("line too long for the board");
+            if (signal && line.trimmed() == "!state") {
+                ::kill(pid_t(python.processId()), std::exchange(signal, 0));
+                continue;
+            }
             osd::script(line.trimmed().constData(), &g_pc, g_pc);
         }
         board.send(std::exchange(g_pc.text, {}));
@@ -664,6 +721,14 @@ Ended runPython(const QStringList &commands, const std::function<QByteArray(cons
     }, 60000);
     return {python.exitStatus() == QProcess::NormalExit ? python.exitCode() : -1,
             QString::fromUtf8(python.readAllStandardOutput()), QString::fromUtf8(python.readAllStandardError())};
+}
+
+// The screens ask their own reader
+bool ownAnswers()
+{
+    const int before = g_requests;
+    fakeEsp().skippedUs += 130 * 1000000LL;
+    return until([before] { return g_requests > before; });
 }
 
 } // namespace
@@ -733,16 +798,30 @@ void TestDeviceScript::pcScriptReader()
     QVERIFY2(ended.code == 0, qPrintable(ended.out + ended.error));
     QVERIFY(!own.isEmpty());
     QCOMPARE(own.last(), own.first());
-    const auto ownAnswers = [] {
-        const int before = g_requests;
-        fakeEsp().skippedUs += 130 * 1000000LL;
-        return until([before] { return g_requests > before; });
-    };
     QVERIFY(ownAnswers());
     // Also after a failure
     ended = runPython({u"wait 0.3 uid=X"_s}, answerTo);
     QVERIFY2(ended.code == 1, qPrintable(ended.out + ended.error));
     QVERIFY2(ended.error.startsWith(u"no uid=X within"_s), qPrintable(ended.error));
+    QVERIFY(ownAnswers());
+}
+
+void TestDeviceScript::pcScriptStopped_data()
+{
+    if (!HasPython)
+        QSKIP("no Python 3.12 or newer");
+    QTest::addColumn<int>("number");
+    QTest::newRow("Ctrl+C") << int(SIGINT);
+    QTest::newRow("kill") << int(SIGTERM);
+    QTest::newRow("terminal closed") << int(SIGHUP);
+}
+
+// While a command has no answer yet
+void TestDeviceScript::pcScriptStopped()
+{
+    QFETCH(const int, number);
+    const Ended ended = runPython({u"state"_s}, answerTo, {}, number);
+    QVERIFY2(ended.code == 128 + number, qPrintable(ended.out + ended.error));
     QVERIFY(ownAnswers());
 }
 

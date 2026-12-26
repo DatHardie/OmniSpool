@@ -266,6 +266,7 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
         // Content of another kind or too small
         p.initialize = true;
         p.overwrite = report.content != Content::Empty;
+        p.keepsMain = usable && !request.clear;
         const Layout layout = layoutFor(static_cast<int>(data.size()), memory.blockSize, memory.multiple);
         Bytes fresh = initialize(layout, &error);
         if (fresh.empty()) {

@@ -148,8 +148,8 @@ python3 tests/release_tests.py --reader /dev/ttyUSB0=04A1B2C3D4E5F6 --reader /de
 | `--yes` | Write the tags without asking |
 | `-DNAME=VALUE` | For CMake, e.g. `-DCMAKE_PREFIX_PATH=<Qt install path>`; `-DOMNISPOOL_BUILD_FIRMWARE=ON` for boards without a shipped image (Uno R4) |
 
-The round uses settings of its own and the firmware and data of the build, not yours. It asks before it writes a tag, except
-with `--yes`. Nothing permanent is ever confirmed: no lock, no capability container,
+The round uses settings of its own and the firmware, data and flashing tools of the build (without them those in
+`PATH`), not yours. It asks before it writes a tag, except with `--yes`. Nothing permanent is ever confirmed: no lock, no capability container,
 no FUID or UFUID tag, no writing over a signed TigerTag+. The only question of that kind it answers is `reset-unrecoverable`, for the Bambu Lab clone it wrote
 itself. After a failure it removes the password, resets the tag and goes on with the next tag. If that is not possible, it
 says `NOT CLEAN` and names what is needed by hand: the passwords, always the two in `release_round.py`, and block 0 of a

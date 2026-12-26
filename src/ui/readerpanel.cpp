@@ -27,16 +27,17 @@
 #include <QListView>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSerialPortInfo>
 #include <QSettings>
+#include <QSortFilterProxyModel>
 
 #include <algorithm>
 #include <utility>
 #include <QStandardItemModel>
-#include <QStyleOptionComboBox>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -61,6 +62,7 @@ QString portKey(bool wifi)
 
 constexpr int SearchAgainMs = 10000;
 constexpr int PortsMs = 2000;
+constexpr int UsualChars = 32; // of a list entry
 
 ReaderPanel::Ports serialPorts()
 {
@@ -83,6 +85,33 @@ void selectItem(QComboBox *combo, const QVariant &wanted)
 {
     combo->setCurrentIndex(qMax(0, combo->findData(wanted)));
 }
+
+// Offers entries that hold every typed word
+class WordCompleter : public QCompleter
+{
+public:
+    WordCompleter(QAbstractItemModel *entries, QObject *parent)
+        : QCompleter(parent)
+        , m_filter(new QSortFilterProxyModel(this))
+    {
+        m_filter->setSourceModel(entries);
+        setModel(m_filter);
+    }
+    QStringList splitPath(const QString &path) const override
+    {
+        QString pattern = u"^"_s;
+        for (const QString &word : path.split(u' ', Qt::SkipEmptyParts)) {
+            // "2" means Pico 2, not RP2040
+            const QString start = word.size() == 1 ? u"(?<!\\w)"_s : QString();
+            pattern += u"(?=.*"_s + start + QRegularExpression::escape(word) + u')';
+        }
+        m_filter->setFilterRegularExpression(QRegularExpression(pattern, QRegularExpression::CaseInsensitiveOption));
+        return {QString()}; // the filter has done it
+    }
+
+private:
+    QSortFilterProxyModel *m_filter;
+};
 
 // As high as its content; scrolls if needed
 class SettingsArea : public QScrollArea
@@ -150,17 +179,17 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_search->setObjectName(u"mcuSearch"_s);
     m_search->setPlaceholderText(tr("e.g. Uno, Pico, D1 mini"));
     m_search->setClearButtonEnabled(true);
-    m_vendor = new QComboBox(readerBox);
+    m_vendor = ui::cutCombo(readerBox);
     m_vendor->setObjectName(u"vendorCombo"_s);
-    m_mcu = new QComboBox(readerBox);
+    m_mcu = ui::cutCombo(readerBox);
     m_mcu->setObjectName(u"mcuCombo"_s);
-    m_transport = new QComboBox(readerBox);
+    m_transport = ui::cutCombo(readerBox);
     m_transport->setObjectName(u"transportCombo"_s);
-    m_port = new QComboBox(readerBox);
+    m_port = ui::cutCombo(readerBox);
     m_port->setObjectName(u"portCombo"_s);
-    m_reader = new QComboBox(readerBox);
+    m_reader = ui::cutCombo(readerBox);
     m_reader->setObjectName(u"readerCombo"_s);
-    // Only the chosen entry may widen the sidebar
+    // Their width comes from fitWidth()
     for (QComboBox *combo : {m_vendor, m_mcu, m_transport, m_port, m_reader}) {
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(12);
@@ -184,6 +213,8 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_portTimer = new QTimer(this);
     m_portTimer->start(PortsMs);
     form->addRow(tr("RFID reader:"), m_reader);
+    for (QWidget *field : std::initializer_list<QWidget *>{m_search, m_vendor, m_mcu, m_transport, m_port, m_reader})
+        m_labelWidth = qMax(m_labelWidth, form->labelForField(field)->sizeHint().width());
     boxes->addWidget(readerBox);
 
     m_pinsBox = new QGroupBox(tr("Reader wiring"), content);
@@ -222,6 +253,10 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_status = new QLabel(tr("Not connected"), this);
     m_status->setObjectName(u"statusLabel"_s);
     m_status->setWordWrap(true);
+    // Names from outside never widen the sidebar
+    QSizePolicy narrow = m_status->sizePolicy();
+    narrow.setHorizontalPolicy(QSizePolicy::Ignored);
+    m_status->setSizePolicy(narrow);
     m_device = new QLabel(this);
     m_device->setObjectName(u"deviceLabel"_s);
     m_device->setWordWrap(true);
@@ -241,6 +276,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     fillMcus();
     fillReaders();
     fillConnections();
+    fitWidth();
     syncBus();
     rebuildPins();
     refreshPorts();
@@ -326,10 +362,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_port, &QComboBox::currentIndexChanged, this, &ReaderPanel::updateControls);
     // Kept while more readers answer
     connect(m_port, &QComboBox::activated, this, [this] {
+        m_lostPort.clear();
         if (isWifi())
             QSettings().setValue(portKey(true), m_port->currentData());
-        else
-            m_lostPort.clear();
     });
     connect(m_connect, &QPushButton::clicked, this, &ReaderPanel::toggleConnect);
     connect(m_connection, &ReaderConnection::connectionChanged,
@@ -452,12 +487,27 @@ void ReaderPanel::fillSearch()
         item->setData(m.id, Qt::UserRole);
         model->appendRow(item);
     }
-    auto *completer = new QCompleter(model, m_search);
-    completer->setCaseSensitivity(Qt::CaseInsensitive);
-    completer->setFilterMode(Qt::MatchContains);
+    auto *completer = new WordCompleter(model, m_search);
     m_search->setCompleter(completer);
     connect(completer, qOverload<const QModelIndex &>(&QCompleter::activated), this,
             &ReaderPanel::chooseFound);
+    // Enter: the exact name, else the only match
+    connect(m_search, &QLineEdit::returnPressed, this, [this, completer] {
+        const QString typed = m_search->text();
+        if (typed.trimmed().isEmpty() || typed != completer->completionPrefix())
+            return;
+        const QAbstractItemModel *matches = completer->completionModel();
+        int row = completer->completionCount() == 1 ? 0 : -1;
+        for (int i = 0; i < completer->completionCount(); ++i) {
+            const hw::Mcu *m = hw::findMcu(matches->index(i, 0).data(Qt::UserRole).toString());
+            if (m && m->name.compare(typed.trimmed(), Qt::CaseInsensitive) == 0)
+                row = i;
+        }
+        if (row < 0)
+            return;
+        completer->popup()->hide();
+        chooseFound(matches->index(row, 0));
+    });
 }
 
 void ReaderPanel::chooseFound(const QModelIndex &index)
@@ -490,6 +540,7 @@ void ReaderPanel::fillMcus()
         const QString name = m.experimental ? tr("%1 (experimental)").arg(m.name) : m.name;
         m_mcu->addItem(name, m.id);
         if (m.experimental) {
+            m_mcu->setItemData(m_mcu->count() - 1, m.name, ui::NameRole);
             m_mcu->setItemData(m_mcu->count() - 1,
                                tr("Experimental: the firmware is not tested on hardware yet."),
                                Qt::ToolTipRole);
@@ -504,6 +555,7 @@ void ReaderPanel::fillReaders()
     for (const hw::Reader &r : hw::readers()) {
         m_reader->addItem(r.experimental ? tr("%1 (experimental)").arg(r.name) : r.name, r.id);
         if (r.experimental) {
+            m_reader->setItemData(m_reader->count() - 1, r.name, ui::NameRole);
             m_reader->setItemData(m_reader->count() - 1,
                                   tr("Experimental: the driver is not or only partly tested on hardware."),
                                   Qt::ToolTipRole);
@@ -575,7 +627,6 @@ void ReaderPanel::rebuildPins()
         info->setWordWrap(true);
         m_pinsLayout->addRow(info);
         m_pinNote->clear();
-        fitWidth();
         return;
     }
 
@@ -592,7 +643,7 @@ void ReaderPanel::rebuildPins()
         auto *combo = new QComboBox(m_pinsBox);
         combo->setObjectName(u"pin_"_s + r.role);
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        combo->setMinimumContentsLength(10);
+        combo->setMinimumWidth(m_pinWidth);
         if (r.optional)
             combo->addItem(tr("not used"), -1);
         for (const hw::BoardPin &p : hw::boardPins(mcu)) {
@@ -606,34 +657,45 @@ void ReaderPanel::rebuildPins()
         connect(combo, &QComboBox::currentIndexChanged, this, [this, combo, role] {
             savePin(role, pinGpio(role));
             updatePinNote();
-            fitWidth();
             applyReaderSetting(true);
         });
         m_pinCombos.insert(r.role, combo);
         combo->setEnabled(m_bus->isEnabled());
         m_pinsLayout->addRow(r.role + u':', combo);
     }
+    // Fields as wide as those above
+    for (int row = 0; row < m_pinsLayout->rowCount(); ++row)
+        m_pinsLayout->itemAt(row, QFormLayout::LabelRole)->widget()->setMinimumWidth(m_labelWidth);
     updatePinNote();
-    fitWidth();
 }
 
-// Every chosen entry in full
+// Usual entries in full; longer ones are cut
 void ReaderPanel::fitWidth()
 {
-    for (QComboBox *combo : findChildren<QComboBox *>()) {
-        QStyleOptionComboBox option;
-        option.initFrom(combo);
-        const QFontMetrics metrics = combo->fontMetrics();
-        const QSize text(metrics.horizontalAdvance(combo->currentText()) + 4, metrics.height());
-        combo->setMinimumWidth(combo->style()->sizeFromContents(QStyle::CT_ComboBox, &option, text, combo).width());
+    QStringList entries, pins{tr("not used")};
+    for (const QComboBox *combo : {m_vendor, m_mcu, m_transport, m_reader}) {
+        for (int i = 0; i < combo->count(); ++i)
+            entries << combo->itemText(i);
     }
+    for (const hw::Mcu &m : hw::mcus()) {
+        for (const hw::BoardPin &p : hw::boardPins(m.id))
+            pins << hw::pinLabel(m.id, p.gpio);
+    }
+    // The scroll bar's room widens the fields
+    const int most = ui::entryWidth(m_mcu, {QString(UsualChars, u'n')}) - style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+    const int width = qMin(ui::entryWidth(m_mcu, entries), most);
+    for (QComboBox *combo : {m_vendor, m_mcu, m_transport, m_port, m_reader})
+        combo->setMinimumWidth(width);
+    m_pinWidth = ui::entryWidth(m_bus, pins);
+    for (QComboBox *combo : {m_bus, m_i2cAddress})
+        combo->setMinimumWidth(m_pinWidth);
 }
 
 bool ReaderPanel::event(QEvent *event)
 {
-    // Narrow, but never cut text
+    // The same for every choice
     if (event->type() == QEvent::LayoutRequest)
-        setMaximumWidth(qMax(330, minimumSizeHint().width()));
+        setFixedWidth(qMax(330, minimumSizeHint().width()));
     return QWidget::event(event);
 }
 
@@ -683,16 +745,22 @@ void ReaderPanel::fillNetwork()
     }
     // The saved one if found, else the shown
     QString wanted = m_port->currentData().toString();
+    if (!NetworkReader::isPort(wanted))
+        wanted = m_lostPort;
     const QString saved = QSettings().value(portKey(true)).toString();
     if ((wanted.isEmpty() || m_network->isRunning()) && hasPort(ports, saved))
         wanted = saved;
     fillPorts(ports);
-    m_port->setCurrentIndex(m_port->count() > 0 ? qMax(0, m_port->findData(wanted)) : -1);
+    // Never another reader in its place
+    const int idx = wanted.isEmpty() ? qMin(0, m_port->count() - 1) : m_port->findData(wanted);
+    m_lostPort = idx < 0 ? wanted : QString();
+    m_port->setCurrentIndex(idx);
     m_networkNote->setVisible(m_port->count() == 0);
     m_networkNote->setText(m_network->isRunning() && !m_searched
                                ? tr("Looking for readers in the network ...")
                                : tr("No reader found. Connect it once over USB and enter your network under "
                                     "\"Wi-Fi...\", on a reader with a screen in its settings."));
+    updateControls();
 }
 
 // The connection goes on with the answer
@@ -721,6 +789,8 @@ void ReaderPanel::refreshPorts()
 {
     m_searchAgain->stop();
     m_portLabel->setText(isWifi() ? tr("Device:") : tr("Port:"));
+    if (isWifi() || NetworkReader::isPort(m_lostPort))
+        m_lostPort.clear();
     if (isWifi()) {
         m_readers.clear();
         m_searched = false;
@@ -742,7 +812,9 @@ void ReaderPanel::showPorts(const Ports &ports)
     }
     m_serialPorts = ports;
     QString wanted = m_port->currentData().toString();
-    const bool first = (m_port->count() == 0 && m_lostPort.isEmpty()) || NetworkReader::isPort(wanted);
+    // After the network readers it starts afresh
+    const bool first = (m_port->count() == 0 && m_lostPort.isEmpty())
+                       || NetworkReader::isPort(m_port->itemData(0).toString());
     if (first)
         wanted = QSettings().value(portKey(false)).toString();
     // Plugged in again: chosen again
@@ -768,13 +840,17 @@ void ReaderPanel::fillPorts(const Ports &ports)
     if (shown == ports)
         return;
     m_port->clear();
-    for (const auto &[name, text] : ports)
+    for (const auto &[name, text] : ports) {
         m_port->addItem(text, name);
+        m_port->setItemData(m_port->count() - 1, text, Qt::ToolTipRole); // may be cut
+    }
 }
 
 QString ReaderPanel::noPortText() const
 {
-    return isWifi() ? tr("No reader found in the network yet.") : tr("No serial port selected.");
+    if (!isWifi())
+        return tr("No serial port selected.");
+    return m_port->count() > 0 ? tr("No reader selected.") : tr("No reader found in the network yet.");
 }
 
 void ReaderPanel::toggleConnect()
@@ -868,7 +944,6 @@ void ReaderPanel::updateControls()
     m_i2cAddress->setEnabled(wiring && m_i2cAddress->count() > 1); // else fixed
     for (QComboBox *combo : std::as_const(m_pinCombos))
         combo->setEnabled(wiring);
-    fitWidth();
 }
 
 void ReaderPanel::flashFirmware()
@@ -905,7 +980,7 @@ void ReaderPanel::flashFirmware()
                 return;
         }
         const Question question = FirmwareUpdate::flashQuestion(request);
-        QMessageBox box(QMessageBox::Question, question.title, question.text, QMessageBox::Cancel, this);
+        QMessageBox box(QMessageBox::Question, question.title, ui::breakable(question.text), QMessageBox::Cancel, this);
         QPushButton *flash = box.addButton(question.acceptText, QMessageBox::AcceptRole);
         QPushButton *choose = box.addButton(tr("Other file..."), QMessageBox::ActionRole);
         box.setDefaultButton(flash);
@@ -924,7 +999,6 @@ void ReaderPanel::flashFirmware()
     m_firmware->start(request);
 }
 
-// Sidebar choice, shipped firmware, confirmed
 bool ReaderPanel::askForOwnFile(const FirmwareUpdate::Request &request)
 {
     const QString text = FirmwareUpdate::noFirmware(request.mcu, request.mcuName);
@@ -937,13 +1011,13 @@ bool ReaderPanel::askForOwnFile(const FirmwareUpdate::Request &request)
     return box.clickedButton() == choose;
 }
 
+// Sidebar choice, shipped firmware, confirmed
 FirmwareUpdate::Request ReaderPanel::flashRequest() const
 {
     const QString mcu = selectedMcu();
     return {mcu, m_mcu->currentText(),
             FirmwareFlasher::usablePort(mcu, m_port->currentData().toString()),
-            FirmwareFlasher::bundledFirmware(mcu), true,
-            m_connection->readerInfo().supports(proto::str(SP_CMD_FW_UPDATE))};
+            FirmwareFlasher::bundledFirmware(mcu), true};
 }
 
 // After the flash check: chip and update

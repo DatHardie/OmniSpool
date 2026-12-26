@@ -5,6 +5,7 @@
 #include "sketchboard.h"
 
 #include <QTest>
+#include <SPI.h>
 
 using fake::Bytes;
 
@@ -19,6 +20,7 @@ struct Module
     std::function<void(std::shared_ptr<fake::Tag14A>)> put;
     std::function<void(std::shared_ptr<fake::TagV>)> putV; // empty: no ISO 15693
     std::function<int()> faults = [] { return 0; };        // what the host must not do
+    std::function<int()> searched = [] { return 0; };      // only the search at boot does
 };
 
 template <class Wires>
@@ -59,12 +61,17 @@ Module nci(std::shared_ptr<Wires> w, uint8_t model)
         chip.ackStatus = 0x14;
     }
     Module m = moduleV(w);
-    m.faults = [w, &chip] {
-        int cut = 0;
-        if constexpr (std::is_same_v<Wires, fake::Pn71xxSpi>)
-            cut = w->cutPackets;
-        return cut + chip.eepromWrites + chip.configResets + chip.writesWhileIrq + chip.creditViolations + chip.incomplete
-            + chip.unknownCommands + chip.idleReads;
+    // On SPI its frames are no packets
+    static constexpr bool OnSpi = std::is_same_v<Wires, fake::Pn71xxSpi>;
+    m.faults = [&chip] {
+        return chip.eepromWrites + chip.configResets + chip.writesWhileIrq + chip.creditViolations + chip.unknownCommands
+            + (OnSpi ? chip.incomplete : 0);
+    };
+    m.searched = [w, &chip] {
+        if constexpr (OnSpi)
+            return w->cutPackets + chip.idleReads;
+        else
+            return chip.incomplete + chip.idleReads;
     };
     return m;
 }
@@ -92,7 +99,12 @@ struct Wiring
 };
 // The smallest Wire buffer has 32 bytes
 const Wiring Wirings[] = {
-    {"mfrc522,spi,ss=17,rst=20", "MFRC522", "92", false, true, 256, [] { return module14(onSpi<fake::Rc522Spi>()); }},
+    {"mfrc522,spi,ss=17,rst=20", "MFRC522", "92", false, true, 256,
+     [] {
+         auto w = onSpi<fake::Rc522Spi>();
+         w->connect(20, false);
+         return module14(w);
+     }},
     {"mfrc522,i2c,addr=40,rst=-1", "MFRC522", "92", false, true, 32,
      [] { return module14(onI2c<fake::RegisterI2c<fake::Rc522Bus>>(0x28)); }},
     {"pn532,spi,ss=17,rst=-1", "PN532", "16", false, true, 256, [] { return module14(onSpi<fake::Pn532Spi>()); }},
@@ -105,7 +117,8 @@ const Wiring Wirings[] = {
          auto w = onSpi<fake::Pn5180Spi>();
          w->connect(21, 20);
          Module m = moduleV(w);
-         m.faults = [w] { return w->cutFrames + w->bus.chip.forbidden + w->bus.chip.earlySends; };
+         m.faults = [w] { return w->bus.chip.earlySends; };
+         m.searched = [w] { return w->cutFrames + w->bus.chip.forbidden; };
          return m;
      }},
     {"pn7150,i2c,addr=40,irq=21,rst=20", "PN7150", "A0", true, false, 32,
@@ -212,7 +225,7 @@ class TestSketch : public QObject, private SketchLine
 
 private:
     Module m_module;
-    int m_probed = 0; // faults by the search at boot
+    int m_probed = 0; // searched() at boot
 
     std::shared_ptr<fake::Rc522Spi> rc() const { return std::static_pointer_cast<fake::Rc522Spi>(m_module.wires); }
 
@@ -225,7 +238,7 @@ private:
         sim::wireBuffer = wiring.wireBuffer;
         const QJsonObject ready = boot();
         if (isProbed(int(&wiring - Wirings)))
-            m_probed = m_module.faults();
+            m_probed = m_module.searched();
         return ready;
     }
     // The search meets them, but knows them not
@@ -266,6 +279,30 @@ private:
                 QTest::newRow(Wirings[i].setting) << i;
         }
     }
+    // Is a byte at that clock heard?
+    template <class Wires>
+    static bool hears(uint32_t hz)
+    {
+        struct Counting : Wires
+        {
+            int bytes = 0;
+            uint8_t transfer(uint8_t mosi) override
+            {
+                bytes++;
+                return Wires::transfer(mosi);
+            }
+        } chip;
+        const int nss = 5;
+        sim::spi[nss] = &chip;
+        pinMode(nss, OUTPUT);
+        SPI.beginTransaction(SPISettings(hz, MSBFIRST, chip.mode ? SPI_MODE1 : SPI_MODE0));
+        digitalWrite(nss, LOW);
+        SPI.transfer(0);
+        digitalWrite(nss, HIGH);
+        SPI.endTransaction();
+        sim::spi.erase(nss);
+        return chip.bytes == 1;
+    }
     // Setting of the row, sent with cfgset
     void startRow()
     {
@@ -283,7 +320,8 @@ private slots:
     void cleanup()
     {
         QCOMPARE(sim::errors, 0);
-        QCOMPARE(m_module.faults(), m_probed);
+        QCOMPARE(m_module.faults(), 0);
+        QCOMPARE(m_module.searched(), m_probed);
     }
 
     // --- Lines ---------------------------------------------------------
@@ -559,7 +597,8 @@ private slots:
         // All others see no wrong access at all
         for (int i = 0; i < int(std::size(Wirings)); i++) {
             start(Wirings[i]);
-            QVERIFY2(isProbed(i) || m_module.faults() == 0, Wirings[i].setting);
+            QVERIFY2(m_module.faults() == 0, Wirings[i].setting);
+            QVERIFY2((m_module.searched() > 0) == isProbed(i), Wirings[i].setting);
         }
     }
 
@@ -818,6 +857,17 @@ private slots:
         QVERIFY(now["value"_L1].toString().startsWith(value.section(u',', 0, 1))); // sent last
         QCOMPARE(code(request(u"select"_s)), u"no_reader"_s);
         QCOMPARE(code(request(u"cfgset"_s, {{u"name"_s, u"reader"_s}, {u"value"_s, u"auto"_s}})), u"ok"_s);
+    }
+
+    // Limits of the data sheets, see fakewires.h
+    void spiClockLimits()
+    {
+        QVERIFY(hears<fake::Pn532Spi>(1000000));
+        QVERIFY(hears<fake::Pn532Spi>(5000000));
+        QVERIFY(!hears<fake::Pn532Spi>(5000001));
+        QVERIFY(hears<fake::Pn71xxSpi>(4000000));
+        QVERIFY(hears<fake::Pn71xxSpi>(7042253));
+        QVERIFY(!hears<fake::Pn71xxSpi>(7042254));
     }
 
     // Long wires: fast mode gets no answer
@@ -1287,8 +1337,12 @@ private slots:
         QCOMPARE(hex(tag->pages, 12, 8), u"E1107F0001020304"_s);
     }
 
+    void ntagAppliesThePasswordLate_data() { wirings(); }
     void ntagAppliesThePasswordLate()
     {
+        startRow();
+        if (QTest::currentTestFailed())
+            return;
         const auto tag = ntag();
         tag->appliesLate = true;
         const QJsonObject page = requests()[u"ntagwrite"_s].required;

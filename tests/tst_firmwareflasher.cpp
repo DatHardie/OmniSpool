@@ -107,6 +107,8 @@ private slots:
     void flashUf2Succeeds();
     void flashUf2WithoutDrive();
     void flashUf2RejectsWrongImage();
+    void wrongUf2KeepsReader_data();
+    void wrongUf2KeepsReader();
     void flashUf2WriteFails();
     void flashUf2LastBlockBoardBack();
     void cancelFlash();
@@ -1223,7 +1225,7 @@ void TestFirmwareFlasher::documentsNameTheVersions()
     const qsizetype dumps =
         QDir(root + u"/data/bambu_dumps"_s).entryList({u"*.json"_s}, QDir::Files).size() - 1; // index.json
     QVERIFY(text(u"README.md"_s)
-                .contains(u"%1 manufacturers from SpoolmanDB, %2 TigerTag products, %3 Bambu Lab tag dumps"_s
+                .contains(u"%1 brands from SpoolmanDB, %2 TigerTag products, %3 Bambu Lab tag dumps"_s
                               .arg(manufacturers).arg(products).arg(dumps)));
     QVERIFY(text(u"docs/building.md"_s).contains(u"holds the firmware for %1 of the %2 boards"_s.arg(images).arg(boards)));
     // The oldest firmware the program works with
@@ -1537,6 +1539,50 @@ void TestFirmwareFlasher::flashUf2RejectsWrongImage()
     QTRY_COMPARE(finished.count(), 2);
     QVERIFY(finished.at(1).at(1).toString().contains(u"could not be read"_s));
     QVERIFY(!QFile::exists(QDir(drive).filePath(u"OmniSpool.uf2"_s)));
+}
+
+void TestFirmwareFlasher::wrongUf2KeepsReader_data()
+{
+    QTest::addColumn<QString>("mcu");
+    QTest::newRow("Pico") << u"rp2040"_s;
+    QTest::newRow("toolhead board") << u"rp2040_mks_thr"_s; // has a BOOT text
+}
+
+// Checked before the reader is disconnected
+void TestFirmwareFlasher::wrongUf2KeepsReader()
+{
+    QFETCH(QString, mcu);
+    qputenv("OMNISPOOL_UF2_DRIVES", m_dir.filePath(u"none"_s).toUtf8());
+    LoopbackDevice device;
+    ReaderConnection connection;
+    connection.attachDevice(&device);
+    FirmwareUpdate update(&connection, nullptr);
+    QStringList log;
+    connect(&update, &FirmwareUpdate::logMessage, this, [&log](const QString &t) { log << t; });
+    QSignalSpy finished(&update, &FirmwareUpdate::finished);
+    const auto request = [&mcu](const QString &file) {
+        return FirmwareUpdate::Request{mcu, u"Board"_s, QString(), {file, 0, 0}, true};
+    };
+    QVERIFY(update.start(request(writeImage(uf2Block(0xe48bff59u)))));
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.at(0).at(0).toBool(), false);
+    QCOMPARE(update.result().code, u"flash_failed"_s);
+    QCOMPARE(log, QStringList{u"Flashing failed: The UF2 file is not for the RP2040."_s});
+    QVERIFY(connection.isOpen());
+    QVERIFY(!connection.processes()->isActive());
+    QVERIFY(update.start(request(m_dir.filePath(u"missing.uf2"_s))));
+    QTRY_COMPARE(finished.count(), 2);
+    QCOMPARE(update.result().code, u"flash_failed"_s);
+    QVERIFY2(log.last().startsWith(u"Flashing failed: "_s) && log.last().contains(u"could not be read"_s),
+             qPrintable(log.last()));
+    QVERIFY(!log.last().contains(u"BOOT"_s));
+    QVERIFY(connection.isOpen());
+    // The right file needs the port
+    QVERIFY(update.start(request(writeImage(uf2Block(0xe48bff56u)))));
+    QVERIFY(!connection.isOpen());
+    QVERIFY(update.flasher()->isRunning());
+    update.cancel();
+    QTRY_COMPARE(finished.count(), 3);
 }
 
 void TestFirmwareFlasher::flashUf2WriteFails()
@@ -2412,14 +2458,25 @@ void TestFirmwareFlasher::questionShowsPreparation()
     r.port = u"COM7"_s;
     QVERIFY(FirmwareUpdate::question(r).startsWith(
         u"Write the OmniSpool firmware v23 to the RP2040 on COM7?"_s));
+    QVERIFY(FirmwareUpdate::question(r).contains(u"If no drive appears, hold BOOTSEL"_s));
     // Toolhead board: own way into the boot loader
     r = {u"rp2040_mks_thr"_s, u"RP2040"_s, QString(), {u"fw.uf2"_s, 23, 10}};
     q = FirmwareUpdate::question(r);
     QVERIFY(q.contains(FirmwareUpdate::driveNote(u"rp2040_mks_thr"_s)));
-    QVERIFY(q.contains(FirmwareFlasher::preparation(u"rp2040_mks_thr"_s)));
-    // The connected reader updates itself, this board not
-    r.takesIt = true;
-    QVERIFY(FirmwareUpdate::question(r).contains(FirmwareFlasher::preparation(u"rp2040_mks_thr"_s)));
+    // Without a port nothing starts its boot loader
+    QVERIFY(q.contains(u"\n\nHold BOOT while connecting USB"_s));
+    QVERIFY(!q.contains(u"If no drive appears"_s));
+    r.port = u"COM7"_s;
+    q = FirmwareUpdate::question(r);
+    QCOMPARE(q.count(u"BOOT"_s), 2);
+    QVERIFY(q.contains(u"If no drive appears: hold BOOT while connecting USB"_s));
+    // The failure itself names the buttons
+    for (const QString &mcu : {u"rp2040"_s, u"rp2350"_s, u"rp2040_mks_thr"_s}) {
+        for (const QString &port : {QString(), u"COM7"_s}) {
+            QVERIFY(!FirmwareFlasher::preparation(mcu, port).isEmpty());
+            QVERIFY(FirmwareFlasher::preparation(mcu, port, true).isEmpty());
+        }
+    }
 }
 
 void TestFirmwareFlasher::resetReminderAfterFlash()

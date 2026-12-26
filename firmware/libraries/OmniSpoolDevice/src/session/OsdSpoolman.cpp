@@ -3,6 +3,8 @@
 #include "../data/OsdFilaments.h"
 #include "OsdAsk.h"
 
+#include <OscProtocol.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -129,7 +131,7 @@ void Spoolman::setUp(const std::string &server, const std::string &user, const s
     const osc::Text problem = osc::spoolman::deviceProblem(server, user, password ? *password : none);
     if (!problem.isEmpty()) {
         m_view.action = Action::Check;
-        return fail("invalid_argument", problem);
+        return fail(SP_ERR_INVALID_ARGUMENT, problem);
     }
     m_http.abandon();
     const std::string address = osc::spoolman::parseServer(server, nullptr).text();

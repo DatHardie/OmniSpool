@@ -4,6 +4,7 @@
 #include "core/passwordtransfer.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "fakeserial.h"
 #include "loopbackdevice.h"
 
 #include <QDir>
@@ -18,6 +19,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+
+#include <functional>
+#include <memory>
 
 #ifdef Q_OS_UNIX
 #include <unistd.h>
@@ -65,6 +69,21 @@ public:
     }
 };
 
+// The keychain asks the user before it answers
+class HoldingBackend : public MemorySecretBackend
+{
+public:
+    bool hold = false;
+    std::function<void()> waiting;
+    void read(const QString &key, Done done) override
+    {
+        if (hold)
+            waiting = [this, key, done] { MemorySecretBackend::read(key, done); };
+        else
+            MemorySecretBackend::read(key, done);
+    }
+};
+
 struct Result
 {
     bool finished = false;
@@ -79,24 +98,49 @@ struct Result
 class FakeDisplay
 {
 public:
-    explicit FakeDisplay(bool withCommand = true)
+    explicit FakeDisplay(bool withCommand = true, bool atPort = false)
     {
-        connection.attachDevice(&device);
         QJsonArray cmds{u"ping"_s, u"select"_s};
         if (withCommand)
             cmds.append(u"pwdsave"_s);
-        device.feed(QJsonDocument(QJsonObject{{u"status"_s, u"ready"_s}, {u"device"_s, u"OmniSpool"_s},
-                                              {u"mcu"_s, u"ESP32-S3"_s}, {u"fw"_s, 1016},
-                                              {u"proto"_s, SP_PROTOCOL_VERSION}, {u"maxline"_s, 300},
-                                              {u"cmds"_s, cmds}}).toJson(QJsonDocument::Compact) + '\n');
+        const QByteArray ready =
+            QJsonDocument(QJsonObject{{u"status"_s, u"ready"_s}, {u"device"_s, u"OmniSpool"_s},
+                                      {u"mcu"_s, u"ESP32-S3"_s}, {u"fw"_s, 1016},
+                                      {u"proto"_s, SP_PROTOCOL_VERSION}, {u"maxline"_s, 300},
+                                      {u"cmds"_s, cmds}}).toJson(QJsonDocument::Compact) + '\n';
+#ifdef Q_OS_LINUX
+        if (atPort) {
+            serial = std::make_unique<FakeSerial>();
+            if (!connection.open(serial->name()) || !serial->feed(ready)
+                || !QTest::qWaitFor([this] { return connection.readerInfo().isValid() && !connection.isBusy(); }))
+                qWarning("pseudo terminal: no reader");
+            serial->takeWritten();
+            return;
+        }
+#else
+        Q_UNUSED(atPort)
+#endif
+        connection.attachDevice(&device);
+        device.feed(ready);
         device.takeWritten();
+    }
+    // The device disappears, the connection notices it
+    void unplug()
+    {
+#ifdef Q_OS_LINUX
+        serial->unplug();
+#endif
     }
     // Next line of the transfer; empty: none
     QJsonObject line()
     {
-        for (int i = 0; i < 100 && written.isEmpty(); ++i) {
+        for (int i = 0; i < 100 && !written.endsWith('\n'); ++i) {
             QTest::qWait(1);
-            written = device.takeWritten();
+            written += device.takeWritten();
+#ifdef Q_OS_LINUX
+            if (serial)
+                written += serial->takeWritten();
+#endif
         }
         const QJsonObject o = QJsonDocument::fromJson(std::exchange(written, {})).object();
         id = o.value(u"id"_s);
@@ -108,6 +152,9 @@ public:
         reply.insert(u"cmd"_s, u"pwdsave"_s);
         device.feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
     }
+#ifdef Q_OS_LINUX
+    std::unique_ptr<FakeSerial> serial; // instead of device
+#endif
     LoopbackDevice device;
     ReaderConnection connection;
     QByteArray written;
@@ -125,6 +172,8 @@ private slots:
     void transferFails_data();
     void transferFails();
     void transferRefused();
+    void transferLosesReader_data();
+    void transferLosesReader();
     void transferTooMany();
     void initTestCase();
     void init();
@@ -908,7 +957,9 @@ void TestPasswordStore::transfer()
 
 void TestPasswordStore::transferFails_data()
 {
-    QTest::addColumn<int>("at"); // line with the error, -1: closed, -2: none
+    // Line with the error, or what happens instead
+    // -1: closed, -2: no reply, -3: unplugged
+    QTest::addColumn<int>("at");
     QTest::addColumn<QString>("code");
     QTest::addColumn<QString>("message");
     QTest::addColumn<QString>("logged"); // by the connection; empty: nothing
@@ -918,7 +969,10 @@ void TestPasswordStore::transferFails_data()
     QTest::newRow("withdrawn") << 1 << u"cancelled"_s << u"No card"_s << u"Reader error: No card"_s;
     QTest::newRow("without a code") << 0 << u"failed"_s << u"No card"_s << u"Reader error: No card"_s;
     QTest::newRow("no reply") << -2 << u"no_answer"_s << u"did not answer"_s << u"Timeout: Send passwords"_s;
-    QTest::newRow("unplugged") << -1 << u"no_answer"_s << ReaderConnection::lostText() << QString();
+    QTest::newRow("disconnected") << -1 << u"no_answer"_s << ReaderConnection::lostText() << QString();
+#ifdef Q_OS_LINUX
+    QTest::newRow("unplugged") << -3 << u"no_answer"_s << ReaderConnection::lostText() << u"Reader disconnected: "_s;
+#endif
 }
 
 void TestPasswordStore::transferFails()
@@ -933,7 +987,7 @@ void TestPasswordStore::transferFails()
         store.add(NtagPassword::generate(name), [](bool, const QString &) {});
         QTRY_VERIFY(store.contains(name));
     }
-    FakeDisplay display;
+    FakeDisplay display(true, at == -3);
     PasswordTransfer transfer(&display.connection, &store);
     int finished = 0;
     connect(&transfer, &PasswordTransfer::finished, this, [&](bool ok) { finished += ok ? 100 : 1; });
@@ -949,6 +1003,8 @@ void TestPasswordStore::transferFails()
     QVERIFY(!display.line().isEmpty());
     if (at == -1)
         display.connection.close();
+    else if (at == -3)
+        display.unplug();
     else if (code == u"failed"_s)
         display.answer({{u"status"_s, u"error"_s}, {u"message"_s, u"No card"_s}});
     else if (at >= 0)
@@ -957,7 +1013,7 @@ void TestPasswordStore::transferFails()
     QCOMPARE(transfer.result().code, code);
     QVERIFY2(transfer.result().message.contains(message), qPrintable(transfer.result().message));
     // One of the two tells it, never both
-    QCOMPARE(transfer.result().logged, !logged.isEmpty());
+    QCOMPARE(transfer.result().logged, !logged.isEmpty() || at == -1); // closed: the main window
     QCOMPARE(log.size(), logged.isEmpty() ? 0 : 1);
     QVERIFY(logged.isEmpty() || log.first().first().toString().startsWith(logged));
     QVERIFY(!display.connection.isTaskRunning());
@@ -1002,7 +1058,7 @@ void TestPasswordStore::transferRefused()
     QTRY_COMPARE(finished, 1);
     QCOMPARE(transfer.result().code, u"password"_s);
     QVERIFY(display.line().isEmpty());
-    // Unplugged while the password store asks the user
+    // Closed while the password store works
     QVERIFY(transfer.start({u"A"_s}, &error));
     display.connection.close();
     QCOMPARE(finished, 2);
@@ -1012,6 +1068,51 @@ void TestPasswordStore::transferRefused()
     QCOMPARE(finished, 2);
     QVERIFY(!transfer.start({u"A"_s}, &error));
     QCOMPARE(error, u"Connect to the reader first."_s);
+}
+
+void TestPasswordStore::transferLosesReader_data()
+{
+    QTest::addColumn<bool>("unplugged"); // false: disconnected by the user
+    QTest::newRow("disconnected") << false;
+#ifdef Q_OS_LINUX
+    QTest::newRow("unplugged") << true;
+#endif
+}
+
+// While the keychain asks the user
+void TestPasswordStore::transferLosesReader()
+{
+    QFETCH(bool, unplugged);
+    QSettings().clear();
+    auto backend = std::make_unique<HoldingBackend>();
+    HoldingBackend *keychain = backend.get();
+    PasswordStore store(std::move(backend));
+    store.add(NtagPassword::generate(u"A"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store.contains(u"A"_s));
+    FakeDisplay display(true, unplugged);
+    PasswordTransfer transfer(&display.connection, &store);
+    int finished = 0;
+    connect(&transfer, &PasswordTransfer::finished, this, [&](bool ok) { finished += ok ? 100 : 1; });
+    QSignalSpy log(&display.connection, &ReaderConnection::logMessage);
+    keychain->hold = true;
+    QString error;
+    QVERIFY2(transfer.start({u"A"_s}, &error), qPrintable(error));
+    QVERIFY(bool(keychain->waiting));
+    if (unplugged)
+        display.unplug();
+    else
+        display.connection.close();
+    QTRY_COMPARE(finished, 1);
+    QCOMPARE(transfer.result().code, u"no_answer"_s);
+    QCOMPARE(transfer.result().message, ReaderConnection::lostText());
+    // Told by the connection or the main window
+    QVERIFY(transfer.result().logged);
+    QCOMPARE(log.size(), unplugged ? 1 : 0);
+    QVERIFY(!unplugged || log.first().first().toString().startsWith(u"Reader disconnected: "_s));
+    // The late answer sends nothing
+    keychain->waiting();
+    QCOMPARE(finished, 1);
+    QVERIFY(display.line().isEmpty());
 }
 
 void TestPasswordStore::transferTooMany()
