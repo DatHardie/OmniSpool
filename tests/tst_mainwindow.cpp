@@ -17,6 +17,7 @@
 #include "core/readerconnection.h"
 #include "core/readersearch.h"
 #include "core/spoolmanclient.h"
+#include "certifiedtiger.h"
 #include "fakeclassic.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
@@ -97,6 +98,7 @@
 #include <QTextBlock>
 #include <functional>
 #include <QTranslator>
+#include <tuple>
 
 using namespace Qt::StringLiterals;
 
@@ -436,9 +438,14 @@ private:
     static QStringList dialogsDuring(const std::function<void()> &action, QStringList answers,
                                      int waitMs = 0);
     // Some dialog; each fits and is not cut
-    static void opens(const char *name, const std::function<void()> &action, const QStringList &answers = {});
+    // expected: part of the last dialog's text
+    static void opens(const char *name, const std::function<void()> &action, const QStringList &answers = {},
+                      const QString &expected = {});
     // The same for the question before a write
-    void asks(const char *name, const QString &button, const std::function<QJsonObject(const QJsonObject &)> &tag);
+    void asks(const char *name, const QString &button, const QString &expected,
+              const std::function<QJsonObject(const QJsonObject &)> &tag);
+    // Translated text, its longest part without %1
+    static QString said(const char *context, const char *text);
     // Shown and active, like for a user
     void showWindow(int tab);
     // Connected reader with firmware 12, idle
@@ -489,10 +496,19 @@ QString TestMainWindow::cutText(const QWidget *area)
             return l->text();
     }
     for (const QComboBox *c : area->findChildren<QComboBox *>()) {
-        // Cut on purpose: see longEntries(); editable: formsShowWholeNames()
-        if (c->isVisible() && !c->isEditable() && shownText(c) == c->currentText() && !showsWholeEntry(c)
-            && c->toolTip() != c->currentText())
+        // Editable: formsShowWholeNames()
+        if (!c->isVisible() || c->isEditable())
+            continue;
+        if (shownText(c) != c->currentText()) {
+            // Sidebar: cut on purpose, see longEntries()
+            bool inSidebar = false;
+            for (const QWidget *w = c; w && !inSidebar; w = w->parentWidget())
+                inSidebar = qobject_cast<const ReaderPanel *>(w);
+            if (!inSidebar)
+                return c->objectName() + u": "_s + c->currentText();
+        } else if (!showsWholeEntry(c) && c->toolTip() != c->currentText()) {
             return c->currentText();
+        }
     }
     for (const QAbstractSpinBox *s : area->findChildren<QAbstractSpinBox *>()) {
         if (s->isVisible() && s->width() < s->minimumSizeHint().width())
@@ -993,16 +1009,30 @@ QStringList TestMainWindow::dialogsDuring(const std::function<void()> &action,
     return seen;
 }
 
-void TestMainWindow::opens(const char *name, const std::function<void()> &action, const QStringList &answers)
+QString TestMainWindow::said(const char *context, const char *text)
+{
+    static const QRegularExpression placeholder(u"%\\d"_s);
+    QString longest;
+    for (const QString &part : QCoreApplication::translate(context, text).split(placeholder)) {
+        if (part.size() > longest.size())
+            longest = part;
+    }
+    return longest;
+}
+
+void TestMainWindow::opens(const char *name, const std::function<void()> &action, const QStringList &answers,
+                           const QString &expected)
 {
     const QStringList dialogs = dialogsDuring(action, answers, 50);
     QVERIFY2(!dialogs.isEmpty(), name);
     for (const QString &text : dialogs)
         QVERIFY2(!text.startsWith(u"[too large]"_s) && !text.startsWith(u"[cut]"_s),
                  qPrintable(QLatin1StringView(name) + u' ' + text));
+    QString last = dialogs.last();
+    QVERIFY2(last.remove(QChar(0x200B)).contains(expected), qPrintable(QLatin1StringView(name) + u' ' + last));
 }
 
-void TestMainWindow::asks(const char *name, const QString &button,
+void TestMainWindow::asks(const char *name, const QString &button, const QString &expected,
                           const std::function<QJsonObject(const QJsonObject &)> &tag)
 {
     QTimer pump;
@@ -1012,7 +1042,7 @@ void TestMainWindow::asks(const char *name, const QString &button,
     opens(name, [&] {
         child<QPushButton>(button)->click();
         QVERIFY2(QTest::qWaitFor([this] { return !m_window->connection()->isTaskRunning(); }, 20000), name);
-    });
+    }, {}, expected);
 }
 
 bool TestMainWindow::typeKeys(QWidget *widget, const QString &text)
@@ -4934,7 +4964,8 @@ void TestMainWindow::fitsFullHd()
     const auto pickLongest = [](QComboBox *combo) {
         int longest = 0;
         for (int i = 1; i < combo->count(); ++i) {
-            if (combo->itemText(i).size() > combo->itemText(longest).size())
+            const QFontMetrics metrics = combo->fontMetrics();
+            if (metrics.horizontalAdvance(combo->itemText(i)) > metrics.horizontalAdvance(combo->itemText(longest)))
                 longest = i;
         }
         combo->setCurrentIndex(longest);
@@ -5129,7 +5160,7 @@ void TestMainWindow::dialogsFitFullHd()
     // Questions of the core, longest texts
     DialogAsker asker(m_window);
     const auto ask = [&](const char *name, const Question &question) {
-        opens(name, [&] { asker.ask(question, [](bool) {}); });
+        opens(name, [&] { asker.ask(question, [](bool) {}); }, {}, question.text);
     };
     for (const hw::Mcu &board : hw::mcus()) {
         FirmwareUpdate::Request request;
@@ -5185,24 +5216,51 @@ void TestMainWindow::questionsFitFullHd()
     connectLoopback();
     feedReader();
 
-    // OpenSpool: other data, locking for good
+    const QString otherData = said("OpenPrintTagWrite", "The tag holds other data (%1). It will be lost.");
+    const QString unformatted = said("OsdMode", "This tag is not formatted yet. Writing formats it; this cannot be undone.");
+    const QString isCertified = said("TigerTagWrite", "This is a certified TigerTag+ of the manufacturer. Writing "
+                                                      "deletes its signature, and it cannot be restored.");
+    osc::tiger::setSignatureKey(certifiedtiger::key());
+    const auto ownKey = qScopeGuard([] { osc::tiger::setSignatureKey({}); });
+    FakeNtag certified = certifiedtiger::tag();
+
+    // OpenSpool: other data, password, format, locking for good
     fillOpenSpoolForm();
     const QByteArray uri = QByteArray::fromHex("0310D1010C5504") + "example.org\xFE";
     FakeNtag ntag = ntagFake("NTAG215", "E1103E00", 255, uri.leftJustified(504, '\0'));
-    asks("OpenSpool", u"openSpoolWrite"_s, on(ntag));
+    asks("OpenSpool", u"openSpoolWrite"_s, otherData, on(ntag));
+    asks("OpenSpool, certified", u"openSpoolWrite"_s, isCertified, on(certified));
+    FakeNtag blank = ntagFake("NTAG215", "00000000", 255, QByteArray(504, '\0'));
+    asks("OpenSpool, not formatted", u"openSpoolWrite"_s, unformatted, on(blank));
+    PasswordStore *store = m_window->passwordStore();
+    store->add(NtagPassword::fromHex(u"Shelf"_s, u"11223344AABB"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store->contains(u"Shelf"_s));
+    FakeNtag closed = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
+    closed.uid = u"04112233445566"_s;
+    closed.pwd = QByteArray::fromHex("11223344");
+    closed.pack = QByteArray::fromHex("AABB");
+    store->setPasswordForUid(closed.uid, u"Shelf"_s);
+    asks("OpenSpool, protected", u"openSpoolWrite"_s,
+         said("OsdMode", "The password “%1” protects this tag. Write protection is set to none: writing removes the "
+                         "password, then anyone can change the tag."), on(closed));
     child<QRadioButton>(u"protectLock"_s)->setChecked(true);
-    asks("OpenSpool, lock", u"openSpoolWrite"_s, on(ntag));
+    const QString locks = said("OpenSpoolWrite", "After writing, the tag is locked permanently and can never be changed "
+                                                 "again. Continue?");
+    asks("OpenSpool, lock", u"openSpoolWrite"_s, locks, on(ntag));
     FakeClassic used(64);
     used.memory.replace(0, 16, QByteArray::fromHex("3A1C6DAEE50804006263646566676869"));
     used.memory.replace(16, 16, QByteArray(16, '\x11'));
     used.memory.replace(64, 16, QByteArray(16, '\x11'));
-    asks("OpenSpool, MIFARE Classic", u"openSpoolWrite"_s, on(used));
+    asks("OpenSpool, MIFARE Classic", u"openSpoolWrite"_s, locks, on(used));
 
     // Reset, also of an original tag
     FakeClassic bambu(64);
     makeBambuTag(bambu, true);
-    asks("reset", u"resetTagButton"_s, on(used));
-    asks("reset Bambu Lab", u"resetTagButton"_s, on(bambu));
+    asks("reset", u"resetTagButton"_s,
+         said("tagreset", "Erases all data on the tag and sets its keys back to delivery state."), on(used));
+    asks("reset Bambu Lab", u"resetTagButton"_s,
+         said("tagreset", "If this is an original Bambu Lab tag or a clone on a FUID or UFUID tag, only its own saved "
+                          "data can turn it back into a Bambu tag."), on(bambu));
 
     // Clone
     child<QPushButton>(u"cloneReadButton"_s)->click();
@@ -5211,17 +5269,41 @@ void TestMainWindow::questionsFitFullHd()
     target.uid = u"C0FFEE01"_s;
     target.memory.replace(0, 5, QByteArray::fromHex("C0FFEE01D0"));
     target.memory.replace(64, 16, QByteArray(16, '\x22'));
-    asks("clone", u"cloneWriteButton"_s, on(target));
+    asks("clone", u"cloneWriteButton"_s, said("TagCloneFlow", "Write the clone of %1 onto tag %2?"), on(target));
     target.block0Writable = true;
     target.extraMagic = {u"fuid"_s};
-    asks("clone onto FUID", u"cloneWriteButton"_s, on(target));
+    asks("clone onto FUID", u"cloneWriteButton"_s,
+         said("TagCloneFlow", "A FUID tag takes the UID only once and keeps it for good."), on(target));
+    child<QPushButton>(u"cloneReadButton"_s)->click();
+    answerAllLines(on(ntag));
+    blank.uid = u"04665544332211"_s;
+    asks("clone, not formatted", u"cloneWriteButton"_s, unformatted, on(blank));
+    asks("clone, certified", u"cloneWriteButton"_s, isCertified, on(certified));
     selectBambuVariant();
-    for (const QStringList &magic : {QStringList{u"gen2"_s}, {u"fuid"_s}, {u"gen1a"_s, u"uscuid"_s}}) {
-        FakeClassic blank(64);
-        blank.block0Writable = true;
-        blank.extraMagic = magic;
-        asks(qPrintable(u"Bambu clone, "_s + magic.join(u' ')), u"bambuClone"_s, on(blank));
+    const std::tuple<QStringList, QString> kinds[] = {
+        {{u"gen2"_s}, said("BambuClone", "The AMS can make Gen 2 (CUID) tags unusable. Gen 4, FUID and UFUID tags "
+                                         "work.\n\nWrite the clone anyway?")},
+        {{u"fuid"_s}, said("BambuClone", "A FUID tag takes a UID only once. After this write it keeps UID %1 for "
+                                         "good.\n\nWrite the clone?")},
+        {{u"gen1a"_s, u"uscuid"_s}, said("BambuClone", "After writing, the tag is sealed: its content and UID can then "
+                                                      "never be changed again. The AMS ignores unsealed tags.\n\n"
+                                                      "Write and seal?")}};
+    for (const auto &[magic, expected] : kinds) {
+        FakeClassic empty(64);
+        empty.block0Writable = true;
+        empty.extraMagic = magic;
+        asks(qPrintable(u"Bambu clone, "_s + magic.join(u' ')), u"bambuClone"_s, expected, on(empty));
     }
+    FakeClassic filled(64);
+    filled.gen4 = true;
+    filled.memory.replace(16, 4, "data");
+    asks("Bambu clone, Gen 4 with data", u"bambuClone"_s,
+         said("OsdMode", "The clone replaces all data and the UID of tag %1."), on(filled));
+
+    // Diagnostics
+    asks("sector scan", u"scanButton"_s,
+         said("SectorScan", "The scan tries keys on every sector and writes the first block of each sector back "
+                            "unchanged to see whether writing works."), on(used));
 
     // TigerTag
     auto *tiger = m_window->findChild<TigerTagTab *>();
@@ -5230,8 +5312,10 @@ void TestMainWindow::questionsFitFullHd()
     auto *product = tiger->findChild<QComboBox *>(u"tigerProduct"_s);
     product->setCurrentIndex(product->findText(u"Three colours"_s, Qt::MatchContains));
     FakeNtag small = ntagFake("NTAG213", "E1101200", 255, junk + QByteArray(140, '\0'));
-    asks("TigerTag", u"tigerWrite"_s, on(small));
-    QCOMPARE(ntag.writes + small.writes + used.writes + bambu.writes + target.writes, 0);
+    asks("TigerTag", u"tigerWrite"_s, otherData, on(small));
+    asks("TigerTag, certified", u"tigerWrite"_s, isCertified, on(certified));
+    QCOMPARE(ntag.writes + certified.writes + blank.writes + closed.writes + small.writes, 0);
+    QCOMPARE(used.writes + bambu.writes + target.writes + filled.writes, 0);
 
     // NFC-V: OpenPrintTag, one block
     m_window->connection()->close();
@@ -5246,9 +5330,24 @@ void TestMainWindow::questionsFitFullHd()
     child<QComboBox>(u"optBrand"_s)->setEditText(u"Acme"_s);
     auto *type = child<QComboBox>(u"optType"_s);
     type->setCurrentIndex(type->findData(u"PLA"_s));
-    asks("OpenPrintTag", u"optWrite"_s, on(reader));
+    asks("OpenPrintTag", u"optWrite"_s, otherData, on(reader));
     child<QLineEdit>(u"nfcVHex"_s)->setText(u"CAFE0001"_s);
-    asks("one block", u"nfcVWriteButton"_s, on(reader));
+    asks("one block", u"nfcVWriteButton"_s, said("Type5Write", "Write block %1 of tag %2?\n\nNow: %3\nNew: %4"), on(reader));
+    // OpenPrintTag data: new spool, locking for good
+    QString error;
+    const QByteArray image = opt::initialize(opt::Layout{312, 4, 32, true, {}}, &error);
+    QVERIFY2(!image.isEmpty(), qPrintable(error));
+    for (qsizetype i = 0; i < image.size(); ++i)
+        slix2->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(image.at(i));
+    child<QRadioButton>(u"opt_protectLock"_s)->setChecked(true);
+    asks("OpenPrintTag, lock", u"optWrite"_s,
+         said("OpenPrintTagWrite", "After writing, the material data can never be changed again. Only usage data such as "
+                                   "the used weight stays writable. Continue?"), on(reader));
+    child<QRadioButton>(u"opt_protectNone"_s)->setChecked(true);
+    child<QRadioButton>(u"optNewSpool"_s)->setChecked(true);
+    asks("OpenPrintTag, new spool", u"optWrite"_s,
+         said("OpenPrintTagWrite", "Writing replaces all OpenPrintTag data on the tag. What the new data does not "
+                                   "contain is lost."), on(reader));
     QCOMPARE(slix2->writes, 0);
     m_window->connection()->close();
 
@@ -5258,11 +5357,14 @@ void TestMainWindow::questionsFitFullHd()
                    R"("cmds":["ping","select","spoolsave"]})" "\n");
     const QString server = u"http://"_s + QString(60, u'x') + u".example:7912"_s;
     child<QLineEdit>(u"spoolmanUrl"_s)->setText(server);
-    opens("send the server", [this] { child<QPushButton>(u"spoolmanSend"_s)->click(); });
+    opens("send the server", [this] { child<QPushButton>(u"spoolmanSend"_s)->click(); }, {},
+          said("SpoolmanTransfer", "Save the Spoolman server %1 on the display device? It replaces the server and login "
+                                   "saved there."));
     DialogAsker asker(m_window);
     const auto ask = [&asker](const char *name, const osc::spoolman::Flow::Next &next) {
         QCOMPARE(next.kind, osc::spoolman::Flow::Next::Kind::Ask);
-        opens(name, [&] { asker.ask(corebridge::toQuestion(next.question), [](bool) {}); });
+        const Question question = corebridge::toQuestion(next.question);
+        opens(name, [&] { asker.ask(question, [](bool) {}); }, {}, question.text);
     };
     osc::spoolman::Flow flow(SpoolmanClient::parser());
     const std::vector<std::string> uids(10, "04A1B2C3D4E5F6");

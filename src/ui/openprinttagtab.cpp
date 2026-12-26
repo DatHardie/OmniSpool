@@ -265,7 +265,6 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_other->verticalHeader()->hide();
     m_other->setFixedHeight(m_other->fontMetrics().lineSpacing() * 7);
     m_otherField = combo(u"optOtherField"_s, false);
-    m_otherField->setMinimumContentsLength(4); // two buttons beside it
     for (opt::Region region : {opt::Region::Main, opt::Region::Aux}) {
         for (const opt::Field &f : spec().fields(region)) {
             const bool inForm = formFields().contains(f.name) || m_edits.contains(f.name)
@@ -280,20 +279,26 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     auto *removeOther = new QPushButton(tr("Remove field"), dataBox);
     removeOther->setObjectName(u"optOtherRemove"_s);
     auto *otherRow = new QHBoxLayout;
-    otherRow->addWidget(m_otherField, 1);
     otherRow->addWidget(addOther);
     otherRow->addWidget(removeOther);
+    otherRow->addStretch(1);
     form->addRow(tr("Other fields:"), m_other);
+    form->addRow(QString(), m_otherField);
     form->addRow(QString(), otherRow);
-    // Scrolls never sideways: room for the longest type
-    QStringList types;
-    for (int i = 0; i < m_type->count(); ++i)
-        types << m_type->itemText(i);
-    m_type->setMinimumWidth(ui::entryWidth(m_type, types));
+    // Scrolls never sideways: room for the longest entries
+    const std::initializer_list<QComboBox *> lists{m_type, m_otherField};
+    for (QComboBox *c : lists) {
+        QStringList entries;
+        for (int i = 0; i < c->count(); ++i)
+            entries << c->itemText(i);
+        c->setMinimumWidth(ui::entryWidth(c, entries));
+    }
     scroll->setMinimumWidth(dataBox->minimumSizeHint().width() + bar + 2 * scroll->frameWidth());
-    const auto fitType = [this] { m_type->setMinimumWidth(ui::entryWidth(m_type, {m_type->currentText()})); };
-    connect(m_type, &QComboBox::currentIndexChanged, this, fitType);
-    fitType();
+    for (QComboBox *c : lists) {
+        const auto fit = [c] { c->setMinimumWidth(ui::entryWidth(c, {c->currentText()})); };
+        connect(c, &QComboBox::currentIndexChanged, this, fit);
+        fit();
+    }
     auto *columns = new QHBoxLayout;
     columns->addWidget(scroll, 1);
 

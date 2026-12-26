@@ -116,12 +116,13 @@ target_compile_definitions(tst_hardware PRIVATE OMNISPOOL_FIRMWARE_INO="${PROJEC
 # Only on request: ctest says "Skipped", not "Passed"
 set_tests_properties(tst_keychain tst_hardware PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   : Test(Hardware::initTestCase|Keychain::writeReadRemove)")
 omnispool_add_test(tst_mainwindow)
+target_sources(tst_mainwindow PRIVATE certifiedtiger.h)
 # Window sizes again, on a simulated 1920x1080 screen
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fullhd.json
     [[{"screens":[{"name":"Full HD","x":0,"y":0,"width":1920,"height":1080,"logicalDpi":96,"logicalBaseDpi":96,"dpr":1}]}]])
 add_test(NAME tst_mainwindow_fullhd WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    COMMAND tst_mainwindow startSize fitsFullHd dialogsFitFullHd formsShowWholeNames formsUseTheWidth
-        tabsShowWrappedTextInFull longEntries)
+    COMMAND tst_mainwindow startSize fitsFullHd dialogsFitFullHd questionsFitFullHd formsShowWholeNames
+        formsUseTheWidth tabsShowWrappedTextInFull longEntries)
 get_test_property(tst_mainwindow ENVIRONMENT _full_hd_env)
 # Relative: Qt splits the value at every colon
 string(REPLACE "QT_QPA_PLATFORM=offscreen" "QT_QPA_PLATFORM=offscreen:configfile=fullhd.json" _full_hd_env
@@ -267,7 +268,7 @@ endforeach()
 omnispool_add_test(tst_translations)
 omnispool_add_test(tst_dialogasker)
 omnispool_add_test(tst_cli)
-target_sources(tst_cli PRIVATE fakefwreader.h fakenetreader.h fakespoolman.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp
+target_sources(tst_cli PRIVATE certifiedtiger.h fakefwreader.h fakenetreader.h fakespoolman.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp
     ${_osr}/OsrI15.cpp)
 target_include_directories(tst_cli PRIVATE ${_osr})
 target_link_libraries(tst_cli PRIVATE omnispool_cli)

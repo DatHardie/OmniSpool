@@ -13,6 +13,7 @@
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/secretbackend.h"
+#include "certifiedtiger.h"
 #include "fakeclassic.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
@@ -933,7 +934,9 @@ void TestCli::hiddenInputStopped_data()
     QTest::addColumn<int>("number");
     QTest::newRow("Ctrl+C") << int(SIGINT);
     QTest::newRow("kill") << int(SIGTERM);
+#ifdef Q_OS_UNIX
     QTest::newRow("Ctrl+\\") << int(SIGQUIT);
+#endif
 }
 
 // The terminal shows input again
@@ -2606,38 +2609,10 @@ void TestCli::tigerTagQuestions()
 // Signed with an own key
 void TestCli::tigerTagSigned()
 {
-    osc::tiger::setSignatureKey(
-        QByteArray::fromHex("AC91263E1617584EBCAC41CDE3DCE933F45301CE39FCA5572AFCCBADFA27D2D7"
-                            "89B554F9BC6A826D30D962482879543C71C5E4DE2D26D9B6E397C83B7BD7F30F").toStdString());
+    osc::tiger::setSignatureKey(certifiedtiger::key());
     const auto restore = qScopeGuard([] { osc::tiger::setSignatureKey({}); });
-    // Tag and signature as in tst_corelib, tigerSignature()
-    osc::tiger::Data d;
-    d.kind = osc::tiger::Kind::Plus;
-    d.product = 123456789;
-    d.material = 38219;
-    d.aspect1 = 104;
-    d.diameter = osc::tiger::Diameter175;
-    d.brand = 65535;
-    d.color = {0x12, 0x34, 0x56};
-    d.measure = d.available = 1000;
-    d.nozzleMin = 200;
-    d.nozzleMax = 230;
-    d.bedMin = 50;
-    d.bedMax = 60;
-    d.dryTemp = 50;
-    d.dryTime = 6;
-    d.timestamp = 0x2F7A0A5C;
-    d.message = "Test";
-    QByteArray content = QByteArray::fromStdString(osc::tiger::build(d));
-    content.replace(int(osc::tiger::FieldBytes), 64,
-                    QByteArray::fromHex("485893E3F8EB76BB223C33B2640BA33B597BFF43AB67D36101D9B1C1A9184E5B"
-                                        "A2EEB9B230B924BDCBB48377D3F8D30A541DEE9082E69B21B95D0B3B27868BBF"));
     FakeNtag tag(u"NTAG215"_s);
-    const auto certified = [&] {
-        tag = FakeNtag(u"NTAG215"_s);
-        tag.uid = u"04B1C2D3E4F506"_s;
-        tag.data.replace(0, content.size(), content);
-    };
+    const auto certified = [&tag] { tag = certifiedtiger::tag(); };
     m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
     const auto signature = [this] {
         return run({u"--json"_s, u"tigertag"_s, u"read"_s}).json[u"result"_s][u"signature"_s].toString();

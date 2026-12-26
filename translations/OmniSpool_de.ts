@@ -3014,34 +3014,34 @@ Trotzdem schließen?</translation>
         <translation>Verbraucht in g:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="303"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="308"/>
         <source>Only on ICODE SLIX2 tags. The used amount stays writable.</source>
         <translation>Nur bei ICODE-SLIX2-Tags. Der Verbrauch bleibt beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="335"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="340"/>
         <source>Filament database not loaded. Load it in the OpenSpool tab.</source>
         <translation>Filament-Datenbank nicht geladen. Im Tab OpenSpool laden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="355"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="360"/>
         <source>Select a field in the table first.</source>
         <translation>Erst ein Feld in der Tabelle auswählen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="402"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="407"/>
         <source>Color code: 6 or 8 hex digits, e.g. FF8800.</source>
         <translation>Farbcode: 6 oder 8 Hex-Ziffern, z. B. FF8800.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="689"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="694"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="61"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="124"/>
         <source>Protected with a password.</source>
         <translation>Mit Passwort geschützt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="691"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="696"/>
         <source>Locked for good. The used amount can still be changed.</source>
         <translation>Dauerhaft gesperrt. Der Verbrauch lässt sich noch ändern.</translation>
     </message>
@@ -3061,52 +3061,52 @@ Trotzdem schließen?</translation>
         <translation>Wert</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="278"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="277"/>
         <source>Add field</source>
         <translation>Feld hinzufügen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="280"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="279"/>
         <source>Remove field</source>
         <translation>Feld entfernen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="286"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="285"/>
         <source>Other fields:</source>
         <translation>Weitere Felder:</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="305"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="310"/>
         <source>Writing</source>
         <translation>Schreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="307"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="312"/>
         <source>Change these fields, keep the others</source>
         <translation>Diese Felder ändern, die übrigen behalten</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="310"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="315"/>
         <source>New spool: remove all other data first</source>
         <translation>Neue Spule: alle übrigen Daten vorher entfernen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="316"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="321"/>
         <source>Write tag</source>
         <translation>Tag beschreiben</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="318"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="323"/>
         <source>Read tag</source>
         <translation>Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="661"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="666"/>
         <source>remaining %1 g</source>
         <translation>%1 g übrig</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="698"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="703"/>
         <source>A check changed the form; check it and write again.</source>
         <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
     </message>
