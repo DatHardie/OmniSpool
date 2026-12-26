@@ -862,7 +862,7 @@ void TestTagReset::writeCheckClassic()
     QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
              QStringList{u"The tag is locked for good."_s});
 
-    // A lock stopped half way: the same data finishes it
+    // A stopped lock: the same data finishes it
     const auto lockedAt = [](int blocks, const QList<int> &lockedSectors) {
         FakeClassic t(blocks);
         writeOpenSpool(t, mfc::Protection::None);
@@ -880,7 +880,7 @@ void TestTagReset::writeCheckClassic()
     QVERIFY(!stopped(lockedAt(64, {1, 2, 3}), openspool::toNdefMessage(OpenSpoolData())));
     // Not where locking starts: no stopped lock
     QVERIFY(!stopped(lockedAt(64, {2, 3}), message));
-    // Complete, or only the directory with a foreign key
+    // Complete, or the directory has a foreign key
     QList<int> all;
     for (int s = 0; s < 16; ++s)
         all << s;

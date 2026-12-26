@@ -2222,7 +2222,7 @@ void TestCoreFlow::writeNtagFails()
     QVERIFY(d.names.saved.empty());
 }
 
-// No answer to the lock: its state is open
+// Lock unanswered: its state is open
 void TestCoreFlow::writeNtagLockSilent()
 {
     FakeNtag tag(u"NTAG215"_s);
@@ -2519,7 +2519,7 @@ void TestCoreFlow::writeClassicLock()
         QCOMPARE(third.access(s), QByteArray::fromHex("078F0F"));
 }
 
-// The first lock command is refused: nothing is locked
+// First lock command refused: nothing is locked
 void TestCoreFlow::writeClassicLockRefused()
 {
     FakeClassic tag(64);
@@ -2541,7 +2541,7 @@ void TestCoreFlow::writeClassicLockRefused()
         QVERIFY(tag.access(s) != QByteArray::fromHex("078F0F"));
 }
 
-// Resumed, and no lock command arrives: still half locked
+// Resumed, no lock command arrives: still half locked
 void TestCoreFlow::writeClassicLockResumeStops()
 {
     FakeClassic tag(64);

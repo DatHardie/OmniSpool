@@ -166,7 +166,7 @@ struct Uuids
 {
     std::string brand, material, package, instance;
 };
-// A given *_uuid field wins over the derived one
+// A given *_uuid field wins
 Uuids uuids(const Fields &main, const std::string &uid, const Sha1 &sha1);
 
 // Numbers of a filament database entry, 0: none

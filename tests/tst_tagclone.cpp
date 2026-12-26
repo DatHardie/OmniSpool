@@ -425,7 +425,7 @@ private slots:
         QCOMPARE(to.uid, u"C0FFEE01"_s);
         QVERIFY(m_flow->result().sameUid && m_flow->result().verified);
         QCOMPARE(m_flow->result().target.uid, u"A1B2C3D4"_s);
-        // Only a UFUID tag can be sealed at all
+        // Only a UFUID tag can be sealed
         QCOMPARE(message().contains(u"not sealed"_s), magic == u"uscuid"_s);
         // The copy itself is complete now
         QVERIFY(write(to));

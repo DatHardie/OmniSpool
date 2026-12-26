@@ -3336,7 +3336,7 @@ void TestCli::bambuCloneStops()
     QCOMPARE(card.memory != before, goodWrites > 0);
 }
 
-// Sealing and a stopped reset have their own codes
+// Sealing and a stopped reset: own codes
 void TestCli::bambuCloneSealFails_data()
 {
     QTest::addColumn<bool>("refused");
