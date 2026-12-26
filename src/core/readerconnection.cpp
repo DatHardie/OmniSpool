@@ -144,6 +144,16 @@ QString ReaderConnection::noAnswerText()
     return corebridge::toQString(osc::noAnswerText());
 }
 
+QString ReaderConnection::lostText()
+{
+    return tr("The connection to the reader was lost.");
+}
+
+QString ReaderConnection::restartedText()
+{
+    return tr("The reader restarted.");
+}
+
 // Only firmware text tells whose it is
 QString ReaderConnection::errorLine(const QJsonObject &message)
 {

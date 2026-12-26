@@ -191,7 +191,7 @@ std::vector<Field> summary(const taganalysis::Report &report)
 {
     using taganalysis::Family;
     if (!report.identity.isValid())
-        return {{OSC_TR("taganalysis", "Chip:"), {OSC_TR("taganalysis", "No tag identified.")}}};
+        return {{OSC_TR("taganalysis", "Chip:"), {taganalysis::noTagText()}}};
     std::vector<Field> out{{OSC_TR("taganalysis", "Chip:"), {tagid::describe(report.identity)}}};
     const Text origin = tagid::originWarning(report.identity);
     if (!origin.isEmpty())

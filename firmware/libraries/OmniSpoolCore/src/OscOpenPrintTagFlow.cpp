@@ -36,8 +36,15 @@ Text withOthers(const Plan &plan, const Text &others, const Text &question)
 }
 
 // Factory passwords: SL2S2602 9.2.3
-const Bytes FactoryReadWrite(4, '\0');
-const Bytes FactoryPrivacy(4, '\x0F');
+Bytes factoryReadWrite()
+{
+    return Bytes(4, '\0');
+}
+
+Bytes factoryPrivacy()
+{
+    return Bytes(4, '\x0F');
+}
 
 // Bytes per read, as in the analysis
 constexpr int MaxReadBytes = 160;
@@ -245,8 +252,8 @@ FlowNext WriteFlow::fetchNext()
         addOnce(&all, factory);
         return all;
     };
-    m_readWriteKnown = ordered(FactoryReadWrite);
-    m_privacyKnown = ordered(FactoryPrivacy);
+    m_readWriteKnown = ordered(factoryReadWrite());
+    m_privacyKnown = ordered(factoryPrivacy());
     if (!m_plan.protect && !m_plan.lock)
         m_new.clear();
     // Known even if this write stops half way
@@ -365,8 +372,8 @@ FlowNext WriteFlow::buildSteps()
         addKnownAuth(WritePasswordId, Stage::Prepare);
         addStep(OSC_TR("OpenPrintTagWrite", "Remove the page protection"),
                 nxpRequest(ProtectPage, byte(nxp.pointer) + '\0'), Stage::Prepare);
-        addWritePassword(ReadPassword, FactoryReadWrite, Stage::Prepare);
-        addWritePassword(WritePasswordId, FactoryReadWrite, Stage::Prepare);
+        addWritePassword(ReadPassword, factoryReadWrite(), Stage::Prepare);
+        addWritePassword(WritePasswordId, factoryReadWrite(), Stage::Prepare);
     } else if (p.wasProtected && (p.needsPassword || p.protect)) {
         // Writing needs only the write password: Table 30
         if (p.protect || nxp.readProtectedL() || nxp.readProtectedH())
@@ -432,13 +439,13 @@ FlowNext WriteFlow::buildSteps()
     if (m_restores) {
         for (const std::uint8_t id : {ReadPassword, WritePasswordId}) {
             addKnownAuth(id, Stage::Last);
-            addWritePassword(id, FactoryReadWrite, Stage::Last);
+            addWritePassword(id, factoryReadWrite(), Stage::Last);
         }
     }
     if (p.unprotect || m_restores || ((p.protect || p.lock) && hasNew)) {
         for (const std::uint8_t id : {PrivacyPassword, DestroyPassword}) {
             addKnownAuth(id, Stage::Last);
-            addWritePassword(id, hasNew ? m_new : FactoryPrivacy, Stage::Last);
+            addWritePassword(id, hasNew ? m_new : factoryPrivacy(), Stage::Last);
         }
     }
     if (p.lock && !hasNew)

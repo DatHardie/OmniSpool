@@ -324,7 +324,7 @@ FlowNext WriteFlow::answered(bool yes)
 
 FlowNext WriteFlow::select()
 {
-    FlowNext out = send(State::Select, OSC_TR("OpenSpoolWrite", "Identify tag"),
+    FlowNext out = send(State::Select, OSC_STEP("OpenSpoolWrite", "Identify tag"),
                         {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
     return out;
 }
@@ -413,9 +413,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
             return onInspected(tag);
         if (code == SP_ERR_TAG_MISMATCH)
             return fail(code, gate::tagChanged());
-        return ok ? fail("unexpected_reply",
-                         OSC_TR("OpenSpoolWrite", "Unexpected answer from the reader (NTAG data)."))
-                  : fail(code, {});
+        return ok ? fail("unexpected_reply", ntag::unexpectedReply()) : fail(code, {});
     }
     case State::Write:
         if (ok) {
@@ -489,8 +487,8 @@ FlowNext WriteFlow::onSelected(const Reply &reply)
         if (!m_verified.empty()) // may be needed for reading
             jsonInsert(&read, SP_KEY_PWD, jsonString(toHex(m_verified.substr(0, 4))));
         return send(State::Inspect,
-                    m_request.removeOnly ? OSC_TR("OpenSpoolWrite", "Remove tag password")
-                                         : OSC_TR("OpenSpoolWrite", "Write OpenSpool tag"),
+                    m_request.removeOnly ? OSC_STEP("OpenSpoolWrite", "Remove tag password")
+                                         : OSC_STEP("OpenSpoolWrite", "Write OpenSpool tag"),
                     std::move(read));
     }
     const int blocks = id.classicBlocks();
@@ -578,7 +576,7 @@ FlowNext WriteFlow::fetched(const Bytes &pwd, const Bytes &pack)
                        {SP_KEY_AUTH0, jsonNumber(ntag::ProtectFromPage)}};
         if (!m_tagPwd.empty())
             jsonInsert(&cmd, SP_KEY_PWD, jsonString(toHex(m_tagPwd)));
-        return send(State::Protect, OSC_TR("OpenSpoolWrite", "Protect tag with password"), std::move(cmd));
+        return send(State::Protect, OSC_STEP("OpenSpoolWrite", "Protect tag with password"), std::move(cmd));
     }
     default:
         return {}; // nothing asked for
@@ -714,7 +712,7 @@ FlowNext WriteFlow::failNote()
 FlowNext WriteFlow::afterTagPassword()
 {
     if (m_request.removeOnly)
-        return send(State::Unprotect, OSC_TR("OpenSpoolWrite", "Remove tag password"),
+        return send(State::Unprotect, OSC_STEP("OpenSpoolWrite", "Remove tag password"),
                     {{SP_KEY_CMD, jsonString(SP_CMD_NTAG_UNPROTECT)},
                      {SP_KEY_UID, jsonString(m_tag.uid)},
                      {SP_KEY_PWD, jsonString(toHex(m_tagPwd))}});
@@ -727,7 +725,7 @@ FlowNext WriteFlow::afterTagPassword()
                    {SP_KEY_DATA, jsonString(toHex(plan.bytes))}};
     if (!m_tagPwd.empty())
         jsonInsert(&cmd, SP_KEY_PWD, jsonString(toHex(m_tagPwd)));
-    FlowNext out = send(State::Write, OSC_TR("OpenSpoolWrite", "Write OpenSpool tag"), std::move(cmd));
+    FlowNext out = send(State::Write, OSC_STEP("OpenSpoolWrite", "Write OpenSpool tag"), std::move(cmd));
     out.logStarted = {gate::keepTagHint(false)};
     m_last = out.logStarted.back();
     return out;
@@ -743,11 +741,11 @@ FlowNext WriteFlow::sendProtectionStep()
         return fetch(State::FetchNew, m_request.passwordName);
     if (m_request.protection == TagProtection::Lock) {
         jsonInsert(&cmd, SP_KEY_CMD, jsonString(SP_CMD_NTAG_LOCK));
-        return send(State::Lock, OSC_TR("OpenSpoolWrite", "Lock tag permanently"), std::move(cmd));
+        return send(State::Lock, OSC_STEP("OpenSpoolWrite", "Lock tag permanently"), std::move(cmd));
     }
     if (m_request.protection == TagProtection::None && isProtected) {
         jsonInsert(&cmd, SP_KEY_CMD, jsonString(SP_CMD_NTAG_UNPROTECT));
-        return send(State::Unprotect, OSC_TR("OpenSpoolWrite", "Remove tag password"), std::move(cmd));
+        return send(State::Unprotect, OSC_STEP("OpenSpoolWrite", "Remove tag password"), std::move(cmd));
     }
     m_protection = isProtected ? TagProtection::Password : TagProtection::None;
     m_state = State::Idle;

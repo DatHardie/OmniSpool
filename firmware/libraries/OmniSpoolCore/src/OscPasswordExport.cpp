@@ -164,6 +164,19 @@ bool isDeviceName(const std::string &name)
                         [](char c) { return static_cast<unsigned char>(c) < ' ' || c == '\x7F'; });
 }
 
+#if OSC_FEATURE_PC_EXTRAS
+Text deviceNameProblem(const std::string &name)
+{
+    if (isDeviceName(name))
+        return {};
+    //: %1 = name, %2 = number of bytes
+    return OSC_TR("PasswordStore", "The display device cannot store the name \"%1\": longer than %2 bytes or with "
+                                   "control characters.")
+        .arg(name)
+        .arg(static_cast<int>(MaxDeviceName));
+}
+#endif // OSC_FEATURE_PC_EXTRAS
+
 std::string uniqueName(const std::string &name, const std::vector<std::string> &taken, bool forDevice)
 {
     std::string candidate = name;

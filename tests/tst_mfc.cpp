@@ -130,7 +130,7 @@ private:
     QSignalSpy *m_connLog = nullptr;
     TagResetJob *m_reset = nullptr;
     QSignalSpy *m_resetFinished = nullptr;
-    QSignalSpy *m_resetProgress = nullptr;
+    QList<int> m_resetProgress; // status bar counts, no repeats
     QStringList m_steps; // status bar steps, no repeats
 };
 
@@ -147,12 +147,14 @@ void TestMfc::init()
     m_connLog = new QSignalSpy(m_conn, &ReaderConnection::logMessage);
     m_reset = new TagResetJob(m_conn, m_conn);
     m_resetFinished = new QSignalSpy(m_reset, &TagResetJob::finished);
-    m_resetProgress = new QSignalSpy(m_reset, &TagResetJob::progress);
     m_steps.clear();
     connect(m_conn->processes(), &ProcessTracker::changed, m_conn, [this] {
         const QString step = m_conn->processes()->step();
         if (!step.isEmpty() && (m_steps.isEmpty() || m_steps.last() != step))
             m_steps.append(step);
+        const int done = m_conn->processes()->done();
+        if (done > 0 && (m_resetProgress.isEmpty() || m_resetProgress.last() != done))
+            m_resetProgress.append(done);
     });
 }
 
@@ -162,7 +164,6 @@ void TestMfc::cleanup()
     delete m_log;
     delete m_connLog;
     delete m_resetFinished;
-    delete m_resetProgress;
     delete m_conn;
 }
 
@@ -190,7 +191,7 @@ tagreset::Plan TestMfc::resetRequest(const FakeClassic &tag) const
 QList<QVariant> TestMfc::startReset(const tagreset::Plan &request, FakeClassic &tag)
 {
     m_resetFinished->clear();
-    m_resetProgress->clear();
+    m_resetProgress.clear();
     QString error;
     if (!m_reset->start(request, &error))
         return {false, error};
@@ -1199,9 +1200,9 @@ void TestMfc::resetBambuClone()
     for (int s = 0; s < 16; ++s)
         QVERIFY2(isTransport(tag, s), qPrintable(u"sector %1"_s.arg(s)));
     QCOMPARE(tag.block(0), block0);
-    QCOMPARE(m_resetProgress->size(), 16);
-    QCOMPARE(m_resetProgress->last().at(0).toInt(), 16);
-    QCOMPARE(m_resetProgress->last().at(1).toInt(), 16);
+    QCOMPARE(m_resetProgress.size(), 16);
+    QCOMPARE(m_resetProgress.last(), 16);
+    QCOMPARE(m_conn->processes()->total(), 0); // ended
     // Refused keys are expected, not reader errors
     QCOMPARE(readerErrors(), 0);
 }
@@ -1224,7 +1225,7 @@ void TestMfc::resetResumesPartlyResetTag()
     // Again on the reset tag
     result = startReset(resetRequest(tag), tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
-    QCOMPARE(m_resetProgress->size(), 16);
+    QCOMPARE(m_resetProgress.size(), 16);
 }
 
 void TestMfc::resetNeedsKeyB()
@@ -1241,7 +1242,7 @@ void TestMfc::resetNeedsKeyB()
     for (int s = 0; s < 3; ++s)
         QVERIFY(isTransport(tag, s));
     QCOMPARE(tag.memory.mid(12 * 16, 64), sector3);
-    QCOMPARE(m_resetProgress->size(), 3);
+    QCOMPARE(m_resetProgress.size(), 3);
 
     // Key A may not either; no key B
     FakeClassic other(64);
@@ -1276,7 +1277,7 @@ void TestMfc::resetChecksReadBack()
     const QList<QVariant> result = startReset(resetRequest(tag), tag);
     QCOMPARE(result.at(0).toBool(), false);
     QCOMPARE(result.at(1).toString(), u"Sector 2 does not read back in the transport state."_s);
-    QCOMPARE(m_resetProgress->size(), 2);
+    QCOMPARE(m_resetProgress.size(), 2);
 }
 
 void TestMfc::resetInvalidRequests()

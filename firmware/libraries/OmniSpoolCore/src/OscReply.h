@@ -18,8 +18,10 @@ struct Reply
     std::vector<std::string> magic; // strings in "magic" (select)
     std::vector<std::string> blocks; // "blocks" (bamburead)
 
-    bool isOk() const;    // status "ok"
+    bool isOk() const; // status "ok"
+#if OSC_FEATURE_READ_FLOWS || OSC_FEATURE_TAG_REPORT
     bool isError() const; // status "error"
+#endif
     std::string code() const;
 };
 

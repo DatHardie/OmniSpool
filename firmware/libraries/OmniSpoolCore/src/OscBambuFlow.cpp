@@ -158,6 +158,7 @@ bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
     return true;
 }
 
+#if OSC_FEATURE_AMS_CHECK
 FlowNext CloneFlow::checkAms()
 {
     *this = CloneFlow(std::move(m_hooks), m_names);
@@ -167,7 +168,7 @@ FlowNext CloneFlow::checkAms()
         return out;
     }
     m_amsAlone = true;
-    return send(State::AmsSelect, OSC_TR("BambuClone", "Check AMS safety"), {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
+    return send(State::AmsSelect, OSC_STEP("BambuClone", "Check AMS safety"), {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
 }
 
 // Its keys follow from the UID
@@ -185,6 +186,7 @@ FlowNext CloneFlow::onAmsSelected(const Reply &reply, bool answer)
     m_amsKeys[1] = Dump::deriveKeysB(uid, m_hooks.hmac).front();
     return probeBlock0(false);
 }
+#endif // OSC_FEATURE_AMS_CHECK
 
 std::vector<Text> CloneFlow::check(const taganalysis::Report &report)
 {
@@ -244,7 +246,7 @@ FlowNext CloneFlow::cleared()
 {
     if (m_state != State::Checked)
         return {};
-    FlowNext out = send(State::Select, OSC_TR("BambuClone", "Detect card type"),
+    FlowNext out = send(State::Select, OSC_STEP("BambuClone", "Detect card type"),
                         {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
     return out;
 }
@@ -328,8 +330,10 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
         return onVerified(reply);
     case State::SealCheck:
         return onSealChecked(reply);
+#if OSC_FEATURE_AMS_CHECK
     case State::AmsSelect:
         return onAmsSelected(reply, answer);
+#endif
     case State::AmsA:
     case State::AmsB:
         return onAmsProbe(m_state == State::AmsB, reply);
@@ -425,7 +429,7 @@ Text CloneFlow::replaces() const
 
 FlowNext CloneFlow::probeAgain()
 {
-    const Text same = OSC_TR("magicclone", "Check that the same tag is on the reader");
+    const Text same = OSC_STEP("magicclone", "Check that the same tag is on the reader");
     if (!m_takesBlock0) // its type tells it from the original
         return send(State::Probe, same, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
     return send(State::Probe, same, gate::block0Probe(m_erase));
@@ -462,14 +466,14 @@ FlowNext CloneFlow::emptied(const JobNext &job)
 
 FlowNext CloneFlow::writeUfuid()
 {
-    return run(State::Write, OSC_TR("BambuClone", "Write Bambu clone (UFUID)"),
+    return run(State::Write, OSC_STEP("BambuClone", "Write Bambu clone (UFUID)"),
                magicclone::boundTo(m_result.card.uid, magicclone::ufuidWrite(m_dump.data)),
                {gate::keepTagHint()});
 }
 
 FlowNext CloneFlow::writeGtu()
 {
-    return run(State::Write, OSC_TR("BambuClone", "Write Bambu clone (Gen 4)"),
+    return run(State::Write, OSC_STEP("BambuClone", "Write Bambu clone (Gen 4)"),
                magicclone::boundTo(m_result.card.uid, magicclone::gtuWrite(m_dump.data), m_dump.uid),
                {gate::keepTagHint()});
 }
@@ -477,7 +481,7 @@ FlowNext CloneFlow::writeGtu()
 // The reader checks and verifies every block
 FlowNext CloneFlow::writeCuid()
 {
-    return run(State::Write, OSC_TR("BambuClone", "Write Bambu clone"),
+    return run(State::Write, OSC_STEP("BambuClone", "Write Bambu clone"),
                magicclone::cuidWrite(m_dump.data, m_result.card.uid, m_hooks.reader().maxLine, m_rest),
                m_isInUse ? std::vector<Text>() : std::vector<Text>{gate::keepTagHint()});
 }
@@ -510,7 +514,7 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
         // The last frame may have sealed it anyway
         if (!ok && failedStep < int(m_steps.size()) - 2)
             return fail("seal_failed", OSC_TR("BambuClone", "Sealing failed: %1").arg(error), true);
-        return send(State::SealCheck, OSC_TR("BambuClone", "Check sealing"),
+        return send(State::SealCheck, OSC_STEP("BambuClone", "Check sealing"),
                     {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
     }
     if (m_state != State::Write)
@@ -523,7 +527,7 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
         return fail(nothing ? code : "write_failed", OSC_TR("BambuClone", "Writing the clone failed: %1").arg(error),
                     !nothing);
     }
-    FlowNext out = send(State::Verify, OSC_TR("BambuClone", "Verify Bambu clone"),
+    FlowNext out = send(State::Verify, OSC_STEP("BambuClone", "Verify Bambu clone"),
                         {{SP_KEY_CMD, jsonString(CmdBambuRead)}});
     return out;
 }
@@ -541,7 +545,7 @@ FlowNext CloneFlow::onVerified(const Reply &reply)
         return fail("verify_failed",
                     OSC_TR("BambuClone", "The clone was not written correctly."), true);
     if (m_result.path == tagid::ClonePath::Ufuid)
-        return run(State::Seal, OSC_TR("BambuClone", "Seal UFUID card"),
+        return run(State::Seal, OSC_STEP("BambuClone", "Seal UFUID card"),
                    magicclone::boundTo(m_dump.uid, magicclone::ufuidSeal()), {});
     m_result.verified = true;
     log(OSC_TR("BambuClone", "Bambu clone written and checked."));
@@ -605,16 +609,18 @@ FlowNext CloneFlow::probeBlock0(bool keyB)
                    {SP_KEY_UID, jsonString(m_amsUid)}};
     if (keyB)
         jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
-    return send(keyB ? State::AmsB : State::AmsA, OSC_TR("BambuClone", "Check AMS safety"), std::move(cmd));
+    return send(keyB ? State::AmsB : State::AmsA, OSC_STEP("BambuClone", "Check AMS safety"), std::move(cmd));
 }
 
 FlowNext CloneFlow::onAmsProbe(bool keyB, const Reply &reply)
 {
     if (!reply.isOk()) {
         m_result.ams = Ams::NoResult;
+#if OSC_FEATURE_AMS_CHECK
         // Any other tag: the keys do not fit
         if (m_amsAlone && !keyB && reply.code() == SP_ERR_AUTH_FAILED)
             return fail("wrong_tag", OSC_TR("BambuClone", "This is no Bambu Lab tag or clone."));
+#endif
         log(OSC_TR("BambuClone", "AMS check without result."));
         return succeed();
     }

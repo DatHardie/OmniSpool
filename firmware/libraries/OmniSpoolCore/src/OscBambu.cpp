@@ -45,19 +45,16 @@ std::string Dump::text(int block) const
     return at == std::string::npos ? std::string() : printable(slice(data, at, BlockSize));
 }
 
+#if OSC_FEATURE_PC_EXTRAS
 std::string Dump::variantId() const
 {
     return printable(slice(data, BlockSize, 8));
 }
+#endif // OSC_FEATURE_PC_EXTRAS
 
 std::string Dump::colorRgba() const
 {
     return "#" + osc::toHex(slice(data, 5 * BlockSize, 4));
-}
-
-std::string Dump::toHex() const
-{
-    return osc::toHex(data);
 }
 
 std::string Dump::blockHex(int block) const

@@ -95,6 +95,12 @@ Text contentName(Content content);
 std::string sectorList(const std::vector<int> &sectors);
 // "Sector 3: ..." or "Sectors 3–5: ..."
 Text sectorText(const std::vector<int> &sectors, const Text &reason);
+// "mfcwprobe": 1 writable, 0 not, -1 untold
+int probeAnswer(const Reply &reply);
+// Reasons several checks give
+Text noTagText();
+Text lockedForGoodText();
+Text noKeyFitsText(); // for sectorText()
 
 // Sectors grouped by reason, numbers sorted
 class SectorReasons

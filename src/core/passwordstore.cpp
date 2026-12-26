@@ -12,7 +12,6 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QRandomGenerator>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSettings>
 
@@ -59,11 +58,10 @@ NtagPassword NtagPassword::generate(const QString &name)
 // Fixed PACK: 8 digits give one key B
 NtagPassword NtagPassword::fromHex(const QString &name, const QString &digits)
 {
-    static const QRegularExpression hex(u"^([0-9A-Fa-f]{8}|[0-9A-Fa-f]{12})\\z"_s);
-    if (!hex.match(digits).hasMatch())
+    osc::Bytes pwd, pack;
+    if (!osc::tagkeys::typedPassword(corebridge::toStd(digits), &pwd, &pack))
         return {};
-    const QByteArray bytes = QByteArray::fromHex(digits.toLatin1());
-    return {name, bytes.left(4), bytes.size() == 6 ? bytes.mid(4) : QByteArray(2, '\0')};
+    return {name, corebridge::toQByteArray(pwd), corebridge::toQByteArray(pack)};
 }
 
 QString NtagPassword::digits() const
@@ -320,31 +318,18 @@ void PasswordStore::exportTo(const QString &path, const QString &passphrase, Don
 
 QString PasswordStore::deviceNameProblem(const QString &name)
 {
-    if (osc::pwexport::isDeviceName(corebridge::toStd(name)))
-        return {};
-    return tr("The display device cannot store the name \"%1\": longer than %2 bytes or with control "
-              "characters.").arg(name).arg(osc::pwexport::MaxDeviceName);
+    return corebridge::toQString(osc::pwexport::deviceNameProblem(corebridge::toStd(name)));
 }
 
 QString PasswordStore::nameProblem(const QString &name, const QStringList &taken)
 {
-    if (name.trimmed().isEmpty())
-        return QCoreApplication::translate("NewPasswordDialog", "Enter a name.");
-    if (taken.contains(name.trimmed()))
-        return QCoreApplication::translate("NewPasswordDialog", "This name is already used.");
-    return {};
+    return corebridge::toQString(
+        osc::tagkeys::nameProblem(corebridge::toStd(name.trimmed()), corebridge::toStrings(taken)));
 }
 
 QString PasswordStore::digitsProblem(const QString &digits)
 {
-    const NtagPassword password = NtagPassword::fromHex(u"x"_s, digits);
-    if (!password.isValid())
-        return QCoreApplication::translate("NewPasswordDialog", "The password needs 12 hex digits; with 8 the last "
-                                                                "four count as 0000.");
-    if (osc::tagkeys::isFactoryPwd(corebridge::toBytes(password.pwd)))
-        return QCoreApplication::translate("NewPasswordDialog", "Tags come with the password FFFFFFFF; it protects "
-                                                                "nothing. Choose other digits.");
-    return {};
+    return corebridge::toQString(osc::tagkeys::digitsProblem(corebridge::toStd(digits)));
 }
 
 Question PasswordStore::removeQuestion(const QString &name)
@@ -421,14 +406,10 @@ void PasswordStore::importFrom(const QString &path, const QString &passphrase, I
         return;
     }
     auto state = std::make_shared<ImportState>();
-    switch (osc::pwexport::readContent(corebridge::Value(QJsonDocument::fromJson(plain).object()), &state->file)) {
-    case osc::pwexport::State::Ok:
-        break;
-    case osc::pwexport::State::Foreign:
-        done(false, 0, 0, corebridge::toQString(osc::pwexport::stateText(osc::pwexport::State::Foreign)));
-        return;
-    default:
-        done(false, 0, 0, tr("The password export contains an invalid entry."));
+    const osc::pwexport::State read =
+        osc::pwexport::readContent(corebridge::Value(QJsonDocument::fromJson(plain).object()), &state->file);
+    if (read != osc::pwexport::State::Ok) {
+        done(false, 0, 0, corebridge::toQString(osc::pwexport::stateText(read)));
         return;
     }
     state->names = names();

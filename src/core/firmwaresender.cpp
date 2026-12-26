@@ -69,12 +69,12 @@ FirmwareSender::FirmwareSender(ReaderConnection *connection, QObject *parent)
             return;
         // Over Wi-Fi the restart can overtake the reply
         m_unsure = m_step == Step::Data && m_offset + m_block >= m_firmware.size();
-        finish(m_unsure, m_unsure ? QString() : tr("The connection to the reader was lost."));
+        finish(m_unsure, m_unsure ? QString() : ReaderConnection::lostText());
     });
     // Restarted in between: the old firmware runs
     connect(m_connection, &ReaderConnection::readerReady, this, [this] {
         if (isRunning())
-            finish(false, tr("The reader restarted."));
+            finish(false, ReaderConnection::restartedText());
     });
 }
 
@@ -236,7 +236,7 @@ void FirmwareSender::onReply(const QJsonObject &reply)
 
 void FirmwareSender::onNoReply()
 {
-    const QString error = tr("The reader does not answer.");
+    const QString error = ReaderConnection::noAnswerText();
     if (m_step == Step::Stop) {
         finish(false, m_error);
         return;

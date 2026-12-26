@@ -33,15 +33,15 @@ ReaderWifi::ReaderWifi(ReaderConnection *connection, QObject *parent)
             });
     connect(m_connection, &ReaderConnection::timedOut, this, [this](const QString &id) {
         if (id == ActionId && isRunning())
-            fail(u"no_answer"_s, tr("The reader does not answer."));
+            fail(u"no_answer"_s, ReaderConnection::noAnswerText());
     });
     connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
         if (!open && isRunning())
-            fail(u"no_answer"_s, tr("The connection to the reader was lost."));
+            fail(u"no_answer"_s, ReaderConnection::lostText());
     });
     connect(m_connection, &ReaderConnection::readerReady, this, [this] {
         if (isRunning())
-            fail(u"no_answer"_s, tr("The reader restarted."));
+            fail(u"no_answer"_s, ReaderConnection::restartedText());
     });
 }
 

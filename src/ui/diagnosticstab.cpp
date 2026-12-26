@@ -21,20 +21,30 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QRegularExpression>
-#include <QRegularExpressionValidator>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QTextDocument>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <QValidator>
 
 using namespace Qt::StringLiterals;
 
 namespace {
 const auto ActionTagInfo = "diag_taginfo"_L1;
 const auto ActionPing = "diag_ping"_L1;
+
+// Keeps out what a block never takes
+class BlockDataValidator : public QValidator
+{
+public:
+    using QValidator::QValidator;
+    State validate(QString &text, int &) const override
+    {
+        return Type5Write::mayBecomeData(text) ? Acceptable : Invalid;
+    }
+};
 } // namespace
 
 DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *passwords,
@@ -198,11 +208,11 @@ QGroupBox *DiagnosticsTab::buildCloneBox(QWidget *page)
 
 void DiagnosticsTab::onCloneFinished()
 {
-    const tagclone::Source &source = m_cloneFlow->source();
+    const osc::tagclone::Source &source = m_cloneFlow->source();
     m_cloneSource->setText(
         source.isValid()
             ? tr("Source: %1. Place a target tag; several in a row are possible.")
-                  .arg(tagid::describe(source.identity))
+                  .arg(tagid::describe(tagid::fromCore(source.identity)))
             : tr("Only between tags of the same kind: MIFARE Classic, NTAG213/215/216, NFC-V."));
 }
 
@@ -220,8 +230,7 @@ QGroupBox *DiagnosticsTab::buildNfcVBox(QWidget *page)
     m_nfcVHex = new QLineEdit(box);
     m_nfcVHex->setObjectName(u"nfcVHex"_s);
     m_nfcVHex->setPlaceholderText(tr("New bytes in hex, e.g. 01 02 03 04"));
-    m_nfcVHex->setValidator(new QRegularExpressionValidator(
-        QRegularExpression(u"[0-9A-Fa-f :-]*"_s), m_nfcVHex));
+    m_nfcVHex->setValidator(new BlockDataValidator(m_nfcVHex));
     m_nfcVWrite = new QPushButton(tr("Write block"), box);
     m_nfcVWrite->setObjectName(u"nfcVWriteButton"_s);
     m_nfcVWrite->setToolTip(tr("Checks the tag, asks, writes one block and reads it back. "

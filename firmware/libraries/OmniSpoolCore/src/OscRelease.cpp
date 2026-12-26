@@ -3,11 +3,13 @@
 #include "OscOnline.h"
 #include "OscStrings.h"
 
+#include <string_view>
+
 namespace osc::release {
 
 namespace {
 
-const std::string Ending = ".bin";
+constexpr std::string_view Ending = ".bin";
 
 bool isSecure(const std::string &address)
 {
@@ -63,7 +65,7 @@ std::string value(const Bytes &json, const std::string &key)
 
 std::string latest(const std::string &board)
 {
-    return "https://github.com/DatHardie/OmniSpool/releases/latest/download/OmniSpool-" + board + Ending;
+    return ("https://github.com/DatHardie/OmniSpool/releases/latest/download/OmniSpool-" + board).append(Ending);
 }
 
 Text addressError(const std::string &address)

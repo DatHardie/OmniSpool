@@ -74,7 +74,6 @@ qt_add_library(omnispool_core STATIC
     src/core/tagkeys.cpp src/core/tagkeys.h
     src/core/taganalysis.cpp src/core/taganalysis.h
     src/core/taganalyzer.cpp src/core/taganalyzer.h
-    src/core/tagclone.cpp src/core/tagclone.h
     src/core/tagcloneflow.cpp src/core/tagcloneflow.h
     src/core/tagprotection.h
     src/core/tagreset.cpp src/core/tagreset.h
@@ -203,7 +202,7 @@ qt_add_translations(TARGETS OmniSpool omnispool-cli
     SOURCES ${OMNISPOOL_DEVICE_SOURCES}
     TS_FILE_DIR translations
     # OmniSpoolCore marks its texts with OSC_TR
-    LUPDATE_OPTIONS -no-obsolete -tr-function-alias QT_TRANSLATE_NOOP+=OSC_TR
+    LUPDATE_OPTIONS -no-obsolete -tr-function-alias QT_TRANSLATE_NOOP+=OSC_TR,QT_TRANSLATE_NOOP+=OSC_STEP
 )
 
 # Copy the databases next to the program

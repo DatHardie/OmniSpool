@@ -29,8 +29,10 @@ struct Access
     }
 };
 
+#if OSC_FEATURE_PC_EXTRAS
 // Empty: may be used
 Text passwordError(const std::string &password);
+#endif
 // Answer to the reader's nonce: proves the key
 Bytes proof(const Bytes &key, const Bytes &nonce, const HmacSha256 &hmac);
 // Takes as long for a wrong one

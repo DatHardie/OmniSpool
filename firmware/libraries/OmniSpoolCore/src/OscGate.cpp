@@ -33,7 +33,7 @@ bool stays(const Text &reason)
 
 } // namespace
 
-#if OSC_FEATURE_PC_MESSAGES
+#if OSC_FEATURE_PC_EXTRAS
 Text checking(const std::string &mode)
 {
     //: %1 = mode, e.g. OpenSpool
@@ -41,7 +41,7 @@ Text checking(const std::string &mode)
                           .arg(mode);
     return text;
 }
-#endif // OSC_FEATURE_PC_MESSAGES
+#endif // OSC_FEATURE_PC_EXTRAS
 
 Verdict failed(const std::string &mode, const std::string &error, const std::string &code)
 {
@@ -91,10 +91,11 @@ JsonObject block0Probe(const mfcreset::Request &clone)
 
 Block0 block0Answer(const Reply &reply)
 {
-    const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
-    if (reply.isOk() && writable.kind == JsonValue::Kind::Bool && writable.text == "true")
+    const int answer = taganalysis::probeAnswer(reply);
+    if (answer == 1)
         return Block0::Writable;
-    return reply.isOk() || reply.code() == SP_ERR_AUTH_FAILED ? Block0::Fixed : Block0::Unknown;
+    // Another key fits: another tag
+    return answer == 0 || reply.code() == SP_ERR_AUTH_FAILED ? Block0::Fixed : Block0::Unknown;
 }
 
 Text keepTagHint(bool sectors)

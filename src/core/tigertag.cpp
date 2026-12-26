@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <limits>
 
 using namespace Qt::StringLiterals;
 namespace tiger = osc::tiger;
@@ -232,9 +233,12 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
     } else {
         d = tiger::ownData();
     }
-    const auto number = [&n](auto *out, qint64 largest) {
-        return Set([&n, out, largest](const QJsonValue &v) {
-            if (!isNumber(v, largest, &n))
+    // Without largest: what the field holds
+    const auto number = [&n](auto *out, qint64 largest = -1) {
+        using Field = std::remove_pointer_t<decltype(out)>;
+        const qint64 most = largest < 0 ? qint64(std::numeric_limits<Field>::max()) : largest;
+        return Set([&n, out, most](const QJsonValue &v) {
+            if (!isNumber(v, most, &n))
                 return false;
             *out = std::remove_pointer_t<decltype(out)>(n);
             return true;
@@ -256,13 +260,13 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
     const QList<std::pair<QString, Set>> known{
         {u"product"_s, [](const QJsonValue &) { return true; }},
         {u"material"_s, named(t.materials, &d.material, u"material_id"_s)},
-        {u"material_id"_s, number(&d.material, 0xFFFF)},
+        {u"material_id"_s, number(&d.material)},
         {u"brand"_s, named(t.brands, &d.brand, u"brand_id"_s)},
-        {u"brand_id"_s, number(&d.brand, 0xFFFF)},
+        {u"brand_id"_s, number(&d.brand)},
         {u"aspect"_s, named(t.aspects, &d.aspect1, u"aspect_id"_s)},
-        {u"aspect_id"_s, number(&d.aspect1, 0xFF)},
+        {u"aspect_id"_s, number(&d.aspect1)},
         {u"aspect2"_s, named(t.aspects, &d.aspect2, u"aspect2_id"_s)},
-        {u"aspect2_id"_s, number(&d.aspect2, 0xFF)},
+        {u"aspect2_id"_s, number(&d.aspect2)},
         {u"colors"_s, [&d](const QJsonValue &v) {
              const QJsonArray list = v.toArray();
              tiger::Rgb *const target[] = {&d.color, &d.color2, &d.color3};
@@ -275,7 +279,7 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
              }
              return true;
          }},
-        {u"alpha"_s, number(&d.alpha, 0xFF)},
+        {u"alpha"_s, number(&d.alpha)},
         {u"weight"_s, [&](const QJsonValue &v) {
              d.unit = tiger::UnitGram;
              return number(&d.measure, tiger::MaxMeasure)(v);
@@ -292,12 +296,12 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
              }
              return d.diameter != 0;
          }},
-        {u"min_temp"_s, number(&d.nozzleMin, 0xFFFF)},
-        {u"max_temp"_s, number(&d.nozzleMax, 0xFFFF)},
-        {u"bed_min_temp"_s, number(&d.bedMin, 0xFF)},
-        {u"bed_max_temp"_s, number(&d.bedMax, 0xFF)},
-        {u"dry_temp"_s, number(&d.dryTemp, 0xFF)},
-        {u"dry_time"_s, number(&d.dryTime, 0xFF)},
+        {u"min_temp"_s, number(&d.nozzleMin)},
+        {u"max_temp"_s, number(&d.nozzleMax)},
+        {u"bed_min_temp"_s, number(&d.bedMin)},
+        {u"bed_max_temp"_s, number(&d.bedMax)},
+        {u"dry_temp"_s, number(&d.dryTemp)},
+        {u"dry_time"_s, number(&d.dryTime)},
         {u"td"_s, [&d](const QJsonValue &v) {
              d.td = quint16(std::clamp(std::lround(v.toDouble() * 10), 0L, 0xFFFFL));
              return v.isDouble() && v.toDouble() >= tiger::TdMin / 10.0 && v.toDouble() <= tiger::TdMax / 10.0;

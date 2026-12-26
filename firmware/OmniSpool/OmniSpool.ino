@@ -56,6 +56,7 @@ static SPIClass g_spi3(HSPI);
 // Toolhead boards: one image each (FQBN+define)
 // OMNI_LOW: driven low (heater MOSFET gates)
 #if defined(OMNISPOOL_BOARD_SB2040_V3)   // Mellow Fly SB2040 (Pro) V3
+#define OMNI_BOARD "rp2040_mellow_sb2040_v3"
 #define OMNI_NO_SPI  // SPI lines carry 100 nF
 #define SS_PIN  -1
 #define RST_PIN -1
@@ -64,6 +65,7 @@ static SPIClass g_spi3(HSPI);
 #define OMNI_LOW { 23 }       // heater
 #define UART_PORT Serial      // USB CDC
 #elif defined(OMNISPOOL_BOARD_SB2040_V1)   // Mellow Fly SB2040 V1/V2/Pro
+#define OMNI_BOARD "rp2040_mellow_sb2040_v1"
 #define OMNI_NO_SPI
 #define SS_PIN  -1
 #define RST_PIN -1
@@ -72,6 +74,7 @@ static SPIClass g_spi3(HSPI);
 #define OMNI_LOW { 6 }        // heater
 #define UART_PORT Serial      // USB CDC
 #elif defined(OMNISPOOL_BOARD_SHT36_V3)    // Mellow Fly SHT36 V3
+#define OMNI_BOARD "rp2040_mellow_sht36_v3"
 #define OMNI_NO_SPI
 #define SS_PIN  -1
 #define RST_PIN -1
@@ -80,6 +83,7 @@ static SPIClass g_spi3(HSPI);
 #define OMNI_LOW { 23 }       // heater
 #define UART_PORT Serial      // USB CDC
 #elif defined(OMNISPOOL_BOARD_NITEHAWK_SB_V1) // LDO Nitehawk-SB V1
+#define OMNI_BOARD "rp2040_ldo_nitehawk_sb_v1"
 #define OMNI_NO_SPI
 #define SS_PIN  -1
 #define RST_PIN -1
@@ -88,6 +92,7 @@ static SPIClass g_spi3(HSPI);
 #define OMNI_LOW { 9 }        // heater
 #define UART_PORT Serial      // USB CDC
 #elif defined(OMNISPOOL_BOARD_SB2209_USB)  // BTT EBB SB2209 USB
+#define OMNI_BOARD "rp2040_btt_sb2209_usb"
 #define OMNI_NO_SPI
 #define SS_PIN  -1
 #define RST_PIN -1
@@ -96,6 +101,7 @@ static SPIClass g_spi3(HSPI);
 #define OMNI_LOW { 7 }        // heater
 #define UART_PORT Serial      // USB CDC
 #elif defined(OMNISPOOL_BOARD_MKS_THR)     // MKS THR36/THR42, pads
+#define OMNI_BOARD "rp2040_mks_thr"
 #define SS_PIN  17   // T2
 #define RST_PIN 22   // T5
 #define OMNI_SCK 18  // T3

@@ -81,7 +81,7 @@ void readClassic(const Report &report, Source *s)
         s->keys.classicB.push_back({tagkeys::Key{keyB, sector.keyB.source}});
     }
     if (!closed.empty())
-        s->blockers.push_back(taganalysis::sectorText(closed, OSC_TR("writecheck", "no known key fits.")));
+        s->blockers.push_back(taganalysis::sectorText(closed, taganalysis::noKeyFitsText()));
     if (!unread.empty())
         s->blockers.push_back(taganalysis::sectorText(unread, OSC_TR("tagclone", "key A does not read the data.")));
     if (!noKeyB.empty())
@@ -150,7 +150,7 @@ Text planSector(const Source &source, const Report &target, const Sector &s, boo
                              && s.keyB.key == slice(trailer, 10);
     const bool block0 = withUid && s.index == 0 && slice(s.blocks, 0, BlockSize) != slice(want, 0, BlockSize);
     if (!s.opened())
-        return OSC_TR("writecheck", "no known key fits.");
+        return taganalysis::noKeyFitsText();
     mfc::Conditions c;
     if (!mfc::decodeAccess(s.access, &c))
         return OSC_TR("tagreset", "the access bits could not be read.");
@@ -190,7 +190,7 @@ Text planSector(const Source &source, const Report &target, const Sector &s, boo
         const bool withB = !mfc::dataWritable(c[0], false) && keyBUsable;
         // Probe passed: the tag ignores its bits
         if (!mfc::dataWritable(c[0], withB) && target.block0Writable != 1)
-            return bitsRefuse;
+            return target.block0Writable < 0 ? writecheck::uidUntold() : bitsRefuse;
         JsonObject cmd = write(0, slice(want, 0, BlockSize), withB, target.identity.uid);
         jsonInsert(&cmd, SP_KEY_BLOCK0, jsonBool(true));
         //: %1 = UID
@@ -236,23 +236,28 @@ void planClassic(const Source &source, const Report &target, bool uidWanted, Pla
         return;
     }
     taganalysis::SectorReasons refused;
+    Text untold; // about the tag, not a sector
     // Sector 0 last: directory and UID
     for (size_t i = 1; i <= target.sectors.size(); ++i) {
         const Sector &s = target.sectors[i % target.sectors.size()];
         const Text reason = planSector(source, target, s, withUid, &p->steps);
-        if (!reason.isEmpty())
+        if (reason.meaning() == Text::Meaning::Stays)
+            untold = reason;
+        else if (!reason.isEmpty())
             refused.add(s.index, reason);
     }
     const bool backdoor = p->method == Method::Gen1 || p->method == Method::Gen4Gtu;
     if (backdoor) {
         // No key needed; always the whole tag
-        if (!p->steps.empty() || !refused.empty())
+        if (!p->steps.empty() || !refused.empty() || !untold.isEmpty())
             p->steps = magicclone::boundTo(id.uid,
                                            p->method == Method::Gen1 ? magicclone::ufuidWrite(source.image)
                                                                      : magicclone::gtuWrite(source.image),
                                            source.identity.uid);
         return;
     }
+    if (!untold.isEmpty())
+        p->blockers.push_back(untold);
     for (const Text &reason : refused.list())
         p->blockers.push_back(reason);
 }
@@ -289,7 +294,7 @@ void planNtag(const Source &source, const Report &target, Plan *p)
     if (data == tag.data && !writeCc)
         return;
     if (tag.isReadOnly()) {
-        p->blockers.push_back(OSC_TR("writecheck", "The tag is locked for good."));
+        p->blockers.push_back(taganalysis::lockedForGoodText());
         return;
     }
     if (ndef) {
@@ -408,7 +413,7 @@ Plan plan(const Source &source, const Report &target, bool withUid)
         return p;
     }
     if (target.family == Family::None) {
-        p.blockers.push_back(OSC_TR("writecheck", "No tag identified."));
+        p.blockers.push_back(taganalysis::noTagText());
         return p;
     }
     if (target.family != source.family || target.identity.classicBlocks() != source.identity.classicBlocks()) {

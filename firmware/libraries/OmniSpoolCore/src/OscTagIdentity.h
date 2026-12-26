@@ -45,7 +45,9 @@ struct Identity
     bool isValid() const { return !uid.empty(); }
     int uidBytes() const { return int(uid.size() / 2); }
     bool hasMagic(const std::string &feature) const;
+#if OSC_FEATURE_TAG_REPORT
     bool isClassic() const;
+#endif
     bool isNfcV() const;
     // Blocks of a MIFARE Classic tag, 0 otherwise
     int classicBlocks() const;
@@ -58,8 +60,10 @@ struct Identity
 
 // 4, 7, 8 or 10 bytes as hex
 bool isUid(const std::string &uid);
+#if OSC_FEATURE_PC_EXTRAS
 // Typed with separators or 0x; empty: invalid
 std::string typedUid(const std::string &text);
+#endif
 
 enum class Mode { Spoolman, OpenSpool, OpenPrintTag, TigerTag, BambuRead, BambuClone };
 
@@ -90,7 +94,7 @@ Text describe(const Identity &identity);
 Text notNfcV(const Identity &identity);
 std::vector<Text> magicDescriptions(const Identity &identity);
 #endif
-#if OSC_FEATURE_PC_MESSAGES
+#if OSC_FEATURE_PC_EXTRAS
 // A select reply without a usable UID
 Text unexpectedUid();
 #endif

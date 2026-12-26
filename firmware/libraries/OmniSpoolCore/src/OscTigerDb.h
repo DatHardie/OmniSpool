@@ -1,6 +1,7 @@
 #ifndef OSC_TIGERDB_H
 #define OSC_TIGERDB_H
 
+#include "OscFeatures.h"
 #include "OscJson.h"
 #include "OscTigerTag.h"
 
@@ -84,8 +85,10 @@ struct Tables
     const Aspect *aspect(std::uint8_t id) const;
     const Brand *brand(std::uint16_t id) const;
     const BrandFile *file(std::uint16_t brand) const;
+#if OSC_FEATURE_PC_EXTRAS
     // Colours on the tag, at least 1
     int colorCount(const tiger::Data &data) const;
+#endif
 };
 
 // false: broken, *out is unusable

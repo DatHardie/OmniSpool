@@ -35,12 +35,13 @@ QString effective()
 void installTranslators(QCoreApplication &app)
 {
     const QString lang = effective();
-    if (lang == u"en")
-        return; // source language, nothing to load
     const QLocale locale(lang);
+    // English: only the forms for one and many
     auto *appTranslator = new QTranslator(&app);
     if (appTranslator->load(locale, u"OmniSpool"_s, u"_"_s, u":/i18n"_s))
         QCoreApplication::installTranslator(appTranslator);
+    if (lang == u"en")
+        return; // Qt's own texts are English
     auto *qtTranslator = new QTranslator(&app);
     if (qtTranslator->load(locale, u"qtbase"_s, u"_"_s,
                            QLibraryInfo::path(QLibraryInfo::TranslationsPath)))

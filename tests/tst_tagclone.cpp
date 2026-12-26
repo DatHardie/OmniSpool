@@ -24,7 +24,7 @@
 #include <QTest>
 
 using namespace Qt::StringLiterals;
-using tagclone::Method;
+using osc::tagclone::Method;
 
 namespace {
 
@@ -270,8 +270,8 @@ private slots:
         const QByteArray original = from.memory;
         QVERIFY2(read(from), qPrintable(message()));
         QVERIFY(message().contains(u"Ready to clone"_s) && message().contains(u"11223344"_s));
-        QVERIFY(m_flow->source().notes.isEmpty());
-        QCOMPARE(m_flow->source().image, original);
+        QVERIFY(m_flow->source().notes.empty());
+        QCOMPARE(corebridge::toQByteArray(m_flow->source().image), original);
         QVERIFY(m_writes.isEmpty());
         const bool ok = write(to);
         QCOMPARE(m_flow->result().method, Method::Memory);
@@ -351,7 +351,7 @@ private slots:
         FakeClassic from = card("C0FFEE01"), to = card("A1B2C3D4");
         writeBambu(from, false);
         QVERIFY(read(from));
-        QCOMPARE(m_flow->source().notes.size(), 1);
+        QCOMPARE(m_flow->source().notes.size(), size_t(1));
         QVERIFY2(message().contains(u"Sectors 0–15: key B is not known"_s), qPrintable(message()));
         to.block0Writable = true;
         QVERIFY2(write(to), qPrintable(message()));
@@ -653,7 +653,7 @@ private slots:
         QVERIFY(analyzer.start(&error));
         serve();
         const osc::tagclone::Plan plan =
-            osc::tagclone::plan(tagclone::toCore(m_flow->source()), taganalysis::toCore(analyzer.report()));
+            osc::tagclone::plan(m_flow->source(), taganalysis::toCore(analyzer.report()));
         if (!expected.contains(u'+')) {
             QVERIFY(!plan.isDone());
             QVERIFY(plan.steps.empty());
@@ -692,21 +692,26 @@ private slots:
         QTest::addColumn<QByteArray>("bits");
         QTest::addColumn<bool>("obeys");
         QTest::addColumn<bool>("written");
-        QTest::newRow("read-only, obeyed") << mfc::accessBytes({2, 0, 0, 1}) << true << false;
-        QTest::newRow("read-only, ignored") << mfc::accessBytes({2, 0, 0, 1}) << false << true;
-        QTest::newRow("key B writes") << mfc::accessBytes({4, 0, 0, 3}) << true << true;
-        QTest::newRow("key B readable") << mfc::accessBytes({4, 0, 0, 1}) << true << false;
-        QTest::newRow("open") << mfc::accessBytes({0, 0, 0, 1}) << true << true;
+        QTest::addColumn<bool>("probed");
+        QTest::newRow("read-only, obeyed") << mfc::accessBytes({2, 0, 0, 1}) << true << false << true;
+        QTest::newRow("read-only, ignored") << mfc::accessBytes({2, 0, 0, 1}) << false << true << true;
+        QTest::newRow("key B writes") << mfc::accessBytes({4, 0, 0, 3}) << true << true << true;
+        QTest::newRow("key B readable") << mfc::accessBytes({4, 0, 0, 1}) << true << false << true;
+        QTest::newRow("open") << mfc::accessBytes({0, 0, 0, 1}) << true << true << true;
+        QTest::newRow("read-only, probe lost") << mfc::accessBytes({2, 0, 0, 1}) << false << false << false;
+        QTest::newRow("open, probe lost") << mfc::accessBytes({0, 0, 0, 1}) << true << true << false;
     }
     void block0Bits()
     {
         QFETCH(QByteArray, bits);
         QFETCH(bool, obeys);
         QFETCH(bool, written);
+        QFETCH(bool, probed);
         FakeClassic from = card("11223344"), to = card("A1B2C3D4");
         from.memory.replace(16, 16, QByteArray(16, 'd'));
         to.block0Writable = true;
         to.block0Obeys = obeys;
+        to.probeLost = !probed;
         to.setTrailer(0, mfc::transportKey(), bits, 0x69, mfc::transportKey());
         const QByteArray before = to.memory;
         QVERIFY(read(from));
@@ -714,10 +719,19 @@ private slots:
         if (!written) {
             // Refused before the other sectors are written
             QCOMPARE(code(), u"refused"_s);
-            QVERIFY2(message().contains(u"Sector 0: the access bits do not allow writing."_s), qPrintable(message()));
             QVERIFY(m_writes.isEmpty());
             QVERIFY(m_asker.asked.isEmpty());
             QCOMPARE(to.memory, before);
+            if (!probed) {
+                // Unknown is not "the bits": place it again
+                QVERIFY2(message().contains(u"could not check whether the UID of this tag can be changed"_s),
+                         qPrintable(message()));
+                QVERIFY2(!message().contains(u"access bits"_s), qPrintable(message()));
+                for (const Hint &hint : std::as_const(m_hints))
+                    QVERIFY(hint.kind != Hint::Kind::Reset); // a reset tells no more
+                return;
+            }
+            QVERIFY2(message().contains(u"Sector 0: the access bits do not allow writing."_s), qPrintable(message()));
             QCOMPARE(m_hints.size(), 1);
             QCOMPARE(m_hints.first().kind, Hint::Kind::Reset);
             return;
@@ -838,11 +852,11 @@ private slots:
         writeOpenSpool(next, mfc::Protection::Password);
         savePassword(from.uid);
         QVERIFY(read(from));
-        QVERIFY(m_flow->source().notes.isEmpty());
+        QVERIFY(m_flow->source().notes.empty());
         QVERIFY(write(to));
         QVERIFY(read(next));
-        QCOMPARE(m_flow->source().notes.size(), 1);
-        QVERIFY(m_flow->source().notes.first().contains(u"key B is not known"_s));
+        QCOMPARE(m_flow->source().notes.size(), size_t(1));
+        QVERIFY(QString::fromStdString(m_flow->source().notes.front().render()).contains(u"key B is not known"_s));
     }
 
     // Tag gone after every sector, then repeated
@@ -961,12 +975,12 @@ private slots:
             QVERIFY(q.text.contains(u"onto tag 04B1C2D3E4F506"_s) && q.text.contains(u"it is overwritten"_s));
         }
         // Back onto its own tag: the signature stays
-        tagclone::Source own = m_flow->source();
-        own.data = QByteArray(36 * 4, 'x');
-        target.ntag.data = own.data;
+        osc::tagclone::Source own = m_flow->source();
+        own.data = osc::Bytes(36 * 4, 'x');
+        target.ntag.data = corebridge::toQByteArray(own.data);
         const std::vector<std::pair<int, bool>> changes{{0, true}, {7, true}, {8, false}, {79, false}, {80, true}, {143, true}};
         for (const auto &[at, lost] : changes) {
-            target.ntag.data = own.data;
+            target.ntag.data = corebridge::toQByteArray(own.data);
             target.ntag.data[at] = 'y';
             QCOMPARE(tagclone::question(own, {}, target).id, lost ? u"tigertag-signed"_s : u"tag-clone"_s);
         }

@@ -220,10 +220,8 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
         }
         return failed();
     case State::ProbeBlock0:
-        if (ok) {
-            const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
-            m_report.block0Writable = writable.kind == JsonValue::Kind::Bool && writable.text == "true" ? 1 : 0;
-        }
+        if (const int answer = taganalysis::probeAnswer(reply); answer >= 0)
+            m_report.block0Writable = answer;
         // Key A may only read
         if (m_report.wrongType() && m_report.block0Writable != 1 && !m_report.wrongTypeKeyB) {
             m_report.wrongTypeKeyB = true;

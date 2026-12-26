@@ -9,7 +9,7 @@ namespace {
 constexpr std::uint8_t GpbMad1 = 0xC1; // AN10787 2.4: DA, MA, version 1
 constexpr std::uint8_t GpbMad2 = 0xC2;
 constexpr std::uint8_t GpbSector16 = 0x00; // RFU, AN10787 2.4
-const Bytes NdefAid("\x03\xE1", 2); // memory order, AN10787 3.7
+const char NdefAid[] = "\x03\xE1"; // memory order, AN10787 3.7
 
 Bytes ndefAccess(Protection protection)
 {

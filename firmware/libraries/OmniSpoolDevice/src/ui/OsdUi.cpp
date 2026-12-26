@@ -780,7 +780,7 @@ osc::Text Ui::modeTitle(std::uint32_t bit)
     case mode::OpenSpool:
         return OSC_TR("OsdUi", "Write OpenSpool");
     case mode::Reset:
-        return OSC_TR("OsdUi", "Reset tag");
+        return osc::tagreset::Flow::title();
     case mode::OpenPrintTag:
         return OSC_TR("OsdUi", "Write OpenPrintTag");
     case mode::TigerTag:

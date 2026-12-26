@@ -161,6 +161,7 @@ std::string materialTypeFor(const Spec &spec, const std::string &material);
 
 // SHA-1 of the bytes, from the host
 using Sha1 = std::function<Bytes(const Bytes &)>;
+#if OSC_FEATURE_READ_FLOWS
 // nfc_data_format.md 3.2.1; empty: not derivable
 struct Uuids
 {
@@ -168,6 +169,7 @@ struct Uuids
 };
 // A given *_uuid field wins
 Uuids uuids(const Fields &main, const std::string &uid, const Sha1 &sha1);
+#endif
 
 // Numbers of a filament database entry, 0: none
 struct DbValues

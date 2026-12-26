@@ -40,6 +40,8 @@ public:
     // errorText where the reader's text adds nothing
     static QString shownError(const QJsonObject &message);
     static QString noAnswerText();
+    static QString lostText();
+    static QString restartedText();
     static QString errorLine(const QJsonObject &message);
     // The line without passwords, to show it
     static QByteArray shownLine(const QByteArray &line);

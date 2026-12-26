@@ -184,7 +184,7 @@ void TestBambuDumpStore::readsValidDump()
     const BambuDump dump = store.readDump(u"U1"_s);
     QVERIFY(dump.isValid());
     QCOMPARE(dump.uid, u"U1"_s);
-    QCOMPARE(toCore(dump).toHex().size(), size_t(2048));
+    QCOMPARE(toCore(dump).data.size(), size_t(1024));
 }
 
 void TestBambuDumpStore::rejectsInvalidDumps()

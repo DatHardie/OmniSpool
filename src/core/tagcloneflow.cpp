@@ -73,7 +73,7 @@ bool TagCloneFlow::readSource()
 
 bool TagCloneFlow::writeClone()
 {
-    if (!m_source.isValid()) {
+    if (!m_flow.source().isValid()) {
         if (!isRunning()) {
             m_flow.begin();
             takeResult();
@@ -84,7 +84,7 @@ bool TagCloneFlow::writeClone()
     if (!begin(Step::Check))
         return false;
     m_flow.begin();
-    m_gate->setMoreKeys(m_source.keys); // continues a stopped clone
+    m_gate->setMoreKeys(tagkeys::fromCore(m_flow.source().keys)); // continues a stopped clone
     const auto check = [this](const taganalysis::Report &report) {
         return m_flow.check(taganalysis::toCore(report));
     };
@@ -101,7 +101,6 @@ void TagCloneFlow::onAnalysed(bool ok, const QString &error)
     if (m_step == Step::Source) {
         const osc::FlowNext next =
             m_flow.sourceRead(ok, report, m_analyzer->errorCode().toStdString(), corebridge::shown(error));
-        m_source = tagclone::fromCore(m_flow.source());
         end(next);
     } else if (m_step == Step::Verify) {
         end(m_flow.verified(ok, report, corebridge::shown(error)));
@@ -142,7 +141,7 @@ void TagCloneFlow::onWritten(bool ok, const QString &error)
     if (!m_flow.isVerifying())
         return end(next);
     m_step = Step::Verify;
-    m_analyzer->setMoreKeys(m_source.keys);
+    m_analyzer->setMoreKeys(tagkeys::fromCore(m_flow.source().keys));
     m_analyzer->setProcessName(corebridge::toQString(next.description));
     QString startError;
     if (m_analyzer->start(&startError))

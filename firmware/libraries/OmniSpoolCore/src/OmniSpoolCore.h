@@ -21,6 +21,7 @@
 #include "OscMfcReset.h"
 #include "OscNdef.h"
 #include "OscNtag.h"
+#include "OscNtagRead.h"
 #include "OscNtagSig.h"
 #include "OscOnline.h"
 #include "OscOpenPrintTag.h"

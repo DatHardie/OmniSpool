@@ -141,18 +141,18 @@ const std::vector<ConnectorBoard> &connectorBoards()
         // Toolhead boards: connector and MCU pin, -1: none
         // arduino-pico "generic": 2e8a:f00a
         {"rp2040_mellow_sb2040_v3", "RP2040", {{"JP12-3", 6}, {"JP12-2", 7}},
-         -1, -1, -1, -1, -1, 6, 7, 0x2e8a, {0xf00a}, {3300, 0, {}}},
+         -1, -1, -1, -1, -1, 6, 7, 0x2e8a, {0xf00a}, {3300, BoardImage, {}}},
         {"rp2040_mellow_sb2040_v1", "RP2040", {{"JP7-2", 16}, {"JP7-1", 17}},
-         -1, -1, -1, -1, -1, 16, 17, 0x2e8a, {0xf00a}, {5000, FanBoard, {}}},
+         -1, -1, -1, -1, -1, 16, 17, 0x2e8a, {0xf00a}, {5000, FanBoard | BoardImage, {}}},
         {"rp2040_mellow_sht36_v3", "RP2040", {{"CN2-3", 18}, {"CN2-2", 19}},
-         -1, -1, -1, -1, -1, 18, 19, 0x2e8a, {0xf00a}, {5000, 0, {}}},
+         -1, -1, -1, -1, -1, 18, 19, 0x2e8a, {0xf00a}, {5000, BoardImage, {}}},
         {"rp2040_ldo_nitehawk_sb_v1", "RP2040", {{"SU", 2}, {"FS", 3}},
-         -1, -1, -1, -1, -1, 2, 3, 0x2e8a, {0xf00a}, {3300, Needs24V | SolderPads, {}}},
+         -1, -1, -1, -1, -1, 2, 3, 0x2e8a, {0xf00a}, {3300, Needs24V | SolderPads | BoardImage, {}}},
         {"rp2040_btt_sb2209_usb", "RP2040", {{"P9-4", 28}, {"P9-3", 29}},
-         -1, -1, -1, -1, -1, 28, 29, 0x2e8a, {0xf00a}, {5000, Needs24V | Logic5V, {}}},
+         -1, -1, -1, -1, -1, 28, 29, 0x2e8a, {0xf00a}, {5000, Needs24V | Logic5V | BoardImage, {}}},
         {"rp2040_mks_thr", "RP2040",
          {{"T1", 16}, {"T2", 17}, {"T3", 18}, {"T4", 19}, {"T5", 22}, {"T6", 23}},
-         17, 22, 18, 19, 16, 22, 23, 0x2e8a, {0xf00a}, {0, SolderPads, "J1 USBPWR"}},
+         17, 22, 18, 19, 16, 22, 23, 0x2e8a, {0xf00a}, {0, SolderPads | BoardImage, "J1 USBPWR"}},
         // ES3C40P: no USB ID, generic S3 shares 303a:1001
         {"esp32s3_lcdwiki_es3c40p", "ESP32-S3",
          // IO3 first: IRQ there, the firmware never drives
@@ -743,13 +743,7 @@ std::vector<Text> wiringNotes(const std::string &mcu, const std::string &reader,
 bool needsDtr(std::uint16_t usbVendorId, std::uint16_t usbProductId)
 {
     // Leonardo, Uno R4 Minima (boards.txt)
-    if (usbVendorId == 0x2341 && (usbProductId == 0x8036 || usbProductId == 0x0069))
-        return true;
-    for (const ConnectorBoard &m : connectorBoards()) {
-        if (m.vid == usbVendorId && has(m.pids, usbProductId))
-            return true;
-    }
-    return false;
+    return usbVendorId == 0x2341 && (usbProductId == 0x8036 || usbProductId == 0x0069);
 }
 
 } // namespace osc::hw

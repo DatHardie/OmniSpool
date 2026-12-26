@@ -21,6 +21,8 @@ Bytes looseHex(std::string_view hex);
 #if OSC_FEATURE_BLOCK_WRITE
 // Typed hex; spaces, colons, dashes allowed
 bool typedHex(std::string_view text, Bytes *out); // false: out stays
+// Only its digits and separators, any number
+bool isTypedHex(std::string_view text);
 #endif
 // As QByteArray::mid: empty past the end
 Bytes slice(const Bytes &bytes, size_t pos, size_t len = Bytes::npos);

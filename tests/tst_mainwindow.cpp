@@ -5348,9 +5348,11 @@ void TestMainWindow::openPrintTagTab()
     QCOMPARE(remaining->text(), u"remaining 880 g"_s);
     actual->setText(u"987"_s);
     QCOMPARE(remaining->text(), u"remaining 867 g"_s);
-    actual->setText(u"0"_s); // unusable: the nominal one
-    QCOMPARE(remaining->text(), u"remaining 880 g"_s);
+    actual->setText(u"0"_s); // an error: no hint beside it
+    QVERIFY2(!status->text().isEmpty(), "0 g is no weight");
+    QVERIFY(remaining->text().isEmpty());
     actual->clear();
+    QCOMPARE(remaining->text(), u"remaining 880 g"_s);
     weight->setText(u"0"_s);
     QVERIFY(remaining->text().isEmpty());
     weight->clear();

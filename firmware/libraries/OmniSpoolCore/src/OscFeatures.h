@@ -34,12 +34,15 @@
 #ifndef OSC_FEATURE_READ_FLOWS
 #define OSC_FEATURE_READ_FLOWS OSC_FEATURE_DEFAULT
 #endif
-// Single messages of app and command line
-#ifndef OSC_FEATURE_PC_MESSAGES
-#define OSC_FEATURE_PC_MESSAGES OSC_FEATURE_DEFAULT
+// Single functions of app and command line
+#ifndef OSC_FEATURE_PC_EXTRAS
+#define OSC_FEATURE_PC_EXTRAS OSC_FEATURE_DEFAULT
 #endif
-// Not access::passwordError: its guard grows proof()
-// Names of steps, for a status line
+// AMS check of a tag without cloning
+#ifndef OSC_FEATURE_AMS_CHECK
+#define OSC_FEATURE_AMS_CHECK OSC_FEATURE_DEFAULT
+#endif
+// Names of steps: OSC_STEP, stepText()
 #ifndef OSC_FEATURE_STEP_TEXTS
 #define OSC_FEATURE_STEP_TEXTS OSC_FEATURE_DEFAULT
 #endif

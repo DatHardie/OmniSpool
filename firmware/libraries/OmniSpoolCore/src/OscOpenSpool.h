@@ -36,8 +36,10 @@ std::string typeForMaterial(const std::string &material);
 bool typeFitsMaterial(const std::string &type, const std::string &material);
 // Empty: fits, or nothing to compare
 Text typeHint(const std::string &type, const std::string &material);
+#if OSC_FEATURE_PC_EXTRAS
 // Best material for type, else empty
 std::string materialForType(const std::string &type, const std::vector<std::string> &materials);
+#endif
 bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp);
 // Without product values: of the type, else 0
 // false: the product has its own

@@ -36,7 +36,6 @@ public:
     QString errorCode() const { return m_errorCode; }
 
 signals:
-    void progress(int done, int total);
     void finished(bool ok, const QString &error);
 
 private:

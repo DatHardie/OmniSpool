@@ -618,7 +618,8 @@ void OpenPrintTagTab::updateStatus()
     }
     const QJsonValue used = aux.value(u"consumed_weight"_s);
     const double full = osc::opt::fullWeight(opt::toCore(main));
-    m_remaining->setText(used.isDouble() && full > 0
+    // Silent while the form has errors
+    m_remaining->setText(errors.isEmpty() && used.isDouble() && full > 0
                              //: %1 = grams
                              ? tr("remaining %1 g").arg(full - used.toDouble())
                              : QString());

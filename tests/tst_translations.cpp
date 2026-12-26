@@ -17,6 +17,7 @@ private slots:
     void translatesKeyTexts_data();
     void translatesKeyTexts();
     void keepsPlaceholders();
+    void countedTexts();
     void findsMasculineTag_data();
     void findsMasculineTag();
     void tagIsNeuter();
@@ -65,6 +66,28 @@ void TestTranslations::translatesKeyTexts()
     QFETCH(QString, source);
     QFETCH(QString, expected);
     QCOMPARE(m_de.translate(context.toLatin1(), source.toUtf8()), expected);
+}
+
+// "1 password", "2 passwords": also in English
+void TestTranslations::countedTexts()
+{
+    QTranslator en;
+    QVERIFY(en.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_en.qm"_s)));
+    const char *source = "Send %n saved password(s) to the display device?";
+    QCOMPARE(en.translate("PasswordTransfer", source, nullptr, 1), u"Send %n saved password to the display device?"_s);
+    for (const int many : {0, 2, 21})
+        QCOMPARE(en.translate("PasswordTransfer", source, nullptr, many),
+                 u"Send %n saved passwords to the display device?"_s);
+    QCOMPARE(m_de.translate("PasswordTransfer", source, nullptr, 1),
+             u"%n gespeichertes Passwort an das Display-Gerät senden?"_s);
+    QCOMPARE(m_de.translate("PasswordTransfer", source, nullptr, 2),
+             u"%n gespeicherte Passwörter an das Display-Gerät senden?"_s);
+    // Every counted text has its English forms
+    QFile ts(QStringLiteral(OMNISPOOL_SOURCE_DIR "/translations/OmniSpool_en.ts"));
+    QVERIFY(ts.open(QIODevice::ReadOnly));
+    const QByteArray text = ts.readAll();
+    QVERIFY(text.contains("numerus=\"yes\""));
+    QVERIFY(!text.contains("unfinished") && !text.contains("<numerusform></numerusform>"));
 }
 
 void TestTranslations::keepsPlaceholders()

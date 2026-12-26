@@ -82,6 +82,41 @@ bool isFactoryPwd(const Bytes &password)
     return password.compare(0, 4, factoryPassword(), 0, 4) == 0;
 }
 
+#if OSC_FEATURE_PC_EXTRAS
+bool typedPassword(const std::string &digits, Bytes *pwd, Bytes *pack)
+{
+    Bytes bytes;
+    const bool hex = digits.find_first_not_of("0123456789ABCDEFabcdef") == std::string::npos;
+    if (!hex || (digits.size() != 8 && digits.size() != 12) || !fromHex(digits, &bytes))
+        return false;
+    *pwd = bytes.substr(0, 4);
+    *pack = bytes.size() == 6 ? bytes.substr(4) : Bytes(2, '\0');
+    return true;
+}
+
+Text nameProblem(const std::string &name, const std::vector<std::string> &taken)
+{
+    const std::string wanted = trimmed(name);
+    if (wanted.empty())
+        return OSC_TR("NewPasswordDialog", "Enter a name.");
+    if (std::find(taken.begin(), taken.end(), wanted) != taken.end())
+        return OSC_TR("NewPasswordDialog", "This name is already used.");
+    return {};
+}
+
+Text digitsProblem(const std::string &digits)
+{
+    Bytes pwd, pack;
+    if (!typedPassword(digits, &pwd, &pack))
+        return OSC_TR("NewPasswordDialog", "The password needs 12 hex digits; with 8 the last "
+                                           "four count as 0000.");
+    if (isFactoryPwd(pwd))
+        return OSC_TR("NewPasswordDialog", "Tags come with the password FFFFFFFF; it protects "
+                                           "nothing. Choose other digits.");
+    return {};
+}
+#endif // OSC_FEATURE_PC_EXTRAS
+
 Bytes drawPassword(const std::function<Bytes(std::size_t)> &random)
 {
     Bytes drawn = random(6);

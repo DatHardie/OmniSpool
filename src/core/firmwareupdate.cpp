@@ -62,7 +62,7 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
     });
     connect(m_connection, &ReaderConnection::timedOut, this, [this](const QString &id) {
         if (id == LoadAction && m_taking == Taking::Loading)
-            loadFailed(u"no_answer"_s, tr("The reader does not answer."));
+            loadFailed(u"no_answer"_s, ReaderConnection::noAnswerText());
     });
     m_takingTimer.setSingleShot(true);
     connect(&m_takingTimer, &QTimer::timeout, this, &FirmwareUpdate::onTakingTimer);
@@ -100,7 +100,7 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
         } else if (m_taking == Taking::Asking || m_taking == Taking::Confirming) {
             m_takingTimer.start(0);
         } else if (m_taking == Taking::Loading) {
-            loadFailed(u"no_answer"_s, tr("The connection to the reader was lost."));
+            loadFailed(u"no_answer"_s, ReaderConnection::lostText());
         } else {
             m_checkPending = false; // a later reader is another one
         }
@@ -654,7 +654,7 @@ void FirmwareUpdate::onTakingTimer()
         m_connection->close(); // the search, too
     if (m_unsure) {
         m_checkPending = m_replyLost = false;
-        loadFailed(u"no_answer"_s, (open ? tr("The reader does not answer.") : tr("The connection to the reader was lost."))
+        loadFailed(u"no_answer"_s, (open ? ReaderConnection::noAnswerText() : ReaderConnection::lostText())
                                        + u' ' + tr("It is not known whether it has the new firmware."));
         return;
     }
@@ -718,7 +718,7 @@ void FirmwareUpdate::onReaderReady(const QJsonObject &message)
             const bool told = wanted > 0 && wanted != m_before && now == m_before;
             m_checkPending = false;
             loadFailed(u"no_answer"_s,
-                       (lost ? tr("The connection to the reader was lost.") : tr("The reader restarted.")) + u' '
+                       (lost ? ReaderConnection::lostText() : ReaderConnection::restartedText()) + u' '
                        + (told ? tr("The reader keeps its firmware.")
                                : tr("It is not known whether it has the new firmware.")));
             return;

@@ -100,8 +100,9 @@ QList<Line> guards(const QString &text, QString *error)
 
 QList<Use> scan(const QByteArray &code, QString *error)
 {
+    static const char StepFeature[] = "OSC_FEATURE_STEP_TEXTS";
     static const QRegularExpression call(
-        uR"re(OSC_TR\(\s*"((?:[^"\\]|\\.)*)"\s*,((?:\s*"(?:[^"\\]|\\.)*")+)\s*\))re"_s);
+        uR"re(OSC_(TR|STEP)\(\s*"((?:[^"\\]|\\.)*)"\s*,((?:\s*"(?:[^"\\]|\\.)*")+)\s*\))re"_s);
     static const QRegularExpression piece(uR"re("((?:[^"\\]|\\.)*)")re"_s);
     error->clear();
     const QString text = QString::fromUtf8(code);
@@ -113,10 +114,13 @@ QList<Use> scan(const QByteArray &code, QString *error)
         while (line < lines.size() && lines[line].end <= match.capturedStart())
             ++line;
         QByteArray source;
-        for (auto p = piece.globalMatch(match.captured(2)); p.hasNext();)
+        for (auto p = piece.globalMatch(match.captured(3)); p.hasNext();)
             source += unescape(p.next().captured(1).toUtf8());
-        uses.append({unescape(match.captured(1).toUtf8()), source,
-                     line < lines.size() ? lines[line].guard : QByteArray()});
+        QByteArray guard = line < lines.size() ? lines[line].guard : QByteArray();
+        // OSC_STEP is empty without its feature
+        if (match.capturedView(1) == u"STEP" && !guard.split(' ').contains(StepFeature))
+            guard += (guard.isEmpty() ? "" : " && ") + QByteArray(StepFeature);
+        uses.append({unescape(match.captured(2).toUtf8()), source, guard});
     }
     return uses;
 }

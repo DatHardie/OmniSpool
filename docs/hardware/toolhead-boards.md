@@ -38,8 +38,8 @@ SPI on the MKS THR36/42: SDA (SS) on T2 (GPIO17), SCK on T3 (GPIO18), MOSI on T4
   board.
 - **SB2040 V3 Max, SHT36 V3 Max**: I²C address 0x2B is taken by a chip on the board. Set a CLRC663
   to another address.
-- Several boards look the same over USB. Choose yours in the sidebar; `omnispool-cli`
-  needs `--board`.
+- Before the first flash several boards look the same over USB. Choose yours in the sidebar;
+  `omnispool-cli` needs `--board`. With the OmniSpool firmware the board names itself.
 
 ## Flashing
 

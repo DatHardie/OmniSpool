@@ -21,10 +21,12 @@
 
 #include <QCryptographicHash>
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QScopeGuard>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -130,7 +132,10 @@ public:
     bool silent = false;
     bool mute = false; // identifies itself, answers no tag command
     int delayMs = 0; // of replies to tag commands
+    int subscribeDelayMs = 0;
     bool restarts = true; // when opened; else waits for ping
+    // Next reply: 1 "ready" follows, 2 replaces it
+    int restartAt = 0;
 
     void opened() { m_greeted = !restarts; }
 
@@ -172,8 +177,18 @@ private:
                          {u"message"_s, u"No tag found"_s}};
             }
             reply.insert(u"id"_s, cmd.value(u"id"_s));
-            if (delayMs > 0 && name != u"ping"_s && name != u"subscribe"_s)
-                QTimer::singleShot(delayMs, this, [this, reply] { feed(reply); });
+            if (const int restart = std::exchange(restartAt, 0)) {
+                QJsonObject ready = identity;
+                ready.insert(u"status"_s, u"ready"_s);
+                const QByteArray greeting = QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n';
+                // One chunk: no command comes between
+                const QByteArray answer = QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n';
+                m_device->feed(restart == 1 ? answer + greeting : greeting);
+                continue;
+            }
+            const int wait = name == u"subscribe"_s ? subscribeDelayMs : name == u"ping"_s ? 0 : delayMs;
+            if (wait > 0)
+                QTimer::singleShot(wait, this, [this, reply] { feed(reply); });
             else
                 feed(reply);
         }
@@ -195,6 +210,7 @@ private slots:
 
     void version();
     void capabilities();
+    void questionsAreListed();
     void unusedOptions();
     void usageErrors_data();
     void usageErrors();
@@ -517,6 +533,45 @@ void TestCli::version()
     QCOMPARE(res.value(u"protocol"_s).toInt(), SP_PROTOCOL_VERSION);
     // Options also after the command
     QCOMPARE(run({u"version"_s, u"--json"_s}).json.value(u"status"_s).toString(), u"ok"_s);
+}
+
+// --confirm takes only listed IDs
+void TestCli::questionsAreListed()
+{
+    const QJsonObject res = run({u"--json"_s, u"capabilities"_s}).json.value(u"result"_s).toObject();
+    QStringList listed;
+    for (const QJsonValue &id : res.value(u"questions"_s).toArray())
+        listed << id.toString();
+    // {"id", Question::Kind::...}, x.id = "id", overwrites("id"
+    static const QRegularExpression made(uR"re(\{\s*u?"([a-z0-9-]+)"(?:_s)?\s*,\s*Question::Kind::)re"_s);
+    static const QRegularExpression set(uR"re(\b(?:q|question)\.id\s*=([^;]+);)re"_s);
+    static const QRegularExpression passed(uR"re(\boverwrites\(\s*"([a-z0-9-]+)")re"_s);
+    static const QRegularExpression literal(uR"re("([a-z0-9-]+)")re"_s);
+    QStringList found;
+    for (const char *dir : {"/firmware/libraries/OmniSpoolCore/src", "/src/core"}) {
+        QDirIterator it(QStringLiteral(OMNISPOOL_SOURCE_DIR) + QLatin1StringView(dir), {u"*.cpp"_s, u"*.h"_s},
+                        QDir::Files);
+        while (it.hasNext()) {
+            QFile f(it.next());
+            QVERIFY(f.open(QIODevice::ReadOnly));
+            const QString code = QString::fromUtf8(f.readAll());
+            for (const QRegularExpression &form : {made, passed}) {
+                for (auto m = form.globalMatch(code); m.hasNext();)
+                    found << m.next().captured(1);
+            }
+            for (auto m = set.globalMatch(code); m.hasNext();) {
+                const QString value = m.next().captured(1);
+                for (auto id = literal.globalMatch(value); id.hasNext();)
+                    found << id.next().captured(1);
+            }
+        }
+    }
+    found.removeDuplicates();
+    QVERIFY2(found.size() >= 20, qPrintable(found.join(u' ')));
+    for (const QString &id : std::as_const(found))
+        QVERIFY2(listed.contains(id), qPrintable(id + u" is asked, but questionIds() lacks it"_s));
+    for (const QString &id : listed)
+        QVERIFY2(found.contains(id), qPrintable(id + u" is listed, but nothing asks it"_s));
 }
 
 void TestCli::capabilities()
@@ -3161,6 +3216,27 @@ void TestCli::tagClone()
     looks = 0;
     r = run({u"tag"_s, u"clone"_s});
     QVERIFY2(r.out.contains(u"nothing written"_s), qPrintable(r.out));
+    // Reader restarts between two looks: it goes on
+    FakeClassic fresh(64);
+    fresh.block0Writable = true;
+    looks = 0;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        const bool look = cmd.value(u"cmd"_s).toString() == u"select"_s
+                          && cmd.value(u"timeout"_s).toInt() == 300;
+        looks += look;
+        if (look && looks == 2) {
+            m_reader->restartAt = 1;
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"no tag"_s}};
+        }
+        return looks < 2 ? from.handle(cmd) : fresh.handle(cmd);
+    };
+    m_reader->subscribeDelayMs = 60; // still greeting at the next look
+    r = run(args + QStringList{u"--confirm"_s, u"tag-clone"_s});
+    m_reader->subscribeDelayMs = 0;
+    QVERIFY2(r.exit == cli::Ok, qPrintable(r.out + r.err));
+    QVERIFY(r.json.value(u"result"_s).toObject().value(u"written"_s).toBool());
+    QCOMPARE(fresh.block(1), from.block(1));
+    QVERIFY(looks >= 3);
 }
 
 void TestCli::tagCloneStops_data()
@@ -3182,6 +3258,7 @@ void TestCli::tagCloneStops_data()
     QTest::newRow("source not readable") << 4 << QStringList{} << int(cli::Refused) << u"not_possible"_s;
     QTest::newRow("target not writable") << 5 << QStringList{} << int(cli::Refused) << u"refused"_s;
     QTest::newRow("no answer") << 6 << QStringList{} << int(cli::ReaderProblem) << u"no_answer"_s;
+    QTest::newRow("restart while looking") << 8 << QStringList{} << int(cli::ReaderProblem) << u"no_answer"_s;
 }
 void TestCli::tagCloneStops()
 {
@@ -3210,6 +3287,8 @@ void TestCli::tagCloneStops()
             return from.handle(cmd);
         if (kind == 6)
             m_reader->silent = true;
+        if (kind == 8 && look)
+            m_reader->restartAt = 2;
         if (kind == 7)
             return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"several_tags"_s}, {u"message"_s, u"two"_s}};
         return (look && looks < 2) || kind == 3 ? none : to.handle(cmd);
@@ -4762,6 +4841,25 @@ void TestCli::passwordsExportImport()
     verifyError(run({u"--json"_s, u"passwords"_s, u"import"_s, m_dir.filePath(u"none.json"_s),
                      u"--passphrase-stdin"_s}, false, u"long enough phrase\n"_s),
                 cli::Usage, u"invalid_argument"_s);
+    // The lines without --json
+    const QString again = m_dir.filePath(u"again.json"_s);
+    QFile::remove(again);
+    r = run({u"passwords"_s, u"export"_s, again, u"--passphrase-stdin"_s}, false, u"long enough phrase\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY2(r.out.contains(u"NTAG passwords exported (encrypted): "_s + again), qPrintable(r.out + r.err));
+    r = run({u"passwords"_s, u"import"_s, file, u"--passphrase-stdin"_s}, false, u"long enough phrase\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY2(r.out.contains(u"NTAG passwords imported: 0 new."_s), qPrintable(r.out + r.err));
+    // Another password under a name of the file
+    QCOMPARE(run({u"passwords"_s, u"remove"_s, u"Shelf"_s, u"--confirm"_s, u"password-remove"_s}, false).exit,
+             int(cli::Ok));
+    QCOMPARE(run({u"passwords"_s, u"add"_s, u"Shelf"_s}, false, u"010203040506\n"_s).exit, int(cli::Ok));
+    r = run({u"passwords"_s, u"import"_s, file, u"--passphrase-stdin"_s}, false, u"long enough phrase\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY2(r.out.contains(u"NTAG passwords imported: 1 new, 1 of them renamed (name already used)."_s),
+             qPrintable(r.out + r.err));
+    QCOMPARE(secrets.value(u"ntag-password/Shelf"_s), QByteArray::fromHex("010203040506"));
+    QCOMPARE(secrets.value(u"ntag-password/Shelf (2)"_s), QByteArray::fromHex("AABBCCDDEEFF"));
 }
 
 void TestCli::raw()

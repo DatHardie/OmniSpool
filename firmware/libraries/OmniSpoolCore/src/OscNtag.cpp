@@ -84,11 +84,16 @@ Bytes defaultCc(const std::string &type)
     return ccFor(type);
 }
 
+Text unexpectedReply()
+{
+    return OSC_TR("ntag", "Unexpected answer from the reader (NTAG data).");
+}
+
 WritePlan planArea(const TagInfo &tag, int size)
 {
     WritePlan plan;
     if (!tag.isValid()) {
-        plan.error = OSC_TR("ntag", "Unexpected answer from the reader (NTAG data).");
+        plan.error = unexpectedReply();
         return plan;
     }
     if (tag.isReadOnly()) {

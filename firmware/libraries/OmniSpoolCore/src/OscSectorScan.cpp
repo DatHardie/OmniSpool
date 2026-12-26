@@ -11,7 +11,7 @@ namespace osc::sectorscan {
 std::vector<Text> check(const taganalysis::Report &report)
 {
     if (report.family == taganalysis::Family::None)
-        return {OSC_TR("writecheck", "No tag identified.")};
+        return {taganalysis::noTagText()};
     if (report.family != taganalysis::Family::Classic)
         return {OSC_TR("writecheck", "The sector scan needs a MIFARE Classic tag.")};
     return {};

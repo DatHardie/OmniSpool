@@ -45,6 +45,8 @@ struct WritePlan
 
 // "ntagread" answer; invalid unless status is ok
 TagInfo fromReply(const Reply &reply);
+// For an invalid one
+Text unexpectedReply();
 Bytes defaultCc(const std::string &type);
 // May size bytes of NDEF data go there?
 // bytes: the container it still needs

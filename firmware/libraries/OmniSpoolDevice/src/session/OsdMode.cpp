@@ -37,7 +37,7 @@ public:
     {
     }
 
-    osc::Text title() const override { return OSC_TR("OsdMode", "Reset tag"); }
+    osc::Text title() const override { return osc::tagreset::Flow::title(); }
     osc::Text gateName() const override { return osc::tagreset::Flow::mode(); }
     osc::Text caution() const override { return m_caution; }
     osc::Text keepHint() const override

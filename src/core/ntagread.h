@@ -4,6 +4,8 @@
 #include "ntag.h"
 #include "tagidentity.h"
 
+#include <OscNtagRead.h>
+
 #include <QObject>
 
 class ReaderAction;
@@ -33,12 +35,11 @@ signals:
     void finished(bool ok, const QString &error);
 
 private:
-    void onAnswer(const QJsonObject &response);
-    void fail(const QString &code, const QString &message, bool logged);
+    void proceed(const osc::FlowNext &next);
 
     ReaderAction *m_action;
+    osc::ntag::ReadFlow m_flow;
     Result m_result;
-    bool m_reading = false; // the select is answered
 };
 
 #endif // NTAGREAD_H

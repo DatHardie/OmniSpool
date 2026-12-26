@@ -2,6 +2,7 @@
 
 namespace osc::access {
 
+#if OSC_FEATURE_PC_EXTRAS
 Text passwordError(const std::string &password)
 {
     if (password.size() < MinPassword || password.size() > MaxPassword)
@@ -10,6 +11,7 @@ Text passwordError(const std::string &password)
             .arg(static_cast<int>(MaxPassword));
     return {};
 }
+#endif // OSC_FEATURE_PC_EXTRAS
 
 Bytes proof(const Bytes &key, const Bytes &nonce, const HmacSha256 &hmac)
 {

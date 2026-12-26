@@ -25,10 +25,11 @@ struct Dump
     std::string text(int block) const;
     std::string material() const { return text(2); }
     std::string filamentName() const { return text(4); }
+#if OSC_FEATURE_PC_EXTRAS
     std::string variantId() const; // block 1 bytes 0-7, RFID Tag Guide
+#endif
     std::string productionDate() const { return text(12); }
     std::string colorRgba() const;
-    std::string toHex() const;
     std::string blockHex(int block) const;
     std::string toJson() const; // file of a scan, compact
     // Keys never read back: fill zeros

@@ -142,12 +142,11 @@ void TestDeviceTexts::everyTextInTs()
             const QByteArray code = f.readAll();
             const QList<Key> keys = oscTexts(code);
             // Every call read, except the #define
-            static const QRegularExpression call(uR"(\bOSC_TR\s*\()"_s);
+            static const QRegularExpression call(uR"(\bOSC_(TR|STEP)\s*\()"_s);
             qsizetype calls = 0;
             for (auto m = call.globalMatch(QString::fromUtf8(code)); m.hasNext(); m.next())
                 ++calls;
-            if (code.contains("#define OSC_TR("))
-                --calls;
+            calls -= code.count("#define OSC_TR(") + code.count("#define OSC_STEP(");
             QVERIFY2(keys.size() == calls, qPrintable(f.fileName() + u": OSC_TR without literal texts"_s));
             for (const Key &k : keys) {
                 ++found;
@@ -312,6 +311,13 @@ OSC_TR("C", "comment");
 OSC_TR("C", "two"); OSC_TR("C", "two again");
 #endif
 OSC_TR("C", "end");
+OSC_STEP("C", "step");
+#if OSC_FEATURE_ONE
+OSC_STEP("C", "step of one");
+#endif
+#if OSC_FEATURE_STEP_TEXTS
+OSC_STEP("C", "step twice");
+#endif
 #endif
 )"_ba,
                                                            &error);
@@ -323,6 +329,8 @@ OSC_TR("C", "end");
         "always=",   "one=OSC_FEATURE_ONE",   "both=OSC_FEATURE_ONE && OSC_FEATURE_TWO",
         "one, other=OSC_FEATURE_ONE", "without one=", "mixed=", "defined=", "ifdef=", "comment=",
         "two=OSC_FEATURE_TWO", "two again=OSC_FEATURE_TWO", "end=",
+        "step=OSC_FEATURE_STEP_TEXTS", "step of one=OSC_FEATURE_ONE && OSC_FEATURE_STEP_TEXTS",
+        "step twice=OSC_FEATURE_STEP_TEXTS",
     };
     QCOMPARE(got, expected);
 }

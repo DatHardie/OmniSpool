@@ -60,11 +60,25 @@ Bytes looseHex(std::string_view hex)
 }
 
 #if OSC_FEATURE_BLOCK_WRITE
+static bool isHexSeparator(char c)
+{
+    return c == ' ' || (c >= '\t' && c <= '\r') || c == ':' || c == '-';
+}
+
+bool isTypedHex(std::string_view text)
+{
+    for (const char c : text) {
+        if (!isHexSeparator(c) && nibble(c) < 0)
+            return false;
+    }
+    return true;
+}
+
 bool typedHex(std::string_view text, Bytes *out)
 {
     std::string digits;
     for (const char c : text) {
-        if (c != ' ' && !(c >= '\t' && c <= '\r') && c != ':' && c != '-')
+        if (!isHexSeparator(c))
             digits += c;
     }
     Bytes bytes;

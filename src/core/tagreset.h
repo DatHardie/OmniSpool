@@ -51,7 +51,6 @@ public:
     static QString processName();
 
 signals:
-    void progress(int done, int total);
     void finished(bool ok, const QString &error);
 
 private:

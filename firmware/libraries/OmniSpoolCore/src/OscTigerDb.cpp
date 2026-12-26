@@ -248,6 +248,7 @@ const BrandFile *Tables::file(std::uint16_t id) const
     return it == files.end() ? nullptr : &*it;
 }
 
+#if OSC_FEATURE_PC_EXTRAS
 // README, section 2.5: the second aspect counts first
 int Tables::colorCount(const tiger::Data &d) const
 {
@@ -257,6 +258,7 @@ int Tables::colorCount(const tiger::Data &d) const
     const Aspect *one = aspect(d.aspect1);
     return one && one->colors > 1 ? one->colors : 1;
 }
+#endif // OSC_FEATURE_PC_EXTRAS
 
 std::string fileName(std::uint16_t brand)
 {

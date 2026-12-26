@@ -208,7 +208,8 @@ target_sources(tst_cli PRIVATE fakefwreader.h fakenetreader.h fakespoolman.h fak
     ${_osr}/OsrI15.cpp)
 target_include_directories(tst_cli PRIVATE ${_osr})
 target_link_libraries(tst_cli PRIVATE omnispool_cli)
-target_compile_definitions(tst_cli PRIVATE FAKE_ESPTOOL="$<TARGET_FILE:fake_esptool>"
+target_compile_definitions(tst_cli PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    FAKE_ESPTOOL="$<TARGET_FILE:fake_esptool>"
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 add_dependencies(tst_cli fake_esptool)
 add_dependencies(tst_translations release_translations)

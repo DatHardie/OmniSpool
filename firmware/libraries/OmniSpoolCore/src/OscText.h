@@ -1,6 +1,8 @@
 #ifndef OSC_TEXT_H
 #define OSC_TEXT_H
 
+#include "OscFeatures.h"
+
 #include <functional>
 #include <string>
 #include <type_traits>
@@ -94,5 +96,11 @@ Text joined(const std::vector<Text> &texts, const char *pattern = "%1 %2");
 
 // lupdate reads this as QT_TRANSLATE_NOOP(context, source)
 #define OSC_TR(context, source) ::osc::Text(context, source)
+// Text only a status line shows
+#if OSC_FEATURE_STEP_TEXTS
+#define OSC_STEP(context, source) ::osc::Text(context, source)
+#else
+#define OSC_STEP(context, source) ::osc::Text()
+#endif
 
 #endif // OSC_TEXT_H

@@ -22,7 +22,7 @@ using taganalysis::SectorKind;
 std::vector<Text> wrongFamily(const Report &report)
 {
     if (report.family == Family::None)
-        return {OSC_TR("writecheck", "No tag identified.")};
+        return {taganalysis::noTagText()};
     return {OSC_TR("writecheck", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.")};
 }
 
@@ -79,7 +79,7 @@ std::vector<Text> classicNdef(const Report &report, const Bytes &message, TagPro
     for (const Sector &s : report.sectors) {
         mfc::Conditions c;
         if (!s.opened()) {
-            reasons.add(s.index, OSC_TR("writecheck", "no known key fits."));
+            reasons.add(s.index, taganalysis::noKeyFitsText());
         } else if (s.kind != SectorKind::Transport && s.kind != SectorKind::Mad && s.kind != SectorKind::Ndef) {
             reasons.add(s.index, OSC_TR("writecheck", "neither blank nor NDEF formatted."));
         } else if (!resumes && s.kind == SectorKind::Ndef && mfc::decodeAccess(s.access, &c)
@@ -100,14 +100,6 @@ std::vector<Text> classicNdef(const Report &report, const Bytes &message, TagPro
 Text fixedUid()
 {
     return OSC_TR("tagid", "The UID of this tag cannot be changed.").as(Text::Meaning::Stays);
-}
-
-// The probe of block 0 got no answer
-Text uidUntold()
-{
-    return OSC_TR("writecheck", "OmniSpool could not check whether the UID of this tag can be changed. Place the tag on "
-                                "the reader again and repeat.")
-        .as(Text::Meaning::Stays);
 }
 
 Text notEmpty()
@@ -136,6 +128,13 @@ bool takesDump(const Sector &s, const Bytes &want)
 }
 
 } // namespace
+
+Text uidUntold()
+{
+    return OSC_TR("writecheck", "OmniSpool could not check whether the UID of this tag can be changed. Place the tag on "
+                                "the reader again and repeat.")
+        .as(Text::Meaning::Stays);
+}
 
 std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagProtection protection)
 {
@@ -166,13 +165,13 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
 std::vector<Text> tigerTag(const Report &report)
 {
     if (report.family == Family::None)
-        return {OSC_TR("writecheck", "No tag identified.")};
+        return {taganalysis::noTagText()};
     if (report.family != Family::Ntag)
         return {OSC_TR("writecheck", "TigerTag needs an NTAG213, NTAG215 or NTAG216.")};
     if (!report.ntag.isValid())
         return {OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.")};
     if (report.ntag.isReadOnly())
-        return {OSC_TR("writecheck", "The tag is locked for good.")};
+        return {taganalysis::lockedForGoodText()};
     if (!report.ntag.isPasswordProtected())
         return {};
     // Other programs write TigerTags, too
@@ -239,7 +238,7 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
         return {OSC_TR("writecheck", "The tag holds Bambu Lab data.")};
     const std::optional<TagProtection> protection = taganalysis::protectionOf(report);
     if (protection == TagProtection::Lock)
-        return {OSC_TR("writecheck", "The tag is locked for good.")};
+        return {taganalysis::lockedForGoodText()};
     if (directoryPasswordUnknown(report))
         return {OSC_TR("writecheck", "The directory of this tag has a key OmniSpool does not know, from an earlier "
                                      "password or another program. If you know the password, choose it and try again.")
@@ -365,7 +364,7 @@ std::vector<Text> reset(const Report &report, bool passwordSaved)
 std::vector<Text> type5Block(const Report &report, int block, const Bytes &data)
 {
     if (report.family == Family::None)
-        return {OSC_TR("writecheck", "No tag identified.")};
+        return {taganalysis::noTagText()};
     if (report.family != Family::Type5) // no reset makes it one
         return {OSC_TR("writecheck", "This needs an NFC-V tag (ISO 15693).").as(Text::Meaning::Stays)};
     const type5::Memory &memory = report.type5;
@@ -422,13 +421,6 @@ std::vector<Text> type5BlockOpen(const Report &report, int block, const Bytes &d
 std::vector<Text> openPrintTag(const opt::Spec &spec, const Report &report, const opt::Request &request)
 {
     return opt::plan(spec, report, request).blockers;
-}
-
-std::vector<Text> openPrintTagUnprotect(const opt::Spec &spec, const Report &report)
-{
-    opt::Request request;
-    request.unprotectOnly = true;
-    return openPrintTag(spec, report, request);
 }
 
 } // namespace osc::writecheck

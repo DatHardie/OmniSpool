@@ -373,6 +373,7 @@ private:
     template <typename Flow>
     osc::FlowNext runJob(Flow *flow) { return flow->ended(run(flow->request())); }
     osc::FlowNext runJob(osc::bambu::ReadFlow *) { return {}; }
+    osc::FlowNext runJob(osc::ntag::ReadFlow *) { return {}; }
     osc::FlowNext runJob(osc::opt::WriteFlow *) { return {}; }
     osc::FlowNext runJob(osc::type5::WriteFlow *) { return {}; }
     osc::FlowNext runJob(osc::bambu::CloneFlow *flow)
@@ -640,6 +641,9 @@ private slots:
     void bambuRead();
     void bambuReadFails_data();
     void bambuReadFails();
+    void ntagRead();
+    void ntagReadFails_data();
+    void ntagReadFails();
     void cloneCuid();
     void cloneFuid();
     void cloneFuidStopped_data();
@@ -2850,6 +2854,86 @@ void TestCoreFlow::bambuReadFails()
     QCOMPARE(n.readerError, readerError);
     QCOMPARE(n.hint == osc::FlowNext::Hint::Analyse, analyse);
     QVERIFY(!flow.dump().isValid());
+    flow.start();
+    QCOMPARE(flow.notSent().code, std::string("busy"));
+    flow.start();
+    QCOMPARE(flow.noAnswer().code, std::string("no_answer"));
+}
+
+void TestCoreFlow::ntagRead()
+{
+    FakeNtag tag(u"NTAG215"_s);
+    Device d(&tag);
+    osc::ntag::ReadFlow flow;
+    const osc::FlowNext n = d.read(&flow);
+    QVERIFY(n.kind == Do::Finished && n.code.empty() && n.message.isEmpty());
+    QCOMPARE(d.lines.size(), size_t(3));
+    QCOMPARE(d.lines[0], std::string("> select"));
+    QCOMPARE(d.lines[1], "> ntagread uid " + flow.identity().uid);
+    QCOMPARE(d.lines[2], std::string("finished: "));
+    QVERIFY(flow.tag().isValid());
+    QCOMPARE(flow.identity().uid.size(), size_t(14));
+    // Only once
+    QVERIFY(flow.notSent().code.empty());
+    QVERIFY(flow.noAnswer().code.empty());
+    QVERIFY(flow.reply(reply("ok")).kind == Do::Failed);
+    QVERIFY(flow.tag().isValid());
+    // Nothing left of the last tag
+    flow.start();
+    QCOMPARE(flow.reply(reply("error", "no_tag")).code, std::string("no_tag"));
+    QVERIFY(!flow.tag().isValid() && flow.identity().uid.empty());
+    // An NFC-V tag is named
+    const TagV slix = fake::slix2();
+    FakeReaderV reader({slix});
+    Device v = nfcVDevice(&reader);
+    const osc::FlowNext wrong = v.read(&flow);
+    QVERIFY(wrong.kind == Do::Failed && !wrong.readerError);
+    QCOMPARE(wrong.code, std::string("wrong_tag"));
+    QVERIFY2(QString::fromStdString(wrong.message.render()).startsWith(u"This is no NTAG213/215/216 tag: "_s),
+             wrong.message.render().c_str());
+    QCOMPARE(v.lines.front(), std::string("> select"));
+    QCOMPARE(slix->writes, 0);
+}
+
+void TestCoreFlow::ntagReadFails_data()
+{
+    QTest::addColumn<QByteArray>("select");
+    QTest::addColumn<QByteArray>("read");
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<bool>("shown");
+    const QByteArray tag = R"({"status":"ok","uid":"04A1B2C3D4E5F6"})"_ba;
+    const QString odd = u"Unexpected answer from the reader (NTAG data)."_s;
+    QTest::newRow("no tag") << R"({"status":"error","code":"no_tag","message":"None"})"_ba << QByteArray() << u"no_tag"_s
+                            << QString() << true;
+    QTest::newRow("no code") << R"({"status":"error"})"_ba << QByteArray() << u"failed"_s << QString() << true;
+    QTest::newRow("no uid") << R"({"status":"ok"})"_ba << QByteArray() << u"unexpected_reply"_s << odd << false;
+    QTest::newRow("read refused") << tag << R"({"status":"error","code":"auth_failed","message":"No"})"_ba
+                                  << u"auth_failed"_s << QString() << true;
+    QTest::newRow("no pages") << tag << R"({"status":"ok","uid":"04A1B2C3D4E5F6"})"_ba << u"unexpected_reply"_s << odd
+                              << false;
+}
+
+void TestCoreFlow::ntagReadFails()
+{
+    QFETCH(QByteArray, select);
+    QFETCH(QByteArray, read);
+    QFETCH(QString, code);
+    QFETCH(QString, text);
+    QFETCH(bool, shown);
+    Device d([&](const QJsonObject &o) {
+        const bool first = o.value("cmd"_L1).toString() == "select"_L1;
+        return QJsonDocument::fromJson(first ? select : read).object();
+    });
+    osc::ntag::ReadFlow flow;
+    const osc::FlowNext n = d.read(&flow);
+    QVERIFY(n.kind == Do::Failed);
+    QCOMPARE(QString::fromStdString(n.code), code);
+    if (!shown)
+        QCOMPARE(QString::fromStdString(n.message.render()), text);
+    QCOMPARE(n.readerError, shown);
+    QCOMPARE(int(d.lines.size()), read.isEmpty() ? 2 : 3);
+    QVERIFY(!flow.tag().isValid());
     flow.start();
     QCOMPARE(flow.notSent().code, std::string("busy"));
     flow.start();

@@ -11,7 +11,7 @@ namespace osc::spoolman {
 
 namespace {
 
-const std::string ApiPath = "/api/v1";
+const char ApiPath[] = "/api/v1";
 // Column size in Spoolman (spoolman/tags/__init__.py)
 constexpr std::size_t MaxUidHexDigits = 64;
 

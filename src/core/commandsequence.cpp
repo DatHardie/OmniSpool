@@ -50,10 +50,8 @@ bool CommandSequence::send(const osc::JobNext &next)
 
 void CommandSequence::proceed(const osc::JobNext &next)
 {
-    if (next.total > 0) {
-        emit progress(next.done, next.total);
+    if (next.total > 0)
         m_connection->processes()->progress(m_process, next.done, next.total);
-    }
     if (next.kind == osc::JobNext::Kind::Send) {
         if (!send(next))
             proceed(m_sequence.notSent());

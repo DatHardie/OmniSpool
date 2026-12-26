@@ -6,6 +6,7 @@
 #include "OscOpenPrintTag.h"
 #include "OscOpenPrintTagPlan.h"
 #include "OscOpenSpool.h"
+#include "OscProtocol.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -301,6 +302,29 @@ std::string sectorList(const std::vector<int> &sectors)
         i = last + 1;
     }
     return out;
+}
+
+int probeAnswer(const Reply &reply)
+{
+    if (!reply.isOk())
+        return -1;
+    const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
+    return writable.kind == JsonValue::Kind::Bool && writable.text == "true" ? 1 : 0;
+}
+
+Text noTagText()
+{
+    return OSC_TR("writecheck", "No tag identified.");
+}
+
+Text lockedForGoodText()
+{
+    return OSC_TR("writecheck", "The tag is locked for good.");
+}
+
+Text noKeyFitsText()
+{
+    return OSC_TR("writecheck", "no known key fits.");
 }
 
 Text sectorText(const std::vector<int> &sectors, const Text &reason)

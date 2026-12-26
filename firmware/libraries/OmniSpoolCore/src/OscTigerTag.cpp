@@ -150,12 +150,14 @@ Signature signature(const Bytes &uid, const Bytes &area, const Bytes &key)
     return valid ? Signature::Valid : Signature::Invalid;
 }
 
+#if OSC_FEATURE_TAG_CLONE
 bool keepsSignature(const Bytes &before, const Bytes &after)
 {
     return before.size() >= TagBytes && after.size() >= TagBytes
            && before.compare(0, SignedBytes, after, 0, SignedBytes) == 0
            && before.compare(FieldBytes, TagBytes - FieldBytes, after, FieldBytes, TagBytes - FieldBytes) == 0;
 }
+#endif // OSC_FEATURE_TAG_CLONE
 
 Signature signature(const Bytes &uid, const Bytes &area)
 {

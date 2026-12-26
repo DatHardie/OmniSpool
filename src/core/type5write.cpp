@@ -36,6 +36,11 @@ QByteArray Type5Write::typedData(const QString &text)
     return osc::typedHex(corebridge::toStd(text), &bytes) ? corebridge::toQByteArray(bytes) : QByteArray();
 }
 
+bool Type5Write::mayBecomeData(const QString &text)
+{
+    return osc::isTypedHex(corebridge::toStd(text));
+}
+
 bool Type5Write::start(int block, const QByteArray &data)
 {
     if (m_running)

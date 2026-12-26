@@ -28,7 +28,9 @@ std::vector<Text> inputErrors(const tiger::Data &d)
     if (d.measure > tiger::MaxMeasure || d.available > tiger::MaxMeasure)
         out.push_back(OSC_TR("TigerTagWrite", "The weight is too large."));
     if (d.td != 0 && (d.td < tiger::TdMin || d.td > tiger::TdMax))
-        out.push_back(OSC_TR("TigerTagWrite", "The TD must be between 1 and 100."));
+        out.push_back(OSC_TR("TigerTagWrite", "The TD must be between %1 and %2.")
+                          .arg(tiger::TdMin / 10)
+                          .arg(tiger::TdMax / 10));
     if (d.message.size() > tiger::MessageBytes)
         out.push_back(OSC_TR("TigerTagWrite", "The message is too long."));
     if (d.available > d.measure)
@@ -120,7 +122,7 @@ FlowNext WriteFlow::write()
     m_state = State::Writing;
     FlowNext out;
     out.kind = FlowNext::Kind::Send;
-    out.description = OSC_TR("TigerTagWrite", "Write TigerTag");
+    out.description = OSC_STEP("TigerTagWrite", "Write TigerTag");
     out.command = {{SP_KEY_CMD, jsonString(SP_CMD_NTAG_WRITE)},
                    {SP_KEY_UID, jsonString(m_report.identity.uid)},
                    {SP_KEY_PAGE, jsonNumber(tiger::FirstPage)},

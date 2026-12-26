@@ -2,7 +2,9 @@
 #define TAGCLONEFLOW_H
 
 #include "frontend.h"
-#include "tagclone.h"
+#include "taganalysis.h"
+
+#include <OscTagClone.h>
 
 #include <QObject>
 
@@ -21,7 +23,7 @@ public:
     struct Result
     {
         tagid::Identity target; // as found before writing
-        tagclone::Method method = tagclone::Method::Memory;
+        osc::tagclone::Method method = osc::tagclone::Method::Memory;
         bool written = false;   // false: the clone was there already
         bool verified = false;
         bool sameUid = false;
@@ -37,7 +39,7 @@ public:
     bool writeClone();
     bool isRunning() const { return m_step != Step::Idle; }
     // Kept until another tag is read
-    const tagclone::Source &source() const { return m_source; }
+    const osc::tagclone::Source &source() const { return m_flow.source(); }
     const Result &result() const { return m_result; }
 
 signals:
@@ -62,7 +64,6 @@ private:
     WriteGate *m_gate;
     CommandSequence *m_sequence;
     osc::tagclone::Flow m_flow;
-    tagclone::Source m_source; // of the flow, in Qt types
     Result m_result;
     Step m_step = Step::Idle;
 };

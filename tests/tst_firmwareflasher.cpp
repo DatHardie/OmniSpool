@@ -1214,6 +1214,15 @@ void TestFirmwareFlasher::documentsNameTheVersions()
                 .contains(u"Reader firmware %1, protocol %2, command line level %3."_s.arg(firmware, protocol, level)));
     QVERIFY(text(u"README.md"_s).contains(u"firmware for %1 boards"_s.arg(boards)));
     QVERIFY(text(u"docs/building.md"_s).contains(u"holds the firmware for %1 of the %2 boards"_s.arg(images).arg(boards)));
+    // The oldest firmware the program works with
+    const QString oldest = QString::number(ReaderInfo::MinFirmware);
+    QVERIFY(text(u"CHANGELOG.md"_s).contains(u"The program needs reader firmware %1 or"_s.arg(oldest)));
+    QVERIFY(text(u"docs/getting-started.md"_s).contains(u"refused below firmware %1;"_s.arg(oldest)));
+    // The display counts its own firmware
+    static const QRegularExpression display(u"#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P (\\d+)"_s);
+    const QRegularExpressionMatch own = display.match(text(u"firmware/OmniSpool/OmniSpool.ino"_s));
+    QVERIFY(own.hasMatch());
+    QVERIFY(text(u"CHANGELOG.md"_s).contains(u"LCDWIKI ES3C40P: firmware %1."_s.arg(own.captured(1))));
 }
 
 void TestFirmwareFlasher::findEsptoolFromEnvironment()
@@ -1755,9 +1764,19 @@ void TestFirmwareFlasher::toolheadBoards()
     QVERIFY(hw::boardInfo(u"rp2040_btt_sb2209_usb"_s).flags & hw::Logic5V);
     QCOMPARE(hw::boardInfo(u"esp32"_s).flags, 0);
     // Shared chip and USB ID: the user picks
-    QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0xf00a, 0x2e8a).size(), 6);
+    const QStringList alike = hw::mcuCandidates(u"RP2040"_s, 0xf00a, 0x2e8a);
+    QCOMPARE(alike.size(), 6);
+    // Flashed, each of them names itself
+    QFile sketch(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES "/../OmniSpool/OmniSpool.ino"));
+    QVERIFY(sketch.open(QIODevice::ReadOnly));
+    const QString code = QString::fromUtf8(sketch.readAll());
+    for (const QString &id : alike) {
+        QVERIFY2(code.contains(u"#define OMNI_BOARD \"%1\""_s.arg(id)), qPrintable(id));
+        QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0xf00a, 0x2e8a, id), QStringList{id});
+    }
+    // An unknown one fits no image
+    QVERIFY(hw::mcuCandidates(u"RP2040"_s, 0xf00a, 0x2e8a, u"rp2040_other"_s).isEmpty());
     QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0x000a, 0x2e8a), QStringList{u"rp2040"_s});
-    QVERIFY(hw::needsDtr(0x2e8a, 0xf00a));
     // ES3C40P: I2C on IIC, SPI on the other
     const QString es = u"esp32s3_lcdwiki_es3c40p"_s;
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0x1001, 0x303a), QStringList{u"esp32s3"_s});
@@ -1896,6 +1915,9 @@ void TestFirmwareFlasher::needsDtr()
     QVERIFY(!hw::needsDtr(0x239a, 0x801b));
     QVERIFY(!hw::needsDtr(0x1a86, 0x7523));
     QVERIFY(!hw::needsDtr(0x2341, 0x0043));
+    // RP2040: the firmware sends without DTR
+    QVERIFY(!hw::needsDtr(0x2e8a, 0x000a));
+    QVERIFY(!hw::needsDtr(0x2e8a, 0xf00a));
     QVERIFY(!hw::needsDtr(0, 0));
 }
 

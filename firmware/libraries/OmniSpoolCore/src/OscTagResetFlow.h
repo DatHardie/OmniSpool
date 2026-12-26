@@ -46,6 +46,7 @@ public:
     explicit Flow(PasswordNames *names = nullptr);
     // Name of the mode for the write gate
     static Text mode();
+    static Text title();
 
     // expectedUid: refuse when another tag lies there
     void start(std::string expectedUid);

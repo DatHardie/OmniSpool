@@ -47,6 +47,8 @@ std::vector<bool> cloneRest(const taganalysis::Report &report, const bambu::Dump
 tagid::ClonePath clonePath(const taganalysis::Report &report, Text *reason);
 // Written with the transport key: reset it first
 bool cloneNeedsReset(const taganalysis::Report &report);
+// The probe of block 0 got no answer
+Text uidUntold();
 // passwordSaved: as for tagreset::plan
 std::vector<Text> reset(const taganalysis::Report &report, bool passwordSaved = false);
 // One block of an NFC-V tag
@@ -61,7 +63,6 @@ std::vector<Text> type5BlockOpen(const taganalysis::Report &report, int block, c
 std::vector<Text> openPrintTag(const opt::Spec &spec, const taganalysis::Report &report, const opt::Request &request);
 // Raw data without protection: OscTigerTagFlow.h
 std::vector<Text> tigerTag(const taganalysis::Report &report);
-std::vector<Text> openPrintTagUnprotect(const opt::Spec &spec, const taganalysis::Report &report);
 
 } // namespace osc::writecheck
 

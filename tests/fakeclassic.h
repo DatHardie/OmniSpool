@@ -95,6 +95,8 @@ public:
         if (name == QStringLiteral("raw"))
             return backdoor(reply, QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1()));
         if (name == QStringLiteral("mfcwprobe")) {
+            if (probeLost)
+                return error(reply, "tag_lost", -1);
             if (!classicType() && !cmd.value(QStringLiteral("anytype")).toBool())
                 return error(reply, "wrong_tag", -1);
             if (!auth(mfc::sectorOf(first), key, useB))
@@ -214,6 +216,7 @@ public:
     QString uid = QStringLiteral("3A1C6DAE");
     bool block0Writable = false; // magic Gen 2/CUID
     bool block0Obeys = false;    // block 0 keeps to the access bits
+    bool probeLost = false;      // mfcwprobe: the tag left
     bool sakFromBlock0 = false;  // answers with SAK/ATQA of block 0
     bool block0Takes(bool useB) const { return block0Writable && (!block0Obeys || dataAllowed(0, useB, true)); }
     bool classicType() const { return !sakFromBlock0 || (quint8(memory.at(5)) & 0x08) != 0; }

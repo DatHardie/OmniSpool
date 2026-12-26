@@ -35,11 +35,10 @@ it, such as the tag clone, the sector scan, the text reports of a tag, reading a
 of steps for a status line and the tables of boards, readers and their pins. Such a part is wrapped in `#if OSC_FEATURE_...`
 (`OscFeatures.h`): Arduino builds leave it out, and `update_device_texts` puts its texts behind the
 same condition, so the image of a display carries neither. Switch the feature on before a display uses
-the part. `src/core` keeps what needs the PC: refreshing the filament database, running the flashing
+the part. A text that only a status line shows is marked with `OSC_STEP` instead of `OSC_TR`. `src/core` keeps what needs the PC: refreshing the filament database, running the flashing
 tools, the system keychain, own colors in the settings with the color hints from them
 (`filamentcheck`), the JSON of the command line (`tagreport`, `tigertag`) and sending passwords to a
-display. Still there, though app and command line share them: the NTAG details of `ntagread` and the
-checks of password names in `passwordstore`.
+display.
 
 A form may fill in or leave out a value from its own lists, such as a read material that does not fit
 the filament type or the empty spool of the chosen weight; whether values fit and what a tag means, it

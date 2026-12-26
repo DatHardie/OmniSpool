@@ -62,10 +62,12 @@ bool Identity::hasMagic(const std::string &feature) const
     return std::find(magic.begin(), magic.end(), feature) != magic.end();
 }
 
+#if OSC_FEATURE_TAG_REPORT
 bool Identity::isClassic() const
 {
     return classicBlocks() > 0;
 }
+#endif // OSC_FEATURE_TAG_REPORT
 
 bool Identity::isNfcV() const
 {
@@ -230,12 +232,12 @@ Text notNfcV(const Identity &identity)
 }
 #endif // OSC_FEATURE_TAG_REPORT
 
-#if OSC_FEATURE_PC_MESSAGES
+#if OSC_FEATURE_PC_EXTRAS
 Text unexpectedUid()
 {
     return OSC_TR("tagid", "Unexpected answer from the reader (UID).");
 }
-#endif // OSC_FEATURE_PC_MESSAGES
+#endif // OSC_FEATURE_PC_EXTRAS
 
 Text originWarning(const Identity &identity)
 {
@@ -475,10 +477,12 @@ bool isUid(const std::string &uid)
     return (digits == 8 || digits == 14 || digits == 16 || digits == 20) && fromHex(uid, &bytes);
 }
 
+#if OSC_FEATURE_PC_EXTRAS
 std::string typedUid(const std::string &text)
 {
     const std::string uid = spoolman::normalizeUid(text);
     return isUid(uid) ? uid : std::string();
 }
+#endif // OSC_FEATURE_PC_EXTRAS
 
 } // namespace osc::tagid

@@ -95,7 +95,7 @@ void planClassic(const Report &report, Plan *p)
     taganalysis::SectorReasons refused;
     for (const Sector &s : report.sectors) {
         if (!s.opened()) {
-            refused.add(s.index, OSC_TR("tagreset", "no known key fits."));
+            refused.add(s.index, taganalysis::noKeyFitsText());
             continue;
         }
         const int t = s.trailerCondition();
@@ -154,7 +154,7 @@ void planNtag(const Report &report, Plan *p)
     }
     // NXP data sheet Rev. 3.2, 8.5.2-8.5.4
     if (tag.isReadOnly())
-        p->blockers.push_back(OSC_TR("tagreset", "The tag is locked for good."));
+        p->blockers.push_back(taganalysis::lockedForGoodText());
     const bool protectedTag = tag.isPasswordProtected();
     if (protectedTag && report.ntagPassword.empty())
         p->blockers.push_back(writecheck::unknownPassword());
@@ -251,7 +251,7 @@ Plan plan(const Report &report, bool passwordSaved)
             p.blockers.push_back(OSC_TR("tagreset", "This kind of tag cannot be reset."));
         break;
     case taganalysis::Family::None:
-        p.blockers.push_back(OSC_TR("tagreset", "No tag identified."));
+        p.blockers.push_back(taganalysis::noTagText());
         break;
     }
     return p;

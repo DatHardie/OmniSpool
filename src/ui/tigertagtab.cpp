@@ -25,6 +25,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <limits>
 
 using namespace Qt::StringLiterals;
 namespace tiger = osc::tiger;
@@ -58,6 +59,13 @@ QComboBox *searchCombo(QWidget *parent, const QString &objectName)
     QObject::connect(combo, &QComboBox::currentIndexChanged, combo->lineEdit(),
                      [edit = combo->lineEdit()] { edit->setCursorPosition(0); });
     return combo;
+}
+
+// Largest value the tag holds there
+template <typename T>
+int largest(T tiger::Data::*)
+{
+    return std::numeric_limits<T>::max();
 }
 
 QSpinBox *spin(QWidget *parent, const QString &objectName, int max, const QString &suffix, const QString &zero)
@@ -133,17 +141,17 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
         colors->addWidget(edit);
         m_colors << edit;
     }
-    m_minTemp = spin(dataBox, u"tigerMinTemp"_s, 500, u" °C"_s, unset);
-    m_maxTemp = spin(dataBox, u"tigerMaxTemp"_s, 500, u" °C"_s, unset);
-    m_bedMin = spin(dataBox, u"tigerBedMin"_s, 255, u" °C"_s, unset);
-    m_bedMax = spin(dataBox, u"tigerBedMax"_s, 255, u" °C"_s, unset);
-    m_dryTemp = spin(dataBox, u"tigerDryTemp"_s, 255, u" °C"_s, unset);
-    m_dryTime = spin(dataBox, u"tigerDryTime"_s, 255, u" h"_s, unset);
+    m_minTemp = spin(dataBox, u"tigerMinTemp"_s, largest(&tiger::Data::nozzleMin), u" °C"_s, unset);
+    m_maxTemp = spin(dataBox, u"tigerMaxTemp"_s, largest(&tiger::Data::nozzleMax), u" °C"_s, unset);
+    m_bedMin = spin(dataBox, u"tigerBedMin"_s, largest(&tiger::Data::bedMin), u" °C"_s, unset);
+    m_bedMax = spin(dataBox, u"tigerBedMax"_s, largest(&tiger::Data::bedMax), u" °C"_s, unset);
+    m_dryTemp = spin(dataBox, u"tigerDryTemp"_s, largest(&tiger::Data::dryTemp), u" °C"_s, unset);
+    m_dryTime = spin(dataBox, u"tigerDryTime"_s, largest(&tiger::Data::dryTime), u" h"_s, unset);
     auto *drying = new QHBoxLayout;
     drying->addWidget(m_dryTemp);
     drying->addWidget(m_dryTime);
-    m_weight = spin(dataBox, u"tigerWeight"_s, 100000, u" g"_s, unset);
-    m_remaining = spin(dataBox, u"tigerRemaining"_s, 100000, u" g"_s, tr("full spool"));
+    m_weight = spin(dataBox, u"tigerWeight"_s, int(tiger::MaxMeasure), u" g"_s, unset);
+    m_remaining = spin(dataBox, u"tigerRemaining"_s, int(tiger::MaxMeasure), u" g"_s, tr("full spool"));
     m_diameter = new QComboBox(dataBox);
     m_diameter->setObjectName(u"tigerDiameter"_s);
     for (const quint8 code : tiger::Diameters)

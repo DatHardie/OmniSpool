@@ -2,6 +2,7 @@
 #define OSC_TIGERTAG_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 
 #include <array>
 #include <cstdint>
@@ -18,6 +19,7 @@ inline constexpr std::size_t MessageBytes = 28;
 inline constexpr std::uint32_t NoProduct = 0xFFFFFFFF; // TigerTag without catalog product
 // Own values: no maker, plain color
 inline constexpr std::uint16_t GenericBrand = 65535;
+inline constexpr char GenericName[] = "Generic"; // in its list
 inline constexpr std::uint8_t BasicAspect = 104;
 
 enum class Kind {
@@ -85,8 +87,10 @@ Bytes build(const Data &data);
 Signature signature(const Bytes &uid, const Bytes &area);
 // With another key, for tests
 Signature signature(const Bytes &uid, const Bytes &area, const Bytes &key);
+#if OSC_FEATURE_TAG_CLONE
 // A valid signature stays valid with these data
 bool keepsSignature(const Bytes &before, const Bytes &after);
+#endif
 // At most MessageBytes, whole characters
 std::string fitMessage(const std::string &text);
 // Grams, 0 if the unit is no weight

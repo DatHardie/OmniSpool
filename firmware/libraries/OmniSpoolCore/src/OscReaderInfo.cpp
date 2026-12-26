@@ -31,10 +31,12 @@ bool ReaderInfo::supports(const std::string &command) const
     return contains(commands, command);
 }
 
+#if OSC_FEATURE_PC_EXTRAS
 bool ReaderInfo::hasEvent(const std::string &event) const
 {
     return contains(events, event);
 }
+#endif // OSC_FEATURE_PC_EXTRAS
 
 bool ReaderInfo::hasChip(int reader) const
 {
@@ -46,7 +48,7 @@ bool ReaderInfo::hasRf(const std::string &rf, int reader) const
     return reader >= 0 && size_t(reader) < readers.size() && contains(readers[size_t(reader)].rf, rf);
 }
 
-#if OSC_FEATURE_PC_MESSAGES
+#if OSC_FEATURE_PC_EXTRAS
 Text ReaderInfo::noNfcV() const
 {
     // Without a chip the reader itself answers
@@ -54,7 +56,7 @@ Text ReaderInfo::noNfcV() const
         return {};
     return OSC_TR("Cli", "The reader chip %1 has no NFC-V support (ISO 15693) in this firmware.").arg(readers.front().chip);
 }
-#endif // OSC_FEATURE_PC_MESSAGES
+#endif // OSC_FEATURE_PC_EXTRAS
 
 bool ReaderInfo::hasRaw(const std::string &ability, int reader) const
 {

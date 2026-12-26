@@ -25,7 +25,7 @@ struct Verdict
     tagreset::Plan reset; // refused: the way back
 };
 
-#if OSC_FEATURE_PC_MESSAGES
+#if OSC_FEATURE_PC_EXTRAS
 Text checking(const std::string &mode);
 #endif
 // mode, error: as shown to the user

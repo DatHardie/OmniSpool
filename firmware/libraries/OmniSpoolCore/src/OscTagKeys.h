@@ -41,6 +41,13 @@ Bytes factoryPassword();
 bool isFactoryPwd(const Bytes &password); // PWD, or PWD + PACK
 // Random PWD + PACK, never the factory PWD
 Bytes drawPassword(const std::function<Bytes(std::size_t)> &random); // empty: no random bytes
+#if OSC_FEATURE_PC_EXTRAS
+// Typed PWD and PACK; 8 digits: PACK 0000
+bool typedPassword(const std::string &digits, Bytes *pwd, Bytes *pack);
+// Empty: a new password may get them
+Text nameProblem(const std::string &name, const std::vector<std::string> &taken);
+Text digitsProblem(const std::string &digits);
+#endif
 // Keys known from elsewhere, per sector
 void addKeys(Keys *keys, const Keys &more);
 #if OSC_FEATURE_TAG_REPORT

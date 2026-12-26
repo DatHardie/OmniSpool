@@ -339,6 +339,7 @@ private slots:
     void factoryPwd();
     void drawnPassword();
     void exportTexts();
+    void passwordRules();
     void mergeLists();
     void analyzerType5();
     void analyzerType5Limits();
@@ -404,6 +405,11 @@ void TestCoreLib::hexTyped()
         QVERIFY2(!osc::typedHex(text, &bytes), text);
         QCOMPARE(bytes, osc::Bytes("old"));
     }
+    // While typing: half a byte, only separators
+    for (const char *text : {"", "C", "CAFE000", "- -", "ca:fe 00-0", " \t"})
+        QVERIFY2(osc::isTypedHex(text), text);
+    for (const char *text : {"G", "CAFE000G", "0x", "CA.FE", "\xC3\x84"})
+        QVERIFY2(!osc::isTypedHex(text), text);
 }
 
 void TestCoreLib::hexLoose()
@@ -1496,9 +1502,9 @@ void TestCoreLib::bambuDump()
     QCOMPARE(shortDump.addDerivedKeys(hmac), 0);
     QCOMPARE(shortDump.data, osc::Bytes(100, '\0'));
     b::Dump noHook = b::Dump::fromHexBlocks("000AF845", blocks);
-    const std::string before = noHook.toHex();
+    const osc::Bytes before = noHook.data;
     QCOMPARE(noHook.addDerivedKeys(osc::HmacSha256()), 0);
-    QCOMPARE(noHook.toHex(), before);
+    QCOMPARE(noHook.data, before);
     QVERIFY(d.blockHex(65).empty());
     QVERIFY(d.text(1 << 30).empty());
     QCOMPARE(b::Dump().colorRgba(), std::string("#"));
@@ -1806,6 +1812,7 @@ void TestCoreLib::openPrintTagFullWeight()
     QCOMPARE(osc::opt::fullWeight({{actual, numberValue(1012)}, {osc::opt::WeightField, numberValue(1000)}}), 1012.0);
     // An unusable measured weight does not count
     QCOMPARE(osc::opt::fullWeight({{actual, numberValue(0)}, {osc::opt::WeightField, numberValue(750)}}), 750.0);
+    QCOMPARE(osc::opt::fullWeight({{actual, numberValue(-3)}, {osc::opt::WeightField, numberValue(750)}}), 750.0);
     QCOMPARE(osc::opt::fullWeight({{actual, textValue("heavy")}, {osc::opt::WeightField, numberValue(500)}}), 500.0);
     QCOMPARE(osc::opt::fullWeight({{actual, textValue("heavy")}}), 0.0);
     QCOMPARE(osc::opt::fullWeight({{osc::opt::WeightField, numberValue(-5)}}), 0.0);
@@ -4418,6 +4425,39 @@ void TestCoreLib::exportTexts()
     // The translations are found by this context
     for (const osc::Text &text : {stateText(State::Foreign), stateText(State::Damaged), wrongPassphraseText()})
         QCOMPARE(std::string(text.context()), std::string("exportcrypto"));
+}
+
+void TestCoreLib::passwordRules()
+{
+    using namespace osc::tagkeys;
+    osc::Bytes pwd, pack;
+    QVERIFY(typedPassword("0102030405ab", &pwd, &pack));
+    QCOMPARE(osc::toHex(pwd + pack), std::string("0102030405AB"));
+    QVERIFY(typedPassword("A1B2C3D4", &pwd, &pack));
+    QCOMPARE(osc::toHex(pwd + pack), std::string("A1B2C3D40000"));
+    for (const char *bad : {"", "0102030", "010203040", "0102030405", "0102030405AB0", "0102030G", "01020304 ",
+                            "01:02:03:04", "0x010203"})
+        QVERIFY2(!typedPassword(bad, &pwd, &pack), bad);
+    QVERIFY(digitsProblem("0102030405AB").isEmpty() && digitsProblem("01020304").isEmpty());
+    QCOMPARE(digitsProblem("0102").render(),
+             std::string("The password needs 12 hex digits; with 8 the last four count as 0000."));
+    for (const char *factory : {"FFFFFFFF", "ffffffff0000", "FFFFFFFF1234"})
+        QCOMPARE(digitsProblem(factory).render(),
+                 std::string("Tags come with the password FFFFFFFF; it protects nothing. Choose other digits."));
+    const std::vector<std::string> taken{"Box"};
+    QVERIFY(nameProblem("Shelf", taken).isEmpty() && nameProblem("box", taken).isEmpty());
+    for (const char *empty : {"", " ", "\t "})
+        QCOMPARE(nameProblem(empty, taken).render(), std::string("Enter a name."));
+    for (const char *used : {"Box", " Box "})
+        QCOMPARE(nameProblem(used, taken).render(), std::string("This name is already used."));
+    using namespace osc::pwexport;
+    QVERIFY(deviceNameProblem("Box").isEmpty() && deviceNameProblem(std::string(MaxDeviceName, 'a')).isEmpty());
+    const std::string longName(MaxDeviceName + 1, 'a');
+    QCOMPARE(deviceNameProblem(longName).render(),
+             "The display device cannot store the name \"" + longName
+                 + "\": longer than 64 bytes or with control characters.");
+    for (const std::string &bad : {std::string(), std::string("a\nb"), std::string(" a")})
+        QVERIFY2(!deviceNameProblem(bad).isEmpty(), bad.c_str());
 }
 
 void TestCoreLib::factoryPwd()

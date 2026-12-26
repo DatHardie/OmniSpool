@@ -494,7 +494,12 @@ void TestTagIdentity::sequenceRunsAllSteps()
 {
     CommandSequence seq(m_conn);
     QSignalSpy finished(&seq, &CommandSequence::finished);
-    QSignalSpy progress(&seq, &CommandSequence::progress);
+    QList<int> progress; // status bar counts, no repeats
+    connect(m_conn->processes(), &ProcessTracker::changed, &seq, [&] {
+        const int done = m_conn->processes()->done();
+        if (done > 0 && (progress.isEmpty() || progress.last() != done))
+            progress.append(done);
+    });
     const QList<CommandSequence::Step> steps = magicclone::ufuidSeal();
     QVERIFY(seq.start(u"Seal"_s, steps));
     QVERIFY(seq.isRunning());
@@ -512,7 +517,7 @@ void TestTagIdentity::sequenceRunsAllSteps()
     QCOMPARE(finished.size(), 1);
     QCOMPARE(finished.first().at(0).toBool(), true);
     QCOMPARE(progress.size(), steps.size());
-    QCOMPARE(progress.last().at(0).toInt(), int(steps.size()));
+    QCOMPARE(progress.last(), int(steps.size()));
     QVERIFY(!seq.isRunning());
     QCOMPARE(m_conn->processes()->step(), QString());
     QVERIFY(m_device->takeWritten().isEmpty());

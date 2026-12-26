@@ -48,10 +48,10 @@ struct ReaderInfo
 
     bool isSupported() const { return valid && protocol >= MinProtocol; }
     bool supports(const std::string &command) const;
-    bool hasEvent(const std::string &event) const;
     bool hasChip(int reader = 0) const;
     bool hasRf(const std::string &rf, int reader = 0) const;
-#if OSC_FEATURE_PC_MESSAGES
+#if OSC_FEATURE_PC_EXTRAS
+    bool hasEvent(const std::string &event) const;
     // Why it has no NFC-V, else empty
     Text noNfcV() const;
 #endif

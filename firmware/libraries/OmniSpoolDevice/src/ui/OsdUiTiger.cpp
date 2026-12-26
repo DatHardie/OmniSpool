@@ -78,9 +78,11 @@ Subject Ui::tigerSubject() const
 osc::Text Ui::tigerHint() const
 {
     const std::string &brand = m_filament.data.brand;
-    if (m_product || brand.empty() || osc::equalNoCase(brand, "Generic") || tigerData().brand != osc::tiger::GenericBrand)
+    if (m_product || brand.empty() || osc::equalNoCase(brand, osc::tiger::GenericName) || tigerData().brand != osc::tiger::GenericBrand)
         return {};
-    return OSC_TR("OsdUi", "TigerTag does not know this manufacturer. Tag readers show \"Generic\".");
+    //: %1 = name TigerTag has for it
+    return OSC_TR("OsdUi", "TigerTag does not know this manufacturer. Tag readers show \"%1\".")
+        .arg(osc::tiger::GenericName);
 }
 
 void Ui::tigerForm()

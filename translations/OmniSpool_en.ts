@@ -6,9 +6,9 @@
     <message numerus="yes">
         <location filename="../src/core/passwordtransfer.cpp" line="57"/>
         <source>Send %n saved password(s) to the display device?</source>
-        <translation type="unfinished">
-            <numerusform></numerusform>
-            <numerusform></numerusform>
+        <translation>
+            <numerusform>Send %n saved password to the display device?</numerusform>
+            <numerusform>Send %n saved passwords to the display device?</numerusform>
         </translation>
     </message>
 </context>

@@ -354,18 +354,18 @@ QString storedKey(BambuRead::Stored stored)
     return {};
 }
 
-QString methodKey(tagclone::Method method)
+QString methodKey(osc::tagclone::Method method)
 {
     switch (method) {
-    case tagclone::Method::Memory:
+    case osc::tagclone::Method::Memory:
         return u"memory"_s;
-    case tagclone::Method::Cuid:
+    case osc::tagclone::Method::Cuid:
         return u"cuid"_s;
-    case tagclone::Method::Fuid:
+    case osc::tagclone::Method::Fuid:
         return u"fuid"_s;
-    case tagclone::Method::Gen1:
+    case osc::tagclone::Method::Gen1:
         return u"gen1"_s;
-    case tagclone::Method::Gen4Gtu:
+    case osc::tagclone::Method::Gen4Gtu:
         return u"gen4"_s;
     }
     return {};
@@ -970,7 +970,7 @@ Outcome Runner::connectNetwork()
     QObject::disconnect(onFailed);
     QObject::disconnect(onPassword);
     if (!ended)
-        return failure(ReaderProblem, u"connect_failed"_s, tr("The reader does not answer."));
+        return failure(ReaderProblem, u"connect_failed"_s, ReaderConnection::noAnswerText());
     return failed;
 }
 
@@ -1015,6 +1015,10 @@ Outcome Runner::notSupported(const QString &message)
 
 Outcome Runner::notStarted()
 {
+    if (!m_conn.isOpen())
+        return failure(ReaderProblem, u"no_answer"_s, ReaderConnection::lostText(), true);
+    if (m_conn.inUseMessage().isEmpty() && !m_conn.readerInfo().isValid())
+        return failure(ReaderProblem, u"not_identified"_s, ReaderConnection::notIdentifiedMessage(), true);
     return failure(ReaderProblem, u"busy"_s, m_conn.blockedMessage(), true);
 }
 
@@ -1346,7 +1350,7 @@ Outcome Runner::declined(const CliAsker &asker, const QString &code, const QStri
     if (code == u"declined"_s && !asker.declined.isEmpty()) {
         const QString id = asker.declined.last();
         if (asker.unlisted)
-            return failure(Failed, u"failed"_s, u"Question ID \"%1\" is missing in questionIds()."_s.arg(id));
+            return failure(Failed, u"failed"_s, tr("Question ID \"%1\" is missing in questionIds().").arg(id));
         return failure(Refused, code, tr("Not confirmed: %1. Confirm with --confirm %1.").arg(id));
     }
     return failure(exitFor(code), code, failureText(code, message), true);
@@ -1999,9 +2003,16 @@ Outcome Runner::waitForSwap(const QString &sourceUid)
         if (!look.start(tr("Wait for the target"),
                         {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)},
                          {proto::str(SP_KEY_TIMEOUT), SwapLookMs}},
-                        0, {proto::str(SP_ERR_NO_TAG), proto::str(SP_ERR_SEVERAL_TAGS)}))
+                        0, {proto::str(SP_ERR_NO_TAG), proto::str(SP_ERR_SEVERAL_TAGS)})) {
+            // A reader that just restarted greets first
+            if (m_conn.isOpen() && waitUntil([&] { return m_conn.blockedMessage().isEmpty(); }, SwapLookMs))
+                continue;
             return notStarted();
+        }
         waitUntil([&] { return done; }, FlowLimitMs);
+        // No look, no swap
+        if (reply.isEmpty())
+            return failure(ReaderProblem, u"no_answer"_s, ReaderConnection::noAnswerText(), true);
         const QString code = ReaderConnection::errorCode(reply);
         several = code == proto::str(SP_ERR_SEVERAL_TAGS);
         if (several)
@@ -2056,7 +2067,7 @@ Outcome Runner::tagClone()
     waitUntil([&] { return done; }, FlowLimitMs);
     if (!ok)
         return declined(asker, flow.result().code, flow.result().message);
-    const Outcome swapped = waitForSwap(flow.source().identity.uid);
+    const Outcome swapped = waitForSwap(corebridge::fromStd(flow.source().identity.uid));
     if (!swapped.code.isEmpty())
         return swapped;
     m_conn.setExpectedUid(m_uid);
@@ -2068,13 +2079,13 @@ Outcome Runner::tagClone()
     if (!ok)
         return declined(asker, r.code, r.message);
     Outcome o;
-    o.result = {{u"source"_s, tagreport::identityJson(flow.source().identity)},
+    o.result = {{u"source"_s, tagreport::identityJson(tagid::fromCore(flow.source().identity))},
                 {u"tag"_s, tagreport::identityJson(r.target)},
                 {u"method"_s, methodKey(r.method)},
                 {u"uid_cloned"_s, r.sameUid},
                 {u"written"_s, r.written},
                 {u"verified"_s, r.verified},
-                {u"notes"_s, QJsonArray::fromStringList(flow.source().notes)}};
+                {u"notes"_s, QJsonArray::fromStringList(corebridge::toQStringList(flow.source().notes))}};
     o.lines << r.message;
     return o;
 }

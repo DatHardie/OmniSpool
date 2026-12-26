@@ -43,12 +43,18 @@ void Job::wipePasswords()
 
 namespace {
 
-const opt::Spec NoFields;
 NoPasswordNames NoNames;
+
+// No object at start: boards never reset
+const opt::Spec *noFields()
+{
+    static const opt::Spec spec;
+    return &spec;
+}
 
 } // namespace
 
-Flow::Flow(PasswordNames *names) : m_names(names), m_type5(&NoFields, names ? names : &NoNames) {}
+Flow::Flow(PasswordNames *names) : m_names(names), m_type5(noFields(), names ? names : &NoNames) {}
 
 void Flow::wipePasswords()
 {
@@ -64,6 +70,11 @@ void Flow::wipePasswords()
 Text Flow::mode()
 {
     return OSC_TR("TagResetFlow", "Reset");
+}
+
+Text Flow::title()
+{
+    return OSC_TR("TagResetFlow", "Reset tag");
 }
 
 void Flow::start(std::string expectedUid)
@@ -136,7 +147,7 @@ FlowNext Flow::answered(bool yes)
     m_state = State::Probing;
     FlowNext next;
     next.kind = FlowNext::Kind::Send;
-    next.description = OSC_TR("magicclone", "Check that the same tag is on the reader");
+    next.description = OSC_STEP("magicclone", "Check that the same tag is on the reader");
     next.command = gate::block0Probe(m_plan.classic);
     next.quiet = tagErrors(); // shown as the result
     return next;
@@ -150,7 +161,7 @@ FlowNext Flow::run()
     next.kind = FlowNext::Kind::Run;
     if (type5)
         next = forwarded(m_type5.cleared());
-    next.logStarted = {OSC_TR("TagResetFlow", "Resetting tag %1 ...").arg(m_uid), gate::keepTagHint(!type5)};
+    next.logStarted = {OSC_STEP("TagResetFlow", "Resetting tag %1 ...").arg(m_uid), gate::keepTagHint(!type5)};
     return next;
 }
 
@@ -242,7 +253,7 @@ Question Flow::question() const
     Question q;
     q.id = m_plan.strongConfirm ? "reset-unrecoverable" : "reset";
     q.kind = Question::Kind::Warning;
-    q.title = OSC_TR("TagResetFlow", "Reset tag");
+    q.title = title();
     //: %1 = what is erased
     const Text text = OSC_TR("TagResetFlow", "%1\n\nThe UID stays.");
     q.text = Text(text).arg(joined(m_plan.steps, "%1\n%2"));

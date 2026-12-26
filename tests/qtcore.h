@@ -10,7 +10,6 @@
 #include "core/openprinttag.h"
 #include "core/openspool.h"
 #include "core/protocol.h"
-#include "core/tagclone.h"
 #include "core/tagprotection.h"
 #include "core/tagreset.h"
 #include "core/type5.h"
@@ -520,26 +519,11 @@ inline QStringList magicDescriptions(const Identity &identity)
 
 namespace tagclone {
 
-inline osc::tagclone::Source toCore(const Source &s)
-{
-    osc::tagclone::Source c;
-    c.identity = tagid::toCore(s.identity);
-    c.family = s.family;
-    c.image = corebridge::toBytes(s.image);
-    c.keys = tagkeys::toCore(s.keys);
-    c.cc = corebridge::toBytes(s.cc);
-    c.data = corebridge::toBytes(s.data);
-    c.memory = type5::toCore(s.memory);
-    c.bambu = s.bambu;
-    c.notes = corebridge::shown(s.notes);
-    c.blockers = corebridge::shown(s.blockers);
-    return c;
-}
-
 // Before writing plan of source onto target
-inline Question question(const Source &source, const osc::tagclone::Plan &plan, const taganalysis::Report &target)
+inline Question question(const osc::tagclone::Source &source, const osc::tagclone::Plan &plan,
+                         const taganalysis::Report &target)
 {
-    return corebridge::toQuestion(osc::tagclone::question(toCore(source), plan, taganalysis::toCore(target)));
+    return corebridge::toQuestion(osc::tagclone::question(source, plan, taganalysis::toCore(target)));
 }
 
 } // namespace tagclone

@@ -118,10 +118,10 @@ Readers send upper case.
 | Key | Meaning |
 |-----|---------|
 | `device` | Free text naming firmware and platform |
-| `fw` | Firmware version of this platform; an image that sends `board` counts on its own |
+| `fw` | Firmware version of this platform; the image of the LCDWIKI ES3C40P counts on its own |
 | `proto` | Feature level of the protocol |
 | `mcu` | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `RP2350`, `ATMEGA328P` |
-| `board` | Only builds that define a board ID send it (of the shipped images only `esp32s3_lcdwiki_es3c40p`): the ID of its image in `firmware/images`. The app then flashes such a reader only with this image. Missing: the app chooses the board by `mcu` and USB ID |
+| `board` | Only builds that define a board ID send it (of the shipped images the LCDWIKI ES3C40P and the toolhead boards): the ID of its image in `firmware/images`. The app then flashes such a reader only with this image. Missing: the app chooses the board by `mcu` and USB ID |
 | `cmds` | All commands this connection may use, including `ping`. A single front end may still refuse one with `not_supported` |
 | `readers` | One object per reader slot; the index is the request key `reader` and never shifts. A slot without a reader chip is `{}`. Otherwise `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), `ver` (chip version, hex), `rf` (air interfaces: `14a`, `14b`, `15693`, `felica`, `lf`), `raw` (see below) and, except on 8-bit AVR boards, `bus` (`spi` or `i2c`) |
 | `chips` | Chips the setting [`reader`](#device-settings) accepts on this board; missing without `cfgset` |

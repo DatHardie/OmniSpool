@@ -643,7 +643,7 @@ void TestDeviceUi::screens()
 {
     QFETCH(Language, language);
     const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
-    const osc::Text reset = OSC_TR("OsdUi", "Reset tag");
+    const osc::Text reset = osc::tagreset::Flow::title();
     const auto shot = [&](const char *name) { check(QString::fromUtf8(name) + suffix); };
     {
         Screens s(language, "{}");
@@ -758,7 +758,7 @@ void TestDeviceUi::resetByTouch()
     s.device->place(&tag);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
     QVERIFY(s.shows("PLA Silk · Pink"));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
+    QVERIFY(s.tap(osc::tagreset::Flow::title()));
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
     const QByteArray before = tag.data;
     // No answer besides the buttons
@@ -782,13 +782,13 @@ void TestDeviceUi::cancelAndDecline()
     s.device->place(&tag);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
     // While checking
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
+    QVERIFY(s.tap(osc::tagreset::Flow::title()));
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Check; }));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
     QCOMPARE(s.device->session.view().state, State::None);
     // At the question
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
+    QVERIFY(s.tap(osc::tagreset::Flow::title()));
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
     // Late tap for "Cancel" of the check
     s.tap(240, 440);
@@ -880,7 +880,7 @@ void TestDeviceUi::tagPageCloses()
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     QVERIFY(s.shows("Place a tag on the reader"));
     // The tile without a tag does nothing
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
+    QVERIFY(s.tap(osc::tagreset::Flow::title()));
     QCOMPARE(s.device->session.view().state, State::None);
 }
 
@@ -4332,7 +4332,7 @@ void TestDeviceUi::protectionByTouch()
     s.tap(28, 56);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
     QVERIFY(s.device->session.view().card.canReset);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
+    QVERIFY(s.tap(osc::tagreset::Flow::title()));
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
     QVERIFY(!s.device->session.view().question.text.isEmpty());
     s.device->session.answer(true, s.device->now);
@@ -4352,7 +4352,7 @@ void TestDeviceUi::protectionLater()
     s.card.state = osd::Storage::State::NoCard;
     s.device->place(&tag);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
-    const osc::Text reset = OSC_TR("OsdUi", "Reset tag");
+    const osc::Text reset = osc::tagreset::Flow::title();
     QVERIFY(s.tap(reset));
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Refused; }));
     QVERIFY(s.contains("No microSD card found."));
@@ -4472,7 +4472,7 @@ void TestDeviceUi::modesAnyChoice()
 {
     QFETCH(Language, language);
     const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
-    const osc::Text names[] = {OSC_TR("OsdUi", "Write OpenSpool"), OSC_TR("OsdUi", "Reset tag"),
+    const osc::Text names[] = {OSC_TR("OsdUi", "Write OpenSpool"), osc::tagreset::Flow::title(),
                                OSC_TR("OsdUi", "Write OpenPrintTag"), osc::Text(), // used up
                                osc::Text("", "Spoolman"), OSC_TR("OsdUi", "Write Bambu Lab"),
                                OSC_TR("OsdUi", "Write TigerTag")};
@@ -4557,7 +4557,7 @@ void TestDeviceUi::modesOff()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Start screen")));
     QVERIFY(!s.shows("Write OpenPrintTag"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Reset tag")));
+    QVERIFY(s.tap(osc::tagreset::Flow::title()));
     QCOMPARE(s.hidden, 3u);
     s.tap(28, 56);
     QVERIFY(s.shows("2 of 4"));

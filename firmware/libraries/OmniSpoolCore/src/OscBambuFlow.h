@@ -85,9 +85,11 @@ public:
     // false: invalid dump; then the write gate
     // own may be null: stopped clones keep theirs
     bool start(Dump dump, Text *error, OwnDump own = {});
+#if OSC_FEATURE_AMS_CHECK
     // AMS check of the tag on the reader
     // No code: not possible
     FlowNext checkAms();
+#endif
     // Reasons against it, for the write gate
     std::vector<Text> check(const taganalysis::Report &report);
     // The gate refused, or the analysis failed
@@ -142,7 +144,9 @@ private:
     bool startAms(FlowNext *next);
     // Why no AMS check runs; empty: it can
     bool amsPossible();
+#if OSC_FEATURE_AMS_CHECK
     FlowNext onAmsSelected(const Reply &reply, bool answer);
+#endif
     FlowNext probeBlock0(bool keyB);
     FlowNext onAmsProbe(bool keyB, const Reply &reply);
     FlowNext succeed();
@@ -164,7 +168,9 @@ private:
     // Tag of the AMS check: sector 0
     std::string m_amsUid;
     Bytes m_amsKeys[2];
+#if OSC_FEATURE_AMS_CHECK
     bool m_amsAlone = false; // not after a clone
+#endif
     mfcreset::Request m_erase;
     mfcreset::Job m_reset;
     int m_sectorsDone = 0;

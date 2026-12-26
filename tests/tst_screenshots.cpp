@@ -21,11 +21,14 @@
 #include <QScrollBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QStyleFactory>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextBlock>
+#include <QTextCursor>
 
 using namespace Qt::StringLiterals;
 
@@ -143,6 +146,18 @@ void TestScreenshots::fillOpenSpool()
 void TestScreenshots::save(QWidget *widget, const QString &name)
 {
     QApplication::processEvents();
+    // The same picture at any time of day
+    static const QRegularExpression stamp(u"^\\d\\d:\\d\\d:\\d\\d  "_s);
+    const QList<QPlainTextEdit *> logs = widget->findChildren<QPlainTextEdit *>();
+    for (QPlainTextEdit *log : logs) {
+        for (QTextBlock line = log->document()->begin(); line.isValid(); line = line.next()) {
+            if (!stamp.match(line.text()).hasMatch())
+                continue;
+            QTextCursor time(line);
+            time.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor, 8);
+            time.insertText(u"12:00:00"_s);
+        }
+    }
     const QImage image = widget->grab().toImage();
     QVERIFY(!image.isNull());
     QCOMPARE(image.size(), widget->size() * widget->devicePixelRatio());

@@ -155,7 +155,7 @@ void planErase(const Report &report, Plan *p)
     p->initialize = true; // AFI and DSFID, too
     p->wasProtected = p->unprotect = memory.nxp.isProtected();
     if (!memory.lockedBlocks().empty())
-        p->blockers.push_back(OSC_TR("tagreset", "The tag is locked for good."));
+        p->blockers.push_back(taganalysis::lockedForGoodText());
     else if (const Text untold = writecheck::protectionUntold(report); !untold.isEmpty())
         p->blockers.push_back(untold);
     else if (p->wasProtected && memory.nxp.protectionLocked())
@@ -176,7 +176,7 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
 {
     Plan p;
     if (report.family == Family::None) {
-        p.blockers.push_back(OSC_TR("opt", "No tag identified."));
+        p.blockers.push_back(taganalysis::noTagText());
         return p;
     }
     if (report.family != Family::Type5) {

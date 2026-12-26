@@ -16,7 +16,7 @@ namespace {
 const char MimeJson[] = "application/json";
 
 // Bambu Studio, PrintConfig.cpp "filament_type" (master, 2026-12-03)
-const std::vector<std::string> BambuTypes{
+const char *const BambuTypes[] = {
     "PLA",    "ABS",    "ASA",     "ASA-CF", "PETG",    "PCTG",   "TPU",    "TPU-AMS", "PC",
     "PA",     "PA-CF",  "PA-GF",   "PA6-CF", "PLA-CF",  "PET-CF", "PETG-CF", "PVA",   "HIPS",
     "PLA-AERO", "PPS",  "PPS-CF",  "PPA-CF", "PPA-GF",  "ABS-GF", "ASA-AERO", "PE",   "PP",
@@ -30,7 +30,7 @@ const std::pair<const char *, std::pair<int, int>> BambuTemperatures[] = {
 
 bool isType(const std::string &name)
 {
-    return std::find(BambuTypes.begin(), BambuTypes.end(), name) != BambuTypes.end();
+    return std::find(std::begin(BambuTypes), std::end(BambuTypes), name) != std::end(BambuTypes);
 }
 
 bool isDigit(char c)
@@ -90,7 +90,8 @@ std::string fieldText(const JsonValue &v)
 
 const std::vector<std::string> &filamentTypes()
 {
-    return BambuTypes;
+    static const std::vector<std::string> types(std::begin(BambuTypes), std::end(BambuTypes));
+    return types;
 }
 
 std::string typeForMaterial(const std::string &material)
@@ -148,6 +149,7 @@ Text typeHint(const std::string &type, const std::string &material)
     return OSC_TR("filamentcheck", "The filament type %1 does not fit the material %2.").arg(type).arg(material);
 }
 
+#if OSC_FEATURE_PC_EXTRAS
 std::string materialForType(const std::string &type, const std::vector<std::string> &materials)
 {
     const std::string wanted = upperAscii(trimmed(type));
@@ -168,6 +170,7 @@ std::string materialForType(const std::string &type, const std::vector<std::stri
     }
     return {};
 }
+#endif // OSC_FEATURE_PC_EXTRAS
 
 bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp)
 {

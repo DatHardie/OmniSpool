@@ -10,10 +10,12 @@ bool Reply::isOk() const
     return stringAt(message, SP_KEY_STATUS) == SP_ST_OK;
 }
 
+#if OSC_FEATURE_READ_FLOWS || OSC_FEATURE_TAG_REPORT
 bool Reply::isError() const
 {
     return stringAt(message, SP_KEY_STATUS) == SP_ST_ERROR;
 }
+#endif
 
 std::string Reply::code() const
 {

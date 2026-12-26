@@ -67,6 +67,10 @@ inline constexpr std::size_t MaxDeviceName = 64; // bytes
 // pwdsave: most lines, see PROTOCOL.md
 inline constexpr int MaxTransferLines = 511;
 bool isDeviceName(const std::string &name);
+#if OSC_FEATURE_PC_EXTRAS
+// Empty: isDeviceName(name)
+Text deviceNameProblem(const std::string &name);
+#endif
 // "name (2)" if name is taken
 // forDevice: cut to its space; needs isDeviceName(name)
 std::string uniqueName(const std::string &name, const std::vector<std::string> &taken, bool forDevice = false);

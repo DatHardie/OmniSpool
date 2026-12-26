@@ -16,7 +16,7 @@ Step field(bool on)
     return {{{SP_KEY_CMD, jsonString(SP_CMD_FIELD)}, {SP_KEY_ON, jsonBool(on)}},
             {},
             0,
-            on ? OSC_TR("magicclone", "Switch the field on") : OSC_TR("magicclone", "Switch the field off"),
+            on ? OSC_STEP("magicclone", "Switch the field on") : OSC_STEP("magicclone", "Switch the field off"),
             {}};
 }
 
@@ -34,10 +34,10 @@ Step raw(const Bytes &data, int bits, bool crc, const std::string &expect, const
 std::vector<Step> unlock()
 {
     return {field(false), field(true),
-            raw(Bytes(1, char(0x40)), 7, false, Ack, OSC_TR("magicclone", "Unlock the card (Gen 1, command 40)")),
-            raw(Bytes(1, char(0x43)), 0, false, Ack, OSC_TR("magicclone", "Unlock the card (Gen 1, command 43)")),
+            raw(Bytes(1, char(0x40)), 7, false, Ack, OSC_STEP("magicclone", "Unlock the card (Gen 1, command 40)")),
+            raw(Bytes(1, char(0x43)), 0, false, Ack, OSC_STEP("magicclone", "Unlock the card (Gen 1, command 43)")),
             // ReadBlock0: boundTo() names the UID
-            raw(Bytes("\x30\x00", 2), 0, true, {}, OSC_TR("magicclone", "Check that the same tag is on the reader"))};
+            raw(Bytes("\x30\x00", 2), 0, true, {}, OSC_STEP("magicclone", "Check that the same tag is on the reader"))};
 }
 
 } // namespace
@@ -49,11 +49,11 @@ std::vector<Step> ufuidWrite(const Bytes &blocks, int firstBlock)
         const int block = firstBlock + b;
         //: %1 = block number
         steps.push_back(raw(Bytes("\xA0", 1) + char(block), 0, true, Ack,
-                            OSC_TR("magicclone", "Block %1: start writing").arg(block)));
+                            OSC_STEP("magicclone", "Block %1: start writing").arg(block)));
         steps.back().back = 0;
         //: %1 = block number
         steps.push_back(raw(slice(blocks, size_t(b) * 16, 16), 0, true, Ack,
-                            OSC_TR("magicclone", "Block %1: send the data").arg(block)));
+                            OSC_STEP("magicclone", "Block %1: send the data").arg(block)));
         steps.back().back = 1; // the unlocked session goes on
     }
     steps.push_back(field(false));
@@ -63,9 +63,9 @@ std::vector<Step> ufuidWrite(const Bytes &blocks, int firstBlock)
 std::vector<Step> ufuidSeal()
 {
     std::vector<Step> steps = unlock();
-    steps.push_back(raw(Bytes("\xE1\x00", 2), 0, true, {}, OSC_TR("magicclone", "Seal the card, step 1 of 2")));
+    steps.push_back(raw(Bytes("\xE1\x00", 2), 0, true, {}, OSC_STEP("magicclone", "Seal the card, step 1 of 2")));
     steps.push_back(raw(Bytes("\x85\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x08", 16), 0,
-                        true, {}, OSC_TR("magicclone", "Seal the card, step 2 of 2")));
+                        true, {}, OSC_STEP("magicclone", "Seal the card, step 2 of 2")));
     steps.push_back(field(false));
     return steps;
 }
@@ -94,7 +94,7 @@ std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, i
     JsonObject first = write(0, 1, targetUid);
     jsonInsert(&first, SP_KEY_BLOCK0, jsonBool(true));
     //: %1 = UID
-    const Text firstText = OSC_TR("magicclone", "Block 0: write UID %1").arg(cloneUid);
+    const Text firstText = OSC_STEP("magicclone", "Block 0: write UID %1").arg(cloneUid);
     std::vector<Step> steps;
     if (rest.empty())
         steps.push_back({first, {}, 0, firstText, {}});
@@ -110,7 +110,7 @@ std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, i
                && fits(write(block, end + 4 - block, cloneUid)))
             end += 4;
         //: %1 = first block, %2 = last block
-        const Text text = OSC_TR("magicclone", "Blocks %1 to %2: write and read back").arg(block).arg(end - 1);
+        const Text text = OSC_STEP("magicclone", "Blocks %1 to %2: write and read back").arg(block).arg(end - 1);
         steps.push_back({write(block, end - block, cloneUid), {}, 0, text, {}});
         block = end;
     }
@@ -125,7 +125,7 @@ std::vector<Step> gtuWrite(const Bytes &blocks, const Bytes &password, int first
         const Bytes frame = Bytes("\xCF", 1) + password + Bytes("\xCD", 1) + char(firstBlock + b)
                           + slice(blocks, size_t(b) * 16, 16);
         //: %1 = block number
-        Step step = raw(frame, 0, true, "9000FD07", OSC_TR("magicclone", "Block %1: write (Gen 4)").arg(firstBlock + b));
+        Step step = raw(frame, 0, true, "9000FD07", OSC_STEP("magicclone", "Block %1: write (Gen 4)").arg(firstBlock + b));
         jsonInsert(&step.command, SP_KEY_WUPA, jsonBool(true));
         jsonInsert(&step.command, SP_KEY_TIMEOUT, jsonNumber(GtuTimeoutMs));
         step.timeoutMs = 5000;
@@ -152,7 +152,7 @@ std::vector<Step> boundTo(const std::string &uid, std::vector<Step> steps, const
     steps.insert(steps.begin(), Step{{{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}},
                                      {},
                                      0,
-                                     OSC_TR("magicclone", "Check that the same tag is on the reader"),
+                                     OSC_STEP("magicclone", "Check that the same tag is on the reader"),
                                      {uid}});
     return steps;
 }

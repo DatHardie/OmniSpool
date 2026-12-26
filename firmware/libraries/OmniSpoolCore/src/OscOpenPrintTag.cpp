@@ -856,6 +856,7 @@ std::string summary(const Spec &spec, const Bytes &data)
     return out;
 }
 
+#if OSC_FEATURE_READ_FLOWS
 namespace {
 
 // RFC 4122 4.3, version 5
@@ -902,6 +903,7 @@ Uuids uuids(const Fields &main, const std::string &uid, const Sha1 &sha1)
     const auto text = [](const Bytes &uuid) { return uuid.empty() ? std::string() : uuidText(uuid); };
     return {text(brand), text(material), text(package), text(instance)};
 }
+#endif // OSC_FEATURE_READ_FLOWS
 
 std::vector<std::pair<const char *, double>> dbFields(const DbValues &v)
 {
