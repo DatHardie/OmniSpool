@@ -17,6 +17,14 @@ std::vector<Text> check(const taganalysis::Report &report)
     return {};
 }
 
+Question question()
+{
+    return {"sector-scan", Question::Kind::Question, OSC_TR("SectorScan", "Sector scan"),
+            OSC_TR("SectorScan", "The scan tries keys on every sector and writes the first block of each sector back "
+                                 "unchanged to see whether writing works."),
+            OSC_TR("SectorScan", "Start scan"), {}};
+}
+
 Start start(const tagid::Identity &identity, const HmacSha256 &hmac)
 {
     Start s;

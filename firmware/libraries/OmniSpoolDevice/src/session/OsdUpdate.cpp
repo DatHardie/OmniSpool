@@ -9,6 +9,7 @@ namespace osd {
 void Update::to(UpdateView::State state)
 {
     m_view.state = state;
+    m_waits = false;
     ++m_revision;
 }
 
@@ -26,7 +27,9 @@ void Update::look(bool online)
     if (!online)
         return fail(osc::onlineText(osc::Online::NotConnected));
     to(UpdateView::State::Looking);
-    m_port.look(source());
+    m_waits = m_port.busy();
+    if (!m_waits)
+        m_port.look(source());
 }
 
 void Update::install()
@@ -72,6 +75,12 @@ void Update::tick(long long nowMs)
     if (m_claimed && !runs() && !m_port.busy()) {
         m_port.release();
         m_claimed = false;
+    }
+    if (m_waits) {
+        if (m_port.busy())
+            return;
+        m_waits = false;
+        m_port.look(source());
     }
     if (m_view.state == UpdateView::State::Done) {
         if (m_doneMs < 0)

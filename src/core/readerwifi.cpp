@@ -33,15 +33,15 @@ ReaderWifi::ReaderWifi(ReaderConnection *connection, QObject *parent)
             });
     connect(m_connection, &ReaderConnection::timedOut, this, [this](const QString &id) {
         if (id == ActionId && isRunning())
-            fail(u"no_answer"_s, ReaderConnection::noAnswerText());
+            fail(proto::str(osc::code::NoAnswer), ReaderConnection::noAnswerText());
     });
     connect(m_connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
         if (!open && isRunning())
-            fail(u"no_answer"_s, ReaderConnection::lostText());
+            fail(proto::str(osc::code::NoAnswer), ReaderConnection::lostText());
     });
     connect(m_connection, &ReaderConnection::readerReady, this, [this] {
         if (isRunning())
-            fail(u"no_answer"_s, ReaderConnection::restartedText());
+            fail(proto::str(osc::code::NoAnswer), ReaderConnection::restartedText());
     });
 }
 
@@ -124,7 +124,7 @@ bool ReaderWifi::protect(const QString &password)
                                           {proto::str(SP_KEY_KEY), hex(access.key)},
                                           {proto::str(SP_KEY_SALT), hex(access.salt)},
                                           {proto::str(SP_KEY_ROUNDS), qint64(access.rounds)}}, 0))
-            fail(u"busy"_s, tr("The reader does something else; try again."));
+            fail(proto::str(SP_ERR_BUSY), tr("The reader does something else; try again."));
     });
     return true;
 }

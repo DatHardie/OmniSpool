@@ -53,9 +53,7 @@ FlowNext ReadFlow::reply(const Reply &reply)
     }
     const ntag::TagInfo tag = ntag::fromReply(reply);
     if (!tag.isValid())
-        return reply.isOk() ? fail("unexpected_reply",
-                                   OSC_TR("OpenSpoolRead", "Unexpected answer from the reader (NTAG data)."))
-                            : failReader(reply);
+        return reply.isOk() ? fail("unexpected_reply", ntag::unexpectedReply()) : failReader(reply);
     m_result.ntag = tag;
     if (tag.isReadOnly())
         m_log.push_back(OSC_TR("OpenSpoolRead", "Locked for good."));
@@ -104,7 +102,7 @@ mfcndef::Request ReadFlow::request() const
 
 FlowNext ReadFlow::notStarted(const Text &error)
 {
-    return m_state == State::Mfc ? fail("busy", error) : FlowNext();
+    return m_state == State::Mfc ? fail(SP_ERR_BUSY, error) : FlowNext();
 }
 
 FlowNext ReadFlow::ended(const mfcndef::Outcome &outcome)
@@ -151,12 +149,16 @@ FlowNext ReadFlow::decode(const Bytes &message)
 
 FlowNext ReadFlow::notSent()
 {
-    return m_state == State::Idle ? FlowNext() : fail("busy", {});
+    return m_state == State::Idle ? FlowNext() : fail(SP_ERR_BUSY, {});
 }
 
 FlowNext ReadFlow::noAnswer()
 {
-    return m_state == State::Idle ? FlowNext() : fail("no_answer", {});
+    if (m_state == State::Idle)
+        return {};
+    FlowNext next = fail(code::NoAnswer, noAnswerText());
+    next.readerError = true; // the sender logged it
+    return next;
 }
 
 FlowNext ReadFlow::fail(const std::string &code, const Text &error)
@@ -164,7 +166,7 @@ FlowNext ReadFlow::fail(const std::string &code, const Text &error)
     m_state = State::Idle;
     FlowNext next;
     next.log = std::exchange(m_log, {});
-    next.code = code.empty() ? "failed" : code;
+    next.code = code.empty() ? code::Failed : code;
     next.message = error;
     return next;
 }
@@ -317,7 +319,7 @@ FlowNext WriteFlow::answered(bool yes)
         return select();
     m_state = State::Idle;
     FlowNext end;
-    end.code = "declined";
+    end.code = code::Declined;
     end.message = OSC_TR("OpenSpoolWrite", "Cancelled.");
     return end;
 }
@@ -369,7 +371,7 @@ FlowNext WriteFlow::notSent()
     if (m_state == State::Protect || m_state == State::Lock || (m_state == State::Unprotect && !m_request.removeOnly))
         return failProtection(notAcceptedText(), false);
     m_state = State::Idle;
-    end.code = "busy"; // the sender told why
+    end.code = SP_ERR_BUSY; // the sender told why
     return end;
 }
 
@@ -399,21 +401,21 @@ FlowNext WriteFlow::reply(const Reply &reply)
 FlowNext WriteFlow::handle(const Reply &reply, bool answer)
 {
     const bool ok = answer && reply.isOk();
-    const std::string code = answer ? reply.code() : "no_answer";
+    const std::string code = answer ? reply.code() : code::NoAnswer;
     const Text silent = noAnswerText();
     const Text error = answer ? errorText(reply.message) : silent;
     const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
     m_readerError = stringAt(reply.message, SP_KEY_ERROR);
     switch (m_state) {
     case State::Select:
-        return ok ? onSelected(reply) : fail(code, {});
+        return ok ? onSelected(reply) : fail(code, answer ? Text() : silent);
     case State::Inspect: {
         const ntag::TagInfo tag = ntag::fromReply(reply);
         if (tag.isValid())
             return onInspected(tag);
         if (code == SP_ERR_TAG_MISMATCH)
             return fail(code, gate::tagChanged());
-        return ok ? fail("unexpected_reply", ntag::unexpectedReply()) : fail(code, {});
+        return ok ? fail("unexpected_reply", ntag::unexpectedReply()) : fail(code, answer ? Text() : silent);
     }
     case State::Write:
         if (ok) {
@@ -424,7 +426,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
             return failWrongPassword();
         if (notSent)
             return fail(code, error); // nothing written
-        return fail(code == SP_ERR_VERIFY_FAILED ? code : "write_failed",
+        return fail(code == SP_ERR_VERIFY_FAILED ? code : SP_ERR_WRITE_FAILED,
                     OSC_TR("OpenSpoolWrite", "Writing failed. The tag may be partly written; write it again."), true);
     case State::Protect:
         if (!ok)
@@ -434,22 +436,28 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         break;
     case State::Unprotect:
     case State::Lock:
-        // ntaglock past page 3: read-only already
-        if (!ok && m_state == State::Lock && !notSent
-            && (code == SP_ERR_VERIFY_FAILED || intAt(reply.message, SP_KEY_PAGE, 3) != 3)) {
-            //: %1 = reason
-            const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but locking stopped half way: %1 The "
-                                                       "tag is read-only from now on and OmniSpool cannot change "
-                                                       "it any more; its lock is not complete.");
-            return fail("lock_incomplete", Text(text).arg(error));
+        if (!ok && m_state == State::Lock && !notSent) {
+            const int page = intAt(reply.message, SP_KEY_PAGE, 3);
+            // Page 2 comes last: it may be done
+            if (code == SP_ERR_VERIFY_FAILED || page == 2) {
+                //: %1 = reason
+                const Text text = OSC_TR("OpenSpoolWrite", "The data is written and the tag is read-only from now on, "
+                                                           "but its lock could not be confirmed: %1 Analyse the tag "
+                                                           "to check it.");
+                return fail("lock_incomplete", Text(text).arg(error));
+            }
+            // ntaglock past page 3: read-only already
+            if (page != 3)
+                return failLock(error);
         }
         // No page named: any step may be done
         if (!ok && m_state == State::Lock && !notSent && (!answer || code == SP_ERR_TAG_LOST)
             && jsonValue(reply.message, SP_KEY_PAGE).kind == JsonValue::Kind::Missing) {
             //: %1 = reason
             const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but the tag left while it was locked: "
-                                                       "%1 It may be locked partly or completely; analyse the tag "
-                                                       "to see.");
+                                                       "%1 It may be locked partly or completely. Write the same "
+                                                       "data with the permanent lock again to finish it. If it is "
+                                                       "then refused as locked, the lock is complete.");
             return fail("lock_incomplete", Text(text).arg(error));
         }
         if (!ok && !m_request.removeOnly) // maybe locked for good
@@ -459,7 +467,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         if (!ok) {
             // Sent: the tag may be half changed
             const bool open = !answer || code == SP_ERR_TAG_LOST;
-            return fail(open ? "write_failed" : code, answer ? Text() : silent, !notSent);
+            return fail(open ? SP_ERR_WRITE_FAILED : code, answer ? Text() : silent, !notSent);
         }
         m_names->clearUid(m_tag.uid);
         m_protection = m_state == State::Lock ? TagProtection::Lock : TagProtection::None;
@@ -592,7 +600,7 @@ FlowNext WriteFlow::notFetched(const Text &error)
 
 FlowNext WriteFlow::notStarted(const Text &error)
 {
-    return m_state == State::Mfc ? fail("busy", error) : FlowNext();
+    return m_state == State::Mfc ? fail(SP_ERR_BUSY, error) : FlowNext();
 }
 
 FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
@@ -607,7 +615,7 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
             return failProtection(outcome.error, false);
         // Once a write was sent: write_failed
         const std::string &code = outcome.code;
-        const bool unchanged = code == "no_answer" || code == SP_ERR_BUSY || code == SP_ERR_TAG_LOST
+        const bool unchanged = code == code::NoAnswer || code == SP_ERR_BUSY || code == SP_ERR_TAG_LOST
                                || notSentToTag(code);
         return fail(code, outcome.error, !unchanged);
     }
@@ -657,6 +665,9 @@ FlowNext WriteFlow::onInspected(const ntag::TagInfo &tag)
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
     if (m_request.removeOnly)
         return tag.isPasswordProtected() ? withTagPassword() : fail("not_protected", writecheck::noPassword());
+    m_resumesLock = m_request.protection == TagProtection::Lock && ntag::lockStopped(tag, m_message);
+    if (m_resumesLock)
+        return withTagPassword();
     const ntag::WritePlan plan = ntag::planWrite(tag, m_message);
     if (!plan.error.isEmpty())
         return fail("not_possible", plan.error); // a reset helps with none
@@ -716,6 +727,8 @@ FlowNext WriteFlow::afterTagPassword()
                     {{SP_KEY_CMD, jsonString(SP_CMD_NTAG_UNPROTECT)},
                      {SP_KEY_UID, jsonString(m_tag.uid)},
                      {SP_KEY_PWD, jsonString(toHex(m_tagPwd))}});
+    if (m_resumesLock)
+        return sendProtectionStep();
     if (!notePassword(m_tag.uid))
         return failNote();
     const ntag::WritePlan plan = ntag::planWrite(m_tag, m_message);
@@ -767,8 +780,19 @@ void WriteFlow::protectedWith(const std::string &uid)
     }
 }
 
+FlowNext WriteFlow::failLock(const Text &reason)
+{
+    //: %1 = reason
+    const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but locking stopped half way: %1 The tag is "
+                                               "read-only from now on, but its lock is not complete. Write the same "
+                                               "data with the permanent lock again to finish it.");
+    return fail("lock_incomplete", Text(text).arg(reason));
+}
+
 FlowNext WriteFlow::failProtection(const Text &reason, bool resetHint)
 {
+    if (m_resumesLock) // half locked from before
+        return failLock(reason);
     //: %1 = reason
     const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but the protection could not be changed: %1");
     return fail("protect_failed", Text(text).arg(reason), resetHint);
@@ -786,7 +810,7 @@ FlowNext WriteFlow::fail(const std::string &code, const Text &text, bool resetHi
     const bool saved = given.empty() ? !names.empty() : std::find(names.begin(), names.end(), given) != names.end();
     const bool canReset = m_resetHelps && (saved || !m_resetNeedsName);
     end.hint = resetHint && canReset ? FlowNext::Hint::Reset : FlowNext::Hint::None;
-    end.code = code.empty() ? "failed" : code;
+    end.code = code.empty() ? code::Failed : code;
     end.readerError = text.isEmpty() && !m_readerError.empty();
     end.message = end.readerError ? Text("", "%1").arg(m_readerError) : text;
     return end;

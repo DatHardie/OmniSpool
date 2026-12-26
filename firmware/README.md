@@ -1,8 +1,7 @@
 # Reader firmware: platform support
 
 OmniSpool talks to every RFID reader over the same JSON
-protocol ([PROTOCOL.md](PROTOCOL.md)). The Qt app is **platform-independent**
-— it only knows COM ports, TCP and JSON. One sketch serves every board:
+protocol ([PROTOCOL.md](PROTOCOL.md)). One sketch serves every board:
 
 ```
 firmware/
@@ -44,11 +43,11 @@ MIFARE Classic tag and NTAG clones: the MFRC522 over SPI, the PN532 over I²C an
 | `OsrMfrc522` | NXP MFRC522 Rev. 3.9 | |
 | `OsrPn532` | NXP UM0701-02 | |
 | `OsrClrc663` (also MFRC630, MFRC631) | NXP CLRC663 Rev. 5.4 | NXP NFC Reader Library v05.19.00, `phhalHw_Rc663_Int.c`: no ISO 15693 on MFRC630/631, TxClkMode 001 is ASK 100 %. Own measurements behind the settings that differ from the data sheet: [research](../docs/research/readers-and-controllers.md#clrc663-measured-settings-2026-12). The driver reads its settings back before every command |
-| `OsrPn5180` | NXP PN5180 Rev. 4.3 | |
-| `OsrPn71xx` (PN7150, PN7160, PN7161) | NXP UM10936 Rev. 1.8, UM11495 Rev. 1.8, NCI 1.0 | Electronic Cats PN7150 library 3.1.1 and Happy-Hare: CORE_INIT_CMD `20 01 02 00 00` (`Electroniccats_PN7150.cpp:222`, `pn7160_driver.py:33`), offsets in RF_INTF_ACTIVATED_NTF (`Electroniccats_PN7150.cpp:1308-1317`, `pn7160_driver.py:1305-1345`), status 0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`). Linux `include/net/nfc/nci.h`: NCI 2.0 values for ISO 15693 |
+| `OsrPn5180` | NXP PN5180A0xx/C3,C4 Rev. 4.3 | |
+| `OsrPn71xx` (PN7150, PN7160, PN7161) | NXP UM10936 Rev. 2.0, UM11495 Rev. 1.8, NCI 1.0 | Electronic Cats PN7150 library 3.1.1 and Happy-Hare: CORE_INIT_CMD `20 01 02 00 00` (`Electroniccats_PN7150.cpp:222`, `pn7160_driver.py:33`), offsets in RF_INTF_ACTIVATED_NTF (`Electroniccats_PN7150.cpp:1308-1317`, `pn7160_driver.py:1305-1345`), status 0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`). Linux `include/net/nfc/nci.h`: NCI 2.0 values for ISO 15693 |
 | `OsrSt25r3916` (also ST25R3916B) | ST DS12484 Rev. 8, DS13541 Rev. 11 | M5Unit-NFC 0.2.0, `unit_ST25R3916_nfca.cpp`: received parity (`:616`, `:761-762`) |
 | `OsrCrypto1` (cipher for the ST25R3916) | | code adapted from M5Unit-NFC 0.2.0 and M5Utility 0.3.1 (MIT) |
-| `OsrI15` (ISO 15693 for all chips) | ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.1 | |
+| `OsrI15` (ISO 15693 for all chips) | ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.2 | |
 
 `OsrFrameReader` holds selection of a tag, halt and CRC for the chips that only exchange frames:
 MFRC522, CLRC663 and PN5180.
@@ -97,35 +96,9 @@ To check on real modules:
      SPI3 on `OMNI_SCK`/`OMNI_MISO`/`OMNI_MOSI`, started only while a reader is searched or used
      there; the display has SPI2. `OMNI_PINS`
      limits RST/IRQ to the free header pins, `OMNI_I2C_TAKEN` keeps reader addresses off the
-     board's own I²C chips. `OMNI_DISPLAY` starts `libraries/OmniSpoolDevice`: LVGL in its own
-     task on core 0, touch as an own device on Wire's I²C bus; its `extras/lv_conf.h` goes next
-     to LVGL, which `cmake/firmware.cmake` downloads for the boards in `_fw_display_ids`, together
-     with the font Noto Sans (built as library `OmniSpoolFont`, drawn by LVGL's TinyTTF). Screen
-     texts are `OSC_TR` like in OmniSpoolCore; `src/i18n/OsdTextsDe.cpp` is generated from
-     `translations/OmniSpool_de.ts` ([after a change](../docs/development.md#after-a-change)), and
-     the language is kept in the NVS key `lang`. The filament list `src/data/OsdFilamentData.cpp` and
-     the field tables `OsdOpenPrintTagData.cpp` are generated from `data/`; the NVS key `makers` holds the last used manufacturers.
-     The microSD card (`src/port/OsdSd.cpp`) uses the SDMMC driver of ESP-IDF with FAT;
-     `src/session/OsdDumpIndex` reads the index of the Bambu Lab dumps in pieces and keeps only
-     names and UIDs. `src/session/OsdTiger` finds TigerTag products in the files of `data/tigertag`;
-     `src/port/OsdTigerLoad.cpp` loads newer ones in its own task, packed with gzip, over one connection. Their
-     names are also built in: `src/data/OsdTigerTagData.cpp`, generated.
-     Wi-Fi (`src/port/OsdRadio.cpp`) starts with a saved network or on its page. Requests to Spoolman
-     (`src/port/OsdHttp.cpp`) run in their own task; `OscJsonList` of OmniSpoolCore cuts the lists into
-     elements, so that only one is in memory. HTTPS uses the certificate bundle of ESP-IDF, plus
-     `/OmniSpool/ca.pem` of the card, read once per action. If no authority matches, it tries again
-     with the bundle alone, for cross-signed roots. The NVS key `modes_off` holds the modes turned
-     off.
-     Secrets are encrypted (`src/port/OsdVault.cpp`) in the NVS name space `osd_secrets`; the key is a
-     file on the card. The screens send protocol commands like the PC, over
-     `src/port/OsdLink`, a third input of the sketch; `src/session` (tag watch, processes, no input
-     or output) and `src/ui` are tested on the PC by the test programs `tst_device*`. The compiler
-     flag `-DOSD_SCRIPT` makes a test build, never to be shipped: the PC taps by command and can
-     answer the requests of the screens with another reader (`src/port/OsdScript.inc`). Tag formats,
-     checks before writing, flows and Spoolman come from `OmniSpoolCore`; `src/session` only drives
-     them ([layers](../docs/development.md#layers)). LVGL allocates from PSRAM (`src/port/OsdMemory.cpp`);
-     the draw buffers stay in internal RAM. `cmake --build build --target update_firmware_image_<id>` renews only
-     this image (`-DOMNISPOOL_BUILD_FIRMWARE=ON`, only its core).
+     board's own I²C chips, `OMNI_NO_PN5180` leaves out the PN5180 (no pins for it). `OMNI_DISPLAY` starts
+     `libraries/OmniSpoolDevice` ([how it is built](../docs/development.md#display-boards)); add the board to
+     `_fw_display_ids` in `cmake/firmware.cmake`.
 3. **Protocol constants**: use `#include <OmniSpoolProtocol.h>` and set
    `device` to `OmniSpool-<platform>` (`addIdentity()`). Never invent your own
    command/status strings. Announce what the build supports in `ready` and
@@ -170,5 +143,4 @@ To check on real modules:
   `subscribe`.
 - One action at a time, and every request gets a reply: `busy` while an action
   runs, as in `PROTOCOL.md`.
-- For new protocol features always update `PROTOCOL.md` + header first,
-  then firmware, then `OmniSpoolCore`, then app and screens.
+- New protocol features: [Adding new commands](PROTOCOL.md#adding-new-commands).

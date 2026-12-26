@@ -27,6 +27,7 @@ tested on hardware: [test status](docs/test-status.md).
 - Boards with an STM32, SAM3X8E, SAMD21, SAMD51 or nRF52840 chip, once it is clear whether the licenses of the
   chip makers' code allow shipping their firmware
 - Seeed XIAO MG24 and LGT8F328P boards
+- Readers connected over Bluetooth
 - Readers without our firmware: ACR122U, ACR1552U, ACR1581U, Proxmark3 Easy, Chameleon Ultra
 
 Candidates and requirements: [research](docs/research/readers-and-controllers.md).
@@ -39,3 +40,4 @@ Candidates and requirements: [research](docs/research/readers-and-controllers.md
 - Command line: a lasting connection for front ends in other languages
 - Updates over Wi-Fi for the Raspberry Pi Pico W
 - Hardware buttons on the reader
+- Cancel a running reader command

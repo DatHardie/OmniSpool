@@ -73,18 +73,22 @@ def tests(options, folder):
 
 def firmware(options):
     """The firmware of every board whose Arduino core is installed."""
+    def left_out(why):
+        result("firmware", "not run", why)
+        result("images", "not run", why)
+
     if not shutil.which("arduino-cli"):
-        return result("firmware", "not run", "no arduino-cli")
+        return left_out("no arduino-cli")
     folder = OUT / "firmware"
     source = ROOT if options.build else OUT / "source"
     text = step("firmware-configure", "cmake", "-S", source, "-B", folder, "-DOMNISPOOL_BUILD_FIRMWARE=ON",
                 *[f"-D{d}" for d in options.define])
     if text is None:
-        return result("firmware", "not run", "configuring failed")
+        return left_out("configuring failed")
     if "reader firmware is built with" not in text:
-        return result("firmware", "not run", "no Arduino core")
+        return left_out("no Arduino core")
     if step("firmware", "cmake", "--build", folder, "--target", "omnispool_firmware", "-j", min(options.jobs, 4)) is None:
-        return None
+        return result("images", "not run", "no firmware")
     # A firmware not compiling only warns there
     tried = {p.name.removesuffix("-sketch") for p in (folder / "firmware-build").glob("*-sketch")}
     built = {p.stem for p in (folder / "firmware-build").glob("*.stamp")}
@@ -94,7 +98,36 @@ def firmware(options):
         result("firmware", "FAILED", f"{', '.join(sorted(tried - built))}, see {OUT / 'firmware.txt'}{left}")
     else:
         result("firmware", "ok", f"{len(built)} of {len(boards)} boards{left}")
-    return None
+    return images(source / "firmware" / "images", folder / "firmware-build" / "ship", text)
+
+
+def images(shipped, built, configured, system=sys.platform):
+    """firmware/images comes from these sources, byte for byte."""
+    # ESP32 images name the system
+    if system != "linux":
+        return result("images", "not run", "the shipped ones are built on Linux")
+    # Another core makes another image
+    cores = re.findall(r"OmniSpool:\s+core\s+(\S+)\s+is\s+(\S+),\s+firmware/images\s+was\s+built\s+with\s+([^\s:]+)", configured)
+    if cores:
+        return result("images", "not run", ", ".join(f"core {core} is {here}, not {then}" for core, here, then in cores))
+    files = sorted(shipped.glob("OmniSpool-*"))
+    boards = {p.stem for p in files}
+    lacking = boards - {p.stem for p in built.glob("OmniSpool-*")}
+    if lacking or not files:
+        return result("images", "not run", f"not built here: {', '.join(sorted(lacking))}" if files else "none shipped")
+
+    def same(file):
+        other = built / file.name
+        if not other.exists():
+            return False
+        if file.suffix == ".json":  # the line end depends on the system
+            return json.loads(file.read_bytes()) == json.loads(other.read_bytes())
+        return file.read_bytes() == other.read_bytes()
+
+    other = [p.name for p in files if not same(p)]
+    if other:
+        return result("images", "FAILED", f"not from these sources: {', '.join(other)}")
+    return result("images", "ok", f"{len(boards)} boards")
 
 
 # -- parts that need something ----------------------------------------------------
@@ -151,7 +184,7 @@ def spoolman(cli, url, reader):
             version = spoolman_steps(cli, url, first, second, reader)
         finally:
             server.remove()
-    except (Failed, OSError, KeyError, TypeError, ValueError) as error:
+    except (Failed, subprocess.TimeoutExpired, OSError, KeyError, TypeError, ValueError) as error:
         return result(name, "FAILED", str(error) if isinstance(error, Failed) else repr(error))
     return result(name, "ok", version)
 
@@ -205,6 +238,15 @@ def ask(text):
         return ""
 
 
+def own_cli(folder, scratch):
+    """omnispool-cli with firmware and data of this build, whatever the shell names."""
+    cli = Cli(folder / f"omnispool-cli{EXE}", scratch)
+    data = folder / "data"
+    cli.env.update(OMNISPOOL_FIRMWARE_DIR=str(folder / "firmware"), OMNISPOOL_BAMBU_DUMPS_DIR=str(data / "bambu_dumps"),
+                   OMNISPOOL_FILAMENT_DB=str(data / "filament_db.json"), OMNISPOOL_TIGERTAG_DATA=str(data / "tigertag"))
+    return cli
+
+
 def readers(options, cli, folder, scratch):
     """One round per --reader, one after the other. Returns the tags still on their readers."""
     index = json.loads((ROOT / "data" / "bambu_dumps" / "index.json").read_text(encoding="utf-8"))
@@ -215,19 +257,19 @@ def readers(options, cli, folder, scratch):
         name = f"{port} with {uid}"
         print(name, flush=True)
         good.pop(port, None)  # another tag now
-        if options.flash and port not in flashed:
-            code, answer = cli("--port", port, "firmware", "flash", "--confirm", "firmware-flash", timeout=900)
-            if code or not answer["result"]["verified"]:
-                result(name, "FAILED", f"firmware flash: {str(answer)[:300]}")
-                continue
-            print("  ok  flash the shipped firmware", flush=True)
-            flashed.add(port)
         one = Round(cli, port, uid, dumps, lambda text: print(text, flush=True))
         # The app window needs a serial port
         one.build = None if port.startswith("wifi") else folder
         one.app_log = OUT / f"app-{uid}.txt"
         one.settings = options.settings
         try:
+            if options.flash and port not in flashed:
+                code, answer = cli("--port", port, "firmware", "flash", "--confirm", "firmware-flash", timeout=900)
+                if code or not answer["result"]["verified"]:
+                    result(name, "FAILED", f"firmware flash: {str(answer)[:300]}")
+                    continue
+                print("  ok  flash the shipped firmware", flush=True)
+                flashed.add(port)
             left_out = False
             while not options.yes and not left_out:
                 answer = cli("--port", port, "--uid", uid, "tag", "info")[1]
@@ -254,7 +296,7 @@ def readers(options, cli, folder, scratch):
             result(name, "ok" if done else "FAILED", one.summary())
             if done:
                 good[port] = uid
-        except (subprocess.TimeoutExpired, OSError, ValueError) as error:
+        except (subprocess.TimeoutExpired, OSError, KeyError, TypeError, ValueError) as error:
             result(name, "FAILED", repr(error))
     return list(good.items())
 
@@ -284,10 +326,13 @@ def main():
     p.add_argument("--spoolman", metavar="URL", action="append", default=[], help="an EMPTY test server; repeatable")
     p.add_argument("--keychain", action="store_true", help="store, read and delete an entry in the system keychain")
     p.add_argument("--build", metavar="FOLDER", type=Path, help="use this build, no fresh clone")
-    p.add_argument("--skip", choices=("tests", "firmware"), action="append", default=[])
-    p.add_argument("--output", metavar="FOLDER", type=Path, default=ROOT / "build-release")
+    p.add_argument("--skip", choices=("tests", "firmware"), action="append", default=[],
+                   help="leave this part out; repeatable")
+    p.add_argument("--output", metavar="FOLDER", type=Path, default=ROOT / "build-release",
+                   help="for the clone, the build and all results; emptied first (default: build-release)")
     p.add_argument("-D", dest="define", metavar="NAME=VALUE", action="append", default=[], help="for CMake")
-    p.add_argument("-j", "--jobs", type=count, default=os.cpu_count() or 2)
+    p.add_argument("-j", "--jobs", type=count, default=os.cpu_count() or 2,
+                   help="build and test jobs at once, at most 4 for the firmware (default: all cores)")
     p.add_argument("--yes", action="store_true", help="write the tags without asking")
     if sys.version_info < (3, 12):
         p.error("needs Python 3.12 or newer")
@@ -321,17 +366,18 @@ def main():
             tests(options, folder)
         if "firmware" in options.skip:
             result("firmware", "not run", "skipped")
+            result("images", "not run", "skipped")
         else:
             firmware(options)
         with tempfile.TemporaryDirectory(dir=OUT) as scratch:
-            cli = Cli(folder / f"omnispool-cli{EXE}", Path(scratch))
+            cli = own_cli(folder, Path(scratch))
             good = readers(options, cli, folder, Path(scratch))
             for url in options.spoolman:
                 spoolman(cli, url, good[0] if good else None)
         if options.keychain:
             keychain(folder)
     else:
-        for name in ("tests", "firmware", *(f"{p} with {u}" for p, u in options.reader),
+        for name in ("tests", "firmware", "images", *(f"{p} with {u}" for p, u in options.reader),
                      *(f"Spoolman {url}" for url in options.spoolman), *(["keychain"] if options.keychain else [])):
             result(name, "not run", "no build")
     for name, given in (("readers", options.reader), ("settings", options.settings), ("endurance", options.endurance),

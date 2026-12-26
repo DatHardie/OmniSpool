@@ -20,6 +20,7 @@
 #include <QUrl>
 
 #include <algorithm>
+#include <tuple>
 
 using namespace Qt::StringLiterals;
 
@@ -74,6 +75,12 @@ QJsonObject writeEntry(const ColorEntry &c)
     if (!spools.isEmpty())
         o.insert(u"spool_weights"_s, spools);
     return o;
+}
+
+// Whole degrees, cut as in spoolmandb.py
+int degrees(const QJsonValue &value)
+{
+    return int(value.toDouble());
 }
 
 template<typename T> void addSorted(QList<T> *list, T value)
@@ -198,10 +205,11 @@ bool FilamentDb::save(QString *error)
     return false;
 }
 
-void FilamentDb::setDownload(const QUrl &url, int timeoutMs)
+void FilamentDb::setDownload(const QUrl &url, int timeoutMs, qint64 maxBytes)
 {
     m_url = url;
     m_timeoutMs = timeoutMs;
+    m_maxBytes = maxBytes;
 }
 
 void FilamentDb::refreshFromInternet()
@@ -211,26 +219,27 @@ void FilamentDb::refreshFromInternet()
     QNetworkRequest request(m_url.isEmpty() ? QUrl(SpoolmanDbUrl) : m_url);
     request.setTransferTimeout(m_timeoutMs);
     QNetworkReply *reply = m_network->get(request);
+    limitReply(reply, m_maxBytes);
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
-        if (reply->error() != QNetworkReply::NoError) {
+        if (reply->error() != QNetworkReply::NoError && !isTooLong(reply)) {
             emit refreshed(false, tr("Download failed: %1").arg(reply->errorString()));
             return;
         }
-        if (!compileAndApply(reply->readAll())) {
+        if (isTooLong(reply) || !compileAndApply(reply->readAll())) {
             emit refreshed(false, tr("Invalid response from SpoolmanDB."));
             return;
         }
         // In use already: refill the lists
         if (QString error; !save(&error)) {
             //: %1 makers, %2 date, %3 reason
-            emit refreshed(true, tr("Filament database updated: %1 manufacturers, as of %2. It "
+            emit refreshed(true, tr("Filament database updated: %1 brands, as of %2. It "
                                     "could not be saved (%3) and applies until OmniSpool closes.")
                                      .arg(m_manufacturers.size())
                                      .arg(m_updated, error));
             return;
         }
-        emit refreshed(true, tr("Filament database updated: %1 manufacturers, as of %2.")
+        emit refreshed(true, tr("Filament database updated: %1 brands, as of %2.")
                                  .arg(m_manufacturers.size())
                                  .arg(m_updated));
     });
@@ -274,11 +283,11 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
         entry.material = material;
         entry.hex = hex;
         const QJsonArray range = e.value(u"extruder_temp_range").toArray();
-        const int single = e.value(u"extruder_temp").toInt();
+        const int single = degrees(e.value(u"extruder_temp"));
         int lo = 0, hi = 0;
-        if (range.size() == 2 && range.at(0).toInt() > 0 && range.at(1).toInt() > 0) {
-            lo = qMin(range.at(0).toInt(), range.at(1).toInt());
-            hi = qMax(range.at(0).toInt(), range.at(1).toInt());
+        if (range.size() == 2 && degrees(range.at(0)) > 0 && degrees(range.at(1)) > 0) {
+            lo = qMin(degrees(range.at(0)), degrees(range.at(1)));
+            hi = qMax(degrees(range.at(0)), degrees(range.at(1)));
         } else if (single > 0) {
             lo = hi = single;
         }
@@ -296,11 +305,11 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
         addSorted(&entry.diameters, e.value(u"diameter").toDouble());
         // compile_filaments.py: density, bed_temp, spool_weight
         const QJsonArray bedRange = e.value(u"bed_temp_range").toArray();
-        int bedLo = e.value(u"bed_temp").toInt();
+        int bedLo = degrees(e.value(u"bed_temp"));
         int bedHi = bedLo;
-        if (bedRange.size() == 2 && bedRange.at(0).toInt() > 0 && bedRange.at(1).toInt() > 0) {
-            bedLo = qMin(bedRange.at(0).toInt(), bedRange.at(1).toInt());
-            bedHi = qMax(bedRange.at(0).toInt(), bedRange.at(1).toInt());
+        if (bedRange.size() == 2 && degrees(bedRange.at(0)) > 0 && degrees(bedRange.at(1)) > 0) {
+            bedLo = qMin(degrees(bedRange.at(0)), degrees(bedRange.at(1)));
+            bedHi = qMax(degrees(bedRange.at(0)), degrees(bedRange.at(1)));
         }
         if (bedLo > 0 && !bedConflicts.contains(key)) {
             if (entry.minBed > 0 && (entry.minBed != bedLo || entry.maxBed != bedHi)) {
@@ -348,9 +357,12 @@ bool FilamentDb::compileAndApply(const QByteArray &rawSpoolmanJson)
         });
         m.colors = colorsByMaker.value(maker).values();
         std::sort(m.colors.begin(), m.colors.end(), [](const ColorEntry &a, const ColorEntry &b) {
-            if (a.material != b.material)
-                return a.material.compare(b.material, Qt::CaseInsensitive) < 0;
-            return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+            int order = a.material.compare(b.material, Qt::CaseInsensitive);
+            if (order == 0)
+                order = a.name.compare(b.name, Qt::CaseInsensitive);
+            // Never equal: the same order every time
+            return order != 0 ? order < 0
+                              : std::tie(a.hex, a.material, a.name) < std::tie(b.hex, b.material, b.name);
         });
         result.append(m);
     }

@@ -52,6 +52,7 @@ private:
     QPushButton *m_read;
     QPushButton *m_clone;
     QPushButton *m_amsCheck;
+    std::function<void()> m_offerClone; // after another choice
     BambuRead *m_reader;
     BambuClone *m_cloner;
     DialogAsker m_asker{this};

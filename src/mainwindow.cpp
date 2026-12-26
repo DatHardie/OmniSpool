@@ -28,6 +28,7 @@
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QSplitter>
@@ -48,14 +49,14 @@ MainWindow::MainWindow(QWidget *parent)
 {
     connect(m_passwordTransfer, &PasswordTransfer::finished, this, [this](bool ok) {
         const PasswordTransfer::Result &r = m_passwordTransfer->result();
-        if (!ok)
-            appendLog(r.message);
-        else
+        if (ok)
             appendLog(PasswordTransfer::savedText(r.added, r.renamed));
+        else if (!r.logged)
+            appendLog(r.message);
     });
     //: %1 = version number, e.g. 0.0.1
     setWindowTitle(tr("OmniSpool %1").arg(QCoreApplication::applicationVersion()));
-    resize(1100, 720);
+    resize(1280, 720);
 
     const bool dbLoaded = m_filamentDb->load();
     m_tigerTagDb->load();
@@ -154,39 +155,43 @@ void MainWindow::buildMenu()
 
     QMenu *passwordMenu = menuBar()->addMenu(tr("&Passwords"));
     const bool crypto = exportcrypto::available();
-    QAction *exportAction = passwordMenu->addAction(tr("&Export NTAG passwords..."), this,
+    QAction *exportAction = passwordMenu->addAction(tr("&Export tag passwords..."), this,
                                                     &MainWindow::exportPasswords);
     exportAction->setObjectName(u"exportPasswords"_s);
-    QAction *importAction = passwordMenu->addAction(tr("&Import NTAG passwords..."), this,
+    QAction *importAction = passwordMenu->addAction(tr("&Import tag passwords..."), this,
                                                     &MainWindow::importPasswords);
     importAction->setObjectName(u"importPasswords"_s);
     QAction *sendAction = passwordMenu->addAction(tr("&Send to the display device..."), this,
                                                   &MainWindow::sendPasswords);
     sendAction->setObjectName(u"sendPasswords"_s);
-    const auto offerSend = [this, sendAction] {
+    const auto offer = [this, crypto, exportAction, sendAction] {
+        const bool any = !m_passwords->names().isEmpty();
+        exportAction->setEnabled(crypto && any);
+        exportAction->setToolTip(any ? QString() : PasswordStore::nothingToExportText());
         const bool possible = PasswordTransfer::isSupported(m_connection->readerInfo());
-        sendAction->setEnabled(possible);
-        sendAction->setToolTip(possible ? QString() : PasswordTransfer::notSupportedMessage());
+        sendAction->setEnabled(possible && any);
+        sendAction->setToolTip(!possible ? PasswordTransfer::notSupportedMessage()
+                               : any     ? QString()
+                                         : PasswordTransfer::nothingToSendText());
     };
     passwordMenu->setToolTipsVisible(true);
-    connect(m_connection, &ReaderConnection::readerReady, sendAction, offerSend);
-    connect(m_connection, &ReaderConnection::connectionChanged, sendAction, offerSend);
-    offerSend();
+    connect(m_connection, &ReaderConnection::readerReady, sendAction, offer);
+    connect(m_connection, &ReaderConnection::connectionChanged, sendAction, offer);
+    connect(m_passwords, &PasswordStore::changed, sendAction, offer);
+    // Another program may have saved some
+    connect(passwordMenu, &QMenu::aboutToShow, sendAction, offer);
+    offer();
     // Export only encrypted
-    for (QAction *action : {exportAction, importAction}) {
-        action->setEnabled(crypto);
-        if (!crypto)
+    importAction->setEnabled(crypto);
+    if (!crypto) {
+        for (QAction *action : {exportAction, importAction})
             action->setText(tr("%1 (not available: built without libsodium)").arg(action->text()));
     }
 }
 
 void MainWindow::exportPasswords()
 {
-    if (m_passwords->names().isEmpty()) {
-        appendLog(PasswordStore::nothingToExportText());
-        return;
-    }
-    const QString path = QFileDialog::getSaveFileName(this, tr("Export NTAG passwords"),
+    const QString path = QFileDialog::getSaveFileName(this, tr("Export tag passwords"),
                                                       u"omnispool-passwords.json"_s,
                                                       tr("Password export (*.json)"));
     if (path.isEmpty())
@@ -203,7 +208,7 @@ void MainWindow::exportPasswords()
 
 void MainWindow::importPasswords()
 {
-    const QString path = QFileDialog::getOpenFileName(this, tr("Import NTAG passwords"), QString(),
+    const QString path = QFileDialog::getOpenFileName(this, tr("Import tag passwords"), QString(),
                                                       tr("Password export (*.json)"));
     if (path.isEmpty())
         return;
@@ -223,10 +228,6 @@ void MainWindow::importPasswords()
 
 void MainWindow::sendPasswords()
 {
-    if (m_passwords->names().isEmpty()) {
-        appendLog(PasswordTransfer::nothingToSendText());
-        return;
-    }
     SendPasswordsDialog dialog(m_passwords->names(), this);
     if (dialog.exec() != QDialog::Accepted)
         return;

@@ -29,9 +29,7 @@ Keys forUid(const std::string &uid, int sectors, const bambu::Dump &dump, const 
     // Bambu Lab tags are 1K
     Bytes uidBytes;
     std::vector<Bytes> bambuKeys, bambuKeysB;
-    // One final \n, as tagid accepts it
-    const std::string hex = !uid.empty() && uid.back() == '\n' ? uid.substr(0, uid.size() - 1) : uid;
-    if (sectors == 16 && fromHex(hex, &uidBytes)) {
+    if (sectors == 16 && fromHex(uid, &uidBytes)) {
         bambuKeys = bambu::Dump::deriveKeysA(uidBytes, hmac);
         bambuKeysB = bambu::Dump::deriveKeysB(uidBytes, hmac);
     }

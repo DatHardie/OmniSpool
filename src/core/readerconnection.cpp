@@ -112,6 +112,7 @@ bool ReaderConnection::openSerial(const QString &portName, QString *errorText)
 void ReaderConnection::attachDevice(QIODevice *device)
 {
     m_device = device;
+    m_stopped = false;
     m_buffer.clear();
     m_discardLine = false; // the old connection's line
     m_bootFailed = false;
@@ -131,12 +132,12 @@ QString ReaderConnection::errorCode(const QJsonObject &message)
 
 QString ReaderConnection::errorText(const QJsonObject &message)
 {
-    return corebridge::orNull(osc::errorText(corebridge::toJsonObject(message)));
+    return corebridge::toQString(osc::errorText(corebridge::toJsonObject(message)));
 }
 
 QString ReaderConnection::shownError(const QJsonObject &message)
 {
-    return corebridge::orNull(osc::shownError(corebridge::toJsonObject(message)));
+    return corebridge::toQString(osc::shownError(corebridge::toJsonObject(message)));
 }
 
 QString ReaderConnection::noAnswerText()
@@ -185,15 +186,25 @@ QByteArray ReaderConnection::shownLine(const QByteArray &line)
     if (command == proto::str(SP_CMD_WIFI_PWD) && message.contains(proto::str(SP_KEY_KEY)))
         hide(SP_KEY_KEY, u"***"_s);
     QString data = message.value(proto::str(SP_KEY_DATA)).toString();
+    // Key B ends a sector trailer
+    const auto hideKeyB = [&](qsizetype trailer) {
+        if (isSecret(data.mid(trailer + 20, 12)))
+            hide(SP_KEY_DATA, data.replace(trailer + 20, 12, QString(12, u'*')));
+    };
     if (command == proto::str(SP_CMD_MFC_READ) || command == proto::str(SP_CMD_MFC_WRITE)) {
-        // Key B ends a sector trailer
         const int first = message.value(proto::str(SP_KEY_BLOCK)).toInt();
         for (int i = 0; (i + 1) * 32 <= data.size(); ++i) {
-            const qsizetype keyB = i * 32 + 20;
-            if (osc::mfc::isTrailer(first + i) && isSecret(data.mid(keyB, 12))) {
-                data.replace(keyB, 12, QString(12, u'*'));
-                hide(SP_KEY_DATA, data);
-            }
+            if (osc::mfc::isTrailer(first + i))
+                hideKeyB(i * 32);
+        }
+    } else if (command == proto::str(SP_CMD_RAW)) {
+        const osc::Bytes frame = corebridge::toBytes(QByteArray::fromHex(data.toLatin1()));
+        // Gen 4: CF, password, CD, block number, data
+        if (frame.size() == 23 && frame[0] == '\xCF' && frame[5] == '\xCD') {
+            if (osc::mfc::isTrailer(std::uint8_t(frame[6])))
+                hideKeyB(14);
+        } else if (frame.size() == 16 && osc::mfc::accessBytesValid(frame.substr(6, 3))) {
+            hideKeyB(0); // Gen 1 tells no block number
         }
     } else if (command == proto::str(SP_CMD_FW_UPDATE) && !data.isEmpty()) {
         hide(SP_KEY_DATA, u"(%1)"_s.arg(data.size() / 2)); // too long to show
@@ -256,7 +267,9 @@ QString ReaderConnection::inUseMessage(bool alsoTasks) const
 {
     if (!isOpen())
         return notConnectedMessage();
-    return (alsoTasks ? isTaskRunning() : isBusy()) ? busyMessage() : QString();
+    if (alsoTasks ? isTaskRunning() : isBusy())
+        return busyMessage();
+    return m_stopped ? tr("Cancelled; no further command is sent.") : QString();
 }
 
 QString ReaderConnection::blockedMessage(bool alsoTasks) const
@@ -573,8 +586,15 @@ void ReaderConnection::onReaderIdentified(const QJsonObject &message)
 
 void ReaderConnection::rememberNetwork(const QJsonObject &message) const
 {
-    if (!m_socket) // else the one in use is known
-        NetworkReader::fromMessage(message).remember();
+    if (m_socket) // the one in use is known
+        return;
+    const NetworkReader reader = NetworkReader::fromMessage(message);
+    const QJsonValue ssid = message.value(proto::str(SP_KEY_SSID));
+    // No network stored: the address is free
+    if (ssid.isString() && ssid.toString().isEmpty() && reader.address.isNull())
+        reader.forget();
+    else
+        reader.remember();
 }
 
 void ReaderConnection::refreshIdentity()

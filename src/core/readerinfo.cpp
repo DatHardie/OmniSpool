@@ -47,7 +47,7 @@ bool ReaderInfo::hasRf(QLatin1StringView rf, int reader) const
 
 QString ReaderInfo::noNfcV() const
 {
-    return corebridge::orNull(m_core.noNfcV());
+    return corebridge::toQString(m_core.noNfcV());
 }
 
 bool ReaderInfo::hasFullRaw(int reader) const

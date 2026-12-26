@@ -65,7 +65,7 @@ private:
     // Analysis text, summary in view, log line
     void showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,
                       const tagreset::Plan &plan);
-    void onResetFinished(bool ok);
+    void onResetFinished();
     QGroupBox *buildCloneBox(QWidget *page);
     void onCloneFinished();
     QGroupBox *buildNfcVBox(QWidget *page);

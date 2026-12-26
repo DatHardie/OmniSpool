@@ -35,6 +35,17 @@ bool OsrReader::complete(OsrStatus st, uint8_t len, uint8_t bits, uint8_t want) 
   return st == OSR_OK && all;
 }
 
+OsrStatus OsrReader::stripCrcA(uint8_t *rx, uint8_t *rxLen, uint8_t rxBits) {
+  const uint8_t len = *rxLen;
+  if (len == 1 && rxBits == 4) return OSR_OK;
+  if (len < 3 || rxBits) return OSR_ERROR;
+  uint8_t c[2];
+  osrCrcA(rx, len - 2, c);
+  if (c[0] != rx[len - 2] || c[1] != rx[len - 1]) return OSR_ERROR;
+  *rxLen = (uint8_t)(len - 2);
+  return OSR_OK;
+}
+
 bool OsrReader::read16(uint8_t addr, uint8_t out[16]) {
   const uint8_t cmd[2] = { 0x30, addr };
   uint8_t rx[18], n = sizeof(rx), bits = 0;

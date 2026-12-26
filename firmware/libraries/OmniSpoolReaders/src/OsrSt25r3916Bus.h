@@ -10,6 +10,11 @@
 
 #if !defined(__AVR__)
 
+// First byte (Table 11): 40h reads a register
+inline uint8_t osrSt25rFirst(uint8_t reg, bool rd) {
+  return reg < 0x40 && rd ? (uint8_t)(0x40 | reg) : reg;
+}
+
 class OsrSt25rArduino : public OsrSt25rBus {
 public:
   uint32_t ms() override { return millis(); }
@@ -42,27 +47,18 @@ public:
   }
   void write(uint8_t reg, const uint8_t *data, uint8_t len) override {
     open();
-    first(reg, false);
+    SPI.transfer(osrSt25rFirst(reg, false));
     for (uint8_t i = 0; i < len; i++) SPI.transfer(data[i]);
     close();
   }
   void read(uint8_t reg, uint8_t *data, uint8_t len) override {
     open();
-    first(reg, true);
+    SPI.transfer(osrSt25rFirst(reg, true));
     for (uint8_t i = 0; i < len; i++) data[i] = SPI.transfer(0);
     close();
   }
 
 private:
-  // 40h-7Fh: space B behind FBh
-  void first(uint8_t reg, bool rd) {
-    if (reg >= 0x40 && reg < 0x80) {
-      SPI.transfer(0xFB);
-      SPI.transfer((uint8_t)((rd ? 0x40 : 0x00) | (reg & 0x3F)));
-    } else {
-      SPI.transfer(reg < 0x40 && rd ? (uint8_t)(0x40 | reg) : reg);
-    }
-  }
   void open() {
     SPI.beginTransaction(SPISettings(4000000u, MSBFIRST, SPI_MODE1));
     digitalWrite(ss_, LOW);
@@ -93,7 +89,7 @@ public:
     do {
       const uint8_t n = len < CHUNK ? len : CHUNK;
       wire_->beginTransmission(ADDR);
-      first(reg, false);
+      wire_->write(osrSt25rFirst(reg, false));
       if (n) wire_->write(data, n);
       wire_->endTransmission();
       data += n;
@@ -105,7 +101,7 @@ public:
     while (len) {
       const uint8_t n = len < CHUNK ? len : CHUNK;
       wire_->beginTransmission(ADDR);
-      first(reg, true);
+      wire_->write(osrSt25rFirst(reg, true));
       wire_->endTransmission(false);
       const uint8_t got = (uint8_t)wire_->requestFrom(ADDR, n);
       for (uint8_t i = 0; i < n; i++) data[i] = i < got ? (uint8_t)wire_->read() : 0;
@@ -116,15 +112,6 @@ public:
   }
 
 private:
-  void first(uint8_t reg, bool rd) {
-    if (reg >= 0x40 && reg < 0x80) {
-      wire_->write((uint8_t)0xFB);
-      wire_->write((uint8_t)((rd ? 0x40 : 0x00) | (reg & 0x3F)));
-    } else {
-      wire_->write(reg < 0x40 && rd ? (uint8_t)(0x40 | reg) : reg);
-    }
-  }
-
   static const uint8_t CHUNK = 30; // Wire buffers hold 32
   TwoWire *wire_;
 };

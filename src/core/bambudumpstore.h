@@ -65,7 +65,6 @@ public:
 
 private:
     bool registerScan(const BambuDump &dump);
-    void adoptOldScans();
     void addScans();
     void adoptLooseScans();
     // First dump of each variant

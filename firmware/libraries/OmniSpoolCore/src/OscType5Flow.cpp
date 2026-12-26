@@ -76,7 +76,7 @@ FlowNext WriteFlow::answered(bool yes)
     if (m_state != State::Asking)
         return {};
     if (!yes)
-        return end(Kind::Failed, "declined", OSC_TR("Type5Write", "Cancelled; nothing written."));
+        return end(Kind::Failed, code::Declined, cancelledText());
     return send(State::Write, OSC_TR("Type5Write", "Write NFC-V block"),
                 Bytes(1, static_cast<char>(WriteSingle)) + static_cast<char>(m_block) + m_data);
 }
@@ -96,7 +96,7 @@ FlowNext WriteFlow::notSent()
     if (m_state != State::Write && m_state != State::Verify)
         return {};
     // The sender told why
-    return end(Kind::Failed, m_state == State::Write ? "busy" : "verify_failed", {});
+    return end(Kind::Failed, m_state == State::Write ? SP_ERR_BUSY : SP_ERR_VERIFY_FAILED, {});
 }
 
 FlowNext WriteFlow::reply(const Reply &reply)
@@ -124,7 +124,7 @@ FlowNext WriteFlow::onWritten(const Reply &reply, bool answer)
     //: %1 = block, %2 = error code of the tag, hex
     const Text refused = OSC_TR("Type5Write", "The tag refused to write block %1 (error %2).");
     const Text failed = OSC_TR("Type5Write", "Writing block %1 failed; it may be damaged, write it again.");
-    return end(Kind::Failed, "write_failed",
+    return end(Kind::Failed, SP_ERR_WRITE_FAILED,
                code == SP_ERR_TAG_ERROR ? Text(refused).arg(m_block).arg(stringAt(reply.message, SP_KEY_TAGCODE))
                                         : Text(failed).arg(m_block));
 }
@@ -132,13 +132,13 @@ FlowNext WriteFlow::onWritten(const Reply &reply, bool answer)
 FlowNext WriteFlow::onReadBack(const Reply &reply, bool answer)
 {
     if (!answer || !reply.isOk())
-        return end(Kind::Failed, "verify_failed",
+        return end(Kind::Failed, SP_ERR_VERIFY_FAILED,
                    OSC_TR("Type5Write", "Block %1 was written but could not be read back.").arg(m_block));
     const Bytes back = looseHex(stringAt(reply.message, SP_KEY_DATA));
     //: %1 = block, %2 = bytes on the tag
     const Text other = OSC_TR("Type5Write", "Block %1 reads back as %2, not as written.");
     if (back != m_data)
-        return end(Kind::Failed, "verify_failed", Text(other).arg(m_block).arg(spacedHex(back)));
+        return end(Kind::Failed, SP_ERR_VERIFY_FAILED, Text(other).arg(m_block).arg(spacedHex(back)));
     //: %1 = block, %2 = UID, %3 = bytes
     const Text written = OSC_TR("Type5Write", "Block %1 of tag %2 written and read back: %3.");
     return end(Kind::Finished, {}, Text(written).arg(m_block).arg(m_identity.uid).arg(spacedHex(m_data)));

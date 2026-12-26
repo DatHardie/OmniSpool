@@ -1,9 +1,11 @@
 #include "core/bambudumpstore.h"
+#include "core/frontend.h"
 #include "core/mfc.h"
 #include "core/openspool.h"
 #include "core/passwordstore.h"
 #include "core/readerconnection.h"
 #include "core/secretbackend.h"
+#include "core/sectorscan.h"
 #include "core/taganalyzer.h"
 #include "core/tagreport.h"
 #include "core/tagreset.h"
@@ -19,6 +21,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <functional>
 
 using namespace Qt::StringLiterals;
@@ -85,6 +88,20 @@ bool isTransport(const FakeClassic &tag)
     return true;
 }
 
+// Says yes, after "before"
+class YesAsker : public Asker
+{
+public:
+    void ask(const Question &question, std::function<void(bool)> answer) override
+    {
+        asked = question;
+        before();
+        answer(true);
+    }
+    std::function<void()> before;
+    Question asked;
+};
+
 } // namespace
 
 class TestTagReset : public QObject
@@ -126,6 +143,7 @@ private slots:
     void writeCheckClassic();
     void writeCheckNtag();
     void writeCheckBambuClone();
+    void sectorScanUnplugged();
 
 private:
     // Fake answers until done() is true
@@ -232,6 +250,27 @@ void TestTagReset::saveDump(const FakeClassic &tag)
     QFile f(QDir(m_dir.filePath(u"dumps"_s)).filePath(tag.uid + u".json"_s));
     QVERIFY(f.open(QIODevice::WriteOnly));
     f.write(QJsonDocument(QJsonObject{{u"uid"_s, tag.uid}, {u"blocks"_s, blocks}}).toJson());
+}
+
+// Unplugged while the question is open
+void TestTagReset::sectorScanUnplugged()
+{
+    FakeClassic tag(64);
+    YesAsker asker;
+    asker.before = [this] { m_conn->close(); };
+    SectorScan scan(m_conn, &asker);
+    QSignalSpy done(&scan, &SectorScan::finished), log(&scan, &SectorScan::logMessage);
+    QVERIFY(scan.start());
+    QVERIFY(serve([&](const QJsonObject &c) { return tag.handle(c); }, [&] { return scan.isRunning(); }));
+    QCOMPARE(done.size(), 1);
+    QCOMPARE(done.at(0).at(0).toBool(), false);
+    QCOMPARE(scan.result().code, u"no_answer"_s);
+    QCOMPARE(scan.result().message, ReaderConnection::notConnectedMessage());
+    // Said once, in the log
+    QCOMPARE(asker.asked.id, u"sector-scan"_s);
+    QVERIFY(!asker.asked.text.contains(u"Keep the tag"_s));
+    const auto keeps = [](const QVariantList &l) { return l.at(0).toString().contains(u"Keep the tag"_s); };
+    QCOMPARE(int(std::count_if(log.begin(), log.end(), keeps)), 1);
 }
 
 void TestTagReset::trailerRightsKnownValues()
@@ -430,8 +469,7 @@ void TestTagReset::resetTagRemoved()
     QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
     QString error;
     QVERIFY(!reset(tagreset::plan(m_analyzer->report()), failAt(true), &error));
-    QCOMPARE(error, u"Tag %1 was removed during the reset. Put it back on the reader and reset "
-                    "again."_s.arg(tag.uid));
+    QCOMPARE(error, u"Tag %1 was removed during the reset."_s.arg(tag.uid));
     // Still there: the old reason stands
     QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
     QVERIFY(!reset(tagreset::plan(m_analyzer->report()), failAt(false), &error));
@@ -555,7 +593,7 @@ void TestTagReset::passwordClassic()
     QCOMPARE(m_analyzer->report().content, Content::OpenSpool);
     tagreset::Plan p = tagreset::plan(m_analyzer->report());
     QVERIFY(!p.possible());
-    QVERIFY(p.blockers.first().contains(u"key B is needed and not known"_s));
+    QVERIFY(p.blockers.first().contains(u"the key for changing the protection is not known"_s));
     QString error;
     QVERIFY(!m_reset->start(p, &error));
 
@@ -618,8 +656,7 @@ void TestTagReset::bambuOriginal()
     QVERIFY(text.contains(u"Content:  Bambu Lab"_s));
     QVERIFY(text.contains(u"0–15    per sector (Bambu)  unknown  878787"_s));
     QVERIFY(!p.possible());
-    QCOMPARE(p.blockers, QStringList{u"Sectors 0–15: key B is needed and not known (a tag never "
-                                     "returns it)."_s});
+    QCOMPARE(p.blockers, QStringList{u"Sectors 0–15: the key for changing the protection is not known."_s});
     // Key B from the collection
     saveDump(tag);
     QVERIFY(analyze([&](const QJsonObject &c) { return tag.handle(c); }));
@@ -857,7 +894,7 @@ void TestTagReset::writeCheckClassic()
     QVERIFY(check(locked));
     const QStringList lockedReasons = writecheck::openSpool(m_analyzer->report(), message);
     QCOMPARE(lockedReasons.size(), 1);
-    QVERIFY2(lockedReasons.first().endsWith(u": locked for good (access bits 078F0F)."_s),
+    QVERIFY2(lockedReasons.first().endsWith(u": locked for good."_s),
              qPrintable(lockedReasons.first()));
     QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
              QStringList{u"The tag is locked for good."_s});
@@ -1083,7 +1120,7 @@ void TestTagReset::writeCheckBambuClone()
     fourK.block0Writable = true;
     QVERIFY(check(fourK));
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()),
-             QStringList{u"A Bambu Lab clone needs a MIFARE Classic 1K card."_s});
+             QStringList{u"A Bambu Lab clone needs a MIFARE Classic 1K tag."_s});
     QVERIFY(!writecheck::bambuClone(Report()).isEmpty());
 
     // An older clone protects block 0 until reset
@@ -1103,7 +1140,7 @@ void TestTagReset::writeCheckBambuClone()
         cloned.setTrailer(s, mfc::transportKey(), h("FF0780"), 0x69, mfc::transportKey());
     QVERIFY(check(cloned));
     QCOMPARE(writecheck::bambuClone(m_analyzer->report()), QStringList());
-    QVERIFY(describe(m_analyzer->report()).join(u'\n').contains(u"writable (magic card)"_s));
+    QVERIFY(describe(m_analyzer->report()).join(u'\n').contains(u"writable (magic tag)"_s));
     QCOMPARE(cloned.writes, 0);
 }
 

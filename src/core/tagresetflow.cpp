@@ -34,7 +34,7 @@ TagResetFlow::TagResetFlow(ReaderConnection *connection, PasswordStore *password
     });
     connect(m_job, &TagResetJob::finished, this, [this](bool ok, const QString &error) {
         if (m_running)
-            proceed(m_flow.ended(ok, corebridge::shown(error)));
+            proceed(m_flow.ended(ok, corebridge::shown(error), corebridge::toStd(m_job->errorCode())));
     });
 }
 
@@ -107,7 +107,7 @@ void TagResetFlow::proceed(const osc::FlowNext &next)
     const bool ok = next.kind == Kind::Finished;
     if (ok)
         m_result.warnings = corebridge::toQStringList(next.log);
-    m_result.code = corebridge::orNull(next.code);
+    m_result.code = corebridge::fromStd(next.code);
     m_result.message = corebridge::toQString(next.message);
     m_running = false;
     m_flow.wipePasswords();

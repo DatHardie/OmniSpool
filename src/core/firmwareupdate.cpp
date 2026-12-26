@@ -9,6 +9,8 @@
 #include "readerinfo.h"
 #include "readerwifi.h"
 
+#include <OscReply.h>
+
 #include <QDir>
 #include <QFile>
 #include <QPointer>
@@ -62,7 +64,7 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
     });
     connect(m_connection, &ReaderConnection::timedOut, this, [this](const QString &id) {
         if (id == LoadAction && m_taking == Taking::Loading)
-            loadFailed(u"no_answer"_s, ReaderConnection::noAnswerText());
+            loadFailed(proto::str(osc::code::NoAnswer), ReaderConnection::noAnswerText());
     });
     m_takingTimer.setSingleShot(true);
     connect(&m_takingTimer, &QTimer::timeout, this, &FirmwareUpdate::onTakingTimer);
@@ -100,7 +102,7 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
         } else if (m_taking == Taking::Asking || m_taking == Taking::Confirming) {
             m_takingTimer.start(0);
         } else if (m_taking == Taking::Loading) {
-            loadFailed(u"no_answer"_s, ReaderConnection::lostText());
+            loadFailed(proto::str(osc::code::NoAnswer), ReaderConnection::lostText());
         } else {
             m_checkPending = false; // a later reader is another one
         }
@@ -158,7 +160,7 @@ QString FirmwareUpdate::question(const Request &request)
     }
     const QString what = firmware.fw > 0 ? tr("the OmniSpool firmware v%1").arg(firmware.fw)
                                          : QDir::toNativeSeparators(firmware.path);
-    const QString prepare = request.takesIt ? QString() : FirmwareFlasher::preparation(request.mcu);
+    const QString prepare = FirmwareFlasher::preparation(request.mcu);
     const bool uf2 = FirmwareFlasher::isUf2(request.mcu);
     const QString port = NetworkReader::shownPort(request.port);
     QString text = port.isEmpty() ? tr("Write %1 to the %2?").arg(what, request.mcuName)
@@ -206,7 +208,7 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
 {
     // Its board decides; wait for the identification
     if (m_connection->isGreetingDue()) {
-        m_result.code = u"busy"_s;
+        m_result.code = proto::str(SP_ERR_BUSY);
         const QString text = ReaderConnection::notIdentifiedMessage(false);
         emit status(text);
         say(text);
@@ -224,7 +226,7 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
         if (FirmwareSender::canSend(m_connection->readerInfo()))
             return true;
         const bool open = m_connection->isOpen();
-        m_result.code = open ? u"not_supported"_s : u"not_connected"_s;
+        m_result.code = open ? QString(proto::str(SP_ERR_NOT_SUPPORTED)) : u"not_connected"_s;
         const QString text = open ? tr("The firmware of this reader takes no update over Wi-Fi; connect it over USB.")
                                   : ReaderConnection::notConnectedMessage();
         emit status(text);
@@ -248,7 +250,7 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
         return true;
     if (tool == FirmwareFlasher::Tool::Esptool) {
         m_result.code = u"no_esptool"_s;
-        say(tr("esptool not found. Install esptool 5 or newer."));
+        say(noEsptoolText());
     } else {
         m_result.code = u"no_flash_tool"_s;
         //: %1 = avrdude, dfu-util or bossac
@@ -256,6 +258,11 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
                 .arg(FirmwareFlasher::toolName(tool)));
     }
     return false;
+}
+
+QString FirmwareUpdate::noEsptoolText()
+{
+    return tr("esptool not found. Install esptool 5 or newer.");
 }
 
 QString FirmwareUpdate::noFirmware(const QString &mcu, const QString &mcuName, bool files)
@@ -295,7 +302,7 @@ FirmwareUpdate::Offer FirmwareUpdate::check(const ReaderInfo &info, const QStrin
     const bool old = info.protocol() < SP_PROTOCOL_VERSION;
     o.newer = o.shipped.fw > info.firmware();
     o.required = o.newer && old && o.shipped.proto >= SP_PROTOCOL_VERSION;
-    o.missing = old && o.shipped.path.isEmpty() && FirmwareFlasher::canFlash(o.board);
+    o.missing = old && o.shipped.path.isEmpty();
     return o;
 }
 
@@ -304,6 +311,16 @@ QString FirmwareUpdate::offerText(const ReaderInfo &info, const Offer &offer)
     return tr("Firmware update available: the reader runs v%1, this program ships v%2.")
         .arg(info.firmware())
         .arg(offer.shipped.fw);
+}
+
+QString FirmwareUpdate::requiredText(const ReaderInfo &info, const Offer &offer, const QString &mcuName)
+{
+    //: %1, %2 = versions, %3 = name of the board
+    const QString text = info.isSupported()
+        ? tr("The reader firmware v%1 is older than this program.\n\nWrite firmware v%2 for the %3 now?")
+        //: %1, %2 = versions, %3 = name of the board
+        : tr("The reader firmware v%1 is too old for this program.\n\nWrite firmware v%2 for the %3 now?");
+    return text.arg(info.firmware()).arg(offer.shipped.fw).arg(mcuName);
 }
 
 QPair<QString, QString> FirmwareUpdate::boardRefusal(const ReaderInfo &info, const QString &mcu)
@@ -348,7 +365,7 @@ QString FirmwareUpdate::unknownBoard(const QString &readerBoard)
 bool FirmwareUpdate::start(const Request &request)
 {
     if (m_running) {
-        m_result.code = u"busy"_s;
+        m_result.code = proto::str(SP_ERR_BUSY);
         m_result.message = tr("The firmware is already being written.");
         return false;
     }
@@ -356,7 +373,7 @@ bool FirmwareUpdate::start(const Request &request)
     m_request = request;
     if (request.overWifi) {
         if (!ReaderWifi::canLoadFirmware(m_connection->readerInfo())) {
-            m_result.code = u"not_supported"_s;
+            m_result.code = proto::str(SP_ERR_NOT_SUPPORTED);
             say(noWifiUpdateText());
             return false;
         }
@@ -368,7 +385,6 @@ bool FirmwareUpdate::start(const Request &request)
             say(noFirmware(request.mcu, request.mcuName, m_verbose));
             return false;
         }
-        m_request.takesIt = FirmwareSender::canSend(m_connection->readerInfo());
         if (!NetworkReader::isPort(request.port))
             m_request.port = FirmwareFlasher::usablePort(request.mcu, request.port);
         if (m_request.port != request.port)
@@ -381,7 +397,7 @@ bool FirmwareUpdate::start(const Request &request)
         return true;
     }
     if (!m_asker) {
-        fail(u"declined"_s, tr("Cancelled."));
+        fail(proto::str(osc::code::Declined), tr("Cancelled."));
         return true;
     }
     QPointer<FirmwareUpdate> self(this);
@@ -391,7 +407,7 @@ bool FirmwareUpdate::start(const Request &request)
                      if (yes)
                          self->run();
                      else
-                         self->fail(u"declined"_s, tr("Cancelled."));
+                         self->fail(proto::str(osc::code::Declined), tr("Cancelled."));
                  });
     return true;
 }
@@ -399,7 +415,7 @@ bool FirmwareUpdate::start(const Request &request)
 void FirmwareUpdate::run()
 {
     if (m_connection->isTaskRunning()) {
-        fail(u"busy"_s, m_connection->busyMessage());
+        fail(proto::str(SP_ERR_BUSY), m_connection->busyMessage());
         return;
     }
     m_result.port = m_request.port;
@@ -435,12 +451,14 @@ void FirmwareUpdate::run()
         const QString text = tr("%1 holds only the program, not the whole flash memory. Take the file ending in "
                                 ".merged.bin.").arg(QFileInfo(path).fileName());
         emit status(text);
-        fail(u"invalid_argument"_s, text);
+        fail(proto::str(SP_ERR_INVALID_ARGUMENT), text);
         return;
     }
+    const bool wasOpen = m_connection->isOpen();
     m_connection->close();
     m_toolLines.clear();
     bool started = false;
+    QString error;
     if (FirmwareFlasher::isUf2(m_request.mcu)) {
         emit status(tr("Flashing ..."));
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
@@ -448,13 +466,20 @@ void FirmwareUpdate::run()
     } else {
         emit status(tr("Flashing ..."));
         m_process = m_connection->processes()->begin(tr("Flash firmware"));
-        started = m_flasher->startTool(m_request.mcu, m_request.port, path, m_program);
+        started = m_flasher->startTool(m_request.mcu, m_request.port, path, m_program, &error);
     }
     if (!started) {
         m_connection->processes()->end(m_process);
-        const bool busy = m_flasher->isRunning();
-        fail(busy ? u"busy"_s : u"flash_failed"_s,
-             busy ? tr("The firmware is already being written.") : tr("Flashing could not be started."));
+        if (m_flasher->isRunning()) {
+            fail(QString(proto::str(SP_ERR_BUSY)), tr("The firmware is already being written."));
+            return;
+        }
+        // Nothing written: the reader still answers
+        if (wasOpen)
+            m_result.reopened = m_connection->open(m_request.port);
+        emit status(tr("Flashing failed."));
+        fail(u"flash_failed"_s, error.isEmpty() ? tr("Flashing could not be started.")
+                                                : tr("Flashing failed: %1").arg(error));
     }
 }
 
@@ -463,7 +488,7 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
     m_connection->processes()->end(m_process);
     if (!ok && m_flasher->wasCancelled()) {
         emit status(tr("Flashing cancelled."));
-        fail(u"cancelled"_s, cancelledText());
+        fail(proto::str(SP_ERR_CANCELLED), cancelledText());
         return;
     }
     if (!ok) {
@@ -572,7 +597,7 @@ void FirmwareUpdate::onSent(bool ok, const QString &error)
         QString advice;
         if (m_sender->hasNoRoom()) {
             advice = NetworkReader::isPort(m_request.port) ? FirmwareSender::overUsbText()
-                     : m_program.isEmpty()                 ? tr("esptool not found. Install esptool 5 or newer.")
+                     : m_program.isEmpty()                 ? noEsptoolText()
                                                            : FirmwareFlasher::preparation(m_request.mcu, true);
         }
         endTaking(error, advice);
@@ -610,7 +635,7 @@ void FirmwareUpdate::loadOverWifi()
         command.insert(proto::str(SP_KEY_FW), m_request.firmware.fw);
     if (!m_connection->startAction(LoadAction, tr("Flash firmware"), command, 0, quiet)
         && m_taking == Taking::Loading)
-        loadFailed(u"no_answer"_s, tr("The reader does not take the firmware."));
+        loadFailed(proto::str(osc::code::NoAnswer), tr("The reader does not take the firmware."));
 }
 
 void FirmwareUpdate::onLoaded(const QJsonObject &reply)
@@ -654,7 +679,7 @@ void FirmwareUpdate::onTakingTimer()
         m_connection->close(); // the search, too
     if (m_unsure) {
         m_checkPending = m_replyLost = false;
-        loadFailed(u"no_answer"_s, (open ? ReaderConnection::noAnswerText() : ReaderConnection::lostText())
+        loadFailed(proto::str(osc::code::NoAnswer), (open ? ReaderConnection::noAnswerText() : ReaderConnection::lostText())
                                        + u' ' + tr("It is not known whether it has the new firmware."));
         return;
     }
@@ -691,7 +716,7 @@ void FirmwareUpdate::endTaking(const QString &error, const QString &advice)
     }
     if (m_cancelled) {
         emit status(tr("Flashing cancelled."));
-        fail(u"cancelled"_s, tr("Flashing cancelled.") + u' ' + tr("The reader keeps its firmware."));
+        fail(proto::str(SP_ERR_CANCELLED), tr("Flashing cancelled.") + u' ' + tr("The reader keeps its firmware."));
         return;
     }
     emit status(tr("Flashing failed."));
@@ -717,7 +742,7 @@ void FirmwareUpdate::onReaderReady(const QJsonObject &message)
         if (now != wanted || now == m_before) {
             const bool told = wanted > 0 && wanted != m_before && now == m_before;
             m_checkPending = false;
-            loadFailed(u"no_answer"_s,
+            loadFailed(proto::str(osc::code::NoAnswer),
                        (lost ? ReaderConnection::lostText() : ReaderConnection::restartedText()) + u' '
                        + (told ? tr("The reader keeps its firmware.")
                                : tr("It is not known whether it has the new firmware.")));

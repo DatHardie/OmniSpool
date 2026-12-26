@@ -54,7 +54,8 @@ bool g_open = false;     // somebody may come in
 bool g_welcome = false;  // the app may send commands
 osc::Bytes g_nonce;
 std::uint32_t g_sinceMs = 0;
-std::uint32_t g_penaltyMs = 0; // 0: none
+bool g_penalty = false;  // since g_penaltyMs
+std::uint32_t g_penaltyMs = 0;
 
 osc::Bytes hmacSha256(const osc::Bytes &key, const osc::Bytes &message)
 {
@@ -149,6 +150,10 @@ void drop()
     g_nonce.clear();
     if (!g_line)
         return;
+    // It may hold half a request
+    volatile char *line = g_line.get(); // not optimized away
+    for (std::size_t i = 0; i <= g_board.lineBytes; ++i)
+        line[i] = 0;
     g_line.reset();
     if (g_board.used)
         g_board.used(false);
@@ -210,9 +215,9 @@ int Port::available()
 {
     if (!g_line)
         return 0;
-    if (g_penaltyMs && millis() - g_penaltyMs < PenaltyMs)
+    if (g_penalty && millis() - g_penaltyMs < PenaltyMs)
         return 0;
-    g_penaltyMs = 0;
+    g_penalty = false;
     if (g_taken == g_filled) {
         g_taken = g_filled = 0;
         if (const int waiting = g_client.available(); waiting > 0) {
@@ -376,8 +381,10 @@ bool login(const osc::Bytes &proof)
     g_welcome = nonce.size() == osc::access::NonceSize && g_access.isGood()
         && proof.size() == osc::access::KeySize
         && osc::access::isSame(proof, osc::access::proof(g_access.key, nonce, hmacSha256));
-    if (!g_welcome)
-        g_penaltyMs = millis() | 1;
+    if (!g_welcome) {
+        g_penalty = true;
+        g_penaltyMs = millis();
+    }
     return g_welcome;
 }
 

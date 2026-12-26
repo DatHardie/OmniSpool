@@ -38,12 +38,6 @@ inline QByteArray toQByteArray(const osc::Bytes &bytes)
     return QByteArray(bytes.data(), qsizetype(bytes.size()));
 }
 
-// Null when empty, as QByteArray::fromHex gave it
-inline QByteArray orNullBytes(const osc::Bytes &bytes)
-{
-    return bytes.empty() ? QByteArray() : toQByteArray(bytes);
-}
-
 // UTF-8; lone surrogates become U+FFFD, not dropped
 inline std::string toStd(const QString &text)
 {
@@ -90,17 +84,6 @@ inline std::vector<osc::Text> shown(const QStringList &texts)
     for (const QString &text : texts)
         out.push_back(shown(text));
     return out;
-}
-
-// Empty gives a null string, like {}
-inline QString orNull(const std::string &text)
-{
-    return text.empty() ? QString() : fromStd(text);
-}
-
-inline QString orNull(const osc::Text &text)
-{
-    return text.isEmpty() ? QString() : toQString(text);
 }
 
 inline std::vector<std::string> toStrings(const QStringList &list)
@@ -177,7 +160,8 @@ inline Question toQuestion(const osc::Question &q)
 {
     const Question::Kind kind = q.kind == osc::Question::Kind::Warning ? Question::Kind::Warning
                                                                        : Question::Kind::Question;
-    return {fromStd(q.id), kind, toQString(q.title), toQString(q.text), orNull(q.acceptText), orNull(q.checkText)};
+    return {fromStd(q.id), kind, toQString(q.title), toQString(q.text), toQString(q.acceptText),
+            toQString(q.checkText)};
 }
 
 // JSON parser hook for OmniSpoolCore

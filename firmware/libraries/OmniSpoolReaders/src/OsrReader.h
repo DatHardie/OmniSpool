@@ -106,6 +106,8 @@ public:
 protected:
   // Answer of one tag, all bits; sets several_
   bool complete(OsrStatus st, uint8_t len, uint8_t bits, uint8_t want);
+  // Checks and removes CRC_A; ACK, NAK have none
+  static OsrStatus stripCrcA(uint8_t *rx, uint8_t *rxLen, uint8_t rxBits);
 #if !defined(__AVR__)
   bool mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag);
   bool mfcStored(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,

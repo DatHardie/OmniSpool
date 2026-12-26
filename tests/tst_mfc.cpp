@@ -1237,7 +1237,7 @@ void TestMfc::resetNeedsKeyB()
     const QByteArray sector3 = tag.memory.mid(12 * 16, 64);
     QList<QVariant> result = startReset(r, tag);
     QCOMPARE(result.at(0).toBool(), false);
-    QVERIFY(result.at(1).toString().contains(u"Sector 3: no known key B"_s));
+    QVERIFY(result.at(1).toString().contains(u"Sector 3: the key for changing the protection is not known"_s));
     // Earlier sectors reset, sector 3 unchanged
     for (int s = 0; s < 3; ++s)
         QVERIFY(isTransport(tag, s));

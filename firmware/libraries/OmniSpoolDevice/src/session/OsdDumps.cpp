@@ -90,10 +90,9 @@ Storage::Read Dumps::scans(std::vector<std::string> *uids) const
     if (read != Storage::Read::Ok)
         return read;
     for (auto name = names.rbegin(); name != names.rend(); ++name) {
-        // Only 4-byte UIDs can be cloned
         const std::string uid = name->substr(0, 8);
         if (name->size() == 13 && osc::equalNoCase(name->substr(8), ".json")
-            && uid.find_first_not_of("0123456789ABCDEFabcdef") == std::string::npos)
+            && osc::bambu::isCloneUid(uid))
             uids->push_back(uid);
     }
     return read;

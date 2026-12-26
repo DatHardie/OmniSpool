@@ -43,6 +43,7 @@ private slots:
     void readerFirst();
     void fromPc();
     void offline();
+    void looksAfterTheLast();
 };
 
 void TestDeviceUpdate::installs()
@@ -229,14 +230,13 @@ void TestDeviceUpdate::readerFirst()
     s.update.cancel();
     s.update.tick(1);
     QCOMPARE(s.claims, 1);
-    s.found();
-    s.update.install(); // still the same claim
-    QCOMPARE(s.claims, 1);
-    s.update.cancel();
-    s.ends = false;
+    s.update.look(true); // a search does not end it
     s.update.tick(2);
+    QCOMPARE(s.claims, 1);
+    s.ends = false;
     s.update.tick(3);
     QCOMPARE(s.claims, 0);
+    s.update.cancel();
     // And until the restart
     s.found();
     s.update.install();
@@ -290,6 +290,41 @@ void TestDeviceUpdate::offline()
     QCOMPARE(s.state(), State::Failed);
     QCOMPARE(s.message(), std::string("No Wi-Fi connection."));
     QVERIFY(s.asked.empty());
+}
+
+// Page left and opened again: no error
+void TestDeviceUpdate::looksAfterTheLast()
+{
+    Setup s;
+    s.update.look(true);
+    s.update.cancel();
+    s.ends = true;
+    s.update.look(true);
+    s.update.tick(0);
+    QCOMPARE(s.state(), State::Looking);
+    QCOMPARE(s.asked.size(), size_t(1));
+    s.ends = false;
+    s.update.tick(1);
+    s.update.tick(2); // only once
+    QCOMPARE(s.asked.size(), size_t(2));
+    s.offers(1016);
+    s.update.tick(3);
+    QCOMPARE(s.state(), State::Found);
+    // Given up while it waits, or without Wi-Fi
+    for (const int how : {0, 1, 2}) {
+        s.ends = true;
+        s.update.look(true);
+        if (how == 0)
+            s.update.cancel();
+        else if (how == 1)
+            s.update.look(false);
+        else
+            s.update.fromPc(0, 3000000);
+        s.ends = false;
+        s.update.tick(4);
+        QCOMPARE(s.asked.size(), size_t(2));
+        QCOMPARE(s.state(), how == 0 ? State::Idle : how == 1 ? State::Failed : State::FromPc);
+    }
 }
 
 QTEST_GUILESS_MAIN(TestDeviceUpdate)

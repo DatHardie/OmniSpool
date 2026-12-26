@@ -66,6 +66,7 @@ public:
     FakeFwReader reader;
     osc::access::Access access;
     bool announces = true;
+    QList<QByteArray> others; // more names it answers for
     bool busy = false;
     bool mute = false;      // connects, says nothing
     bool unreadable = false; // its access password
@@ -101,8 +102,14 @@ public:
                 quint16 port = 0;
                 m_mdns.readDatagram(packet.data(), packet.size(), &from, &port);
                 questions += packet == ReaderSearch::question();
-                if (announces)
-                    m_mdns.writeDatagram(answer().packet(), from, port);
+                if (!announces)
+                    continue;
+                DnsAnswer a = answer();
+                m_mdns.writeDatagram(a.packet(), from, port);
+                for (const QByteArray &name : std::as_const(others)) {
+                    a.name = name;
+                    m_mdns.writeDatagram(a.packet(), from, port);
+                }
             }
         });
         ReaderSearch::setResponder(QHostAddress::LocalHost, m_mdns.localPort());

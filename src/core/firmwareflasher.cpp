@@ -872,7 +872,7 @@ void FirmwareFlasher::finishUf2(bool ok, const QString &error)
 }
 
 bool FirmwareFlasher::startTool(const QString &mcuId, const QString &port, const QString &file,
-                                const QString &program)
+                                const QString &program, QString *errorText)
 {
     const PortBoard *b = findPortBoard(mcuId);
     if (!b) {
@@ -880,8 +880,13 @@ bool FirmwareFlasher::startTool(const QString &mcuId, const QString &port, const
         if (isRunning())
             return false;
         m_parts = std::make_unique<QTemporaryDir>();
-        return start(program, keepSettings(mcuId, arguments(mcuId, location, file, program), m_parts->path()),
-                     fallbackArguments(mcuId, location, file, program));
+        const QStringList whole = arguments(mcuId, location, file, program);
+        const QStringList kept = keepSettings(mcuId, whole, m_parts->path());
+        if (errorText && kept.isEmpty() && !whole.isEmpty())
+            //: %1 = folder
+            *errorText = tr("No files can be written to the temporary folder %1.")
+                             .arg(QDir::toNativeSeparators(QDir::tempPath()));
+        return start(program, kept, fallbackArguments(mcuId, location, file, program));
     }
     if (isRunning() || program.isEmpty() || file.isEmpty() || port.isEmpty())
         return false;
@@ -1102,7 +1107,9 @@ void FirmwareFlasher::readOutput()
             emit progress(percent);
             continue;
         }
-        m_lastLine = line;
+        // avrdude says this after errors, too
+        if (!line.endsWith(u"done.  Thank you."_s))
+            m_lastLine = line;
         // esptool 5: "ERROR: A fatal error occurred: ..."
         if (line.startsWith(u"ERROR"_s) || line.contains(u"fatal error"_s, Qt::CaseInsensitive))
             m_errorLine = line;

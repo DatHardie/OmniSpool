@@ -541,6 +541,14 @@ void TestHardware::firmwareEnvelope()
     QCOMPARE(code(r), u"invalid_argument"_s);
     r = rawCall(conn, R"([1,2])");
     QCOMPARE(code(r), u"invalid_json"_s);
+    // Only JSON as in RFC 8259
+    for (const char *line : {R"({'cmd':"ping"})", R"({"cmd":'ping'})", R"({cmd:"ping"})", R"({"cmd":"ping","x":"\'"})",
+                             R"({"cmd":"ping","x":+1})", R"({"cmd":"ping"} x)", R"({"cmd":"ping"}{})"}) {
+        r = rawCall(conn, line);
+        QVERIFY2(code(r) == u"invalid_json"_s, line);
+    }
+    r = rawCall(conn, R"( { "cmd" : "ping" , "x" : [ -1.5e+2 , "\"\/\u00e4" ] } )");
+    QCOMPARE(status(r), u"ok"_s);
     r = rawCall(conn, R"({"cmd":"ping","x":")" + QByteArray(8200, 'a') + R"("})");
     QCOMPARE(code(r), u"line_too_long"_s);
     r = rawCall(conn, R"({"cmd":"ping","id":12345})");

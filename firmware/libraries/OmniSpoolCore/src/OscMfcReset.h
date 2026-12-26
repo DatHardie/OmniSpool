@@ -33,6 +33,7 @@ struct Request
 };
 
 // Resets sector by sector
+// Failure code: write_failed once something was sent
 class Job
 {
 public:
@@ -67,6 +68,8 @@ private:
     int m_sector = 0;
     size_t m_keyA = 0;
     size_t m_keyB = 0;
+    bool m_written = false; // or it may be
+    std::string m_code;     // of the last reply but Present
     Text m_pendingError; // shown if the tag is still there
 };
 

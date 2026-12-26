@@ -41,10 +41,10 @@ int TagInfo::ndefCapacity() const
 
 TagInfo fromCore(const osc::ntag::TagInfo &t)
 {
-    using corebridge::orNull;
-    using corebridge::orNullBytes;
-    return {orNull(t.uid), orNull(t.type), t.pages, orNullBytes(t.cc), orNullBytes(t.lock),
-            t.auth0, t.access, orNullBytes(t.data)};
+    using corebridge::fromStd;
+    using corebridge::toQByteArray;
+    return {fromStd(t.uid), fromStd(t.type), t.pages, toQByteArray(t.cc), toQByteArray(t.lock),
+            t.auth0, t.access, toQByteArray(t.data)};
 }
 
 TagInfo fromResponse(const QJsonObject &response)

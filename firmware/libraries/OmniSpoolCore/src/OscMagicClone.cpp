@@ -1,9 +1,11 @@
 #include "OscMagicClone.h"
 
+#include "OscMfc.h"
 #include "OscProtocol.h"
+#include "OscReply.h"
+#include "OscSplitter.h"
 
 #include <algorithm>
-#include <climits>
 
 namespace osc::magicclone {
 
@@ -34,8 +36,8 @@ Step raw(const Bytes &data, int bits, bool crc, const std::string &expect, const
 std::vector<Step> unlock()
 {
     return {field(false), field(true),
-            raw(Bytes(1, char(0x40)), 7, false, Ack, OSC_STEP("magicclone", "Unlock the card (Gen 1, command 40)")),
-            raw(Bytes(1, char(0x43)), 0, false, Ack, OSC_STEP("magicclone", "Unlock the card (Gen 1, command 43)")),
+            raw(Bytes(1, char(0x40)), 7, false, Ack, OSC_STEP("magicclone", "Unlock the tag (Gen 1, command 40)")),
+            raw(Bytes(1, char(0x43)), 0, false, Ack, OSC_STEP("magicclone", "Unlock the tag (Gen 1, command 43)")),
             // ReadBlock0: boundTo() names the UID
             raw(Bytes("\x30\x00", 2), 0, true, {}, OSC_STEP("magicclone", "Check that the same tag is on the reader"))};
 }
@@ -63,9 +65,9 @@ std::vector<Step> ufuidWrite(const Bytes &blocks, int firstBlock)
 std::vector<Step> ufuidSeal()
 {
     std::vector<Step> steps = unlock();
-    steps.push_back(raw(Bytes("\xE1\x00", 2), 0, true, {}, OSC_STEP("magicclone", "Seal the card, step 1 of 2")));
+    steps.push_back(raw(Bytes("\xE1\x00", 2), 0, true, {}, OSC_STEP("magicclone", "Seal the tag, step 1 of 2")));
     steps.push_back(raw(Bytes("\x85\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x08", 16), 0,
-                        true, {}, OSC_STEP("magicclone", "Seal the card, step 2 of 2")));
+                        true, {}, OSC_STEP("magicclone", "Seal the tag, step 2 of 2")));
     steps.push_back(field(false));
     return steps;
 }
@@ -84,11 +86,6 @@ std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, i
                           {SP_KEY_DATA, jsonString(toHex(slice(blocks, size_t(first) * 16, size_t(n) * 16)))},
                           {SP_KEY_UID, jsonString(uid)}};
     };
-    // Line with the longest "id" ReaderConnection adds
-    const auto fits = [maxLine](JsonObject cmd) {
-        jsonInsert(&cmd, SP_KEY_ID, jsonNumber(INT_MAX));
-        return compactJson(cmd).size() <= size_t(std::max(maxLine, 0));
-    };
     // Afterwards the card answers with this UID
     const std::string cloneUid = toHex(blocks.substr(0, 4));
     JsonObject first = write(0, 1, targetUid);
@@ -99,15 +96,14 @@ std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, i
     if (rest.empty())
         steps.push_back({first, {}, 0, firstText, {}});
     const auto lacks = [&rest](int block) { return rest.empty() || rest[size_t(block / 4)]; };
-    constexpr int MaxBlocks = 64; // per mfcwrite, PROTOCOL.md
     for (int block = 1; block < count;) {
         int end = std::min(count, (block / 4 + 1) * 4); // whole sectors
         if (!lacks(block)) {
             block = end;
             continue;
         }
-        while (end + 4 <= count && lacks(end) && end + 4 - block <= MaxBlocks
-               && fits(write(block, end + 4 - block, cloneUid)))
+        while (end + 4 <= count && lacks(end) && end + 4 - block <= mfc::MaxBlocks
+               && lineSize(write(block, end + 4 - block, cloneUid)) <= maxLine)
             end += 4;
         //: %1 = first block, %2 = last block
         const Text text = OSC_STEP("magicclone", "Blocks %1 to %2: write and read back").arg(block).arg(end - 1);
@@ -155,6 +151,12 @@ std::vector<Step> boundTo(const std::string &uid, std::vector<Step> steps, const
                                      OSC_STEP("magicclone", "Check that the same tag is on the reader"),
                                      {uid}});
     return steps;
+}
+
+bool nothingWritten(bool backdoor, int failedStep, const std::string &code)
+{
+    return (failedStep == 0 || (backdoor && code == SP_ERR_TAG_MISMATCH))
+           && (notSentToTag(code) || code == SP_ERR_BUSY);
 }
 
 } // namespace osc::magicclone

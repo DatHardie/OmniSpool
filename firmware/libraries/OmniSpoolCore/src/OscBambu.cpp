@@ -161,6 +161,12 @@ bool isFileName(const std::string &uid)
     });
 }
 
+bool isCloneUid(const std::string &uid)
+{
+    Bytes bytes;
+    return uid.size() == 8 && fromHex(uid, &bytes);
+}
+
 Found judge(const std::string &uid, bool readable, const Dump &content, bool ownScan)
 {
     if (!readable)
@@ -194,18 +200,18 @@ Text keepText(Keep keep, const std::string &uid)
     case Keep::Stored:
         return OSC_TR("BambuRead", "This tag is already saved.");
     case Keep::Differs:
-        return OSC_TR("BambuRead", "Warning: the tag differs from the stored dump %1; the "
-                                   "stored file is kept.").arg(uid);
+        return OSC_TR("BambuRead", "Warning: the tag differs from the saved data of tag %1; the "
+                                   "saved file is kept.").arg(uid);
     case Keep::Unusable:
-        return OSC_TR("BambuRead", "The stored file for dump %1 cannot be read or belongs to another tag. It stays; "
-                                   "the dump was not saved.").arg(uid);
+        return OSC_TR("BambuRead", "The stored file for tag %1 cannot be read or belongs to another tag. It stays; "
+                                   "the tag was not saved.").arg(uid);
     }
     return {};
 }
 
 Text notSavedText(const std::string &folder)
 {
-    return OSC_TR("BambuRead", "Dump could not be saved in %1.").arg(folder);
+    return OSC_TR("BambuRead", "The tag could not be saved in %1.").arg(folder);
 }
 
 int draw(std::uint32_t count, std::uint32_t random, const std::string &before,

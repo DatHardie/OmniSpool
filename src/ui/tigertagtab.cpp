@@ -22,6 +22,7 @@
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -78,15 +79,6 @@ QSpinBox *spin(QWidget *parent, const QString &objectName, int max, const QStrin
     return box;
 }
 
-QHBoxLayout *range(QWidget *parent, QSpinBox *min, QSpinBox *max)
-{
-    auto *row = new QHBoxLayout;
-    row->addWidget(min, 1);
-    row->addWidget(new QLabel(u"–"_s, parent));
-    row->addWidget(max, 1);
-    return row;
-}
-
 QString productText(const tigerdb::Product &p)
 {
     QString text = corebridge::fromStd(p.series) + u" – "_s + corebridge::fromStd(p.name);
@@ -138,8 +130,10 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
         edit->setObjectName(u"tigerColor%1"_s.arg(i + 1));
         edit->setPlaceholderText(QCoreApplication::translate("OpenSpoolTab", "e.g. FF8800"));
         edit->setMaxLength(7);
-        colors->addWidget(edit);
+        colors->addWidget(edit, 1);
         m_colors << edit;
+        m_colorButtons << ui::colorButton(edit);
+        colors->addWidget(m_colorButtons.last());
     }
     m_minTemp = spin(dataBox, u"tigerMinTemp"_s, largest(&tiger::Data::nozzleMin), u" °C"_s, unset);
     m_maxTemp = spin(dataBox, u"tigerMaxTemp"_s, largest(&tiger::Data::nozzleMax), u" °C"_s, unset);
@@ -148,8 +142,8 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     m_dryTemp = spin(dataBox, u"tigerDryTemp"_s, largest(&tiger::Data::dryTemp), u" °C"_s, unset);
     m_dryTime = spin(dataBox, u"tigerDryTime"_s, largest(&tiger::Data::dryTime), u" h"_s, unset);
     auto *drying = new QHBoxLayout;
-    drying->addWidget(m_dryTemp);
-    drying->addWidget(m_dryTime);
+    drying->addWidget(m_dryTemp, 1);
+    drying->addWidget(m_dryTime, 1);
     m_weight = spin(dataBox, u"tigerWeight"_s, int(tiger::MaxMeasure), u" g"_s, unset);
     m_remaining = spin(dataBox, u"tigerRemaining"_s, int(tiger::MaxMeasure), u" g"_s, tr("full spool"));
     m_diameter = new QComboBox(dataBox);
@@ -170,15 +164,15 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     form->addRow(QCoreApplication::translate("OpenSpoolTab", "Material:"), m_material);
     form->addRow(tr("Finish:"), aspects);
     form->addRow(tr("Color codes:"), colors);
-    form->addRow(QCoreApplication::translate("OpenSpoolTab", "Nozzle temperature:"), range(dataBox, m_minTemp, m_maxTemp));
-    form->addRow(tr("Bed temperature:"), range(dataBox, m_bedMin, m_bedMax));
+    form->addRow(QCoreApplication::translate("OpenSpoolTab", "Nozzle temperature:"), ui::rangeRow(m_minTemp, m_maxTemp));
+    form->addRow(tr("Bed temperature:"), ui::rangeRow(m_bedMin, m_bedMax));
     form->addRow(tr("Drying:"), drying);
     form->addRow(tr("Diameter in mm:"), m_diameter);
     form->addRow(tr("Weight:"), m_weight);
     form->addRow(tr("Remaining:"), m_remaining);
     form->addRow(tr("Transmission distance (TD):"), m_td);
     form->addRow(tr("Message (optional):"), m_message);
-    columns->addWidget(dataBox, 3);
+    columns->addWidget(dataBox, 1);
 
     auto *side = new QVBoxLayout;
     auto *actions = new QHBoxLayout;
@@ -193,9 +187,13 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     m_state = new QLabel(this);
     m_state->setObjectName(u"tigerState"_s);
     m_state->setWordWrap(true);
+    // As wide as the buttons
+    QSizePolicy narrow = m_state->sizePolicy();
+    narrow.setHorizontalPolicy(QSizePolicy::Ignored);
+    m_state->setSizePolicy(narrow);
     side->addWidget(m_state);
     side->addStretch(1);
-    columns->addLayout(side, 2);
+    columns->addLayout(side);
     root->addLayout(columns);
 
     auto *dbBox = new QGroupBox(tr("TigerTag products"), this);
@@ -231,7 +229,10 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     m_writer = new TigerTagWrite(connection, store, &m_asker, this);
     connect(m_writer, &TigerTagWrite::logMessage, this, &TigerTagTab::logMessage);
     connect(m_writer, &TigerTagWrite::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
-    connect(m_read, &QPushButton::clicked, m_reader, &TigerTagRead::start);
+    connect(m_read, &QPushButton::clicked, this, [this] {
+        if (!m_reader->start())
+            emit logMessage(m_reader->result().message);
+    });
     connect(m_write, &QPushButton::clicked, this, &TigerTagTab::writeTag);
     connect(m_dbUpdate, &QPushButton::clicked, this, &TigerTagTab::updateDatabase);
     connect(m_db, &TigerTagDb::progress, this, [this](qint64 done, qint64 total) {
@@ -242,18 +243,9 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     });
     connect(m_db, &TigerTagDb::updated, this, [this](bool ok, bool changed, const QString &, const QString &message) {
         emit logMessage(message);
-        if (ok && changed) {
-            const tigertag::Data kept = data();
-            const bool blank = kept == m_blank;
-            QStringList typed; // also unfinished ones
-            for (const QLineEdit *edit : std::as_const(m_colors))
-                typed << edit->text();
-            fillLists();
-            if (!blank)
-                setData(kept);
-            for (qsizetype i = 0; i < m_colors.size() && !blank && !product(); ++i)
-                m_colors.at(i)->setText(typed.at(i));
-        }
+        // A stopped update keeps the brands loaded
+        if (changed || !ok)
+            refillLists();
         updateDatabaseInfo();
     });
 
@@ -308,6 +300,21 @@ void TigerTagTab::fillLists()
     updateStatus();
 }
 
+// New lists, same form
+void TigerTagTab::refillLists()
+{
+    const tigertag::Data kept = data();
+    const bool blank = kept == m_blank;
+    QStringList typed; // also unfinished ones
+    for (const QLineEdit *edit : std::as_const(m_colors))
+        typed << edit->text();
+    fillLists();
+    if (!blank)
+        setData(kept);
+    for (qsizetype i = 0; i < m_colors.size() && !blank && !product(); ++i)
+        m_colors.at(i)->setText(typed.at(i));
+}
+
 const tigerdb::Product *TigerTagTab::product() const
 {
     const int index = m_product->currentData().toInt();
@@ -340,6 +347,7 @@ void TigerTagTab::onProductChanged()
 {
     m_tagIndex = 0; // another spool
     const tigerdb::Product *p = product();
+    m_product->setToolTip(p ? m_product->currentText() : QString()); // may be cut
     if (p)
         showValues(p->data);
     for (QWidget *w : std::initializer_list<QWidget *>{m_material, m_aspect, m_aspect2, m_minTemp, m_maxTemp, m_bedMin,
@@ -353,14 +361,21 @@ void TigerTagTab::onMaterialChanged()
 {
     const tigerdb::Material *m = m_db->tables().material(quint16(m_material->currentData().toInt()));
     if (m && !product()) {
-        m_minTemp->setValue(m->nozzleMin);
-        m_maxTemp->setValue(m->nozzleMax);
-        m_bedMin->setValue(m->bedMin);
-        m_bedMax->setValue(m->bedMax);
-        m_dryTemp->setValue(m->dryTemp);
-        m_dryTime->setValue(m->dryTime);
+        tigertag::Data d;
+        tigerdb::fillFromMaterial(&d, *m);
+        showTemperatures(d);
     }
     updateStatus();
+}
+
+void TigerTagTab::showTemperatures(const tigertag::Data &d)
+{
+    m_minTemp->setValue(d.nozzleMin);
+    m_maxTemp->setValue(d.nozzleMax);
+    m_bedMin->setValue(d.bedMin);
+    m_bedMax->setValue(d.bedMax);
+    m_dryTemp->setValue(d.dryTemp);
+    m_dryTime->setValue(d.dryTime);
 }
 
 void TigerTagTab::showValues(const tigertag::Data &d)
@@ -375,12 +390,7 @@ void TigerTagTab::showValues(const tigertag::Data &d)
     const QStringList colors = tigertag::colors(d, *m_db);
     for (qsizetype i = 0; i < m_colors.size(); ++i)
         m_colors.at(i)->setText(colors.value(i).mid(1));
-    m_minTemp->setValue(d.nozzleMin);
-    m_maxTemp->setValue(d.nozzleMax);
-    m_bedMin->setValue(d.bedMin);
-    m_bedMax->setValue(d.bedMax);
-    m_dryTemp->setValue(d.dryTemp);
-    m_dryTime->setValue(d.dryTime);
+    showTemperatures(d);
     m_weight->setValue(int(tiger::grams(d)));
     m_diameter->setCurrentIndex(std::max(m_diameter->findData(int(d.diameter)), 0));
 }
@@ -464,8 +474,10 @@ void TigerTagTab::updateStatus()
     const tigertag::Data d = data();
     const int colors = m_db->tables().colorCount(d);
     for (int i = 0; i < m_colors.size(); ++i) {
-        m_colors.at(i)->setVisible(i == 0 || i < colors);
-        m_colors.at(i)->setEnabled(!product());
+        for (QWidget *w : std::initializer_list<QWidget *>{m_colors.at(i), m_colorButtons.at(i)}) {
+            w->setVisible(i == 0 || i < colors);
+            w->setEnabled(!product());
+        }
     }
     m_state->setText(d == m_blank ? QString() : errors().join(u'\n')); // blank: nothing entered yet
 }
@@ -511,6 +523,7 @@ void TigerTagTab::updateDatabase()
 {
     if (m_db->isUpdating()) {
         m_db->cancel();
+        refillLists();
         emit logMessage(tr("Update cancelled."));
     } else {
         m_db->update();

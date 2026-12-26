@@ -26,8 +26,8 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
   format on NFC-V tags, with password or permanent lock on ICODE SLIX2
 - **TigerTag**: write and read tags compatible with [TigerTag](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), with your own values or as
   TigerTag+ with a product of its database; checks the signature of certified tags
-- **Bambu Lab**: read original tags and clone known ones onto magic cards
-- **Tag tools**: identify, analyse, reset and clone tags, magic cards included
+- **Bambu Lab**: read original tags and clone known ones onto magic tags
+- **Tag tools**: identify, analyse, reset and clone tags, magic tags included
 - **Filament data built in**: 87 manufacturers from SpoolmanDB, 33413 TigerTag products, 9536 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
 - **Reader included**: firmware for 25 boards, flashed from the app; the two Arduino Uno R4 need a
@@ -47,16 +47,15 @@ More is planned, see the [roadmap](ROADMAP.md).
 | NTAG213 | ✅ tested with a clone | ✅ tested with a clone, if the data fits | ❌ | ✅ tested with a clone | ❌ |
 | NTAG215, NTAG216 | ✅ tested with a clone | ✅ tested with clones | ❌ | ✅ tested with clones | ❌ |
 | MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ | ❌ |
-| Magic card Gen 2/CUID | ✅ | ✅ | ❌ | ❌ | ✅ the AMS can damage it |
-| Magic card Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ❌ | ☑️ |
+| Magic tag Gen 2/CUID | ✅ | ✅ | ❌ | ❌ | ✅ the AMS can damage it |
+| Magic tag Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ❌ | ☑️ |
 | NFC-V (ISO 15693), e.g. ICODE SLIX2 | ☑️ | ❌ | ✅ tested with an ICODE SLIX2 | ❌ | ❌ |
 
 ✅ tested on hardware · ☑️ implemented, not tested · ❌ not possible ·
 [all tags](docs/supported-tags.md)
 
 **Reader:** ESP8266, ESP32, Raspberry Pi Pico, Arduino and toolhead boards with one of eight
-reader modules: [hardware](docs/hardware/README.md). Tested so far: NodeMCU and Pico with an RC522, ESP32
-with a PN532, LCDWIKI ES3C40P with a CLRC663 ([test status](docs/test-status.md#boards-and-readers)).
+reader modules: [hardware](docs/hardware/README.md), [tested so far](docs/test-status.md#boards-and-readers).
 
 ## Quick start
 
@@ -76,7 +75,7 @@ cmake -B build -DCMAKE_PREFIX_PATH=<Qt install path>
 cmake --build build
 ```
 
-CMake downloads everything else. Options and platforms: [Building](docs/building.md).
+CMake downloads everything else. Options: [Building](docs/building.md).
 
 ## Documentation
 

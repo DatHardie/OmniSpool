@@ -32,6 +32,8 @@ bool validKeys(const std::vector<std::vector<Bytes>> &keys, int sectors, bool al
 
 JobNext Job::start(Request request)
 {
+    m_written = false;
+    m_code.clear();
     const int sectors = request.tagBlocks > 0 ? mfc::sectorCount(request.tagBlocks) : 0;
     if (request.uid.empty() || sectors <= 0 || !validKeys(request.keysA, sectors, false)
         || !validKeys(request.keysB, sectors, true)
@@ -165,8 +167,8 @@ JobNext Job::tryKeyB(const Reply &last)
         if (last.code() == SP_ERR_WRITE_FAILED) // the key opened the sector
             return failChecked(errorText(last.message));
         //: %1 = sector number
-        const Text error = OSC_TR("MfcResetJob", "Sector %1: no known key B may change the access bits. A tag never "
-                                                 "returns key B; it has to come from a dump.");
+        const Text error = OSC_TR("MfcResetJob", "Sector %1: the key for changing the protection is not known. A tag "
+                                                 "never returns it; it has to come from saved tag data.");
         return failChecked(Text(error).arg(m_sector));
     }
     return writeKeyB();
@@ -179,6 +181,11 @@ JobNext Job::reply(const Reply &reply)
     const bool authFailed = code == SP_ERR_AUTH_FAILED;
     const bool writeFailed = code == SP_ERR_WRITE_FAILED;
     const Bytes ff = mfc::transportKey();
+    if (m_state != State::Idle && m_state != State::Present) {
+        m_code = code;
+        // Refused keys and a missing tag change nothing
+        m_written = m_written || !(authFailed || notSentToTag(code) || code == SP_ERR_BUSY);
+    }
 
     switch (m_state) {
     case State::Idle:
@@ -243,11 +250,10 @@ JobNext Job::reply(const Reply &reply)
     case State::Present: {
         if (ok && equalNoCase(stringAt(reply.message, SP_KEY_UID), m_request.uid))
             return fail(m_pendingError);
-        if (reply.code() == SP_ERR_SEVERAL_TAGS)
+        if (code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_NO_READER || code == SP_ERR_BUSY)
             return fail(errorText(reply.message));
         //: %1 = tag UID
-        const Text error = OSC_TR("MfcResetJob", "Tag %1 was removed during the reset. Put it back on the reader and "
-                                                 "reset again.");
+        const Text error = OSC_TR("MfcResetJob", "Tag %1 was removed during the reset.");
         return fail(Text(error).arg(m_request.uid));
     }
     }
@@ -261,6 +267,7 @@ JobNext Job::notSent()
 
 JobNext Job::noAnswer()
 {
+    m_written = true; // it may have reached the tag
     return fail(noAnswerText());
 }
 
@@ -283,6 +290,7 @@ JobNext Job::fail(const Text &error)
     m_state = State::Idle;
     JobNext next;
     next.error = error;
+    next.code = m_written ? SP_ERR_WRITE_FAILED : m_code;
     return next;
 }
 

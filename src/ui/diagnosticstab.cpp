@@ -62,7 +62,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     root->addWidget(m_pages);
     m_analyzer = new TagAnalyzer(m_connection, passwords, this);
     connect(m_analyzer, &TagAnalyzer::finished, this, &DiagnosticsTab::onAnalysisFinished);
-    m_sectorScan = new SectorScan(m_connection, this);
+    m_sectorScan = new SectorScan(m_connection, &m_asker, this);
     connect(m_sectorScan, &SectorScan::logMessage, this, &DiagnosticsTab::logMessage);
     connect(m_sectorScan, &SectorScan::finished, this, [this](bool ok) { onScanFinished(ok); });
     m_ntagRead = new NtagRead(m_connection, this);
@@ -73,7 +73,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
                 showAnalysis(m_toolsOut, report, plan);
             });
     connect(m_resetFlow, &TagResetFlow::stepMessage, m_toolsOut, &QPlainTextEdit::appendPlainText);
-    connect(m_resetFlow, &TagResetFlow::finished, this, [this](bool ok) { onResetFinished(ok); });
+    connect(m_resetFlow, &TagResetFlow::finished, this, [this] { onResetFinished(); });
 
     m_cloneFlow = new TagCloneFlow(m_connection, passwords, &m_asker, this);
     connect(m_cloneFlow, &TagCloneFlow::logMessage, this, [this](const QString &text) {
@@ -96,8 +96,12 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     connect(m_nfcVWriter, &Type5Write::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
 
     for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_consoleSend, m_analyse,
-                           m_reset, m_cloneRead, m_cloneWrite, m_nfcVRead, m_nfcVWrite})
+                           m_reset, m_cloneRead, m_cloneWrite, m_nfcVRead})
         ui::needsReader(b, m_connection);
+    connect(m_nfcVHex, &QLineEdit::textChanged, m_nfcVWrite,
+            ui::needsReader(m_nfcVWrite, m_connection,
+                            [this] { return !Type5Write::typedData(m_nfcVHex->text()).isEmpty(); },
+                            m_nfcVHex->toolTip()));
     onCloneFinished();
     connect(m_connection, &ReaderConnection::readerReady, this, &DiagnosticsTab::updateNfcVBox);
     connect(m_connection, &ReaderConnection::connectionChanged, this, &DiagnosticsTab::updateNfcVBox);
@@ -133,10 +137,10 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
     auto *grid = new QGridLayout;
     m_scan = new QPushButton(tr("Sector scan (MIFARE Classic)"), page);
     m_scan->setObjectName(u"scanButton"_s);
-    m_scan->setToolTip(tr("Tests keys, read and write access for every sector."));
+    m_scan->setToolTip(tr("Tests keys, read and write access for every sector. Writes one block of each sector back unchanged."));
     m_tagInfo = new QPushButton(tr("Tag info"), page);
     m_tagInfo->setObjectName(u"tagInfoButton"_s);
-    m_tagInfo->setToolTip(tr("Chip, UID, magic card features and the modes that fit the tag. Never writes."));
+    m_tagInfo->setToolTip(tr("Chip, UID, magic tag features and the modes that fit the tag. Never writes."));
     m_analyse = new QPushButton(tr("Analyse tag"), page);
     m_analyse->setObjectName(u"analyseButton"_s);
     m_analyse->setToolTip(tr("Reads the tag with the known keys: content, keys, access bits in "
@@ -178,10 +182,22 @@ QWidget *DiagnosticsTab::buildToolsPage()
     m_nfcVBox = buildNfcVBox(page);
     root->addWidget(m_nfcVBox);
 
+    auto *kdfBox = new QGroupBox(tr("Derive Bambu keys from a UID (no tag needed)"), page);
+    auto *kdfRow = new QHBoxLayout(kdfBox);
+    m_kdfUid = new QLineEdit(kdfBox);
+    m_kdfUid->setObjectName(u"kdfUid"_s);
+    m_kdfUid->setPlaceholderText(tr("UID in hex, e.g. 4DD364F4"));
+    m_kdf = new QPushButton(tr("Derive keys"), kdfBox);
+    m_kdf->setObjectName(u"kdfButton"_s);
+    kdfRow->addWidget(m_kdfUid, 1);
+    kdfRow->addWidget(m_kdf);
+    root->addWidget(kdfBox);
+
     m_toolsOut = ui::outputView(page);
     m_toolsOut->setObjectName(u"toolsOutput"_s);
     root->addWidget(m_toolsOut, 1);
     connect(m_reset, &QPushButton::clicked, this, &DiagnosticsTab::resetTag);
+    connect(m_kdf, &QPushButton::clicked, this, &DiagnosticsTab::deriveBambuKeys);
     return page;
 }
 
@@ -226,10 +242,11 @@ QGroupBox *DiagnosticsTab::buildNfcVBox(QWidget *page)
     m_nfcVRead->setToolTip(tr("All blocks with their lock status. Never writes."));
     m_nfcVBlock = new QSpinBox(box);
     m_nfcVBlock->setObjectName(u"nfcVBlock"_s);
-    m_nfcVBlock->setRange(0, 255);
+    m_nfcVBlock->setRange(0, osc::type5::MaxWriteBlock);
     m_nfcVHex = new QLineEdit(box);
     m_nfcVHex->setObjectName(u"nfcVHex"_s);
     m_nfcVHex->setPlaceholderText(tr("New bytes in hex, e.g. 01 02 03 04"));
+    m_nfcVHex->setToolTip(tr("Enter the new bytes as hex digits, two per byte."));
     m_nfcVHex->setValidator(new BlockDataValidator(m_nfcVHex));
     m_nfcVWrite = new QPushButton(tr("Write block"), box);
     m_nfcVWrite->setObjectName(u"nfcVWriteButton"_s);
@@ -257,7 +274,7 @@ void DiagnosticsTab::readNfcV()
     QString error;
     if (m_nfcVReader->start(&error))
         m_toolsOut->appendPlainText(tr("Reading the NFC-V memory ..."));
-    else if (!error.isEmpty() && m_connection->isOpen())
+    else
         m_toolsOut->appendPlainText(error);
 }
 
@@ -278,12 +295,7 @@ void DiagnosticsTab::onNfcVRead(bool ok, const QString &error)
 
 void DiagnosticsTab::writeNfcVBlock()
 {
-    const QByteArray data = Type5Write::typedData(m_nfcVHex->text());
-    if (data.isEmpty()) {
-        m_toolsOut->appendPlainText(tr("Enter the new bytes as hex digits, two per byte."));
-        return;
-    }
-    m_nfcVWriter->start(m_nfcVBlock->value(), data);
+    m_nfcVWriter->start(m_nfcVBlock->value(), Type5Write::typedData(m_nfcVHex->text()));
 }
 
 QWidget *DiagnosticsTab::buildDevicePage()
@@ -298,22 +310,10 @@ QWidget *DiagnosticsTab::buildDevicePage()
     buttons->addStretch(1);
     root->addLayout(buttons);
 
-    auto *kdfBox = new QGroupBox(tr("Derive Bambu keys from a UID (no tag needed)"), page);
-    auto *kdfRow = new QHBoxLayout(kdfBox);
-    m_kdfUid = new QLineEdit(kdfBox);
-    m_kdfUid->setObjectName(u"kdfUid"_s);
-    m_kdfUid->setPlaceholderText(tr("UID in hex, e.g. 4DD364F4"));
-    m_kdf = new QPushButton(tr("Derive keys"), kdfBox);
-    m_kdf->setObjectName(u"kdfButton"_s);
-    kdfRow->addWidget(m_kdfUid, 1);
-    kdfRow->addWidget(m_kdf);
-    root->addWidget(kdfBox);
-
     m_deviceOut = ui::outputView(page);
     m_deviceOut->setObjectName(u"deviceOutput"_s);
     root->addWidget(m_deviceOut, 1);
     connect(m_ping, &QPushButton::clicked, this, &DiagnosticsTab::ping);
-    connect(m_kdf, &QPushButton::clicked, this, &DiagnosticsTab::deriveBambuKeys);
     return page;
 }
 
@@ -340,8 +340,7 @@ QWidget *DiagnosticsTab::buildConsolePage()
 
 void DiagnosticsTab::tagInfo()
 {
-    if (const QString reason = m_connection->notReadyMessage();
-        m_connection->isOpen() && !reason.isEmpty()) {
+    if (const QString reason = m_connection->blockedMessage(); !reason.isEmpty()) {
         m_analysisOut->appendPlainText(reason);
         return;
     }
@@ -371,6 +370,8 @@ void DiagnosticsTab::onScanFinished(bool ok)
     const SectorScan::Result &r = m_sectorScan->result();
     if (ok)
         showScan(r.response);
+    else if (r.code == u"declined"_s)
+        m_analysisOut->appendPlainText(r.message);
     else if (!r.message.isEmpty())
         m_analysisOut->appendPlainText(tr("Error: %1").arg(r.message));
 }
@@ -405,11 +406,11 @@ void DiagnosticsTab::deriveBambuKeys()
 {
     const QString uid = tagid::typedUid(m_kdfUid->text());
     if (uid.isEmpty()) {
-        m_deviceOut->appendPlainText(tr("Invalid UID: enter 8, 14, 16 or 20 hex digits."));
+        m_toolsOut->appendPlainText(tagid::invalidUidText());
         return;
     }
     for (const QString &line : tagreport::bambuKeyLines(uid, tagreport::bambuKeys(uid)))
-        m_deviceOut->appendPlainText(line);
+        m_toolsOut->appendPlainText(line);
 }
 
 void DiagnosticsTab::sendConsoleLine()
@@ -488,8 +489,7 @@ bool DiagnosticsTab::startAnalysis()
         return false;
     QString error;
     if (!m_analyzer->start(&error)) {
-        if (!error.isEmpty() && m_connection->isOpen())
-            m_analysisOut->appendPlainText(error);
+        m_analysisOut->appendPlainText(error);
         return false;
     }
     return true;
@@ -516,19 +516,18 @@ void DiagnosticsTab::showAnalysis(QPlainTextEdit *out, const taganalysis::Report
     out->ensureCursorVisible();
 }
 
-void DiagnosticsTab::onResetFinished(bool ok)
+void DiagnosticsTab::onResetFinished()
 {
     const TagResetFlow::Result &r = m_resetFlow->result();
     // Where each outcome is shown
-    if (ok || r.code == u"reset_failed"_s || r.code == u"tag_mismatch"_s) {
-        m_toolsOut->appendPlainText(r.message);
-        emit logMessage(r.message);
-    } else if (r.code == u"not_possible"_s) {
+    if (r.code == u"not_possible"_s) {
         emit logMessage(r.message);
     } else if (r.code == u"failed"_s) {
         m_toolsOut->appendPlainText(tr("Error: %1").arg(r.message));
     } else {
         m_toolsOut->appendPlainText(r.message);
+        if (r.code != u"declined"_s)
+            emit logMessage(r.message);
     }
 }
 

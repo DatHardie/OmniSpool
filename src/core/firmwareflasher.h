@@ -90,7 +90,7 @@ public:
                const QStringList &fallback = {});
     // Flash tool with the board's resets, port changes
     bool startTool(const QString &mcuId, const QString &port, const QString &file,
-                   const QString &program);
+                   const QString &program, QString *errorText = nullptr);
     // Boot drive: reset, copy, wait for the port
     bool startUf2(const QString &mcuId, const QString &port, const QString &file);
     void setUf2Timeout(int ms);

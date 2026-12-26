@@ -6,6 +6,7 @@
 #include <OsdFilaments.h>
 
 #include <QHash>
+#include <QLocale>
 
 #include <algorithm>
 #include <cmath>
@@ -31,18 +32,34 @@ int scaled(double value, int scale)
     return units >= 0 && units <= Max && std::abs(value * scale - units) < 1e-6 ? int(units) : -1;
 }
 
-// Row of the value table, empty on error
-QByteArray valueRow(const ColorEntry &c)
+QString exact(double value)
 {
-    if (c.weights.size() > Values::MaxWeights || c.diameters.size() > Values::MaxDiameters
-        || !fits(c.minTemp, true) || !fits(c.maxTemp, true) || !fits(c.minBed, true) || !fits(c.maxBed, true))
-        return {};
+    return QString::number(value, 'g', QLocale::FloatingPointShortest);
+}
+
+// Row of the value table, or why not
+QByteArray valueRow(const ColorEntry &c, QString *why)
+{
+    const auto refuse = [why](const QString &value) {
+        *why = value;
+        return QByteArray();
+    };
+    if (c.weights.size() > Values::MaxWeights)
+        return refuse(u"%1 weights"_s.arg(c.weights.size()));
+    if (c.diameters.size() > Values::MaxDiameters)
+        return refuse(u"%1 diameters"_s.arg(c.diameters.size()));
+    if (!fits(c.minTemp, true) || !fits(c.maxTemp, true))
+        return refuse(u"temperature %1 to %2"_s.arg(c.minTemp).arg(c.maxTemp));
+    if (!fits(c.minBed, true) || !fits(c.maxBed, true))
+        return refuse(u"bed temperature %1 to %2"_s.arg(c.minBed).arg(c.maxBed));
     QByteArray weights, diameters, spools;
     qsizetype known = 0;
     for (const int w : c.weights) {
         const int spool = scaled(c.spoolWeights.value(w, 0), 10);
-        if (!fits(w, false) || spool < 0)
-            return {};
+        if (!fits(w, false))
+            return refuse(u"weight %1"_s.arg(w));
+        if (spool < 0)
+            return refuse(u"empty spool %1"_s.arg(exact(c.spoolWeights.value(w))));
         known += c.spoolWeights.contains(w);
         weights += (weights.isEmpty() ? "" : ", ") + QByteArray::number(w);
         spools += (spools.isEmpty() ? "" : ", ") + QByteArray::number(spool);
@@ -50,12 +67,14 @@ QByteArray valueRow(const ColorEntry &c)
     for (const double d : c.diameters) {
         const int hundredths = scaled(d, 100);
         if (hundredths < 1)
-            return {};
+            return refuse(u"diameter %1"_s.arg(exact(d)));
         diameters += (diameters.isEmpty() ? "" : ", ") + QByteArray::number(hundredths);
     }
     const int density = scaled(c.density, 10000);
-    if (density < 0 || known != c.spoolWeights.size())
-        return {};
+    if (density < 0)
+        return refuse(u"density %1"_s.arg(exact(c.density)));
+    if (known != c.spoolWeights.size())
+        return refuse(u"empty spool of a weight not listed"_s);
     return QByteArray::number(c.minTemp) + ", " + QByteArray::number(c.maxTemp) + ", {" + weights
            + "}, {" + diameters + "}, " + QByteArray::number(c.minBed) + ", " + QByteArray::number(c.maxBed) + ", "
            + QByteArray::number(density) + ", {" + spools + '}';
@@ -89,9 +108,10 @@ QByteArray generate(const QList<Manufacturer> &makers, QString *error)
                     *error = u"%1 %2: color code \"%3\""_s.arg(m.name, c.name, c.hex);
                     return {};
                 }
-                const QByteArray value = valueRow(c);
+                QString why;
+                const QByteArray value = valueRow(c, &why);
                 if (value.isEmpty()) {
-                    *error = u"%1 %2: a value does not fit"_s.arg(m.name, c.name);
+                    *error = u"%1 %2 %3: %4 does not fit"_s.arg(m.name, c.material, c.name, why);
                     return {};
                 }
                 if (!values.contains(value)) {

@@ -249,7 +249,7 @@ void TestTagIdentity::ntagOrigin()
     QCOMPARE(silent.origin(), ntagsig::Origin::Other);
     // Signature of another tag
     QCOMPARE(ntag("04F35A25D12A81", "0004040201001303", genuine).origin(), ntagsig::Origin::Other);
-    // Other vendor: name as before, warning added
+    // Other vendor: called compatible, with a warning
     const tagid::Identity feiju = ntag("536B62C5A50001", "0053040201000F03", "");
     QCOMPARE(feiju.chipName(), u"NTAG213 compatible"_s);
     QVERIFY(!tagid::originWarning(feiju).isEmpty());
@@ -445,8 +445,8 @@ void TestTagIdentity::ufuidSteps()
     // Every step names itself in the status bar
     QCOMPARE(steps.at(0).text, u"Switch the field off"_s);
     QCOMPARE(steps.at(1).text, u"Switch the field on"_s);
-    QCOMPARE(steps.at(2).text, u"Unlock the card (Gen 1, command 40)"_s);
-    QCOMPARE(steps.at(3).text, u"Unlock the card (Gen 1, command 43)"_s);
+    QCOMPARE(steps.at(2).text, u"Unlock the tag (Gen 1, command 40)"_s);
+    QCOMPARE(steps.at(3).text, u"Unlock the tag (Gen 1, command 43)"_s);
     QCOMPARE(steps.at(4).text, u"Check that the same tag is on the reader"_s);
     QCOMPARE(steps.at(5).text, u"Block 0: start writing"_s);
     QCOMPARE(steps.at(6).text, u"Block 0: send the data"_s);
@@ -464,8 +464,8 @@ void TestTagIdentity::ufuidSteps()
     QCOMPARE(seal.at(5).command, json(R"({"cmd":"raw","data":"E100","crc":true})"));
     QCOMPARE(seal.at(6).command,
              json(R"({"cmd":"raw","data":"85000000000000000000000000000008","crc":true})"));
-    QCOMPARE(seal.at(5).text, u"Seal the card, step 1 of 2"_s);
-    QCOMPARE(seal.at(6).text, u"Seal the card, step 2 of 2"_s);
+    QCOMPARE(seal.at(5).text, u"Seal the tag, step 1 of 2"_s);
+    QCOMPARE(seal.at(6).text, u"Seal the tag, step 2 of 2"_s);
     for (const CommandSequence::Step &step : seal)
         QVERIFY(!step.text.isEmpty());
 }

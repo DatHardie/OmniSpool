@@ -219,14 +219,6 @@ public:
             return m_a[r];
         }
     }
-    void writeB(uint8_t r, uint8_t v)
-    {
-        if (!m_idRead)
-            writesBeforeId++;
-        if ((r & 0x3F) != 0x2C) // regulator display
-            m_b[r & 0x3F] = v;
-    }
-    uint8_t readB(uint8_t r) const { return m_b[r & 0x3F]; }
 
     void fifoLoad(const uint8_t *d, uint8_t len)
     {
@@ -615,9 +607,6 @@ public:
         if (reg < 0x40) {
             for (uint8_t i = 0; i < len; i++)
                 chip.writeA(uint8_t(reg + i), data[i]);
-        } else if (reg < 0x80) {
-            for (uint8_t i = 0; i < len; i++)
-                chip.writeB(uint8_t(reg + i), data[i]);
         } else if (reg == 0x80) {
             chip.fifoLoad(data, len);
         } else if (reg == 0xFC) {
@@ -636,14 +625,12 @@ public:
                 data[i] = absentValue;
             else if (reg < 0x40)
                 data[i] = chip.readA(uint8_t(reg + i));
-            else if (reg < 0x80)
-                data[i] = chip.readB(uint8_t(reg + i));
             else if (reg == 0x9F)
                 data[i] = chip.fifoRead();
             else
                 data[i] = 0;
         }
-        if (!absent && reg >= 0x80 && reg != 0x9F)
+        if (!absent && reg >= 0x40 && reg != 0x9F)
             badAccess++;
     }
     uint32_t ms() override { return now; }

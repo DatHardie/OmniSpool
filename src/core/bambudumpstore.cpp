@@ -74,12 +74,6 @@ std::string latin1(const QString &s)
     return corebridge::toBytes(s.toLatin1());
 }
 
-// Empty gives a null string
-QString orNull(const std::string &s)
-{
-    return s.empty() ? QString() : QString::fromLatin1(s);
-}
-
 osc::bambu::Dump toCore(const BambuDump &d)
 {
     return {latin1(d.uid), corebridge::toBytes(d.data)};
@@ -111,22 +105,22 @@ int BambuDump::addDerivedKeys()
 
 QString BambuDump::material() const
 {
-    return orNull(toCore(*this).material());
+    return QString::fromLatin1(toCore(*this).material());
 }
 
 QString BambuDump::filamentName() const
 {
-    return orNull(toCore(*this).filamentName());
+    return QString::fromLatin1(toCore(*this).filamentName());
 }
 
 QString BambuDump::productionDate() const
 {
-    return orNull(toCore(*this).productionDate());
+    return QString::fromLatin1(toCore(*this).productionDate());
 }
 
 QString BambuDump::variantId() const
 {
-    return orNull(toCore(*this).variantId());
+    return QString::fromLatin1(toCore(*this).variantId());
 }
 
 QString BambuDump::colorRgba() const
@@ -164,13 +158,7 @@ QString BambuDumpStore::defaultDir()
     if (!overrideDir.isEmpty())
         return overrideDir;
 
-    // New: data/bambu_dumps, the old folder still works
-    const QString app = QCoreApplication::applicationDirPath();
-    const QString current = app + u"/data/bambu_dumps"_s;
-    const QString legacy = app + u"/bambu_dumps"_s;
-    if (!QDir(current).exists() && QDir(legacy).exists())
-        return legacy;
-    return current;
+    return QCoreApplication::applicationDirPath() + u"/data/bambu_dumps"_s;
 }
 
 // User data: builds and updates leave it alone
@@ -194,36 +182,9 @@ bool BambuDumpStore::load()
     m_index = readJsonObject(QDir(m_dir).filePath(u"index.json"_s));
     m_scanIndex = m_scanDir.isEmpty() ? QJsonObject()
                                       : readJsonObject(QDir(m_scanDir).filePath(u"index.json"_s));
-    adoptOldScans();
     addScans();
     adoptLooseScans();
     return !m_index.isEmpty();
-}
-
-// Older versions saved scans into the collection
-void BambuDumpStore::adoptOldScans()
-{
-    static const QRegularExpression hexUid(u"^[0-9A-Fa-f]{8,20}$"_s);
-    if (m_scanDir.isEmpty())
-        return;
-    const QJsonObject meta = m_index.value(u"meta").toObject();
-    bool changed = false;
-    for (auto it = meta.begin(); it != meta.end(); ++it) {
-        const QJsonObject entry = it.value().toObject();
-        if (entry.value(u"source").toString() != u"scan" || !hexUid.match(it.key()).hasMatch()
-            || m_scanIndex.value(u"meta").toObject().contains(it.key()))
-            continue;
-        // Copy only, the old file stays
-        const QString from = QDir(m_dir).filePath(it.key() + u".json"_s);
-        const QString to = QDir(m_scanDir).filePath(it.key() + u".json"_s);
-        if (!QFile::exists(from) || !QDir().mkpath(m_scanDir)
-            || (!QFile::exists(to) && !QFile::copy(from, to)))
-            continue;
-        addEntry(m_scanIndex, it.key(), entry);
-        changed = true;
-    }
-    if (changed)
-        writeScanIndex();
 }
 
 // Own scans after the collection, each UID once
@@ -343,7 +304,7 @@ BambuDumpStore::Pick BambuDumpStore::pickRandom(const QString &material, const Q
             return osc::bambu::CloneFlow({{}, {}, corebridge::hmacSha256}).start(toCore(one), &error);
         });
     if (!dump.isValid())
-        return {u"failed"_s,
+        return {proto::str(osc::code::Failed),
                 text(QT_TRANSLATE_NOOP("BambuTab", "Bambu dump could not be loaded: %1")).arg(last), {}};
     return {{},
             text(QT_TRANSLATE_NOOP("BambuTab", "Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)"))

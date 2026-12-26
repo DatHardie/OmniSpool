@@ -6,6 +6,7 @@
 #include "core/mfc.h"
 #include "core/ntag.h"
 #include "core/readerinfo.h"
+#include "fakecard.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
 #include "fakereaderv.h"
@@ -18,7 +19,6 @@
 #include <QTest>
 
 #include <functional>
-#include <map>
 #include <memory>
 #include <string>
 
@@ -70,109 +70,12 @@ inline osc::bambu::Dump parseDump(const osc::Bytes &json)
 }
 
 // microSD card in memory, outlives its dumps()
-class FakeCard
+class FakeCard : public CardFiles
 {
 public:
     static std::string scan(const std::string &uid) { return "/OmniSpool/bambu_scans/" + uid + ".json"; }
 
     std::shared_ptr<const osd::Dumps> dumps() { return std::make_shared<osd::Dumps>(storage(), parseDump); }
-
-    osd::Storage storage()
-    {
-        osd::Storage storage;
-        storage.state = [this] { return state; };
-        storage.read = [this](const std::string &path, osc::Bytes *content) {
-            if (onRead)
-                onRead();
-            if (state != osd::Storage::State::Ready || readFaults-- > 0)
-                return osd::Storage::Read::Failed;
-            const auto it = files.find(path);
-            if (it == files.end())
-                return osd::Storage::Read::Missing;
-            if (it->second.size() > 8192) // as OsdSd.cpp
-                return osd::Storage::Read::Failed;
-            *content = it->second;
-            return osd::Storage::Read::Ok;
-        };
-        storage.write = [this](const std::string &path, const osc::Bytes &content, bool replace) {
-            ++writes;
-            if (!replace && files.count(path))
-                return osd::Storage::Written::Failed;
-            if (fault == osd::Storage::Written::Ok)
-                files[path] = content;
-            return fault;
-        };
-        storage.pieces = [this](const std::string &path, const std::function<bool(const char *, std::size_t)> &take) {
-            const auto it = files.find(path);
-            if (state != osd::Storage::State::Ready || readFaults-- > 0)
-                return osd::Storage::Read::Failed;
-            if (it == files.end())
-                return osd::Storage::Read::Missing;
-            for (std::size_t at = 0; at < it->second.size(); at += 4096, ++pieces) {
-                if (state != osd::Storage::State::Ready || pieces == failingPiece)
-                    return osd::Storage::Read::Failed;
-                if (!take(it->second.data() + at, std::min<std::size_t>(4096, it->second.size() - at)))
-                    break;
-            }
-            return osd::Storage::Read::Ok;
-        };
-        storage.list = [this](const std::string &dir, std::size_t max, std::vector<std::string> *names) {
-            if (state != osd::Storage::State::Ready || readFaults-- > 0)
-                return osd::Storage::Read::Failed;
-            for (const auto &[path, content] : files) {
-                if (path.rfind(dir + '/', 0) == 0)
-                    names->push_back(path.substr(dir.size() + 1));
-            }
-            if (names->size() > max)
-                names->erase(names->begin(), names->end() - std::ptrdiff_t(max));
-            return names->empty() ? osd::Storage::Read::Missing : osd::Storage::Read::Ok;
-        };
-        storage.remove = [this](const std::string &path) { return fault == osd::Storage::Written::Ok && files.erase(path); };
-        storage.begin = [this](const std::string &path) {
-            m_newPath = path;
-            m_newFile.clear();
-            return state == osd::Storage::State::Ready ? fault : osd::Storage::Written::Failed;
-        };
-        storage.add = [this](const char *data, std::size_t size) {
-            m_newFile.append(data, size);
-            return m_newFile.size() > room ? osd::Storage::Written::Full : fault;
-        };
-        storage.commit = [this] {
-            ++writes;
-            if (fault == osd::Storage::Written::Ok && m_newFile.size() <= room)
-                files[m_newPath] = m_newFile;
-            return m_newFile.size() > room ? osd::Storage::Written::Full : fault;
-        };
-        storage.drop = [this] {
-            ++drops;
-            m_newPath.clear();
-            m_newFile.clear();
-        };
-        storage.recover = [this](const std::string &path) {
-            const auto old = files.find(path + ".old");
-            if (old == files.end() || files.count(path))
-                return false;
-            files[path] = old->second;
-            files.erase(old);
-            return true;
-        };
-        return storage;
-    }
-
-    int drops = 0;
-    std::size_t room = SIZE_MAX; // of one file in pieces
-    std::map<std::string, osc::Bytes> files;
-    osd::Storage::State state = osd::Storage::State::Ready;
-    osd::Storage::Written fault = osd::Storage::Written::Ok;
-    std::function<void()> onRead;
-    int readFaults = 0; // the next reads that fail
-    int pieces = 0;     // read so far
-    int failingPiece = -1;
-    int writes = 0;
-
-private:
-    std::string m_newPath;
-    osc::Bytes m_newFile;
 };
 
 // Reader part and UI task of a device

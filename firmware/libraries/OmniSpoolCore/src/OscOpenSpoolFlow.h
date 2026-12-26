@@ -137,6 +137,7 @@ private:
     FlowNext failWrongPassword();
     FlowNext failNoPassword();
     Question question(const std::vector<std::string> &names) const;
+    FlowNext failLock(const Text &reason);
     // Data is written, the protection is not changed
     FlowNext failProtection(const Text &reason, bool resetHint = true);
 
@@ -163,6 +164,7 @@ private:
     tagid::Identity m_identity;
     TagProtection m_protection = TagProtection::None;
     ntag::TagInfo m_tag;
+    bool m_resumesLock = false; // only the lock is missing
     Bytes m_tagPwd;                     // current NTAG password
     std::vector<std::string> m_toFetch; // names left
     std::map<std::string, Bytes> m_keys;

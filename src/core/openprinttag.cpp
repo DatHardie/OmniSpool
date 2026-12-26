@@ -136,7 +136,7 @@ Record fromCore(const osc::opt::Record &r)
 {
     // Damaged UTF-8 stays visible
     const QString uri = r.uri.empty() ? QString() : QString::fromUtf8(toQByteArray(r.uri));
-    return {r.found, corebridge::orNull(r.error), r.capacity, r.payloadStart, r.payloadSize,
+    return {r.found, corebridge::toQString(r.error), r.capacity, r.payloadStart, r.payloadSize,
             uri, fromCore(r.meta), fromCore(r.main), fromCore(r.aux)};
 }
 
@@ -195,7 +195,6 @@ bool Spec::load(const QByteArray &json, QString *error)
             f.key = o.value(u"key"_s).toInt(-1);
             f.name = o.value(u"name"_s).toString();
             f.type = typeOf(o.value(u"type"_s).toString(), &known);
-            f.required = o.value(u"required"_s).toBool();
             f.unit = o.value(u"unit"_s).toString();
             const QString enumName = o.value(u"enum"_s).toString();
             const bool enumType = f.type == Type::Enum || f.type == Type::EnumArray;
@@ -247,7 +246,7 @@ const Area &Record::area(Region region) const
 
 QString materialTypeFor(const Spec &spec, const QString &material)
 {
-    return corebridge::orNull(osc::opt::materialTypeFor(spec.core(), corebridge::toStd(material)));
+    return corebridge::fromStd(osc::opt::materialTypeFor(spec.core(), corebridge::toStd(material)));
 }
 
 QString fieldLabel(const QString &field)

@@ -51,11 +51,7 @@ OmniSpool warns and [checks the card](user-guide.md#bambu-lab).
 ⁵ The data on original tags is write-protected.
 
 ⁶ OmniSpool reads the NXP signature of an NTAG or ICODE SLIX2 and warns when it is missing or
-invalid: such a tag may behave differently. Three NTAG clones we tried (NTAG213, 215, 216) applied
-a new password only after they left the reader. OmniSpool restarts the tag after a password change
-and checks that the password protects. Boards with an 8-bit AVR do not read the signature. ICODE
-SLIX2: NXP does not publish the key; OmniSpool uses the one from Proxmark3. It fits both SLIX2
-we tried.
+invalid: such a tag may behave differently. Boards with an 8-bit AVR do not read the signature.
 
 ⁷ Its signature belongs to the tag and its data: only TigerTag can make it. Every write deletes it for good.
 
@@ -65,4 +61,4 @@ we tried.
 - **OpenPrintTag**: ICODE SLIX2, the tag the format is made for.
 - **TigerTag**: NTAG213, NTAG215 or NTAG216; the data needs 144 bytes.
 - **Spoolman**: any tag, only its UID is used.
-- **Bambu Lab clones**: a magic card from the table above.
+- **Bambu Lab clones**: a magic tag from the table above.

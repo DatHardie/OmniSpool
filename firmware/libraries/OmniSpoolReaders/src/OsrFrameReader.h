@@ -56,13 +56,7 @@ OsrStatus OsrFrameReader<Chip>::transceive(const uint8_t *tx, uint8_t txLen, uin
   }
   const OsrStatus st = chip().xfer(tx, txLen, txBits, rx, rxLen, rxBits, timeoutMs);
   if (st != OSR_OK || !crc) return st;
-  if (*rxLen == 1 && *rxBits == 4) return OSR_OK; // ACK or NAK
-  if (*rxLen < 3 || *rxBits) return OSR_ERROR;
-  uint8_t c[2];
-  osrCrcA(rx, *rxLen - 2, c);
-  if (c[0] != rx[*rxLen - 2] || c[1] != rx[*rxLen - 1]) return OSR_ERROR;
-  *rxLen -= 2;
-  return OSR_OK;
+  return stripCrcA(rx, rxLen, *rxBits);
 }
 
 // One cascade level; buf[2..5] UID part, buf[6] SAK

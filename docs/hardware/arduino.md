@@ -12,5 +12,5 @@ RC522 over SPI at these pins:
 The RC522 runs at 3.3 V: on these boards it needs a level shifter on SDA, SCK, MOSI and
 RST.
 
-**Uno R4 Minima and WiFi**: also readers over I²C on the pins SDA and SCL. The firmware is not shipped,
+**Uno R4 Minima and WiFi**: every reader module, over SPI or I²C (pins SDA and SCL); SS and RST can be chosen. The firmware is not shipped,
 [build it yourself](../building.md#boards-without-a-shipped-image).

@@ -8,7 +8,7 @@ namespace tagid {
 
 namespace {
 
-using corebridge::orNullBytes;
+using corebridge::toQByteArray;
 using corebridge::toBytes;
 using corebridge::toQString;
 using corebridge::toStd;
@@ -37,31 +37,21 @@ osc::tagid::Identity toCore(const Identity &id)
 Identity fromCore(const osc::tagid::Identity &c)
 {
     Identity id;
-    id.uid = corebridge::orNull(c.uid);
-    id.atqa = corebridge::orNull(c.atqa);
-    id.sak = corebridge::orNull(c.sak);
-    id.type = corebridge::orNull(c.type);
-    id.getver = orNullBytes(c.getver);
-    id.sig = orNullBytes(c.sig);
+    id.uid = corebridge::fromStd(c.uid);
+    id.atqa = corebridge::fromStd(c.atqa);
+    id.sak = corebridge::fromStd(c.sak);
+    id.type = corebridge::fromStd(c.type);
+    id.getver = toQByteArray(c.getver);
+    id.sig = toQByteArray(c.sig);
     id.sigRead = c.sigRead;
-    id.ats = orNullBytes(c.ats);
+    id.ats = toQByteArray(c.ats);
     id.magic = corebridge::toQStringList(c.magic);
     id.magicChecked = c.magicChecked;
-    id.dsfid = orNullBytes(c.dsfid);
-    id.system = {c.system.valid, orNullBytes(c.system.afi), orNullBytes(c.system.icRef), c.system.blocks,
+    id.dsfid = toQByteArray(c.dsfid);
+    id.system = {c.system.valid, toQByteArray(c.system.afi), toQByteArray(c.system.icRef), c.system.blocks,
                  c.system.blockSize};
     return id;
 }
-
-namespace {
-
-// Non-null when the reply sent a string
-QString sent(const QJsonObject &o, const char *key, const std::string &value)
-{
-    return o.value(QLatin1StringView(key)).isString() ? corebridge::fromStd(value) : QString();
-}
-
-} // namespace
 
 bool Identity::isClassic() const
 {
@@ -75,7 +65,7 @@ bool Identity::isNfcV() const
 
 QString Identity::ntagModel() const
 {
-    return corebridge::orNull(toCore(*this).ntagModel());
+    return corebridge::fromStd(toCore(*this).ntagModel());
 }
 
 osc::ntagsig::Origin Identity::origin() const
@@ -91,19 +81,17 @@ QString Identity::chipName() const
 Identity fromResponse(const QJsonObject &response)
 {
     using osc::tagid::fromReply;
-    const osc::tagid::Identity c = fromReply(osc::tagid::selectReply(corebridge::toReply(response)));
-    Identity id = fromCore(c);
-    if (c.isValid()) {
-        id.atqa = sent(response, SP_KEY_ATQA, c.atqa);
-        id.sak = sent(response, SP_KEY_SAK, c.sak);
-        id.type = sent(response, SP_KEY_TYPE, c.type);
-    }
-    return id;
+    return fromCore(fromReply(osc::tagid::selectReply(corebridge::toReply(response))));
 }
 
 QString typedUid(const QString &text)
 {
-    return corebridge::orNull(osc::tagid::typedUid(corebridge::toStd(text)));
+    return corebridge::fromStd(osc::tagid::typedUid(corebridge::toStd(text)));
+}
+
+QString invalidUidText()
+{
+    return corebridge::toQString(osc::tagid::invalidUidText());
 }
 
 QString describe(const Identity &identity)
@@ -123,7 +111,7 @@ QString unexpectedUidText()
 
 QString originWarning(const Identity &identity)
 {
-    return corebridge::orNull(osc::tagid::originWarning(toCore(identity)));
+    return corebridge::toQString(osc::tagid::originWarning(toCore(identity)));
 }
 
 QList<ModeFit> modes(const Identity &identity)

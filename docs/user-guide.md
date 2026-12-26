@@ -27,15 +27,20 @@ the tag.
 
 1. Enter the server address, e.g. `http://spoolman.local:7912`, with the base path
    if Spoolman runs behind a reverse proxy. **User name** and **password** are
-   only needed if your proxy asks for them. Click **Test connection**: the list then shows your spools.
-2. Pick a spool and click **Read tag UID**, then **Link tag to selected spool**.
+   only needed if your proxy asks for them. Click **Refresh**: the list then shows your spools.
+2. Lay the tag on the reader, pick a spool and click **Link the tag on the reader**.
    If the tag already belongs to another spool, OmniSpool asks before moving it.
-3. **Find spool by tag** shows which spool or filament a tag belongs to,
-   **Unlink tag** removes the tags of the selected spool.
+3. **Find the spool of the tag** shows which spool or filament the tag on the reader belongs to,
+   **Unlink the tag on the reader** removes it from its spool. Tag lost or broken? Right-click the
+   spool and choose **Unlink the tags of this spool...**; this needs no reader.
 
 OmniSpool warns before it sends the password over an unencrypted `http://`
 connection. The password goes only to the server you entered it for: after you change the
 address to another server, enter it again.
+
+**Send server to the display device...** saves address and login on an
+[LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#wi-fi-and-spoolman) connected over USB.
+Confirm it on its screen.
 
 ## OpenSpool
 
@@ -46,10 +51,10 @@ Writes and reads filament data in the
 
 1. Pick or type **brand**, **type**, **material** and **color**. OmniSpool fills
    in color code and nozzle temperatures from SpoolmanDB; you can change
-   everything. If neither SpoolmanDB nor the type has temperatures, enter them
-   yourself. For some transparent colors it leaves the color code empty and
+   everything. The field beside a color code opens a color dialog. If neither
+   SpoolmanDB nor the type has temperatures, enter them yourself. For some transparent colors it leaves the color code empty and
    says so in the log: enter it yourself.
-2. Below the buttons you see what is missing or wrong, and which tags are too small for the data.
+2. Below the form you see what is missing or wrong, and which tags are too small for the data.
 3. Choose the [write protection](#write-protection-and-passwords) and click
    **Write tag**. If the tag holds other data, OmniSpool asks before it overwrites them.
 
@@ -70,7 +75,7 @@ Writes and reads filament data in the
 ![OpenPrintTag tab](screenshots/openprinttag.png)
 
 Writes and reads material data in the [OpenPrintTag](https://openprinttag.org) format on NFC-V
-tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md) for ISO 15693.
+tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/README.md#reader-modules) for ISO 15693.
 
 1. Pick or type **brand**, **material in the database** and **material name**. OmniSpool fills in
    what SpoolmanDB knows: color code, temperatures, density, diameter, weight, empty spool. If the
@@ -91,9 +96,8 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/readers.md
   ID. Use it when a tag moves to another spool. OmniSpool asks first if the tag holds data.
 - A blank tag is set up for OpenPrintTag. A tag with other data is set up anew only after a
   question; its old content is lost.
-- **Used in g** goes into the aux region, which printers update. It stays writable on protected
-  tags.
-- Below the buttons you see what is wrong, or that the data does not fit on an ICODE SLIX2.
+- **Used in g** is also updated by printers. It stays writable on protected tags.
+- At the bottom you see what is wrong, or that the data does not fit on an ICODE SLIX2.
 
 ## TigerTag
 
@@ -124,12 +128,11 @@ since then; nothing is loaded without your click. There is no write protection f
 A password has 12 hex characters and is generated or typed; `FFFFFFFF`, with which tags are
 delivered, is not accepted. **Remember** is set: the password
 goes into the system keychain and is used automatically the next time you write
-that tag. If you switch it off, write all 12 characters down: they are gone when OmniSpool
-closes, and the tag cannot be written without them.
+that tag. If you switch it off, write all 12 characters down (**Show digits** shows them again): they are
+gone when OmniSpool closes, and the tag cannot be written without them.
 
 On OpenPrintTag tags only ICODE SLIX2 tags can be protected; the first 8 characters of the
-password are used. The used amount stays writable, and the password also keeps
-others from switching the tag off for good. **Lock permanently** also locks AFI, DSFID and EAS.
+password are used. The password also keeps others from switching the tag off for good.
 
 The **Passwords** menu exports the remembered passwords to an encrypted file and
 imports them again. **For the display device** makes a file the
@@ -143,16 +146,16 @@ normal export: choose a long export password and delete the file after the impor
 
 - **Read Bambu tag** reads an original tag, shows material and color and saves the
   dump.
-- **Write clone to magic card** writes a dump of the selected filament and color,
-  with its UID, onto a magic card. A card in use is emptied first, after a question. Some Gen 2/CUID cards with an
+- **Write clone to magic tag** writes a dump of the selected filament and color,
+  with its UID, onto a magic tag. A tag in use is emptied first, after a question. Some Gen 2/CUID tags with an
   older clone need [Reset tag](#reset-tag) first; the message says so.
 
-  | Card | Result |
-  |------|--------|
+  | Tag | Result |
+  |-----|--------|
   | Gen 4 GTU | Clone, can be rewritten. |
-  | UFUID / USCUID | Clone, then sealed for good (asks first); the AMS ignores unsealed cards. |
+  | UFUID / USCUID | Clone, then sealed for good (asks first); the AMS ignores unsealed tags. |
   | FUID | Clone, the UID can be written only once (asks first). If writing stops, write the same filament and color again. |
-  | Gen 2 / CUID | Clone with a warning: the AMS can overwrite these cards and make them unusable ([issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)). |
+  | Gen 2 / CUID | Clone with a warning: the AMS can overwrite these tags and make them unusable ([issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)). |
   | Gen 1a/1b | Refused, the AMS rejects them. |
   | Gen 3, GDM | Not supported yet. |
 
@@ -168,19 +171,20 @@ filament values do not work in this format.
 
 | Function | What it does |
 |---|---|
-| **Tag info** | Chip, UID, magic card type, NTAGs that are no NXP original, and which tabs can use the tag |
+| **Tag info** | Chip, UID, magic tag type, NTAGs that are no NXP original, and which tabs can use the tag |
 | **Analyse tag** | Content, keys and protection in plain text, ICODE SLIX2 tags that are no NXP original, and whether a reset is possible; writes nothing |
-| **Sector scan** | Keys and access of every MIFARE Classic sector; writes the first block of each sector back unchanged; with unknown keys it takes more than a minute |
+| **Sector scan** | Keys and access of every MIFARE Classic sector; asks first, because it writes the first block of each sector back unchanged; with unknown keys it takes more than a minute |
 | **NTAG details** | Type, protection, NDEF records and memory |
 | **Tools → Reset tag** | See [below](#reset-tag) |
 | **Tools → Clone tag** | See [below](#clone-tag) |
-| **Tools → NFC-V tags** | Reads the memory and writes single blocks; only with a [reader](hardware/readers.md) for ISO 15693 |
-| **Device** | Checks the reader, derives Bambu keys from a UID (works without a reader) |
+| **Tools → NFC-V tags** | Reads the memory and writes single blocks; only with a [reader](hardware/README.md#reader-modules) for ISO 15693 |
+| **Tools → Derive Bambu keys** | The keys of a Bambu Lab tag from its UID; needs neither reader nor tag |
+| **Device** | Checks the reader |
 | **Raw console** | Sends [protocol](../firmware/PROTOCOL.md) commands by hand, without any check by OmniSpool; asks before the first one of a connection. Tag passwords are shown as `***`, except inside `raw` frames. Some commands lock or ruin a tag for good |
 
 ### Reset tag
 
-Makes a used tag blank again: OpenSpool tags, clones on magic cards, NTAGs and NFC-V tags with
+Makes a used tag blank again: OpenSpool tags, clones on magic tags, NTAGs and NFC-V tags with
 OpenPrintTag or other data. It shows what it will do and asks first. The UID always stays. An
 interrupted reset continues when you start it again.
 
@@ -198,7 +202,7 @@ Copies a tag onto another one of the same kind.
    a row are possible. A target that holds data is overwritten after a question;
    a certified TigerTag+ loses its signature for good.
 
-The UID comes along only onto magic 1K cards, and a Bambu Lab tag is copied only
+The UID comes along only onto magic 1K tags, and a Bambu Lab tag is copied only
 together with its UID. Locks and NTAG passwords are not copied.
 
 ## Where your data is

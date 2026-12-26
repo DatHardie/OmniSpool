@@ -9,7 +9,7 @@
 #include <QString>
 
 // NFC-V tags (ISO/IEC 15693, NFC Forum Type 5)
-// ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.1
+// ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.2
 namespace type5 {
 
 // Answer to GET SYSTEM INFORMATION

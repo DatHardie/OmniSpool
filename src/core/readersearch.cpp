@@ -17,7 +17,6 @@ namespace {
 constexpr quint16 MdnsPort = 5353;
 constexpr int AskAtMs[] = {0, 700, 2000}; // answers get lost in Wi-Fi
 constexpr int KnownAtMs = 300;            // no search beats this
-constexpr qsizetype MaxFirstLine = 16384;
 constexpr qsizetype MaxName = 255; // RFC 1035
 constexpr qsizetype MaxFound = 64;
 enum Type : quint16 { A = 1, Ptr = 12, Txt = 16, Srv = 33 };
@@ -314,13 +313,16 @@ void ReaderSearch::askKnown()
         auto *socket = new QTcpSocket(this);
         m_tries << socket;
         connect(socket, &QTcpSocket::readyRead, this, [this, socket, known] {
-            if (!socket->canReadLine() && socket->bytesAvailable() < MaxFirstLine)
+            QByteArray line;
+            if (!NetworkReader::readFirstLine(socket, &line))
                 return;
-            const QJsonObject message = QJsonDocument::fromJson(socket->readLine(MaxFirstLine)).object();
+            const QJsonObject message = QJsonDocument::fromJson(line).object();
             socket->abort(); // free for the connection
             NetworkReader reader = NetworkReader::fromMessage(message);
             if (reader.name.isEmpty())
                 return;
+            if (reader.name != known.name)
+                known.forget(); // the address belongs to another one
             reader.address = known.address;
             reader.port = known.port;
             reader.isProtected = message.contains(proto::str(SP_KEY_NONCE));

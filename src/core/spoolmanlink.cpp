@@ -28,15 +28,12 @@ SpoolmanLink::SpoolmanLink(Asker *asker, QObject *parent)
 
 QString SpoolmanLink::origin(const QString &server)
 {
-    return corebridge::orNull(osc::spoolman::origin(address(server)));
+    return corebridge::fromStd(osc::spoolman::origin(address(server)));
 }
 
 QString SpoolmanLink::passwordServer()
 {
-    // Earlier versions: the saved address
-    const QSettings settings;
-    return settings.contains(passwordServerKey()) ? settings.value(passwordServerKey()).toString()
-                                                  : origin(settings.value(urlKey()).toString());
+    return QSettings().value(passwordServerKey()).toString();
 }
 
 bool SpoolmanLink::passwordFits(const QString &server)
@@ -64,7 +61,8 @@ void SpoolmanLink::login(SecretBackend *secrets, const std::optional<QString> &t
                          std::function<void()> next)
 {
     // Another server gets neither user name nor password
-    const bool fits = typed || passwordFits(m_server);
+    const bool fits = sendsLogin(typed.has_value());
+    m_loginError.clear();
     m_client->setUser(fits ? m_user : QString());
     const QString hintFor = fits || m_user.isEmpty() ? QString() : origin(m_server);
     if (!hintFor.isEmpty() && hintFor != m_hintedServer)
@@ -77,29 +75,45 @@ void SpoolmanLink::login(SecretBackend *secrets, const std::optional<QString> &t
         return;
     }
     QPointer<SpoolmanLink> self(this);
-    secrets->read(passwordKey(), [self, next](bool ok, const QByteArray &data, const QString &) {
+    secrets->read(passwordKey(), [self, next](bool ok, const QByteArray &data, const QString &error) {
         if (!self)
             return;
-        self->setPassword(ok ? QString::fromUtf8(data) : QString());
+        if (ok || error == SecretBackend::notFoundText())
+            self->setPassword(QString::fromUtf8(data));
+        else // read again next time
+            self->m_loginError = tr("Reading the saved Spoolman password failed: %1").arg(error);
         next();
     });
+}
+
+void SpoolmanLink::prepareLogin(std::function<void()> next)
+{
+    if (m_credentials) {
+        m_credentials(std::move(next));
+        return;
+    }
+    m_client->setUser({});
+    next();
 }
 
 void SpoolmanLink::run(const std::shared_ptr<Flow> &flow, const Done &done)
 {
     if (m_busy) {
-        done({u"busy"_s, tr("Another Spoolman request is still running.")});
+        done({proto::str(SP_ERR_BUSY), tr("Another Spoolman request is still running.")});
         return;
     }
     QString error;
     if (!m_client->setServer(m_server, &error)) {
         emit logMessage(error);
-        done({u"invalid_argument"_s, error});
+        done({proto::str(SP_ERR_INVALID_ARGUMENT), error});
         return;
     }
     m_busy = true;
+    // No warning where login() sends nothing
+    const bool sends = m_credentials && sendsLogin(m_passwordTyped);
     step(flow, flow->begin(osc::spoolman::plainServer(corebridge::toStd(m_client->server().toString()),
-                                                      corebridge::toStd(m_user), m_plainHttpAllowed)), done);
+                                                      sends ? corebridge::toStd(m_user) : std::string(),
+                                                      m_plainHttpAllowed)), done);
 }
 
 void SpoolmanLink::step(const std::shared_ptr<Flow> &flow, const Flow::Next &next, const Done &done)
@@ -131,12 +145,7 @@ void SpoolmanLink::step(const std::shared_ptr<Flow> &flow, const Flow::Next &nex
             if (self)
                 self->step(flow, flow->loggedIn(), done);
         };
-        if (m_credentials) {
-            m_credentials(loggedIn);
-            return;
-        }
-        m_client->setUser(m_user);
-        loggedIn();
+        prepareLogin(loggedIn);
         return;
     }
     case Flow::Next::Kind::Send:

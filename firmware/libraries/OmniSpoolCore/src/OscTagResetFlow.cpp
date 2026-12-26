@@ -22,7 +22,11 @@ JobNext Job::start(const Plan &plan)
 
 JobNext Job::reply(const Reply &reply)
 {
-    return m_isClassic ? m_classic.reply(reply) : m_sequence.reply(reply);
+    JobNext next = m_isClassic ? m_classic.reply(reply) : m_sequence.reply(reply);
+    // Steps before may have written
+    if (!m_isClassic && !next.code.empty() && m_sequence.failedStep() > 0)
+        next.code = SP_ERR_WRITE_FAILED;
+    return next;
 }
 
 JobNext Job::notSent()
@@ -95,7 +99,7 @@ std::vector<Text> Flow::check(const taganalysis::Report &report)
     const bool passwordSaved = m_names && !m_names->namesForTag(m_uid).empty();
     m_plan = tagreset::plan(report, passwordSaved);
     if (!m_expected.empty() && !equalNoCase(m_uid, m_expected)) {
-        m_code = "tag_mismatch";
+        m_code = SP_ERR_TAG_MISMATCH;
         //: %1 = UID on the reader, %2 = UID of the tag to reset
         const Text text = OSC_TR("TagResetFlow", "Tag %1 is on the reader instead of tag %2; nothing was reset.");
         m_message = Text(text).arg(m_uid).arg(m_expected);
@@ -140,7 +144,7 @@ FlowNext Flow::answered(bool yes)
     if (m_state != State::Asking)
         return {};
     if (!yes)
-        return fail("declined", OSC_TR("TagResetFlow", "Reset cancelled; the tag was not changed."));
+        return fail(code::Declined, OSC_TR("TagResetFlow", "Reset cancelled; the tag was not changed."));
     if (!m_plan.classic.isClone)
         return run();
     // Its original may lie there now
@@ -174,7 +178,7 @@ FlowNext Flow::reply(const Reply &reply)
         return run();
     if (block0 == gate::Block0::Fixed)
         return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
-    return fail(reply.code().empty() ? "failed" : reply.code(), errorText(reply.message));
+    return fail(reply.code().empty() ? code::Failed : reply.code(), errorText(reply.message));
 }
 
 FlowNext Flow::notSent()
@@ -187,7 +191,7 @@ FlowNext Flow::notSent()
 FlowNext Flow::noAnswer()
 {
     if (m_state == State::Probing)
-        return fail("no_answer", noAnswerText());
+        return fail(code::NoAnswer, noAnswerText());
     return forwarded(m_type5.noAnswer());
 }
 
@@ -215,23 +219,25 @@ FlowNext Flow::forwarded(FlowNext next)
         const bool password = next.code == "password_needed" || next.code == "password";
         if (password) // nothing changed
             next = fail(next.code, OSC_TR("TagResetFlow", "Reset not possible: %1").arg(next.message));
-        else if (next.code == "busy")
+        else if (next.code == SP_ERR_BUSY)
             next = notStarted(notAcceptedText());
         else
-            next = ended(false, next.message);
+            next = ended(false, next.message, next.code);
     }
     return next;
 }
 
 FlowNext Flow::notStarted(const Text &error)
 {
-    return fail("busy", error);
+    return fail(SP_ERR_BUSY, error);
 }
 
-FlowNext Flow::ended(bool ok, const Text &error)
+FlowNext Flow::ended(bool ok, const Text &error, const std::string &code)
 {
     if (m_state != State::Running)
         return {};
+    if (!ok && (code == SP_ERR_BUSY || notSentToTag(code)))
+        return fail(code, gate::nothingWritten(code, error));
     if (!ok)
         return fail("reset_failed", OSC_TR("TagResetFlow", "Reset of tag %1 stopped: %2 Place the tag again and "
                                                            "repeat the reset to continue.")

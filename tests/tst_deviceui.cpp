@@ -134,7 +134,7 @@ public:
         passwordFiles = std::make_unique<osd::PasswordFiles>(
             card.storage(), osd::PasswordFiles::Hooks{kdf.hooks(), vault.hooks(), corebridge::parseJsonObject,
                                                       fakepasswords::readContent}, passwords.get());
-        transfer = std::make_unique<osd::Transfer>(passwords.get());
+        transfer = std::make_unique<osd::Transfer>(passwords.get(), spoolman.get());
         update = std::make_unique<osd::Update>(releases.port(), fakeupdate::Board);
         osd::texts::setLanguage(language);
         device->render = osd::texts::render;
@@ -217,8 +217,8 @@ public:
         show();
         return ok;
     }
-    // Finger on a point
-    void tap(int x, int y)
+    // Finger on a point; nothing done yet
+    void press(int x, int y)
     {
         device->now += 500; // not a double tap
         g_finger = {x, y};
@@ -226,6 +226,10 @@ public:
         lvgl();
         g_down = false;
         lvgl();
+    }
+    void tap(int x, int y)
+    {
+        press(x, y);
         show();
     }
     // A second tap without a pause
@@ -413,6 +417,9 @@ private slots:
     void longList();
     void searchByKeys();
     void ownFilament();
+    void palette();
+    void nameLimits();
+    void statusOnce();
     void values();
     void inputStays();
     void lockByTouch();
@@ -451,7 +458,11 @@ private slots:
     void transferScreens();
     void transferKeepsPage();
     void transferTooEarly();
+    void transferLateTap();
     void transferPagesBelow();
+    void serverScreens_data();
+    void serverScreens();
+    void serverPagesBelow();
     void updateScreens_data();
     void updateScreens();
     void scrolledByPanel_data();
@@ -476,6 +487,7 @@ private slots:
     void tigerTagProducts();
     void tigerTagOwnValues();
     void tigerTagUpdate();
+    void tigerTagSetting();
     void cleanupTestCase();
 
 private:
@@ -723,6 +735,15 @@ void TestDeviceUi::screens()
         shot("start-failed");
     }
     {
+        // As delivered, with a reader for all modes
+        Screens s(language, EveryMode, false, true, osd::FirmwareNote::None, true);
+        FakeNtag tag(u"NTAG215"_s);
+        writeOpenSpool(&tag);
+        s.device->place(&tag);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+        shot("start-all-modes");
+    }
+    {
         Screens s(language);
         FakeClassic bambu = bambuTag();
         s.device->place(&bambu);
@@ -833,7 +854,7 @@ void TestDeviceUi::longTexts()
     QVERIFY(none.until([&] { return none.device->session.view().tag == Tag::NoReader; }));
     none.device->pc = true;
     QVERIFY(none.until([&] { return none.device->session.view().tag == Tag::PcBusy; }));
-    QVERIFY(!none.shows(" used by the PC"));
+    QVERIFY(none.shows("The PC is using the reader"));
 }
 
 void TestDeviceUi::settingsByTouch()
@@ -1007,7 +1028,9 @@ void TestDeviceUi::openSpoolScreens()
     QVERIFY(s.tap(plain("PLA")));
     s.tap(160, 116);
     QVERIFY(s.type(u"zzz"_s));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Custom color (hex) ...")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other color ...")));
+    shot("palette");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other color (hex code)")));
     shot("hex-empty");
     QVERIFY(s.type(u"64B5F6"_s));
     shot("hex");
@@ -1088,7 +1111,7 @@ void TestDeviceUi::bambuReadScreens()
     // Nothing to save
     s.tap(160, 144);
     QCOMPARE(s.ui->page(), Page::Tag);
-    QVERIFY(!s.shows(english ? "Save a copy" : "Kopie speichern"));
+    QVERIFY(!s.shows(english ? "Save scan" : "Scan speichern"));
     s.tap(28, 56);
     // No card
     FakeClassic a = bambuTag(), b = bambuTag("5A2B3C4D"), c = bambuTag("0A2B3C4D");
@@ -1097,7 +1120,7 @@ void TestDeviceUi::bambuReadScreens()
     QVERIFY(s.until([&] { return s.device->session.view().card.content == osc::taganalysis::Content::Bambu; }));
     s.tap(160, 144);
     shot("tag");
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Save a copy")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save scan")));
     QCOMPARE(state(), State::Failed);
     shot("no-card");
     s.card.state = Card::NoFileSystem;
@@ -1162,7 +1185,7 @@ void TestDeviceUi::bambuReadScreens()
     QVERIFY(s.until([&] { return s.device->session.view().card.content == osc::taganalysis::Content::Bambu; }));
     shot("start-bambu");
     s.tap(160, 144);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Save a copy")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save scan")));
     QVERIFY(s.until(ended));
     QCOMPARE(state(), State::Done);
     shot("known");
@@ -1177,7 +1200,7 @@ void TestDeviceUi::bambuReadScreens()
         QVERIFY(other.shows("Write OpenPrintTag") && !other.shows("Write Bambu Lab"));
     shot("start-three");
     other.tap(160, 144);
-    QVERIFY(other.tap(OSC_TR("OsdUi", "Save a copy")));
+    QVERIFY(other.tap(OSC_TR("OsdUi", "Save scan")));
     QVERIFY(other.until([&] { return other.device->session.view().state == State::Done; }));
     QCOMPARE(other.card.files.size(), size_t(1));
 }
@@ -1592,7 +1615,7 @@ void TestDeviceUi::bambuCloneCollection()
     QVERIFY(s.tap(plain("PLA")));
     QVERIFY(s.tap(plain("PLA Basic")));
     QVERIFY(s.tap(plain("Blue")));
-    QVERIFY(s.contains("Dump 0B000001 is missing"));
+    QVERIFY(s.contains("The collection on the microSD card is incomplete."));
     files[Collection + "0B000001.json"] = dumpFile("0B000001");
     s.tapTwice(160, 440); // "Try again", then at this place "Write tag"
     QVERIFY(s.shows("PLA Basic") && s.shows(LV_SYMBOL_UPLOAD "  Write tag"));
@@ -1688,7 +1711,7 @@ void TestDeviceUi::bambuCloneAfterRead()
     s.device->place(&original);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
     s.tap(160, 144);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Save a copy")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save scan")));
     QVERIFY(s.until([&] { return state() == State::Done; }));
     check(u"clone-after-read"_s);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Clone this tag")));
@@ -1716,7 +1739,7 @@ void TestDeviceUi::bambuCloneAfterRead()
     s.show();
     QVERIFY(!s.contains("Write Bambu Lab"));
     s.tap(160, 144);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Save a copy")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save scan")));
     QVERIFY(s.until([&] { return state() == State::Done; }));
     QVERIFY(!s.shows("Clone this tag"));
 }
@@ -1935,9 +1958,10 @@ void TestDeviceUi::openPrintTagTile()
     s.tap(160, 130);
     s.tap(160, 116);
     QVERIFY(s.type(u"zzz"_s));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Other manufacturer ...")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other brand ...")));
     QVERIFY(s.key(u"OK"_s));
     QVERIFY(s.tap(plain("PETG")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other color (hex code)")));
     QVERIFY(s.type(u"64B5F6"_s));
     QVERIFY(s.key(u"OK"_s));
     QCOMPARE(s.ui->page(), Page::Form);
@@ -2007,13 +2031,13 @@ void TestDeviceUi::longList()
     s.drag(460, 200);
     lvgl(2000);
     s.show();
-    QVERIFY(s.shows("Manufacturer"));
+    QVERIFY(s.shows("Brand"));
     // To the end and back
     for (int i = 0; i < 40; ++i)
         s.drag(470, 180, 40);
     lvgl(3000);
     s.show();
-    QVERIFY(s.shows("Other manufacturer ..."));
+    QVERIFY(s.shows("Other brand ..."));
     QVERIFY2(misplaced().isEmpty(), qPrintable(misplaced()));
     for (int i = 0; i < 60; ++i)
         s.drag(180, 470, 40);
@@ -2023,7 +2047,7 @@ void TestDeviceUi::longList()
     // Stopping the moving list picks nothing
     s.drag(470, 180, 40);
     s.tap(160, 300);
-    QVERIFY(s.shows("Manufacturer"));
+    QVERIFY(s.shows("Brand"));
     lvgl(2000);
     // The row under the finger
     QString wanted;
@@ -2038,7 +2062,7 @@ void TestDeviceUi::longList()
         }
     }
     QVERIFY(!wanted.isEmpty());
-    QVERIFY(!s.shows("Manufacturer"));
+    QVERIFY(!s.shows("Brand"));
     QVERIFY2(s.contains(qPrintable(wanted)), qPrintable(wanted));
 }
 
@@ -2051,7 +2075,7 @@ void TestDeviceUi::searchByKeys()
     s.tap(160, 116);
     QVERIFY(s.type(u"zzz"_s));
     QVERIFY(!s.shows("Bambu Lab"));
-    QVERIFY(s.shows("Other manufacturer ..."));
+    QVERIFY(s.shows("Other brand ..."));
     // Erase one by one, then held
     QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
     QVERIFY(s.shows("zz"));
@@ -2070,10 +2094,10 @@ void TestDeviceUi::searchByKeys()
     QVERIFY(s.shows("Bambu Lab"));
     // OK keeps the text and closes the keys
     QVERIFY(s.key(u"OK"_s));
-    QVERIFY(s.shows("Manufacturer"));
+    QVERIFY(s.shows("Brand"));
     QVERIFY(s.shows("Bambu"));
     // The typed text becomes the own name
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Other manufacturer ...")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other brand ...")));
     QVERIFY(s.key(u"q"_s));
     QVERIFY(s.shows("Bambuq"));
 }
@@ -2088,13 +2112,14 @@ void TestDeviceUi::ownFilament()
     s.show();
     // OK without a name does nothing
     QVERIFY(s.key(u"OK"_s));
-    QVERIFY(s.shows("Hersteller"));
+    QVERIFY(s.shows("Marke"));
     QVERIFY(s.key(u"Ü"_s));
     QVERIFY(s.type(u"x"_s));
     QVERIFY(s.key(u" "_s));
     QVERIFY(s.key(u"OK"_s));
     QVERIFY(s.shows("Üx"));
     QVERIFY(s.tap(plain("ABS")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other color (hex code)")));
     QVERIFY(s.type(u"12AB3"_s));
     QVERIFY(s.key(u"OK"_s));
     QVERIFY(s.shows("#12AB3")); // too short
@@ -2110,7 +2135,7 @@ void TestDeviceUi::ownFilament()
     s.tap(160, 130);
     s.tap(160, 116);
     QVERIFY(s.type(u"sunlux"_s));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Other manufacturer ...")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other brand ...")));
     QCOMPARE(s.ui->page(), Page::OwnMaker);
     QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
     QVERIFY(s.key(u"OK"_s));
@@ -2122,6 +2147,133 @@ void TestDeviceUi::ownFilament()
     QVERIFY(s.shows("Üx")); // last used
 }
 
+namespace {
+
+// Through the lists to own values
+void pickOwnRed(Screens *s)
+{
+    s->ui->open(Page::Form);
+    s->show();
+    s->tap(160, 130);
+    s->ui->open(Page::OwnMaker);
+    s->show();
+    QVERIFY(s->type(u"Me"_s));
+    QVERIFY(s->key(u"OK"_s));
+    QVERIFY(s->tap(plain("ABS")));
+    QCOMPARE(s->ui->page(), Page::Palette);
+    QVERIFY(s->tap(OSC_TR("OsdUi", "Red")));
+    QCOMPARE(s->ui->page(), Page::Form);
+}
+
+} // namespace
+
+void TestDeviceUi::palette()
+{
+    Screens s;
+    pickOwnRed(&s);
+    const osd::Filament &f = s.ui->filament();
+    QCOMPARE(f.color, -1);
+    QCOMPARE(f.data.brand, "Me");
+    QCOMPARE(f.data.colorHex, "D32F2F");
+    // The current color of the form is marked
+    const auto openPalette = [&s] {
+        s.drag(380, 200);
+        lvgl(1000);
+        return s.tap(OSC_TR("OsdUi", "Color code")) && s.ui->page() == Page::Palette;
+    };
+    QVERIFY(openPalette());
+    lv_obj_t *blue = s.find(u"Blue"_s), *red = s.find(u"Red"_s);
+    QVERIFY(blue && red);
+    const auto shade = [](lv_obj_t *l) { return lv_color_to_u32(lv_obj_get_style_text_color(l, LV_PART_MAIN)) & 0xFFFFFFu; };
+    QVERIFY(shade(red) == osd::ui::color::Text);
+    QVERIFY(shade(blue) == osd::ui::color::Muted);
+    s.tap(50, 324); // the dot, not its name
+    QCOMPARE(s.ui->page(), Page::Form);
+    QCOMPARE(f.data.colorHex, "1976D2");
+    QCOMPARE(f.data.brand, "Me");
+    // Back changes nothing; the code starts with it
+    QVERIFY(openPalette());
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Form);
+    QCOMPARE(f.data.colorHex, "1976D2");
+    QVERIFY(openPalette());
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other color (hex code)")));
+    QVERIFY(s.shows("#1976D2"));
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Palette);
+}
+
+// OpenPrintTag has 31 bytes for the brand
+void TestDeviceUi::nameLimits()
+{
+    using Format = osd::ui::Ui::Format;
+    Screens s(Language::English, Pn5180);
+    pickOwnRed(&s);
+    for (const auto &[format, limit] : {std::pair(Format::OpenPrintTag, size_t(31)), std::pair(Format::OpenSpool, size_t(40))}) {
+        s.ui->openForm(format);
+        s.show();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Brand")));
+        QCOMPARE(s.ui->page(), Page::OwnMaker);
+        for (int i = 0; i < 40; ++i)
+            QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
+        for (int i = 0; i < 45; ++i)
+            QVERIFY(s.key(u"x"_s) || s.key(u"X"_s));
+        QVERIFY(s.key(u"OK"_s));
+        QCOMPARE(s.ui->filament().data.brand.size(), limit);
+    }
+    // The message names the line of the form
+    s.ui->openForm(Format::OpenPrintTag);
+    s.show();
+    QVERIFY(s.shows("Brand"));
+    QVERIFY(s.contains("Brand is too long"));
+    // Bytes count, and no letter is cut
+    Screens g(Language::German, Pn5180);
+    pickOwnRed(&g);
+    const auto fill = [&g](const osc::Text &row) {
+        lv_obj_t *label = g.find(QString::fromStdString(osd::texts::render(row)));
+        QVERIFY(label);
+        lv_obj_scroll_to_view_recursive(label, LV_ANIM_OFF);
+        lvgl(1000);
+        QVERIFY(g.tap(row));
+        for (int i = 0; i < 40; ++i)
+            QVERIFY(g.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
+        for (int i = 0; i < 45; ++i)
+            QVERIFY(g.key(u"ü"_s) || g.key(u"Ü"_s));
+        QVERIFY(g.key(u"OK"_s));
+        QCOMPARE(g.ui->page(), Page::Form);
+    };
+    for (const bool openPrintTag : {true, false}) {
+        g.ui->openForm(openPrintTag ? Format::OpenPrintTag : Format::OpenSpool);
+        g.show();
+        fill(OSC_TR("OsdUi", "Brand"));
+        QCOMPARE(g.ui->filament().data.brand.size(), size_t(openPrintTag ? 30 : 80));
+        fill(OSC_TR("OsdUi", "Color name")); // 63 bytes
+        QCOMPARE(g.ui->filament().data.colorName.size(), size_t(openPrintTag ? 62 : 80));
+    }
+}
+
+// The start screen tells its state once
+void TestDeviceUi::statusOnce()
+{
+    Screens s;
+    const auto count = [&s](const char *text) {
+        int n = 0;
+        for (lv_obj_t *label : s.labels())
+            n += s.text(label) == QString::fromUtf8(text);
+        return n;
+    };
+    QCOMPARE(count("Looking for the reader"), 1);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    QCOMPARE(count("Reader ready"), 0);
+    s.device->pc = true;
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::PcBusy; }));
+    QCOMPARE(count("The PC is using the reader"), 1);
+    // Other pages have only the bar
+    s.ui->open(Page::Settings);
+    s.show();
+    QCOMPARE(count("The PC is using the reader"), 1);
+}
+
 void TestDeviceUi::values()
 {
     Screens s;
@@ -2129,6 +2281,9 @@ void TestDeviceUi::values()
     const osc::openspool::Data &d = s.ui->filament().data;
     const int from = d.minTemp;
     QVERIFY(s.tap(OSC_TR("OsdUi", "Nozzle temp.")));
+    s.device->now -= 300; // second tap for the page before
+    s.tap(40, 164);
+    QCOMPARE(d.minTemp, from);
     s.tap(40, 164); // minus, "from"
     QCOMPARE(d.minTemp, from - 5);
     // Back discards
@@ -2216,6 +2371,9 @@ void TestDeviceUi::lockByTouch()
     QVERIFY(s.shows("permanent"));
     s.tap(160, 440);
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Ask; }));
+    // Not by a tap before the question
+    s.device->now -= 300;
+    s.tap(160, 300);
     // Not without the check mark
     s.tap(160, 368);
     QCOMPARE(s.device->session.view().state, State::Ask);
@@ -2617,6 +2775,12 @@ void TestDeviceUi::wifiDoubleTap()
     QVERIFY(tapText(&u, "Heimnetz"));
     u.device->now -= 300;
     QVERIFY(u.key(u"x"_s));
+    // Nor does it show the password
+    u.device->now -= 500;
+    u.tap(284, 116);
+    QVERIFY(u.shows(LV_SYMBOL_EYE_OPEN) && !u.shows(LV_SYMBOL_EYE_CLOSE));
+    u.tap(284, 116);
+    QVERIFY(u.shows(LV_SYMBOL_EYE_CLOSE));
     QVERIFY(u.type(u"abcdefgh"_s));
     QVERIFY(u.key(u"OK"_s));
     u.radio.address();
@@ -3112,6 +3276,12 @@ void TestDeviceUi::spoolmanSetUp()
     QVERIFY(s.shows("Settings"));
     QVERIFY(tapText(&s, "Spoolman"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Forget server")));
+    QVERIFY(s.shows("Forget server?"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QVERIFY(s.shows("10.0.0.7:7912") && s.vault.records.count("spoolman"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Forget server")));
+    check(u"spoolman-forget-en"_s);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Forget server")));
     QVERIFY(!s.shows("10.0.0.7:7912") && !s.shows("Connect"));
     QVERIFY(!s.vault.records.count("spoolman"));
 }
@@ -3349,19 +3519,29 @@ void TestDeviceUi::spoolmanForm()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
     check(u"spoolman-form-en"_s, true);
     QVERIFY(s.contains("Manufacturer with a") && s.contains("240 °C"));
+    // Back to its spool, to link the tag
     s.tap(28, 56);
-    // A spool without a manufacturer
+    QCOMPARE(s.ui->page(), Page::Spool);
+    QVERIFY(s.shows("#12"));
+    // From the tile back to the start
+    s.ui->open(Page::Start);
+    s.show();
+    s.ui->openForm(osd::ui::Ui::Format::OpenSpool);
+    s.show();
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Start);
+    // A spool without a brand
     s.ui->open(Page::Spools);
     s.show();
     QVERIFY(tapText(&s, "PLA"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
     check(u"spoolman-form-no-maker-en"_s);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Manufacturer")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Brand")));
     QVERIFY(s.type(u"Kel"_s));
     QVERIFY(s.key(u"OK"_s));
     QVERIFY(s.shows("Kel"));
     // Back keeps the name
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Manufacturer")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Brand")));
     s.tap(28, 56);
     QVERIFY(s.shows("Kel"));
 }
@@ -3406,7 +3586,7 @@ void TestDeviceUi::spoolmanOffline()
     QCOMPARE(s.server.abandoned, 1);
     s.server.silent = false;
     s.net();
-    QVERIFY(s.shows("Settings") || s.shows("Spoolman"));
+    QCOMPARE(s.ui->page(), Page::Start);
 }
 
 // ---- Modes on the start screen
@@ -3902,6 +4082,133 @@ void TestDeviceUi::transferKeepsPage()
     QVERIFY(s.shows("Neu"));
 }
 
+namespace {
+
+void addServer(Screens *s, const std::string &address = Address, const std::string &user = "hans")
+{
+    osd::Transfer::Server server{address, user, "Blau-Wal 7", 60000};
+    s->transfer->add(&server, s->device->now);
+    osd::Transfer::Answer answer;
+    QVERIFY(!s->transfer->takeAnswer(&answer));
+    s->show();
+    s->device->now += 500; // two taps earlier than on other pages
+}
+
+} // namespace
+
+void TestDeviceUi::serverScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::serverScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"transfer-server-"_s + QString::fromUtf8(name) + suffix); };
+    Screens s(language, Rc522, false, true);
+    fillServer(&s.server);
+    s.net();
+    osd::Transfer::Answer answer;
+    addServer(&s, "http://" + std::string(60, 'a') + ".local:7912/" + std::string(100, 'b'), std::string(64, 'u'));
+    shot("long");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QVERIFY(s.transfer->takeAnswer(&answer));
+    QCOMPARE(answer.code, std::string("not_accepted"));
+    QVERIFY(!s.spoolman->hasRecord());
+    addServer(&s);
+    shot("question");
+    QVERIFY(s.contains(Address) && s.contains("hans"));
+    QVERIFY(!s.contains("Blau-Wal 7")); // never shown
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+    shot("key"); // the card has none
+    QVERIFY(!s.spoolman->hasRecord());
+    s.device->now += 500;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QVERIFY(s.transfer->takeAnswer(&answer));
+    QVERIFY(answer.saved);
+    // As after typing: the tile opens the spools
+    QCOMPARE(s.ui->page(), Page::Start);
+    QVERIFY(tapText(&s, "Spoolman"));
+    QCOMPARE(s.ui->page(), Page::Spools);
+}
+
+// No page keeps anything of the old server
+void TestDeviceUi::serverPagesBelow()
+{
+    osd::Transfer::Answer answer;
+    for (const bool save : {true, false}) {
+        const osc::Text button = save ? OSC_TR("OsdUi", "Save") : OSC_TR("OsdUi", "Cancel");
+        const std::string other = "http://10.0.0.7:7912";
+        {
+            Screens s(Language::English, Rc522, false, true); // a spool of the old server
+            fillServer(&s.server);
+            storeServer(&s);
+            s.net();
+            QVERIFY(tapText(&s, "Spoolman"));
+            s.net();
+            QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+            QCOMPARE(s.ui->page(), Page::Spool);
+            addServer(&s, other, {});
+            QVERIFY(s.tap(button));
+            QCOMPARE(s.ui->page(), save ? Page::Spools : Page::Spool);
+            QCOMPARE(s.spoolman->view().server, save ? other : std::string(Address));
+            s.net();
+            QCOMPARE(s.server.server, save ? other : std::string(Address));
+        }
+        {
+            Screens s(Language::English, Rc522, false, true); // the form of such a spool
+            fillServer(&s.server);
+            storeServer(&s);
+            s.net();
+            QVERIFY(tapText(&s, "Spoolman"));
+            s.net();
+            QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+            QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
+            QCOMPARE(s.ui->page(), Page::Form);
+            addServer(&s, other, {});
+            QVERIFY(s.tap(button));
+            QCOMPARE(s.ui->page(), Page::Form);
+            s.tap(28, 56);
+            QCOMPARE(s.ui->page(), save ? Page::Start : Page::Spool);
+        }
+        for (const bool fromSettings : {true, false}) { // while it is typed
+            Screens s(Language::English, Rc522, false, true);
+            fillServer(&s.server);
+            s.net();
+            QCOMPARE(osd::Secrets(s.card.storage(), s.vault.hooks()).write("other", {{1, "x"}}, true),
+                     osd::Secrets::State::Ok); // the card has a key
+            if (fromSettings) {
+                s.ui->open(Page::Settings);
+                s.show();
+            }
+            QVERIFY(tapText(&s, "Spoolman"));
+            QVERIFY(s.tap(OSC_TR("OsdUi", "Address")));
+            QCOMPARE(s.ui->page(), Page::SpoolmanServer);
+            addServer(&s, other, {});
+            QVERIFY(s.tap(button));
+            QCOMPARE(s.ui->page(), !save         ? Page::SpoolmanServer
+                                   : fromSettings ? Page::Settings
+                                                  : Page::Spools);
+            QCOMPARE(s.spoolman->hasRecord(), save);
+        }
+        {
+            Screens s(Language::English, Rc522, false, true); // the card is pulled out
+            storeServer(&s);
+            s.ui->open(Page::Settings);
+            s.show();
+            QVERIFY(tapText(&s, "Spoolman"));
+            addServer(&s, other, {});
+            s.card.state = osd::Storage::State::NoCard;
+            QVERIFY(s.tap(button));
+            QVERIFY(s.transfer->takeAnswer(&answer));
+            QCOMPARE(answer.code, std::string(save ? "no_storage" : "not_accepted"));
+            QCOMPARE(s.ui->page(), Page::SpoolmanSettings);
+            QCOMPARE(s.spoolman->view().server, std::string(Address));
+        }
+    }
+}
+
 // Appears unasked: an ongoing tap is none
 void TestDeviceUi::transferTooEarly()
 {
@@ -3912,6 +4219,43 @@ void TestDeviceUi::transferTooEarly()
     QCOMPARE(s.transfer->asks(), osd::Transfer::Asks::Save);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Save"))); // 1000 ms
     QCOMPARE(s.transfer->asks(), osd::Transfer::Asks::Key);
+}
+
+// A tap just before the question starts nothing
+void TestDeviceUi::transferLateTap()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    storeServer(&s);
+    s.net();
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = QString::fromUtf8(Uid);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    s.net();
+    QVERIFY(s.shows("Link tag") && s.shows("not linked"));
+    s.server.calls();
+    s.press(160, 440);
+    addServer(&s, "http://10.0.0.7:7912", {});
+    QCOMPARE(s.ui->page(), Page::Spool);
+    QVERIFY(!s.spoolman->isWriting());
+    s.net();
+    QCOMPARE(s.server.calls(), "");
+    // "Save" was for the question before
+    s.press(160, 368);
+    s.transfer->cancel();
+    osd::Transfer::Answer answer;
+    QVERIFY(s.transfer->takeAnswer(&answer));
+    addServer(&s, "http://10.0.0.8:7912", {});
+    QCOMPARE(s.transfer->asks(), osd::Transfer::Asks::Save);
+    QVERIFY(s.contains("http://10.0.0.8:7912"));
+    QCOMPARE(s.spoolman->view().server, std::string(Address));
+    s.device->now += 500;
+    s.tap(160, 368);
+    QCOMPARE(s.spoolman->view().server, "http://10.0.0.8:7912");
 }
 
 // The page below changes under the question
@@ -3978,7 +4322,7 @@ void TestDeviceUi::updateScreens()
     QFETCH(Language, language);
     const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
     const auto shot = [&](const char *name) { check(u"update-"_s + QString::fromUtf8(name) + suffix); };
-    const osc::Text look = OSC_TR("OsdUi", "Look for an update"), cancel = OSC_TR("OsdUi", "Cancel");
+    const osc::Text cancel = OSC_TR("OsdUi", "Cancel");
     Screens s(language, Rc522, true);
     const auto next = [&s] {
         s.update->tick(s.device->now);
@@ -3988,9 +4332,7 @@ void TestDeviceUi::updateScreens()
     s.show();
     QVERIFY(s.tap(osc::Text("", "Firmware")));
     QCOMPARE(s.ui->page(), Page::Firmware);
-    shot("start");
-    QVERIFY(s.tap(look));
-    shot("offline");
+    shot("offline"); // looks at once
     QVERIFY(s.releases.asked.empty());
     s.radio.address();
     s.air();
@@ -4011,8 +4353,15 @@ void TestDeviceUi::updateScreens()
     next();
     shot("untold");
     QVERIFY(s.tap(cancel));
+    QCOMPARE(s.ui->page(), Page::Settings);
+    const size_t asked = s.releases.asked.size();
     QVERIFY(s.tap(osc::Text("", "Firmware")));
-    QVERIFY(s.tap(look));
+    QCOMPARE(s.releases.asked.size(), asked + 1);
+    // Cancelling the search leaves the page
+    QVERIFY(s.tap(cancel));
+    QCOMPARE(s.ui->page(), Page::Settings);
+    QCOMPARE(s.releases.abandoned, 1);
+    QVERIFY(s.tap(osc::Text("", "Firmware")));
     s.releases.offers(1006);
     next();
     shot("found");
@@ -4025,9 +4374,10 @@ void TestDeviceUi::updateScreens()
     s.tap(28, 56); // no way back now
     QCOMPARE(s.ui->page(), Page::Firmware);
     QVERIFY(s.tap(cancel));
-    QCOMPARE(s.releases.abandoned, 1);
+    QCOMPARE(s.releases.abandoned, 2);
     QCOMPARE(s.update->view().state, osd::UpdateView::State::Idle);
-    QVERIFY(s.tap(look));
+    QCOMPARE(s.ui->page(), Page::Settings);
+    QVERIFY(s.tap(osc::Text("", "Firmware")));
     s.releases.offers(1006);
     next();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Install")));
@@ -4058,7 +4408,8 @@ void TestDeviceUi::updateTried()
             check(u"update-checking"_s);
             QVERIFY(s.contains("Checking the new version. Leave the device switched on."));
             QVERIFY(!s.contains("The update worked."));
-            QVERIFY(!s.shows("Look for an update"));
+            QVERIFY(!s.shows("OK"));
+            QCOMPARE(s.update->view().state, osd::UpdateView::State::Idle);
             s.tap(28, 56);
             QVERIFY(s.tap(osc::Text("", "Firmware"))); // not read yet
             QVERIFY(s.contains("Checking the new version."));
@@ -4068,7 +4419,7 @@ void TestDeviceUi::updateTried()
         check(worked ? u"update-worked"_s : u"update-went-back"_s);
         QCOMPARE(s.contains("The update worked."), worked);
         QCOMPARE(s.contains("The new firmware did not finish its first start. The device went back to v1005."), !worked);
-        s.tap(28, 56);
+        QVERIFY(s.tap(osc::Text("", "OK")));
         QCOMPARE(s.ui->page(), Page::Settings);
         QVERIFY(s.tap(osc::Text("", "Firmware"))); // told once
         QVERIFY(!s.contains("The update worked."));
@@ -4155,6 +4506,21 @@ void TestDeviceUi::soundScreens()
     QVERIFY(s.tap(osc::Text("", "100 %")));
     QCOMPARE(s.played.back(), (std::pair<int, int>{2, 5}));
     QCOMPARE(s.sounds.volume, 5);
+    // Off for all; each keeps its tone
+    const std::array<std::uint8_t, 4> chosen = s.sounds.tones;
+    s.played.clear();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Off")));
+    QVERIFY(s.played.empty());
+    QVERIFY(s.sounds.isSilent());
+    QCOMPARE(s.sounds.tones, chosen);
+    s.tap(28, 56);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Success")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Rising")));
+    QVERIFY(s.played.empty());
+    s.tap(28, 56);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Volume")));
+    QVERIFY(s.tap(osc::Text("", "100 %")));
+    QVERIFY(!s.sounds.isSilent());
     s.tap(28, 56);
     for (const osc::Text &event : {OSC_TR("OsdUi", "Tag placed"), OSC_TR("OsdUi", "Success"), OSC_TR("OsdUi", "Question")}) {
         QVERIFY(s.tap(event));
@@ -4664,8 +5030,8 @@ void TestDeviceUi::tigerTagScreens()
     shot("form-empty");
     QVERIFY(s.tap(OSC_TR("OsdUi", "not loaded")));
     shot("update-none");
-    s.ui->open(Page::Form);
-    s.show();
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Form);
     pickJadeWhite(&s);
     shot("form-own");
     s.drag(400, 190);
@@ -4732,7 +5098,15 @@ void TestDeviceUi::tigerTagScreens()
     QVERIFY(p.until([&] { return p.device->session.view().state == State::Done; }));
     check(u"tiger-done-product"_s + suffix);
     QVERIFY(p.tap(plain("OK")));
+    QVERIFY(!p.shows(osd::texts::render(OSC_TR("OsdUi", "Products")).c_str()));
     QVERIFY(p.until([&] { return p.device->session.view().tag == Tag::Present; }));
+    p.ui->open(Page::Settings);
+    p.show();
+    check(u"tiger-settings"_s + suffix);
+    QVERIFY(p.tap(OSC_TR("OsdUi", "TigerTag products")));
+    QCOMPARE(p.ui->page(), Page::TigerUpdate);
+    p.tap(28, 56);
+    QCOMPARE(p.ui->page(), Page::Settings);
     p.ui->open(Page::Tag);
     p.show();
     check(u"tiger-tag-product"_s + suffix, true);
@@ -4893,6 +5267,27 @@ void TestDeviceUi::tigerTagUpdate()
     s.show();
     check(u"tiger-failed"_s);
     QVERIFY(s.shows("Try again"));
+}
+
+// The card changes after the start
+void TestDeviceUi::tigerTagSetting()
+{
+    const std::unique_ptr<Screens> screens = tigerScreens(Language::English, false);
+    Screens &s = *screens;
+    const auto settings = [&s] {
+        s.ui->open(Page::Start);
+        s.show();
+        s.tap(292, 56);
+        QCOMPARE(s.ui->page(), Page::Settings);
+    };
+    settings();
+    QVERIFY(s.shows("not loaded"));
+    fillTiger(&s.card);
+    settings();
+    QVERIFY(s.shows("TigerTag products") && !s.shows("not loaded"));
+    s.card.state = osd::Storage::State::NoCard;
+    settings();
+    QVERIFY(s.shows("not loaded"));
 }
 
 QTEST_GUILESS_MAIN(TestDeviceUi)

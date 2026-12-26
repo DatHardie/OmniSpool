@@ -1,4 +1,5 @@
 """The tests before a release, with simulated tags: tst_release.py omnispool-cli fake_reader tst_hardware."""
+import argparse
 import contextlib
 import http.server
 import io
@@ -12,6 +13,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -21,9 +23,37 @@ import release_tests  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 CLI, FAKE, APP_TEST = sys.argv[1:4]
 FW = json.loads((ROOT / "firmware" / "images" / "OmniSpool-rp2040.json").read_text(encoding="utf-8"))["fw"]
-# Failing writes: steps, sector 0 password, clone, SLIX2
-FAILURES = (("ntag213", 1), ("ntag213", 3), ("ntag213", 5), ("ntag213", 14), ("classic", 4), ("classic", 81), ("classic", 120),
-            ("slix2", 20), ("slix2", 60), ("slix2", 67), ("slix2", 73), ("slix2", 75), ("slix2", 112))
+# tst_hardware wants the version of the sketch
+SKETCH_FW = int(re.search(r"FW_VERSION = (\d+)",
+                          (ROOT / "firmware" / "OmniSpool" / "OmniSpool.ino").read_text(encoding="utf-8"))[1])
+PROTECT = "overwrite, set a password"
+# Tag, step, command, number, what is done anyway
+# NFC-V: 21 block, B404 password, B604 protection
+FAILURES = (("ntag213", "write", "ntagwrite", 1, ""),
+            ("ntag213", PROTECT, "ntagwrite", 1, ""),
+            ("ntag213", PROTECT, "ntagwrite", 1, "half"),
+            ("ntag213", PROTECT, "ntagprotect", 1, ""),
+            ("ntag213", PROTECT, "ntagprotect", 1, "all"),
+            ("ntag213", "unprotect", "ntagunprotect", 1, ""),
+            ("classic", "write", "mfcwrite", 4, ""),
+            ("classic", PROTECT, "mfcwrite", 3, "half"),
+            ("classic", PROTECT, "mfcwrite", 13, "all"),  # the directory, written last
+            ("classic", "unprotect", "mfcwrite", 16, ""),  # the password in sector 0 only
+            ("classic", "clone", "mfcwrite", 1, "all"),  # the UID is changed
+            ("classic", "clone", "mfcwrite", 7, ""),
+            ("slix2", "set up and write", "21", 10, ""),
+            ("slix2", "set up and write", "21", 10, "all"),
+            ("slix2", "set a password", "21", 1, ""),
+            ("slix2", "set a password", "B40401", 1, ""),
+            ("slix2", "set a password", "B40402", 1, ""),
+            ("slix2", "set a password", "B604", 1, ""),
+            ("slix2", "set a password", "B604", 1, "all"),
+            ("slix2", "set a password", "B40404", 1, ""),
+            ("slix2", "change, keep the password", "21", 1, ""),
+            ("slix2", "unprotect", "B604", 1, ""),
+            ("slix2", "unprotect", "B40402", 1, ""))
+# Only a warning there: the next check fails
+NOTICED = {("set a password", "B40404"): "all passwords are set"}
 UIDS = {"ntag213": "04A1B2C3D4E5F6", "ntag215": "04A1B2C3D4E5F6", "classic": "3A1C6DAE", "slix2": "E0040108662F6FBC"}
 
 
@@ -36,8 +66,8 @@ class Rounds(unittest.TestCase):
         self.said = []
         release_round.Round.pause = 0
 
-    def reader(self, kind, fail_at=0, failures=1, fw=FW):
-        fake = subprocess.Popen([FAKE, kind, str(fw), str(fail_at), str(failures)], stdout=subprocess.PIPE, text=True)
+    def reader(self, kind, fw=FW):
+        fake = subprocess.Popen([FAKE, kind, str(fw)], stdout=subprocess.PIPE, text=True)
         self.fake = fake
         self.addCleanup(fake.stdout.close)
         self.addCleanup(fake.wait)
@@ -45,12 +75,31 @@ class Rounds(unittest.TestCase):
         self.tcp = int(fake.stdout.readline())
         return f"wifi:127.0.0.1:{self.tcp}"
 
-    def state(self):
+    def ask(self, **command):
         with socket.create_connection(("127.0.0.1", self.tcp), 10) as s, s.makefile("rw", encoding="utf-8") as f:
             f.readline()  # ready
-            f.write('{"cmd":"fakestate"}\n')
+            f.write(json.dumps(command) + "\n")
             f.flush()
             return json.loads(f.readline())
+
+    def state(self):
+        return self.ask(cmd="fakestate")
+
+    def fail_in(self, r, step, **fault):
+        """Writes fail only within the first step of this name."""
+        run, steps = r.ok, [step]
+
+        def ok(name, *args, **more):
+            if name not in steps:
+                return run(name, *args, **more)
+            steps.clear()
+            self.ask(cmd="fakefail", **fault)
+            try:
+                return run(name, *args, **more)
+            finally:
+                self.ask(cmd="fakefail")
+
+        r.ok = ok
 
     def round(self, kind, uid=None, **more):
         port = self.reader(kind, **more)
@@ -93,12 +142,10 @@ class Rounds(unittest.TestCase):
 
     def test_app(self):
         """The app's window writes and reads: a changed text shows here, not only with a real tag."""
-        sketch = (ROOT / "firmware" / "OmniSpool" / "OmniSpool.ino").read_text(encoding="utf-8")
-        fw = int(re.search(r"FW_VERSION = (\d+)", sketch)[1])
         for kind, test in (("ntag213", "appWriteProtectReadUnprotect"), ("ntag215", "appWriteProtectReadUnprotect"),
                            ("classic", "appMfcWriteProtectRead")):
             with self.subTest(kind):
-                env = dict(os.environ, OMNISPOOL_TEST_PORT=self.reader(kind, fw=fw), OMNISPOOL_TEST_UID=UIDS[kind],
+                env = dict(os.environ, OMNISPOOL_TEST_PORT=self.reader(kind, fw=SKETCH_FW), OMNISPOOL_TEST_UID=UIDS[kind],
                            OMNISPOOL_NO_KEYCHAIN="1", LC_ALL="C")
                 run = subprocess.run([APP_TEST, test], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                      env=env, timeout=300)
@@ -126,14 +173,15 @@ class Rounds(unittest.TestCase):
                 self.round("ntag213", fw=fw).look()
 
     def test_failure_cleans_up(self):
-        """A write fails somewhere: reported, no data and no password left."""
-        for kind, at in FAILURES:
-            with self.subTest(kind, at=at):
+        """A write fails in the step named: reported, no data and no password left."""
+        for kind, step, on, at, done in FAILURES:
+            with self.subTest(kind, step=step, on=on, at=at, done=done):
                 self.said.clear()
-                # The command line tries NFC-V blocks again
-                r = self.round(kind, fail_at=at, failures=4 if kind == "slix2" else 1)
+                r = self.round(kind)
+                self.fail_in(r, step, on=on, at=at, done=done)
                 self.assertFalse(r.run(r.look(), self.dir), self.said)
-                self.assertTrue(any("FAILED" in line for line in self.said))
+                failed = f"  FAILED  {NOTICED.get((step, on), step)}: "
+                self.assertTrue(any(line.startswith(failed) for line in self.said), self.said)
                 self.assertFalse(any("NOT CLEAN" in line for line in self.said), self.said)
                 self.assertIn("FAILED: ", r.summary())
                 self.assertEqual(r.empty()["tag"]["uid"], UIDS[kind])
@@ -160,6 +208,73 @@ class Rounds(unittest.TestCase):
         self.assertIn("NOT CLEAN: the tag is not on the reader", text)
         for password in release_round.PASSWORDS:
             self.assertIn(password.strip(), text)
+
+    def test_app_part(self):
+        """app() starts tst_hardware, judges it and empties the tag."""
+        real = subprocess.run
+        for kind, family, test in (("ntag213", "ntag", "appWriteProtectReadUnprotect"),
+                                   ("classic", "classic", "appMfcWriteProtectRead")):
+            def run(command, **more):
+                # The simulated reader passes only this function
+                return real([APP_TEST, test] if command[0] == "ctest" else command, **more)
+
+            with self.subTest(kind), mock.patch.object(subprocess, "run", run):
+                r = self.round(kind, fw=SKETCH_FW)
+                r.family, r.build, r.app_log = family, self.dir, self.dir / "app.txt"
+                r.app()
+                self.assertIn(f"TestHardware::{test}()", r.app_log.read_text(encoding="utf-8"))
+                self.assertEqual(r.empty()["content"], "empty")
+                self.assertTrue(self.state()["open"])
+
+    def test_protocol_part(self):
+        passed = "1: PASS   : TestHardware::firmwareIso15693()\n"
+        skipped = "1: SKIP   : TestHardware::firmwareReaderSetting() No RC522 over SPI\n"
+        totals = "1: Totals: 9 passed, 0 failed, 1 skipped\n"
+        for code, text, good in ((0, passed + skipped + totals, True), (8, passed + totals, False), (0, passed, False),
+                                 (0, totals, False), (8, "", False)):
+            r = release_round.Round(self.cli, "x", UIDS["slix2"], [], self.said.append)
+            r.build, r.app_log, r.settings = self.dir, self.dir / "app.txt", True
+            answer = subprocess.CompletedProcess([], code, text, "")
+            with self.subTest(text, code=code), mock.patch.object(subprocess, "run", return_value=answer) as run:
+                if good:
+                    r.protocol()
+                    self.assertEqual(r.left, ["settings (only with an RC522 over SPI)"])
+                else:
+                    self.assertRaises(release_round.Failed, r.protocol)
+                env = run.call_args.kwargs["env"]
+                self.assertEqual([env[f"OMNISPOOL_TEST_{name}"] for name in ("PORT", "UID", "SETTINGS")],
+                                 ["x", UIDS["slix2"], "1"])
+
+    def test_program(self):
+        """release_tests.py itself: the tag named, and another one."""
+        for uid, state, code, text in ((UIDS["ntag213"], "ok", 0, "openspool, tigertag; not run: app (needs a serial port)"),
+                                       (release_round.NOBODY, "FAILED", 1, "nothing written. tag analyse: ")):
+            with self.subTest(state):
+                port = self.reader("ntag213")
+                got, said = run_main("--build", Path(CLI).parent, "--skip", "tests", "--skip", "firmware", "--yes",
+                                     "--reader", f"{port}={uid}")
+                self.assertEqual(got, code, said)
+                self.assertRegex(said, rf"(?m)^{state} +{re.escape(port)} with {uid}: .*{re.escape(text)}")
+                self.assertEqual(self.state()["writes"] > 0, state == "ok")
+                self.assertTrue(self.state()["open"])
+
+    def test_spoolman(self):
+        tag = (self.reader("classic"), UIDS["classic"])
+        for version, reader, text in (("0.27.1", tag, "version 0.27.1"), ("0.27.1", None, "version 0.27.1"),
+                                      ("0.26.0", None, "version 0.26.0, too old for tags: refused")):
+            with self.subTest(version, reader=reader):
+                url, server = serve(self, EmptyServer)
+                server.version, server.made, server.count = version, {}, 0
+                with contextlib.redirect_stdout(io.StringIO()):
+                    release_tests.spoolman(self.cli, url, reader)
+                self.assertEqual(release_tests.results[-1], (f"Spoolman {url}", "ok", text))
+                self.assertEqual((server.count, server.made), (4, {}))  # made and removed again
+
+    def test_own_settings(self):
+        file = self.dir / "OmniSpool" / "OmniSpool.ini"
+        file.parent.mkdir()
+        file.write_text("[spoolman]\nurl=http://127.0.0.1:9\n")
+        self.assertEqual(self.cli("spoolman", "check", "--user", "")[1]["code"], "network")
 
     def test_never_permanent(self):
         for step in release_round.PERMANENT:
@@ -188,44 +303,168 @@ class Server(http.server.BaseHTTPRequestHandler):
         pass
 
 
-class Program(unittest.TestCase):
-    def run_main(self, *args):
-        with tempfile.TemporaryDirectory() as folder:
-            run = subprocess.run([sys.executable, ROOT / "tests" / "release_tests.py", "--output", Path(folder) / "out", *args],
-                                 capture_output=True, text=True, encoding="utf-8", input="")
-        return run.returncode, run.stdout + run.stderr
+class EmptyServer(Server):
+    """Spoolman without data that keeps what is made; the tags lie at the spools."""
 
+    def answer(self, code, body=None):
+        text = b"" if code == 204 else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(text)))
+        self.end_headers()
+        self.wfile.write(text)
+
+    def path_of(self):
+        kind, *rest = self.path.partition("?")[0].removeprefix("/api/v1/").split("/")
+        return kind, int(rest[0]) if rest else 0, rest[1:]
+
+    def do_GET(self):
+        kind = self.path_of()[0]
+        if kind == "info":
+            return self.answer(200, {"version": self.server.version})
+        return self.answer(200, [row for (made, _), row in self.server.made.items() if made == kind])
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        made = self.server.made
+        kind, number, rest = self.path_of()
+        if not rest:
+            self.server.count += 1
+            row = dict(body, id=self.server.count, tags=[])
+            if kind == "spool":
+                row["filament"] = made["filament", body["filament_id"]]
+            made[kind, row["id"]] = row
+            return self.answer(200, row)
+        if (kind, number) not in made:
+            return self.answer(404, {"message": "No such spool"})
+        for (_, holder), row in made.items():
+            if body["uid"] in [tag["uid"] for tag in row["tags"]]:
+                return self.answer(409, {"message": "Linked", "spool_id": holder})
+        made[kind, number]["tags"].append({"uid": body["uid"]})
+        return self.answer(201, made[kind, number])
+
+    def do_DELETE(self):
+        kind, number, rest = self.path_of()
+        row = self.server.made.get((kind, number))
+        if row is None or (rest and {"uid": rest[1]} not in row["tags"]):
+            return self.answer(404, {"message": "Not there"})
+        if rest:
+            row["tags"].remove({"uid": rest[1]})
+        else:
+            del self.server.made[kind, number]
+        return self.answer(204)
+
+
+def serve(test, handler):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    test.addCleanup(server.server_close)
+    test.addCleanup(server.shutdown)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return f"http://127.0.0.1:{server.server_port}", server
+
+
+def run_main(*args):
+    with tempfile.TemporaryDirectory() as folder:
+        run = subprocess.run([sys.executable, ROOT / "tests" / "release_tests.py", "--output", Path(folder) / "out", *args],
+                             capture_output=True, text=True, encoding="utf-8", input="")
+    return run.returncode, run.stdout + run.stderr
+
+
+class Program(unittest.TestCase):
     def test_wrong_calls(self):
         for args in (["--reader", "/dev/ttyUSB0"], ["--reader", "=04A1B2C3D4E5F6"], ["--reader", "x=04A1"],
                      ["--reader", "x=04A1B2C3D4E5XX"], ["--endurance", "0"], ["--endurance", "-3"], ["--endurance", "x"],
                      ["--skip", "readers"], ["--endurance", "5"], ["--settings"], ["--flash"],
                      ["--reader", "x=04A1B2C3D4E5F6"]):  # the last one: no terminal, no --yes
             with self.subTest(args):
-                self.assertEqual(self.run_main(*args)[0], 2)
+                self.assertEqual(run_main(*args)[0], 2)
 
     def test_foreign_folder(self):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder) / "mine.txt"
             file.write_text("x")
-            self.assertEqual(self.run_main("--output", folder)[0], 2)
+            self.assertEqual(run_main("--output", folder)[0], 2)
             self.assertTrue(file.exists())
 
     def test_not_run_is_told(self):
-        code, text = self.run_main("--build", Path(CLI).parent, "--skip", "tests", "--skip", "firmware")
+        code, text = run_main("--build", Path(CLI).parent, "--skip", "tests", "--skip", "firmware")
         self.assertEqual(code, 0, text)
-        for part in ("tests", "firmware", "readers", "settings", "endurance", "Spoolman", "keychain"):
+        for part in ("tests", "firmware", "images", "readers", "settings", "endurance", "Spoolman", "keychain"):
             self.assertRegex(text, rf"(?m)^not run  {part}")
 
+    def test_images(self):
+        def check(change, configured="", system="linux"):
+            with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
+                shipped, built = Path(folder) / "images", Path(folder) / "ship"
+                for place, end in ((shipped, "\n"), (built, "\r\n")):
+                    place.mkdir()
+                    for board, suffix in (("avr", "hex"), ("rp2040", "uf2")):
+                        (place / f"OmniSpool-{board}.{suffix}").write_bytes(b"\x00\x01" + board.encode())
+                        (place / f"OmniSpool-{board}.json").write_bytes(f'{{"mcu":"{board}","fw":7}}{end}'.encode())
+                (built / "OmniSpool-ra4m1.bin").write_bytes(b"x")  # has no shipped image
+                change(shipped, built)
+                release_tests.images(shipped, built, configured, system)
+            return release_tests.results[-1]
+
+        def lack(folder, board):
+            for path in folder.glob(f"OmniSpool-{board}.*"):
+                path.unlink()
+
+        self.assertEqual(check(lambda shipped, built: None), ("images", "ok", "2 boards"))
+        self.assertEqual(check(lambda shipped, built: (built / "OmniSpool-avr.hex").write_bytes(b"\x00\x02avr")),
+                         ("images", "FAILED", "not from these sources: OmniSpool-avr.hex"))
+        self.assertEqual(check(lambda shipped, built: (shipped / "OmniSpool-rp2040.json").write_bytes(b'{"mcu":"rp2040","fw":6}')),
+                         ("images", "FAILED", "not from these sources: OmniSpool-rp2040.json"))
+        self.assertEqual(check(lambda shipped, built: (built / "OmniSpool-rp2040.uf2").unlink()),
+                         ("images", "FAILED", "not from these sources: OmniSpool-rp2040.uf2"))
+        self.assertEqual(check(lambda shipped, built: lack(built, "avr")),
+                         ("images", "not run", "not built here: OmniSpool-avr"))
+        self.assertEqual(check(lambda shipped, built: (lack(shipped, "avr"), lack(shipped, "rp2040"))),
+                         ("images", "not run", "none shipped"))
+        warning = ("CMake Warning at cmake/firmware.cmake:177 (message):\n  OmniSpool: core esp32:esp32 is 4.0.1, "
+                   "firmware/images was built with\n  4.0.0: after update_firmware_images adapt THIRD_PARTY_NOTICES.md\n")
+        self.assertEqual(check(lambda shipped, built: None, warning),
+                         ("images", "not run", "core esp32:esp32 is 4.0.1, not 4.0.0"))
+        self.assertEqual(check(lambda shipped, built: (built / "OmniSpool-avr.hex").write_bytes(b"\x00\x02avr"), system="win32"),
+                         ("images", "not run", "the shipped ones are built on Linux"))
+
+    def test_own_data(self):
+        folder = Path(CLI).parent
+        named = dict.fromkeys(("OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_BAMBU_DUMPS_DIR", "OMNISPOOL_FILAMENT_DB",
+                               "OMNISPOOL_TIGERTAG_DATA"), "elsewhere")
+        with tempfile.TemporaryDirectory() as scratch, mock.patch.dict(os.environ, named):
+            env = release_tests.own_cli(folder, Path(scratch)).env
+        for name in named:
+            with self.subTest(name):
+                self.assertTrue(Path(env[name]).is_relative_to(folder), env[name])
+                self.assertTrue(Path(env[name]).exists(), env[name])
+
     def test_spoolman_with_data(self):
-        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Server)
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url, _ = serve(self, Server)
         with contextlib.redirect_stdout(io.StringIO()):
-            release_tests.spoolman(None, f"http://127.0.0.1:{server.server_port}", None)
+            release_tests.spoolman(None, url, None)
         self.assertEqual(release_tests.results[-1][1], "FAILED")
         self.assertIn("has data", release_tests.results[-1][2])
         self.assertEqual(Server.changes, 0)
+
+    def test_errors_become_results(self):
+        """No answer, no program, no JSON: the next reader and the summary still come."""
+        for error in (subprocess.TimeoutExpired("cli", 1), FileNotFoundError("cli"), ValueError("no JSON")):
+            def cli(*args, **more):
+                raise error
+
+            with self.subTest(repr(error)), tempfile.TemporaryDirectory() as folder, \
+                    contextlib.redirect_stdout(io.StringIO()), \
+                    mock.patch.object(release_tests, "OUT", Path(folder), create=True):
+                release_tests.results.clear()
+                for flash in (True, False):
+                    options = argparse.Namespace(reader=[("a", UIDS["classic"]), ("b", UIDS["ntag213"])], flash=flash,
+                                                 yes=True, settings=False, endurance=0)
+                    self.assertEqual(release_tests.readers(options, cli, Path(folder), Path(folder)), [])
+                url, server = serve(self, EmptyServer)
+                server.version, server.made, server.count = "0.27.1", {}, 0
+                release_tests.spoolman(cli, url, None)
+                self.assertEqual([state for _, state, _ in release_tests.results], ["FAILED"] * 5)
+                self.assertEqual(server.made, {})
 
 
 if __name__ == "__main__":

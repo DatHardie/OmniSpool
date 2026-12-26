@@ -2,6 +2,7 @@
 
 #include "OscOnline.h"
 #include "OscProtocol.h"
+#include "OscType5.h"
 
 namespace osc {
 
@@ -27,6 +28,21 @@ bool notSentToTag(const std::string &code)
     return code == SP_ERR_NO_TAG || code == SP_ERR_SEVERAL_TAGS || code == SP_ERR_TAG_MISMATCH
            || code == SP_ERR_NO_READER;
 }
+
+#if OSC_FEATURE_PC_EXTRAS
+bool changesTag(const JsonObject &command)
+{
+    const std::string name = stringAt(command, SP_KEY_CMD);
+    const Bytes data = looseHex(stringAt(command, SP_KEY_DATA));
+    const std::uint8_t code = data.empty() ? 0 : static_cast<std::uint8_t>(data[0]);
+    if (name == SP_CMD_RAW)
+        return code != 0x30; // READ of a Type 2 tag
+    if (name == SP_CMD_I15_XFER)
+        return type5::changesTag(code);
+    return name == SP_CMD_MFC_WRITE || name == SP_CMD_NTAG_WRITE || name == SP_CMD_NTAG_PROTECT
+           || name == SP_CMD_NTAG_UNPROTECT || name == SP_CMD_NTAG_LOCK;
+}
+#endif // OSC_FEATURE_PC_EXTRAS
 
 std::vector<std::string> tagErrors()
 {
@@ -88,6 +104,11 @@ Text noAnswerText()
 Text notAcceptedText()
 {
     return OSC_TR("ReaderConnection", "The reader did not accept the command.");
+}
+
+Text cancelledText()
+{
+    return OSC_TR("OpenPrintTagWrite", "Cancelled; nothing written.");
 }
 
 } // namespace osc

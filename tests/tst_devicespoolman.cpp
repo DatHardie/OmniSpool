@@ -270,7 +270,8 @@ void TestDeviceSpoolman::setUpFails()
     s.server.needsPassword = "other";
     s.spoolman.retry();
     s.run();
-    QCOMPARE(s.view().httpStatus, 401);
+    QCOMPARE(s.view().code, "http");
+    QVERIFY(s.view().message.render().find("HTTP 401") != std::string::npos);
     QVERIFY(s.spoolman.entered());
     // Back to the stored one
     s.spoolman.cancel();
@@ -325,6 +326,9 @@ void TestDeviceSpoolman::badAddress_data()
     QTest::newRow("empty") << ""_ba;
     QTest::newRow("no scheme") << "spoolman.local:7912"_ba;
     QTest::newRow("password inside") << "http://me:pw@host"_ba;
+    QTest::newRow("this device") << "http://localhost:7912"_ba;
+    QTest::newRow("this device, address") << "http://127.0.0.1:7912"_ba;
+    QTest::newRow("too long") << "http://host/" + QByteArray(200, 'x');
 }
 
 void TestDeviceSpoolman::badAddress()
@@ -337,6 +341,8 @@ void TestDeviceSpoolman::badAddress()
     QCOMPARE(s.view().state, State::Failed);
     QCOMPARE(s.view().code, "invalid_argument");
     QVERIFY(!s.text().empty());
+    // As when the PC sends it
+    QCOMPARE(s.text(), osc::spoolman::deviceProblem(address.toStdString(), {}, {}).render());
     QVERIFY(s.server.calls().empty());
     QVERIFY(s.vault.records.empty());
 }
@@ -706,7 +712,7 @@ void TestDeviceSpoolman::badList_data()
     QTest::newRow("html") << "<html></html>"_ba;
     QTest::newRow("cut") << R"([{"id":1},{"id":2)"_ba;
     QTest::newRow("no id") << R"([{"id":1},{}])"_ba;
-    QTest::newRow("too large") << "[{\"id\":1,\"x\":\"" + QByteArray(5000, 'x') + "\"}]";
+    QTest::newRow("too large") << "[{\"id\":1,\"x\":\"" + QByteArray(65536, 'x') + "\"}]";
 }
 
 void TestDeviceSpoolman::badList()
@@ -1114,7 +1120,8 @@ void TestDeviceSpoolman::unlinkFails()
     s.spoolman.answer(true);
     s.run();
     QCOMPARE(s.view().state, State::Failed);
-    QCOMPARE(s.view().httpStatus, 500);
+    QCOMPARE(s.view().code, "http");
+    QVERIFY(s.view().message.render().find("HTTP 500") != std::string::npos);
     QVERIFY(!s.view().ownerKnown && !s.view().listed);
     QCOMPARE(s.server.spools[1].tags.size(), std::size_t(1));
     s.spoolman.retry(); // asks again

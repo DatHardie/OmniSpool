@@ -77,7 +77,7 @@ public:
     Storage::Written save(const osc::bambu::Dump &dump, bool replace) const;
     // Failed: not readable, or no such index
     Storage::Read readIndex(DumpIndex *index) const;
-    // UIDs by file name, last saved first
+    // UIDs by file name, reverse folder order
     Storage::Read scans(std::vector<std::string> *uids) const;
 
 private:

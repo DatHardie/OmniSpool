@@ -1,6 +1,7 @@
 #include "OscSplitter.h"
 
 #include "OscBambu.h"
+#include "OscMfc.h"
 #include "OscProtocol.h"
 #include "OscStrings.h"
 #include "OscType5.h"
@@ -13,7 +14,6 @@ namespace osc {
 namespace {
 
 constexpr int NtagSmallestUserPages = 36; // NTAG213, pages 4-39
-constexpr int MfcMaxBlocks = 64;          // per mfcread/mfcwrite, PROTOCOL.md
 constexpr int NtagMaxBytes = 892;         // ntagwrite: CC and 888 user bytes
 constexpr int NtagMaxPages = 256;         // page numbers have one byte
 constexpr int MinTagWaitMs = 100;
@@ -21,13 +21,6 @@ constexpr int MinTagWaitMs = 100;
 constexpr int SelectTurnMs = 500;
 constexpr int InventoryTurnMs = 300;
 constexpr int XferTries = 3; // the reader repeats only reading
-
-// Line with the longest id the sender adds
-int lineSize(JsonObject command)
-{
-    jsonInsert(&command, SP_KEY_ID, jsonNumber(std::numeric_limits<int>::max()));
-    return int(compactJson(command).size());
-}
 
 bool isNumber(const JsonObject &object, const char *key)
 {
@@ -50,7 +43,7 @@ std::vector<JsonObject> splitWrite(const JsonObject &command, int maxLine, int u
     jsonInsert(&empty, SP_KEY_END, jsonNumber(start + int(data.size()) / unit - 1));
     jsonInsert(&empty, SP_KEY_DATA, jsonString(std::string()));
     const int room = maxLine - lineSize(empty) - 8; // longer position number
-    const int units = std::min(room / (2 * unit), MfcMaxBlocks);
+    const int units = std::min(room / (2 * unit), mfc::MaxBlocks);
     if (units < 1)
         return {};
     std::vector<JsonObject> pieces;
@@ -64,6 +57,12 @@ std::vector<JsonObject> splitWrite(const JsonObject &command, int maxLine, int u
 }
 
 } // namespace
+
+int lineSize(JsonObject command)
+{
+    jsonInsert(&command, SP_KEY_ID, jsonNumber(std::numeric_limits<int>::max()));
+    return int(compactJson(command).size());
+}
 
 Splitter::Made Splitter::refusal(const char *code, const Text &text)
 {
@@ -100,7 +99,7 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
     if ((cmd == CmdBambuRead || cmd == SP_CMD_SELECT) && reader.supports(SP_CMD_I15_INV)
         && reader.hasRf(SP_RF_15693))
         s.findMs = intAt(s.command, SP_KEY_TIMEOUT, TagWaitMs);
-    const int maxBlocks = std::min(MfcMaxBlocks, reader.maxData / 16);
+    const int maxBlocks = std::min(mfc::MaxBlocks, reader.maxData / 16);
     const int count = intAt(command, SP_KEY_COUNT);
     const bool mfcWrite = cmd == SP_CMD_MFC_WRITE;
     if (cmd == SP_CMD_SELECT && s.findMs > 0) {
@@ -122,7 +121,7 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
                    jsonNumber(std::min(NtagSmallestUserPages, std::max(1, reader.maxData / 4))));
         s.pending = {first};
     } else if (cmd == SP_CMD_MFC_READ && isNumber(command, SP_KEY_BLOCK) && count > maxBlocks
-               && count <= MfcMaxBlocks && maxBlocks > 0) {
+               && count <= mfc::MaxBlocks && maxBlocks > 0) {
         s.kind = Kind::MfcRead;
         const long long block = intAt(command, SP_KEY_BLOCK);
         for (int b = 0; b < count; b += maxBlocks) {
@@ -135,7 +134,7 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
     } else if ((mfcWrite || cmd == SP_CMD_NTAG_WRITE) && lineSize(command) > reader.maxLine) {
         s.kind = Kind::Write;
         s.pending = mfcWrite
-                        ? splitWrite(command, reader.maxLine, 16, SP_KEY_BLOCK, MfcMaxBlocks * 16)
+                        ? splitWrite(command, reader.maxLine, 16, SP_KEY_BLOCK, mfc::MaxBlocks * 16)
                         : splitWrite(command, reader.maxLine, 4, SP_KEY_PAGE, NtagMaxBytes);
         if (s.pending.empty()) {
             *error = tooLong(std::size_t(lineSize(command)), reader.maxLine);

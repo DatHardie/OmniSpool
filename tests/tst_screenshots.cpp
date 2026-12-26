@@ -17,6 +17,7 @@
 #include <QGroupBox>
 #include <QImage>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QPlainTextEdit>
 #include <QScrollBar>
 #include <QPushButton>
@@ -29,6 +30,7 @@
 #include <QTest>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QTranslator>
 
 using namespace Qt::StringLiterals;
 
@@ -59,11 +61,14 @@ private:
     }
     void selectTab(int index);
     void fillOpenSpool();
+    // New rows and wrapped texts take several rounds
+    static void settle();
     void save(QWidget *widget, const QString &name);
     // Reply to ntagread, also for page ranges
     static QByteArray ntagLine(const QJsonObject &cmd);
 
     QTemporaryDir m_settingsDir;
+    QTranslator m_german;
     MainWindow *m_window = nullptr;
     LoopbackDevice *m_device = nullptr;
 };
@@ -74,6 +79,10 @@ void TestScreenshots::initTestCase()
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
     QCoreApplication::setOrganizationName(u"OmniSpoolScreenshots"_s);
     QCoreApplication::setApplicationVersion(u"0.0.1"_s);
+    if (qEnvironmentVariable("OMNISPOOL_SCREENSHOT_LANG") == u"de") {
+        QVERIFY(m_german.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&m_german);
+    }
     // Same look on every platform
     QApplication::setStyle(QStyleFactory::create(u"Fusion"_s));
     QApplication::setPalette(QApplication::style()->standardPalette());
@@ -83,8 +92,13 @@ void TestScreenshots::initTestCase()
     // No own scans in the pictures
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR",
             QDir::toNativeSeparators(m_settingsDir.filePath(u"no-scans"_s)).toUtf8());
-    if (!QFile::exists(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s))
-        QSKIP("data/ is missing next to the test (build the omnispool_data_copy target)");
+    if (!QFile::exists(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s)) {
+        const char *missing = "data/ is missing next to the test (build the omnispool_data_copy target)";
+        // Asked for pictures: none is a failure
+        if (qEnvironmentVariableIntValue("OMNISPOOL_UPDATE_SCREENSHOTS") == 1)
+            QFAIL(missing);
+        QSKIP(missing);
+    }
 }
 
 void TestScreenshots::init()
@@ -98,8 +112,8 @@ void TestScreenshots::init()
     port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
     m_window->connection()->attachDevice(m_device);
     // Same identification as firmware 42
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":42,"proto":22,)"
-                   R"("mcu":"ESP8266","cmds":["ping","subscribe","scan",)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":42,"proto":)"
+                   + QByteArray::number(SP_PROTOCOL_VERSION) + R"(,"mcu":"ESP8266","cmds":["ping","subscribe","scan",)"
                    R"("ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}],)"
@@ -143,9 +157,22 @@ void TestScreenshots::fillOpenSpool()
         ->addSessionPassword(NtagPassword::generate(u"Filament shelf"_s));
 }
 
+void TestScreenshots::settle()
+{
+    for (int i = 0; i < 5; ++i)
+        QCoreApplication::processEvents();
+}
+
 void TestScreenshots::save(QWidget *widget, const QString &name)
 {
-    QApplication::processEvents();
+    // No frame around whatever has the focus
+    if (QWidget *focus = QApplication::focusWidget())
+        focus->clearFocus();
+    settle();
+    for (const QLabel *label : widget->findChildren<QLabel *>()) {
+        if (label->isVisible() && label->wordWrap())
+            QVERIFY2(label->height() >= label->heightForWidth(label->width()), qPrintable(label->text()));
+    }
     // The same picture at any time of day
     static const QRegularExpression stamp(u"^\\d\\d:\\d\\d:\\d\\d  "_s);
     const QList<QPlainTextEdit *> logs = widget->findChildren<QPlainTextEdit *>();
@@ -158,6 +185,9 @@ void TestScreenshots::save(QWidget *widget, const QString &name)
             time.insertText(u"12:00:00"_s);
         }
     }
+    QVERIFY(!QApplication::focusWidget());
+    for (const QPushButton *button : widget->findChildren<QPushButton *>())
+        QVERIFY2(!button->isDefault(), qPrintable(button->text())); // framed, too
     const QImage image = widget->grab().toImage();
     QVERIFY(!image.isNull());
     QCOMPARE(image.size(), widget->size() * widget->devicePixelRatio());
@@ -281,7 +311,21 @@ void TestScreenshots::readerWiring()
     mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     reader->setCurrentIndex(reader->findData(u"rc522"_s));
-    save(child<QGroupBox>(u"pinsBox"_s), u"reader-wiring"_s);
+    auto *box = child<QGroupBox>(u"pinsBox"_s);
+    settle();
+    const auto whole = [box] {
+        int shown = 0;
+        for (const QComboBox *combo : box->findChildren<QComboBox *>()) {
+            if (!combo->isVisible())
+                continue;
+            if (combo->height() < combo->minimumSizeHint().height())
+                return false;
+            ++shown;
+        }
+        return shown == 3; // bus, SDA / SS, RST
+    };
+    QTRY_VERIFY(whole());
+    save(box, u"reader-wiring"_s);
 }
 
 QTEST_MAIN(TestScreenshots)

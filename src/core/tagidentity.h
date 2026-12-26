@@ -59,6 +59,7 @@ osc::tagid::Identity toCore(const Identity &identity);
 Identity fromCore(const osc::tagid::Identity &identity);
 // Typed with separators or 0x; empty: invalid
 QString typedUid(const QString &text);
+QString invalidUidText();
 QString describe(const Identity &identity);
 QString notNfcVText(const Identity &identity);
 QString unexpectedUidText();

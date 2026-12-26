@@ -4,10 +4,8 @@ A reader is a small microcontroller board with an RFID reader module, connected
 to the computer over USB, ESP boards also
 [over Wi-Fi](../getting-started.md#5-use-the-reader-over-wi-fi).
 
-**Tested with tags so far:** ESP8266 NodeMCU and Raspberry Pi Pico with an RC522,
-ESP32 with a PN532, LCDWIKI ES3C40P with a CLRC663. The
-[test status](../test-status.md#boards-and-readers) names the last firmware tested on
-each. The other boards are marked *(experimental)* in the sidebar: they build and
+The [test status](../test-status.md#boards-and-readers) names the boards and readers
+tested with tags so far. The other boards are marked *(experimental)* in the sidebar: they build and
 pass automated tests, but have not been tried with a reader yet. Reader modules
 other than the RC522 carry the mark, too: they are not or only partly tested.
 Reports are welcome.
@@ -36,12 +34,12 @@ writes tags by itself.
 | M5Stack RFID2 | I²C | – | 5 V | ☑️ | ☑️ | ☑️ | ❌ |
 | PN532 | SPI, I²C | – | 3.3–5 V | ✅ | ✅ | ✅ | ❌ |
 | CLRC663 | SPI, I²C | – | 3.3 V or 5 V, see the module | ✅ | ✅ | ✅ | ✅ |
-| MFRC630, MFRC631 | SPI, I²C | – | 5 V | ☑️ | ☑️ | ☑️ | ❌ |
+| MFRC630, MFRC631 | SPI, I²C | – | see the module | ☑️ | ☑️ | ☑️ | ❌ |
 | PN5180 | SPI | BUSY, RST | 5 V and 3.3 V | ☑️ | ☑️ | not yet | ☑️ |
 | PN7150, PN7160 | I²C, PN7160 also SPI | IRQ, VEN | 3.3 V, RF part up to 5 V | ☑️ | ☑️ | ❌ | ☑️ |
 | ST25R3916 | SPI, I²C | IRQ (optional) | 5 V | ☑️ | ☑️ | not yet | ⏳ |
 
-✅ tested on hardware (RC522 and CLRC663 over SPI, PN532 over I²C; NTAG: clones; NFC-V: ICODE SLIX2) · ☑️ implemented, not tested · ❌ not possible · ⏳ planned
+✅ [tested on hardware](../test-status.md#boards-and-readers) · ☑️ implemented, not tested · not yet: switched off until tested · ❌ not possible · ⏳ planned
 
 Wiring and switch positions: [Reader modules](readers.md). The Uno, Nano, Mega,
 Leonardo and Nano Every work only with the RC522 over SPI.

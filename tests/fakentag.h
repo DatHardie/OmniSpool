@@ -139,12 +139,29 @@ public:
         }
         if (name == QStringLiteral("ntaglock")) {
             ++writes;
-            if (access & 0x40)
-                return error(reply, "locked");
             if (auth0 < pages && !authed)
                 return error(reply, "auth_failed");
-            lock = QByteArray::fromHex("FFFFFF0FBD");
-            access |= 0x40;
+            const int cfg1 = pages - 3;
+            for (const int page : {3, pages - 5, cfg1, 2}) {
+                if (page == cfg1 && (access & 0x40))
+                    continue; // locked itself, left out
+                if (page == lockStopsAt || (page == 3 && lock.startsWith("\xFF\xFF"))) {
+                    reply.insert(QStringLiteral("page"), page);
+                    return error(reply, "write_failed");
+                }
+                if (page == 3)
+                    cc[3] = char(cc.at(3) | 0x0F);
+                else if (page == cfg1)
+                    access |= 0x40;
+                else if (page == 2)
+                    lock.replace(0, 2, "\xFF\xFF");
+                else
+                    lock.replace(2, 3, QByteArray::fromHex("FF0FBD"));
+            }
+            if (lockDeviates) {
+                lock[2] = '\x7F';
+                return error(reply, "verify_failed");
+            }
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
             return reply;
         }
@@ -165,6 +182,8 @@ public:
     int writes = 0;
     int replyLimit = 0; // bytes per ntagread reply, 0 = none
     int rangedReads = 0;
+    int lockStopsAt = -1; // ntaglock: page that takes no write
+    bool lockDeviates = false; // ntaglock: reads back otherwise
 
 private:
     static QString hex(const QByteArray &b) { return QString::fromLatin1(b.toHex().toUpper()); }

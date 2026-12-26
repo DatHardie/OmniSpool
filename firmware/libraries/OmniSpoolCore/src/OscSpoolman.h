@@ -86,6 +86,11 @@ struct Server
 Text serverProblem(const std::string &text);
 Text badServer(); // host, port or path not usable
 Server parseServer(const std::string &text, Text *error);
+// Most bytes a display device saves
+constexpr std::size_t MaxServer = 200, MaxUser = 64, MaxPassword = 128;
+Text tooLongForDevice();
+// Why a display cannot use them; empty: fine
+Text deviceProblem(const std::string &server, const std::string &user, const std::string &password);
 // These take addresses as Server::text() gives them
 // Scheme, host, port; the usual port left out
 std::string origin(const std::string &address);

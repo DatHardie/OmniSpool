@@ -54,6 +54,11 @@ osc::Question Ui::withPasswordHint(osc::Question q) const
     return q;
 }
 
+osc::Text Ui::pcHint()
+{
+    return OSC_TR("OsdUi", "Only accept this if you have just started it in OmniSpool on the PC.");
+}
+
 // ---- List
 
 // Names and numbers only
@@ -402,6 +407,8 @@ bool Ui::asksTransfer() const
 
 void Ui::transferScreen()
 {
+    if (m_hooks.transfer->isServer())
+        return serverTransferScreen();
     osc::Question q = passwordKeyQuestion();
     if (m_hooks.transfer->asks() == Transfer::Asks::Save) {
         const std::vector<std::string> names = m_hooks.transfer->names();
@@ -409,11 +416,10 @@ void Ui::transferScreen()
         q.title = OSC_TR("OsdUi", "Passwords from the PC");
         q.text = names.size() == 1 ? OSC_TR("OsdUi", "Save this tag password on the device?")
                                    : OSC_TR("OsdUi", "Save these %1 tag passwords on the device?").arg(names.size());
-        const osc::Text hint = OSC_TR("OsdUi", "Only accept this if you have just started it in OmniSpool on the PC.");
         std::string list;
         for (const std::string &name : names)
             list += "\n• " + name;
-        q.text = osc::Text("", "%1\n\n%2\n%3").arg(q.text).arg(hint).arg(list);
+        q.text = osc::Text("", "%1\n\n%2\n%3").arg(q.text).arg(pcHint()).arg(list);
         q.acceptText = OSC_TR("OsdUi", "Save");
     }
     questionScreen(q, [this](bool yes) {

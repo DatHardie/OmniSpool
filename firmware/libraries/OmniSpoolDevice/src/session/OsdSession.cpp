@@ -24,7 +24,6 @@ constexpr int BusyPauseMs = 300;
 constexpr int Misses = 2; // one lost answer is no removal
 constexpr int Losses = 3; // analyses, a tag may still move
 constexpr int LightFails = 3;
-constexpr size_t Type5UidDigits = 16;
 constexpr int Type5Blocks = 2048; // more would fill the RAM
 constexpr int WaitMs = 60000; // for the tag of a process
 
@@ -123,7 +122,7 @@ void Session::ping(long long nowMs)
 // "select" probes for magic features, "raw" only reads
 void Session::watch(long long nowMs)
 {
-    m_light = !m_lyingUid.empty() && m_lyingUid.size() != Type5UidDigits && m_misses == 0 && m_lightFails < LightFails;
+    m_light = !m_lyingUid.empty() && !isType5Uid(m_lyingUid) && m_misses == 0 && m_lightFails < LightFails;
     osc::JsonObject request = command(m_light ? SP_CMD_RAW : SP_CMD_SELECT);
     if (m_light) {
         osc::jsonInsert(&request, SP_KEY_WUPA, osc::jsonBool(true));
@@ -617,7 +616,7 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
         case Kind::Finished:
         case Kind::Failed:
             end(next);
-            if (next.kind == Kind::Failed && next.code == "declined")
+            if (next.kind == Kind::Failed && next.code == osc::code::Declined)
                 leave(nowMs);
             return;
         }
@@ -658,8 +657,6 @@ void Session::end(const osc::FlowNext &next)
                                          {SP_KEY_ERROR, osc::jsonString(next.message.render())}});
     else if (!next.message.isEmpty() || next.kind == osc::FlowNext::Kind::Finished)
         m_view.message = next.message;
-    else if (next.code == "no_answer")
-        m_view.message = osc::noAnswerText();
     m_view.code = next.code;
     m_view.question = {};
     m_view.subject = m_mode->subject(); // read meanwhile

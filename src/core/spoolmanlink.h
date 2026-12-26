@@ -43,11 +43,18 @@ public:
     void setServer(const QString &text) { m_server = text; }
     QString server() const { return m_server; }
     void setUser(const QString &user) { m_user = user.trimmed(); }
+    // Without them no login is sent
     void setCredentials(Credentials credentials) { m_credentials = std::move(credentials); }
     // Login for server(), then next(); for setCredentials()
     // typed: password of this call; hintEnd: how given
     void login(SecretBackend *secrets, const std::optional<QString> &typed, const QString &hintEnd,
                std::function<void()> next);
+    // Why login() could not read the saved password
+    QString loginError() const { return m_loginError; }
+    // Runs the credentials, then next()
+    void prepareLogin(std::function<void()> next);
+    // login() will get a password for server()
+    void setPasswordTyped(bool typed) { m_passwordTyped = typed; }
     // No keychain needed from now on
     void setPassword(const QString &password);
     bool isBusy() const { return m_busy; }
@@ -80,6 +87,8 @@ signals:
 private:
     using Flow = osc::spoolman::Flow;
 
+    bool sendsLogin(bool typed) const { return typed || passwordFits(m_server); }
+
     // Server, then the flow to its end
     void run(const std::shared_ptr<Flow> &flow, const Done &done);
     void step(const std::shared_ptr<Flow> &flow, const Flow::Next &next, const Done &done);
@@ -91,6 +100,8 @@ private:
     QString m_user;
     std::vector<std::string> m_plainHttpAllowed;
     bool m_passwordKnown = false;
+    bool m_passwordTyped = false;
+    QString m_loginError;
     QString m_hintedServer; // password hint shown for it
     bool m_busy = false;
 };

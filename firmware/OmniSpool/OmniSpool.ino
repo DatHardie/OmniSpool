@@ -5,16 +5,6 @@
 // 5 V boards: level shifter for the RC522
 // Other platforms: ../README.md
 //
-//   ESP8266      RC522
-//   ------------------
-//   D5  (SCK) -> SCK
-//   D6  (MISO)-> MISO
-//   D7  (MOSI)-> MOSI
-//   D8  (SS)  -> SDA
-//   D3  (RST) -> RST
-//   3V3       -> 3.3V   (NEVER connect to 5V!)
-//   GND       -> GND
-//
 // RAM: one line buffer per port
 // It holds the request, then the reply data
 // Requests are parsed in place
@@ -116,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1041 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1042 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -229,7 +219,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 53;
+static const int FW_VERSION = 54;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -304,7 +294,7 @@ enum ReqKey : uint8_t {
   RK_SALT, RK_ROUNDS, RK_PROOF,
 #endif
 #if defined(OMNI_DISPLAY)
-  RK_INDEX,
+  RK_INDEX, RK_URL, RK_USER, RK_PASSWORD,
 #endif
   RK_N
 };
@@ -336,7 +326,7 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
   SP_KEY_SALT, SP_KEY_ROUNDS, SP_KEY_PROOF,
 #endif
 #if defined(OMNI_DISPLAY)
-  SP_KEY_INDEX,
+  SP_KEY_INDEX, SP_KEY_URL, SP_KEY_USER, SP_KEY_PASSWORD,
 #endif
 };
 
@@ -350,7 +340,7 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
   SP_CMD_CFG_GET, SP_CMD_CFG_SET, SP_CMD_I15_INV, SP_CMD_I15_XFER,
 #endif
 #if defined(OMNI_DISPLAY)
-  SP_CMD_PWD_SAVE,
+  SP_CMD_PWD_SAVE, SP_CMD_SPOOL_SAVE,
 #endif
 #if WITH_UPDATE
   SP_CMD_FW_UPDATE,
@@ -368,7 +358,7 @@ static const uint32_t RAW_DEFAULT_MS = 100;
 static const uint32_t RAW_MAX_MS = 1600;   // 16-bit timer at 25 us
 static const uint32_t PROBE_MS = 30;
 static const byte MFC_MAX_BLOCKS = 64;     // per mfcread/mfcwrite
-static const uint8_t JSON_MAX_DEPTH = 10;  // nesting limit of firmware 16
+static const uint8_t JSON_MAX_DEPTH = 10;  // nesting limit of a request
 
 // Context of the request being handled
 static bool g_inRequest = false;
@@ -487,7 +477,7 @@ struct SerialIn {
   size_t len;
   bool overflow; // drop input until next newline
   size_t limit;  // longest line, more during fwupdate
-#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+#if defined(USB_PORT)
   uint32_t last = 0; // time of the last character
 #endif
 };
@@ -522,7 +512,7 @@ static LineResult readLine() {
     while (in.port->available() > 0) {
 #endif
       char c = (char)in.port->read();
-#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+#if defined(USB_PORT)
       in.last = millis();
 #endif
       if (c == '\n') {
@@ -544,7 +534,7 @@ static LineResult readLine() {
       if (in.len >= in.limit) { in.len = 0; in.overflow = true; continue; }
       in.buf[in.len++] = c;
     }
-#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+#if defined(USB_PORT)
     // The core dropped the end of the line
     if (in.overflow && in.port == &USB_PORT && millis() - in.last > 500) {
       in.overflow = false;
@@ -557,7 +547,7 @@ static LineResult readLine() {
 }
 
 // ---------------------------------------------------------------------------
-// JSON request, parsed in place, as firmware 16
+// JSON request, parsed in place
 // ---------------------------------------------------------------------------
 static char *g_jp;  // parse position
 static char *g_je;  // end of input
@@ -581,12 +571,12 @@ static bool jsonHex4(uint16_t &v) {
 
 // Quoted string; with keep decoded in place, NUL-terminated
 static bool jsonString(char **out, uint16_t *len, bool keep) {
-  const char quote = *g_jp++;
+  g_jp++;
   char *start = g_jp, *w = g_jp;
   uint16_t high = 0; // pending UTF-16 high surrogate
   while (g_jp < g_je) {
     char c = *g_jp++;
-    if (c == quote) {
+    if (c == '"') {
       if (keep) { *w = '\0'; *out = start; *len = (uint16_t)(w - start); }
       return true;
     }
@@ -596,7 +586,7 @@ static bool jsonString(char **out, uint16_t *len, bool keep) {
     c = *g_jp++;
     if (c == 'u') {
       uint16_t u;
-      if (!jsonHex4(u)) return false;
+      if (!jsonHex4(u) || u == 0) return false; // 0 would cut the text
       uint32_t cp = u;
       if (u >= 0xD800 && u < 0xDC00) { high = u; continue; }
       if (u >= 0xDC00 && u < 0xE000) {
@@ -616,8 +606,8 @@ static bool jsonString(char **out, uint16_t *len, bool keep) {
       }
       continue;
     }
-    // RFC 8259 escapes plus \'
-    static const char ESC[] = "//''\"\"\\\\b\bf\fn\nr\rt\t";
+    // RFC 8259 escapes
+    static const char ESC[] = "//\"\"\\\\b\bf\fn\nr\rt\t";
     const char *e = ESC;
     while (*e && *e != c) e += 2;
     if (!*e) return false;
@@ -641,7 +631,7 @@ static bool jsonNumber(JVal *v) {
     g_jp++;
   char *p = s;
   bool neg = false;
-  if (p < g_jp && (*p == '-' || *p == '+')) neg = *p++ == '-';
+  if (p < g_jp && *p == '-') { neg = true; p++; }
   int64_t mag = 0;
   bool digits = false, big = false, integer = true;
   while (p < g_jp && isdigit((unsigned char)*p)) {
@@ -683,10 +673,6 @@ static JVal *jsonMember(const char *key, uint16_t len) {
   return nullptr;
 }
 
-static bool isKeyChar(char c) {
-  return (c >= '0' && c <= '9') || (c >= '_' && c <= 'z') || (c >= 'A' && c <= 'Z');
-}
-
 // One value; containers deeper than JSON_MAX_DEPTH fail
 static bool jsonValue(JVal *v, uint8_t depth) {
   jsonSkipSpace();
@@ -704,16 +690,10 @@ static bool jsonValue(JVal *v, uint8_t depth) {
         JVal *target = nullptr;
         if (c == '{') {
           jsonSkipSpace();
-          if (g_jp >= g_je) return false;
-          char *key = g_jp;
+          if (g_jp >= g_je || *g_jp != '"') return false;
+          char *key = nullptr;
           uint16_t keyLen = 0;
-          if (*g_jp == '"' || *g_jp == '\'') {
-            if (!jsonString(&key, &keyLen, depth == 0)) return false;
-          } else {
-            while (g_jp < g_je && isKeyChar(*g_jp)) g_jp++;
-            keyLen = (uint16_t)(g_jp - key);
-            if (keyLen == 0) return false;
-          }
+          if (!jsonString(&key, &keyLen, depth == 0)) return false;
           jsonSkipSpace();
           if (g_jp >= g_je || *g_jp++ != ':') return false;
           // Members of the request; the last one wins
@@ -730,7 +710,7 @@ static bool jsonValue(JVal *v, uint8_t depth) {
     if (v) { v->p = start; v->n = (uint16_t)(g_jp - start); v->t = (c == '{') ? JT_OBJ : JT_ARR; }
     return true;
   }
-  if (c == '"' || c == '\'') {
+  if (c == '"') {
     char *s = nullptr; uint16_t n = 0;
     if (!jsonString(&s, &n, v != nullptr)) return false;
     if (v) { v->p = s; v->n = n; v->t = JT_STR; }
@@ -745,14 +725,16 @@ static bool jsonValue(JVal *v, uint8_t depth) {
   return true;
 }
 
-// Text after the object is ignored (firmware 16)
+// One object, nothing after it
 static bool parseRequest() {
   memset(g_req, 0, sizeof(g_req));
   g_jp = g_reqText;
   g_je = g_reqText + g_reqLen;
   jsonSkipSpace();
   if (g_jp >= g_je || *g_jp != '{') return false;
-  return jsonValue(nullptr, 0);
+  if (!jsonValue(nullptr, 0)) return false;
+  jsonSkipSpace();
+  return g_jp == g_je;
 }
 
 static bool reqIsNull(ReqKey k) { return g_req[k].t == JT_NONE || g_req[k].t == JT_NULL; }
@@ -780,7 +762,7 @@ static void jSep() {
 static void jOpen(char c) { g_out->write(c); g_jDepth++; g_jFirst |= 1u << g_jDepth; }
 static void jClose(char c) { g_jDepth--; g_out->write(c); }
 
-// Escapes as firmware 16; other controls as \u00XX
+// Short escapes; other controls as \u00XX
 static void jQuoteAny(const char *s, bool flash) {
   g_out->write('"');
   for (char c; (c = flash ? (char)pgm_read_byte(s) : *s) != '\0'; s++) {
@@ -1025,7 +1007,7 @@ static bool waitForCard(unsigned long timeoutMs) {
   g_lost = false;
   g_several = OSR_ONE;
   fieldOn();
-  unsigned long start = millis();
+  const uint32_t start = millis();
   while (!g_several && millis() - start < timeoutMs && !isAppGone()) {
     if (selectSure()) { tagWait(false); return true; }
     tagWait(true);
@@ -1188,7 +1170,7 @@ static void handleWifiGet() {
 static bool isAllowedHere(PGM_P cmd) {
   const bool secret = cmd == SP_CMD_WIFI_SET || cmd == SP_CMD_WIFI_PWD
 #if defined(OMNI_DISPLAY)
-      || cmd == SP_CMD_PWD_SAVE
+      || cmd == SP_CMD_PWD_SAVE || cmd == SP_CMD_SPOOL_SAVE
 #endif
       ;
   if (secret) return !isFromNet(); // lines are not encrypted there
@@ -1800,9 +1782,12 @@ static void handleNtagLock() {
   static const byte staticLock[4] = { 0, 0, 0xFF, 0xFF };
   byte dynLock[4] = { m->dynBits[0], m->dynBits[1], m->dynBits[2], 0 };
   byte cfg1[4] = { (byte)(cfg[4] | NTAG_ACCESS_CFGLCK), 0, 0, 0 };
-  const NtagStep steps[4] = { { 3, ccReadOnly }, { m->dynLock, dynLock },
-                              { (byte)(m->cfg0 + 1), cfg1 }, { 2, staticLock } };
-  const int bad = ntagSteps(steps, 4);
+  NtagStep steps[4] = { { 3, ccReadOnly }, { m->dynLock, dynLock },
+                        { (byte)(m->cfg0 + 1), cfg1 }, { 2, staticLock } };
+  byte n = 4;
+  // Set by a stopped lock: CFG1 is read-only
+  if (cfg[4] & NTAG_ACCESS_CFGLCK) steps[2] = steps[--n];
+  const int bad = ntagSteps(steps, n);
 #if defined(__AVR__)
   if (bad >= 0) {
 #else
@@ -2851,6 +2836,16 @@ static void handleCfgSet() {
 #endif
 
 #if defined(OMNI_DISPLAY)
+// True after an error reply
+static bool saveFailed(const osd::SaveReply &reply) {
+  if (reply.code.empty()) return false;
+  jBegin(SP_ST_ERROR);
+  jStr(SP_KEY_CODE, reply.code.c_str());
+  jStr(SP_KEY_ERROR, reply.message.c_str());
+  jEnd();
+  return true;
+}
+
 // Saves tag passwords, asked on the screen
 static void handlePwdSave() {
   if (!need(RK_NAME) || !need(RK_PWD) || !need(RK_PACK)) {
@@ -2860,32 +2855,39 @@ static void handlePwdSave() {
   byte pwd[4], pack[2];
   const int32_t count = reqIsNull(RK_COUNT) ? 1 : reqInt(RK_COUNT, -1);
   const int32_t index = reqIsNull(RK_INDEX) ? 0 : reqInt(RK_INDEX, -1);
-  // strlen: \u0000 would cut the name
-  if (g_req[RK_NAME].t != JT_STR || strlen(reqStr(RK_NAME)) != g_req[RK_NAME].n || !parseHex(reqStr(RK_PWD), pwd, 4)
+  if (g_req[RK_NAME].t != JT_STR || !parseHex(reqStr(RK_PWD), pwd, 4)
       || !parseHex(reqStr(RK_PACK), pack, 2) || (!reqIsNull(RK_UID) && !reqStr(RK_UID)[0])) {
     osd::dropPasswords();
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid name, pwd, pack or uid"));
     return;
   }
-  const osd::PasswordReply reply = osd::savePassword(index, count, reqStr(RK_NAME), pwd, pack, reqStr(RK_UID),
-                                                     g_cardTimeoutMs, *g_out);
+  const osd::SaveReply reply = osd::savePassword(index, count, reqStr(RK_NAME), pwd, pack, reqStr(RK_UID),
+                                                 g_cardTimeoutMs, *g_out);
   memset(pwd, 0, sizeof pwd);
   memset(pack, 0, sizeof pack);
-  memset(g_req[RK_PWD].p, 0, 8); // line buffer
-  memset(g_req[RK_PACK].p, 0, 4);
-  if (!reply.code.empty()) {
-    jBegin(SP_ST_ERROR);
-    jStr(SP_KEY_CODE, reply.code.c_str());
-    jStr(SP_KEY_ERROR, reply.message.c_str());
+  if (saveFailed(reply)) return;
+  jBegin(SP_ST_OK);
+  if (reply.saved) {
+    jInt(SP_KEY_ADDED, reply.added);
+    jInt(SP_KEY_RENAMED, reply.renamed);
   } else {
-    jBegin(SP_ST_OK);
-    if (reply.saved) {
-      jInt(SP_KEY_ADDED, reply.added);
-      jInt(SP_KEY_RENAMED, reply.renamed);
-    } else {
-      jInt(SP_KEY_INDEX, index);
-    }
+    jInt(SP_KEY_INDEX, index);
   }
+  jEnd();
+}
+
+// Saves the Spoolman server, asked on the screen
+static void handleSpoolSave() {
+  if (!need(RK_URL)) return;
+  const auto good = [](ReqKey k) { return reqIsNull(k) || g_req[k].t == JT_STR; };
+  if (!good(RK_URL) || !good(RK_USER) || !good(RK_PASSWORD)) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid url, user or password"));
+    return;
+  }
+  const osd::SaveReply reply = osd::saveServer(reqStr(RK_URL), reqStr(RK_USER), reqStr(RK_PASSWORD),
+                                               g_cardTimeoutMs, *g_out);
+  if (saveFailed(reply)) return;
+  jBegin(SP_ST_OK);
   jEnd();
 }
 #endif
@@ -2969,6 +2971,7 @@ static void handleFwUpdate() {
   }
   if (!g_updateSize) { sendError(SP_ERR_INVALID_ARGUMENT, F("No update is running")); return; }
   if (!need(RK_OFFSET) || !need(RK_MD5)) return;
+  if (!reqIsInt(RK_OFFSET)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid offset")); return; }
   const size_t len = g_req[RK_DATA].t == JT_STR ? g_req[RK_DATA].n / 2 : 0;
   byte *data = (byte *)g_req[RK_DATA].p;
   if (len == 0 || len > g_updateSize - g_updateGot || !parseHex(reqStr(RK_DATA), data, len)) {
@@ -2980,7 +2983,7 @@ static void handleFwUpdate() {
     return;
   }
   // Twice or missing: the reply says where
-  if (reqInt(RK_OFFSET, -1) == (int32_t)g_updateGot) {
+  if (g_req[RK_OFFSET].i == (int32_t)g_updateGot) {
     const osu::Written written = osu::write(data, len);
     if (written != osu::Written::Yes) {
       if (written == osu::Written::WrongChip) sendError(SP_ERR_NOT_SUPPORTED, F("This firmware is not for this chip"));
@@ -3028,14 +3031,10 @@ static bool wifiDone(const osu::station::Result &result) {
 // Empty name: forget the network
 static void handleWifiSet() {
   if (!need(RK_SSID)) return;
-  // strlen: \u0000 would cut both
-  const bool good = g_req[RK_SSID].t == JT_STR && strlen(reqStr(RK_SSID)) == g_req[RK_SSID].n
-      && (reqIsNull(RK_PASSWORD)
-          || (g_req[RK_PASSWORD].t == JT_STR && strlen(reqStr(RK_PASSWORD)) == g_req[RK_PASSWORD].n));
+  const bool good = g_req[RK_SSID].t == JT_STR && (reqIsNull(RK_PASSWORD) || g_req[RK_PASSWORD].t == JT_STR);
   if (!good) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid ssid or password")); return; }
   const std::string ssid = reqStr(RK_SSID);
   std::string password = reqStr(RK_PASSWORD);
-  if (!reqIsNull(RK_PASSWORD)) memset(g_req[RK_PASSWORD].p, 0, g_req[RK_PASSWORD].n); // line buffer
   if (!ssid.empty() && !osc::wifiEntryError(ssid, password).isEmpty()) {
     osc::wipe(&password);
     sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid ssid or password"));
@@ -3053,7 +3052,7 @@ static void handleWifiSet() {
 
 // With install the next start runs it
 static void handleFwFromWeb(bool install) {
-  const bool good = (reqIsNull(RK_URL) || (g_req[RK_URL].t == JT_STR && strlen(reqStr(RK_URL)) == g_req[RK_URL].n))
+  const bool good = (reqIsNull(RK_URL) || g_req[RK_URL].t == JT_STR)
       && (reqIsNull(RK_FW) || reqInt(RK_FW, 0) > 0);
   const std::string address = reqStr(RK_URL);
   if (!good || (!address.empty() && !osc::release::addressError(address).isEmpty())) {
@@ -3174,7 +3173,7 @@ static bool ownReader() {
 }
 #endif
 
-#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+#if defined(USB_PORT)
 // HWCDC::begin() forgets a packet that came before it.
 // Unread, it blocks all others until power off.
 static void usbDrain() {
@@ -3198,7 +3197,7 @@ void setup() {
 #if defined(ARDUINO_ARCH_RP2040)
   Serial.ignoreFlowControl(true); // send without DTR, e.g. Windows
 #endif
-#if defined(USB_PORT) && defined(ARDUINO_ARCH_ESP32)
+#if defined(USB_PORT)
   USB_PORT.setRxBufferSize(LINE_BUF + 2); // core drops bytes when full
   USB_PORT.begin();
   usbDrain();
@@ -3296,7 +3295,10 @@ static void handleRequest() {
   if (!parseRequest()) { sendError(SP_ERR_INVALID_JSON, F("Invalid JSON command")); return; }
 
   const char *cmd = reqStr(RK_CMD);
-  if (strlen(cmd) < sizeof(g_reqCmd)) strcpy(g_reqCmd, cmd);
+  size_t n = min(strlen(cmd), sizeof(g_reqCmd) - 1);
+  while (n > 0 && ((byte)cmd[n] & 0xC0) == 0x80) n--; // whole UTF-8 characters
+  memcpy(g_reqCmd, cmd, n);
+  g_reqCmd[n] = '\0';
   if (!reqIsNull(RK_ID)) {
     int32_t v = reqInt(RK_ID, 0);
     if (v < 1) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid id (expected an integer 1-2147483647)")); return; }
@@ -3319,7 +3321,7 @@ static void handleRequest() {
       || strcmp_P(cmd, SP_CMD_CFG_GET) == 0 || strcmp_P(cmd, SP_CMD_CFG_SET) == 0
 #endif
 #if defined(OMNI_DISPLAY)
-      || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0
+      || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0 || strcmp_P(cmd, SP_CMD_SPOOL_SAVE) == 0
 #endif
 #if WITH_UPDATE
       || strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0
@@ -3340,7 +3342,7 @@ static void handleRequest() {
       || strcmp_P(cmd, SP_CMD_WIFI_SET) == 0
 #endif
 #if defined(OMNI_DISPLAY)
-      || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0
+      || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0 || strcmp_P(cmd, SP_CMD_SPOOL_SAVE) == 0
 #endif
       ;
   if (changes && knownCmd(cmd) && !ownReader()) {
@@ -3406,6 +3408,8 @@ static void handleRequest() {
 #if defined(OMNI_DISPLAY)
   } else if (strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0) {
     handlePwdSave();
+  } else if (strcmp_P(cmd, SP_CMD_SPOOL_SAVE) == 0) {
+    handleSpoolSave();
 #endif
 #if WITH_UPDATE
   } else if (strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0) {
@@ -3429,6 +3433,15 @@ static void handleRequest() {
     sendError(SP_ERR_UNKNOWN_COMMAND, F("Unknown command"));
   }
 }
+
+#if WITH_NET
+// Requests may hold passwords, refused ones too
+static void wipeLine() {
+  if (isFromNet() && !osu::net::lineBuffer()) return; // freed with the connection
+  for (SerialIn &in : g_inputs)
+    if (in.port == g_out) memset(in.buf, 0, in.limit);
+}
+#endif
 
 void loop() {
 #if WITH_NET
@@ -3478,6 +3491,7 @@ void loop() {
   else handleRequest();
   g_inRequest = false;
 #if WITH_NET
+  wipeLine();
   if (g_owner == g_out) g_ownerMs = millis();
 #endif
 #if defined(OMNI_DISPLAY)

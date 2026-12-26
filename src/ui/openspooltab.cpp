@@ -78,7 +78,6 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_deleteColor->setObjectName(u"deleteColor"_s);
     m_deleteColor->setIcon(QIcon::fromTheme(u"edit-delete"_s,
                                             style()->standardIcon(QStyle::SP_TrashIcon)));
-    m_deleteColor->setToolTip(tr("Delete own color"));
     m_deleteColor->setAccessibleName(tr("Delete own color"));
     auto *colorRow = new QHBoxLayout;
     colorRow->addWidget(m_color, 1);
@@ -86,12 +85,11 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_hex = new QLineEdit(dataBox);
     m_hex->setObjectName(u"colorHex"_s);
     m_hex->setPlaceholderText(tr("e.g. FF8800"));
+    auto *hexRow = new QHBoxLayout;
+    hexRow->addWidget(m_hex, 1);
+    hexRow->addWidget(ui::colorButton(m_hex));
     m_minTemp = tempSpin(dataBox, u"minTemp"_s);
     m_maxTemp = tempSpin(dataBox, u"maxTemp"_s);
-    auto *temps = new QHBoxLayout;
-    temps->addWidget(m_minTemp);
-    temps->addWidget(new QLabel(u"–"_s, dataBox));
-    temps->addWidget(m_maxTemp);
     m_weight = editableCombo(dataBox, u"weightCombo"_s);
     m_diameter = editableCombo(dataBox, u"diameterCombo"_s);
     m_note = new QLineEdit(dataBox);
@@ -100,12 +98,12 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     form->addRow(tr("Filament type:"), m_type);
     form->addRow(tr("Material:"), m_material);
     form->addRow(tr("Color:"), colorRow);
-    form->addRow(tr("Color code:"), m_hex);
-    form->addRow(tr("Nozzle temperature:"), temps);
+    form->addRow(tr("Color code:"), hexRow);
+    form->addRow(tr("Nozzle temperature:"), ui::rangeRow(m_minTemp, m_maxTemp));
     form->addRow(tr("Weight in g (optional):"), m_weight);
     form->addRow(tr("Diameter in mm (optional):"), m_diameter);
     form->addRow(tr("Note (optional):"), m_note);
-    columns->addWidget(dataBox, 3);
+    columns->addWidget(dataBox, 1);
 
     auto *side = new QVBoxLayout;
     m_protection = new NtagProtectionBox(m_store, this);
@@ -120,14 +118,14 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     actions->addWidget(m_read);
     actions->addStretch(1);
     side->addLayout(actions);
-    // Here is room for several lines
+    side->addStretch(1);
+    columns->addLayout(side);
+    root->addLayout(columns);
+    // Full width: one line for every error
     m_size = new QLabel(this);
     m_size->setObjectName(u"payloadSize"_s);
     m_size->setWordWrap(true);
-    side->addWidget(m_size);
-    side->addStretch(1);
-    columns->addLayout(side, 2);
-    root->addLayout(columns);
+    root->addWidget(m_size);
 
     auto *dbBox = new QGroupBox(tr("Filament database"), this);
     auto *dbLayout = new QHBoxLayout(dbBox);
@@ -243,12 +241,19 @@ void OpenSpoolTab::populateBrands()
     const QSignalBlocker b1(m_brand);
     const QSignalBlocker b2(m_material);
     const QSignalBlocker b3(m_color);
+    const QString brand = m_brand->currentText();
+    const QString material = m_material->currentText();
+    const QString color = m_color->currentText();
     m_brand->clear();
     for (const Manufacturer &m : m_db->manufacturers())
         m_brand->addItem(m.name);
     m_brand->setCurrentIndex(-1);
+    m_brand->setEditText(brand);
     m_material->clear();
-    m_color->clear();
+    m_material->addItems(m_db->materialsOf(brand.trimmed()));
+    m_material->setCurrentIndex(-1);
+    m_material->setEditText(material);
+    m_checks->fillColors(color);
     updateStatus();
 }
 

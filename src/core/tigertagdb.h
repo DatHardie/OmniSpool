@@ -52,6 +52,7 @@ private:
     QString filePath(const QString &name) const;
     bool readTables(const QString &dir, osc::tigerdb::Tables *out) const;
     void run(const osc::tigerdb::Update::Next &next);
+    void breakOff();
     void finish(bool ok, bool changed, const QString &code, const QString &message);
 
     osc::tigerdb::Tables m_tables;

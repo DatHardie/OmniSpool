@@ -19,6 +19,9 @@
 namespace osc::bambu {
 struct Dump;
 }
+namespace osc::mfc {
+struct Mad;
+}
 namespace osc::opt {
 struct Spec;
 }
@@ -80,6 +83,8 @@ SectorKind classify(const Sector &sector);
 // Sets kinds and content from the raw data
 // Without spec: no details of OpenPrintTag data
 void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec);
+// MIFARE Classic directory; ok false: none, or damaged
+mfc::Mad directoryOf(const Report &report);
 // NDEF message as read; found: false if none
 Bytes ndefMessage(const Report &report, bool *found);
 // All sectors of a Bambu tag, else invalid
@@ -100,7 +105,12 @@ int probeAnswer(const Reply &reply);
 // Reasons several checks give
 Text noTagText();
 Text lockedForGoodText();
-Text noKeyFitsText(); // for sectorText()
+Text notReadText();      // NTAG
+Text memoryUnreadText(); // NFC-V
+// For sectorText()
+Text noKeyFitsText();
+Text accessUnreadText();
+Text keyBNeededText();
 
 // Sectors grouped by reason, numbers sorted
 class SectorReasons

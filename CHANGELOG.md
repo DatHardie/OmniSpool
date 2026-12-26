@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-First release. Reader firmware 53, protocol 22, command line level 25. LCDWIKI ES3C40P: firmware 1041.
+First release. Reader firmware 54, protocol 23, command line level 26. LCDWIKI ES3C40P: firmware 1042.
 The program needs reader firmware 32 or newer and offers the update after connecting.
 What we have tried on real hardware: [test status](docs/test-status.md).
 
@@ -21,8 +21,7 @@ What we have tried on real hardware: [test status](docs/test-status.md).
 **Writing safely**
 - Every tag is analysed before a write; what cannot be written is refused without a write attempt
 - A question before everything that loses data or cannot be undone; scripts answer it with `--confirm`
-- Writes, resets and clones that stopped half way can be continued, and so can a permanent lock on MIFARE
-  Classic
+- Writes, resets and clones that stopped half way can be continued, and so can a permanent lock
 - NTAG and ICODE SLIX2: tags that are no NXP original are named
 - Tag passwords are kept in the system keychain and can be exported and imported as an encrypted file
 
@@ -33,7 +32,8 @@ What we have tried on real hardware: [test status](docs/test-status.md).
 - ESP boards also work over Wi-Fi and take firmware updates over USB or Wi-Fi without a boot button
 - **LCDWIKI ES3C40P**, a reader with a touch display that works without a PC: writes OpenSpool, OpenPrintTag
   and TigerTag, clones Bambu Lab dumps from a microSD card, resets tags, lists and links the spools of a
-  Spoolman server, protects tags with saved passwords
+  Spoolman server, protects tags with saved passwords; the app sends it the tag passwords and the Spoolman
+  server
 
 **Programs**
 - App for Windows, Linux and macOS, in English and German

@@ -43,9 +43,9 @@ TrailerRights trailerRights(std::uint8_t trailerCondition, bool withKeyB);
 bool dataWritable(std::uint8_t condition, bool withKeyB);
 // Readable key B cannot authenticate
 bool keyBReadable(std::uint8_t trailerCondition);
+#if OSC_FEATURE_TAG_REPORT
 // Plain text, Tables 7 and 8
 Text trailerAccessText(std::uint8_t condition);
-#if OSC_FEATURE_TAG_REPORT
 Text dataAccessText(std::uint8_t condition);
 #endif
 
@@ -94,12 +94,18 @@ struct Mad
 // Sector 0 blocks 1-2; sector 16 blocks 0-2
 Mad parseMad(const Bytes &sector0, const Bytes &sector16 = {});
 
+// Why this directory stops a write; else empty
+Text madBlocker(const Mad &mad, int tagBlocks);
+
 // NDEF TLV, terminator only if room (AN1304 6.4.3)
 Bytes tlv(const Bytes &message, int capacity, Text *error);
 // Data blocks of the sectors, trailers left out
 Bytes dataArea(const Bytes &blocks, int firstBlockNumber);
 
-// One mfcwrite: whole blocks, at most 64, contiguous
+// Blocks per mfcread or mfcwrite, PROTOCOL.md
+inline constexpr int MaxBlocks = 64;
+
+// One mfcwrite: whole blocks, contiguous
 struct Write
 {
     int block = 0;

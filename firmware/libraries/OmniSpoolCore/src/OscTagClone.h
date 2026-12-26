@@ -80,7 +80,7 @@ public:
     const Result &result() const { return m_result; }
     const std::vector<Step> &steps() const { return m_plan.steps; }
     // Run: the analysis, then verified()
-    bool isVerifying() const { return m_verifying; }
+    bool isVerifying() const { return m_state == State::Verifying; }
 
     // The tag to clone was analysed
     FlowNext sourceRead(bool ok, const taganalysis::Report &report, const std::string &code, const Text &error);
@@ -97,13 +97,15 @@ public:
     FlowNext verified(bool ok, const taganalysis::Report &report, const Text &error);
 
 private:
+    enum class State { Idle, Checking, Asking, Writing, Verifying };
+
     FlowNext succeed(const Text &message);
     FlowNext fail(const std::string &code, const Text &message);
 
     Source m_source;
     Plan m_plan;
     Result m_result;
-    bool m_verifying = false;
+    State m_state = State::Idle;
 };
 
 } // namespace osc::tagclone

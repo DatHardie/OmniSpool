@@ -169,7 +169,7 @@ bool DumpIndex::addColor()
 bool DumpIndex::addUid()
 {
     osc::Bytes uid;
-    if (m_text.size() != 8 || !osc::fromHex(m_text, &uid) || uid.size() != 4)
+    if (!osc::bambu::isCloneUid(m_text) || !osc::fromHex(m_text, &uid))
         return true;
     std::uint32_t value = 0;
     for (const char c : uid)

@@ -1,0 +1,99 @@
+{
+ "manufacturer": "Acme",
+ "filaments": [
+  {
+   "name": "Matte {color_name}",
+   "material": "PLA",
+   "density": 1.24,
+   "weights": [
+    {
+     "weight": 1000,
+     "spool_weight": 230
+    },
+    {
+     "weight": 250.5,
+     "spool_weight": 90.5
+    }
+   ],
+   "diameters": [
+    1.75,
+    2.85
+   ],
+   "extruder_temp": 210.9,
+   "bed_temp_range": [
+    65.9,
+    55
+   ],
+   "colors": [
+    {
+     "name": "White",
+     "hex": "FFFFFF"
+    },
+    {
+     "name": "Red",
+     "hex": "FF0000"
+    },
+    {
+     "name": "White",
+     "hex": "F0F0F0"
+    },
+    {
+     "name": "white",
+     "hex": "F8F8F8"
+    }
+   ]
+  },
+  {
+   "name": "Matte {color_name}",
+   "material": "PLA",
+   "density": 1.27,
+   "weights": [
+    {
+     "weight": 1000,
+     "spool_weight": 180
+    }
+   ],
+   "diameters": [
+    1.75
+   ],
+   "extruder_temp": 230,
+   "bed_temp": 60,
+   "colors": [
+    {
+     "name": "Red",
+     "hex": "FF0000"
+    }
+   ]
+  },
+  {
+   "name": "Duo",
+   "material": "PETG",
+   "weights": [
+    {
+     "weight": 500
+    }
+   ],
+   "diameters": [
+    1.75
+   ],
+   "extruder_temp_range": [
+    220,
+    200
+   ],
+   "bed_temp_range": [
+    0.5,
+    80
+   ],
+   "bed_temp": "70",
+   "colors": [
+    {
+     "name": "",
+     "hexes": [
+      "00FF00",
+      "0000FF"
+     ]
+    }
+   ]
+  }
+ ]
+}

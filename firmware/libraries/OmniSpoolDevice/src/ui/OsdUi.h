@@ -39,7 +39,6 @@ struct Settings
 {
     int firmware = 0;
     std::uint32_t offSeconds = 0; // display timeout, 0: never
-    bool canTurnOff = true;       // else no touch could wake it
     std::vector<std::string> makers; // last used first
     std::uint32_t hiddenModes = 0;   // bits of mode::
     SoundSettings sounds;
@@ -68,7 +67,7 @@ struct Hooks
     Passwords *passwords = nullptr; // closed outside of a process
     PasswordFiles *passwordFiles = nullptr;
     Transfer *transfer = nullptr; // null: none from the PC
-    Update *update = nullptr; // null: only from the PC
+    Update *update = nullptr; // always there
     // Both null: no speaker
     std::function<void(const SoundSettings &)> setSounds; // stores them
     std::function<void(int tone, int volume)> play;
@@ -78,17 +77,20 @@ struct Hooks
     TigerUpdate *tigerUpdate = nullptr;
 };
 
+// Last row of a list: own entry
+inline constexpr int OwnRow = -1;
+
 class Ui
 {
 public:
     enum class Page {
         Start, Tag, Settings, Timeout, Language,
         // Data to write, for all formats
-        Form, Makers, Materials, Colors, OwnMaker, Types, Hex, ColorName, Temperature, Weight, OwnWeight,
+        Form, Makers, Materials, Colors, OwnMaker, Types, Palette, Hex, ColorName, Temperature, Weight, OwnWeight,
         Diameter, Protection,
         Wifi, WifiName, WifiPassword, WifiNetwork,
         Spools, Spool, SpoolmanResult,
-        SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, Modes,
+        SpoolmanSettings, SpoolmanServer, SpoolmanUser, SpoolmanPassword, SpoolmanForget, Modes,
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
         PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume,
@@ -103,7 +105,8 @@ public:
     // After lv_timer_handler: taps and changes
     void update();
     void open(Page page);
-    void openForm(Format format);
+    // from: the page to go back to
+    void openForm(Format format, Page from = Page::Start);
     void confirmed(); // this firmware stays
     Page page() const { return m_page; }
     const Filament &filament() const { return m_filament; }
@@ -117,6 +120,8 @@ private:
     void updateStep();
     // Input pages stay when only the tag changes
     bool stays() const;
+    // Second tap for the page before
+    bool tooEarly() const;
     void tapped(lv_obj_t *object, Action action);
     // Parts of the screens
     void statusBar();
@@ -191,7 +196,9 @@ private:
     void colorsScreen();
     void typesScreen();
     void ownMakerScreen();
+    void paletteScreen();
     void hexScreen();
+    void pickHex(const std::string &hex);
     void colorNameScreen();
     void temperatureScreen();
     void stepper(int y, const std::string &name, bool lower);
@@ -239,6 +246,8 @@ private:
     void spoolmanServerScreen();
     void spoolmanUserScreen();
     void spoolmanPasswordScreen();
+    void spoolmanForgetScreen();
+    void serverTransferScreen();
     // Bambu Lab clones (OsdUiBambu.cpp)
     bool canClone() const;
     void openCollection();
@@ -260,6 +269,7 @@ private:
     void cloneRead(const std::string &uid);
     void cloneSourceScreen();
     // Tag passwords (OsdUiPasswords.cpp)
+    static osc::Text pcHint();
     osc::Question withPasswordHint(osc::Question q) const;
     osc::Question passwordKeyQuestion() const;
     void loadTagPasswords();
@@ -285,12 +295,16 @@ private:
     bool asksTransfer() const;
     void transferScreen();
     // Updates (OsdUiUpdate.cpp)
+    void openFirmware();
+    void lookForUpdate();
     void firmwareScreen();
     void showLoaded();
     // TigerTag (OsdUiTiger.cpp)
     osc::tiger::Data tigerData() const;
     Subject tigerSubject() const;
     osc::Text tigerHint() const;
+    std::string tigerSetting() const;
+    void openTigerUpdate(Page from);
     void tigerForm();
     void openTigerOwn();
     void openTigerBrands();
@@ -317,7 +331,8 @@ private:
     void passwordField(int y);
     bool isPassword() const;
     void updateField();
-    void keys(size_t maxLetters, std::function<bool()> valid, Action done);
+    // maxBytes 0: any
+    void keys(size_t maxLetters, std::function<bool()> valid, Action done, size_t maxBytes = 0);
     void inputChanged();
 
     Session &m_session;
@@ -352,6 +367,7 @@ private:
     const filaments::Table &m_table;
     Filament m_filament;
     Format m_format = Format::OpenSpool;
+    Page m_formFrom = Page::Start;
     osc::TagProtection m_protection = osc::TagProtection::None;
     std::string m_passwordName; // for Password
     osc::Bytes m_message; // empty: data not valid
@@ -368,7 +384,7 @@ private:
     int m_minBefore = 0, m_maxBefore = 0; // back restores them
     // Lists
     std::unique_ptr<List> m_list;
-    std::vector<int> m_found; // table index, -1: own, below: last used
+    std::vector<int> m_found; // table index, OwnRow, below: last used
     bool m_searching = false; // keys are open
     lv_obj_t *m_count = nullptr;
     // Input
@@ -435,6 +451,7 @@ private:
     // TigerTag
     std::optional<osc::tigerdb::Product> m_product; // of a TigerTag+, else own values
     unsigned m_tigerRevision = 0;
+    Page m_productsFrom = Page::Settings;
     std::vector<osc::tigerdb::Brand> m_tigerBrands; // with products
     std::uint16_t m_tigerBrand = 0; // products of this one
     struct TigerProduct

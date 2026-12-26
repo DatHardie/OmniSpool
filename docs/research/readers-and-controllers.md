@@ -13,11 +13,11 @@ Gen1a = magic MFC card unlocked with the 7-bit command 0x40 and 0x43
 without CRC; NCI = NFC Controller Interface; CDC = USB serial (ACM);
 DTR/RTS = serial control lines.
 
-**What became of it (2026-12-22):** the firmware has its own drivers instead of the libraries
+**What became of it (2026-12-26):** the firmware has its own drivers instead of the libraries
 compared below, for the MFRC522, PN532, CLRC663, PN5180, PN7150, PN7160 and ST25R3916
-([drivers](../../firmware/README.md#reader-drivers)). From the candidates, the Arduino, SAMD21, SAMD51,
-nRF52840, SAM3X8E, STM32F401 and STM32F411 boards and toolhead boards with an STM32G0B1, STM32G431,
-STM32H723 or RP2040 were added ([hardware](../hardware/README.md)), and the LCDWIKI ES3C40P with a touch display.
+([drivers](../../firmware/README.md#reader-drivers)). From the candidates, the Arduino boards, toolhead boards
+with an RP2040 and the LCDWIKI ES3C40P with a touch display were added ([hardware](../hardware/README.md)). Boards with an
+STM32, SAM3X8E, SAMD21, SAMD51 or nRF52840 wait for a license question ([roadmap](../../ROADMAP.md#more-hardware)).
 The RC522, the PN532 and the CLRC663 were tried on hardware ([test status](../test-status.md)).
 
 ## Contents
@@ -45,11 +45,11 @@ Chips that our own firmware would drive on a microcontroller.
 | WS1850S (M5Stack Unit RFID2) | 14443-A/B | M5Stack: "RC522 -> WS1850S, no functional differences" | probably as RC522; no WS1850S data sheet checked, so **unknown** | I²C 0x28 | not stated |
 | PN532 (Elechouse V3/V4, Adafruit, Waveshare HAT, Seeed, DFRobot) | 14443-A/B, FeliCa, Jewel, NFCIP-1 | in the chip (`InDataExchange` 0x60/0x61, §7.3.8) | `InCommunicateThru` adds CRC (§7.3.9); CRC off and bit frames via `WriteRegister` CIU_TxMode/CIU_BitFraming, as libnfc does (`pn53x.c:367,879`; `nfc-mfsetuid.c:222,369`) | I²C, SPI, HSU (UART) | Elechouse: NXP recommends PN7160 instead of PN532 for new designs; V4 is a drop-in for V3 |
 | PN533 (SCL3711) | as PN532 | in the chip | via libnfc `pn53x` | USB | unknown |
-| PN5180 | 14443-A/B, MFC, FeliCa, **15693**, 18000-3M3 | in the chip (`MIFARE_AUTHENTICATE` 0x0C, Table 25) | `SEND_DATA` takes the valid bits of the last byte (Table 15); `CRC_TX_CONFIG.TX_CRC_ENABLE` (Table 98) | SPI only, 7 Mbit/s | NXP: Active (2026-12-12) |
+| PN5180 | 14443-A/B, MFC, FeliCa, **15693**, 18000-3M3 | in the chip (`MIFARE_AUTHENTICATE` 0x0C, Table 25) | `SEND_DATA` takes the valid bits of the last byte (Table 15); `CRC_TX_CONFIG.TX_CRC_ENABLE` (Table 99) | SPI only, 7 Mbit/s | NXP: Active (2026-12-12) |
 | CLRC663 | 14443-A/B, MFC, FeliCa, **15693**, ICODE EPC, 18000-3M3 | in the chip (`MFAuthent`, §8.10.3.4) | `TxLastBits`, `TxCRCEn` (§9.10.1) | SPI, I²C, UART | DS Rev 5.4, 2026-06 |
 | MFRC630 | 14443-A and MFC only | in the chip | as CLRC663 | SPI, I²C, UART | DS Rev 5.2, 2024-01 |
-| PN7150 | 14443-A/B, **15693**, FeliCa, MFC | NXP proprietary NCI TAG-CMD, `MFC_Authenticate_REQ` 0x40 (UM10936 §6.1.2-6.1.6) | NCI frame interface is byte-oriented; UM10936 Rev 2.0 documents no 7-bit or CRC-off path, so Gen1a **not documented** | I²C only, NCI 1.0 (UM10936 §3.2) | WLCSP42 variant "Do not use for new designs. Planned for discontinuation" (DS Rev 4.2 §7) |
-| PN7160 / PN7161 | 14443-A/B, **15693**, FeliCa, MIFARE 1K/4K | proprietary NCI (not checked) | **unknown** | I²C or SPI, NCI 2.0 | DS Rev 4.2, 2026-07 |
+| PN7150 | 14443-A/B, **15693**, FeliCa, MFC | NXP proprietary NCI TAG-CMD, `MFC_Authenticate_REQ` 0x40 (UM10936 §6.1.2-6.1.8) | NCI frame interface is byte-oriented; UM10936 Rev 2.0 documents no 7-bit or CRC-off path, so Gen1a **not documented** | I²C only, NCI 1.0 (UM10936 §3.2) | WLCSP42 variant "Do not use for new designs. Planned for discontinuation" (DS Rev 4.2 §7) |
+| PN7160 / PN7161 | 14443-A/B, **15693**, FeliCa, MIFARE 1K/4K | proprietary NCI; our driver sends the TAG-CMD of the PN7150 (`OsrPn71xx.cpp`, `mfcAuth()`) | **unknown** | I²C or SPI, NCI 2.0 | DS Rev 4.2, 2026-07 |
 | ST25R3916 / 3916B (X-NUCLEO-NFC06A1/08A1, M5Stack Unit NFC, Flipper Zero) | 14443-A/B, FeliCa, **15693** | **on the host**: data sheet offers "low level modes" for MFC; M5Unit-NFC has software `mifare_classic_crypto1.hpp` | "Transmit without CRC" (0xC5); `nbtx` = valid bits in last byte | SPI 10 Mbit/s, I²C up to 3.4 Mbit/s | DS12484 Rev 8; status unknown |
 | ST25R3911B (X-NUCLEO-NFC05A1) | 14443-A/B, **15693**, FeliCa | on the host, via transparent/stream modes | yes | SPI 6 Mbit/s, 96-byte FIFO | DS11793 Rev 9, 2026-07; status unknown |
 
@@ -348,8 +348,8 @@ and nothing was run on hardware.
 | Realtek Ameba D | – | – | SparkFun NORA-W306: 3 (Ameba tool) | – |
 | AT32F403A / F407 | – | – | 3 (Artery ISP Console); F407 also 2; 1 unknown | – |
 | LPC1768/1769, GD32F103/F303, HC32F460, N32G452/455, Beken/Realtek (LibreTiny) | – | – | 2 (no installable index or entry without checksum), 3 | LibreTiny also 4 (no SPI library). |
-| Already planned: Arduino Uno R3, Nano, Mega 2560, Leonardo, Nano Every | all (avrdude; touch on Leonardo and Nano Every) | – | – | Availability not checked. Uno and Nano need a Lite build (RAM, see [firmware/README.md](../../firmware/README.md)). |
-| Already planned: Arduino Uno R4 Minima / WiFi | both (Arduino dfu-util; arduino/BOSSA) | – | – | Availability not checked. |
+| Arduino Uno R3, Nano, Mega 2560, Leonardo, Nano Every | all (avrdude; touch on Leonardo and Nano Every) | – | – | Availability not checked. Uno and Nano need a Lite build (RAM). |
+| Arduino Uno R4 Minima / WiFi | both (Arduino dfu-util; arduino/BOSSA) | – | – | Availability not checked. |
 
 Firmware 21 builds for STM32 with a test pin block (`ARDUINO_ARCH_STM32`,
 SS `PIN_SPI_SS`, RST `PA1`; size only, not run), core 3.1.0, arduino-cli
@@ -367,13 +367,13 @@ SS `PIN_SPI_SS`, RST `PA1`; size only, not run), core 3.1.0, arduino-cli
 All six built without compiler warnings; arduino-cli only notes that the
 MFRC522 library does not list the `stm32` architecture.
 
-What the app would need for these boards (not implemented):
+What the app would still need for the boards it does not support (2026-12-26):
 - UF2: Board-ID and family entries next to RP2040/RP2350
-  (`src/core/firmwareflasher.cpp:53-79`, `isUf2()`), a `.uf2` image from
+  (`uf2FamilyFits()` and `isUf2()` in `src/core/firmwareflasher.cpp`), a `.uf2` image from
   the build (the SAMD cores produce `.bin` only) and a boot loader hint
-  that does not mention BOOTSEL (`firmwareflasher.cpp:344-347`);
-- the new tools fetched like esptool (`cmake/esptool.cmake`): avrdude,
-  arduino/BOSSA, Arduino dfu-util, wchisp, OpenOCD with Series 2 support;
+  that does not mention BOOTSEL;
+- wchisp and OpenOCD with Series 2 support, fetched like avrdude,
+  arduino/BOSSA and Arduino dfu-util (`cmake/arduinotools.cmake`);
 - a plain `.bin` copy for the ST-LINK drive;
 - pin blocks in the sketch and in `OscHardware.cpp` of `OmniSpoolCore`.
 
@@ -431,7 +431,7 @@ Software support:
 
 | Chip / module | Filament projects | ESPHome / Happy-Hare | MFC / NTAG / 15693 / Gen1a | Cheapest offer found | Lifecycle |
 |---|---|---|---|---|---|
-| PN7160 / PN7161 | 2 (Happy-Hare, SpoolmanScale) | yes / yes (I²C) | in the chip through NCI / yes / yes / unknown (UM11495 not read) | Elechouse I²C module $21.80; NXP OM27160A1 $51.75; no module on marketplaces | NXP: Active |
+| PN7160 / PN7161 | 2 (Happy-Hare, SpoolmanScale) | yes / yes (I²C) | in the chip through NCI / yes / yes / unknown | Elechouse I²C module $21.80; NXP OM27160A1 $51.75; no module on marketplaces | NXP: Active |
 | ST25R3916 / ST25R3916B | 1 (OpenTag-Station) | UID only / – | see [table](#reader-chips-and-modules) | M5Stack NFC Unit U216 $7.00 (shop JSON only); Elechouse ST25R3916B $13.90; AliExpress 13,59 € (marketplace) | DigiKey: active; X-NUCLEO-NFC08A1 active (ST eStore) |
 | CLRC663 | 0 | external component only / – | see table | AliExpress 7,49 € (marketplace); Elechouse $12.80 | NXP: Active |
 | WS1850S (M5Stack RFID2) | 0 | not named (`rc522_i2c` probably works) / – | MFAuthent in M5Stack's library (`unit_MFRC522.cpp:719-723`) / yes / no / unknown (no data sheet) | M5Stack $4.95 (shop JSON only); reichelt 4,99 € (not deliverable) | not stated |
@@ -474,8 +474,9 @@ Amazon.de costs 25,76 € (marketplace).
 Not verified: prices behind JavaScript or refused requests (AliExpress
 item pages, M5Stack product pages, Mikroe, flipper.net, Hirsch, HID);
 ST's own lifecycle statements (st.com timed out); the WS1850S data sheet;
-raw frames on the PN7160 (UM11495); developer guides for the OMNIKEY
-5422/5427 CK and the Feitian R502.
+raw frames on the PN7160 (our driver uses UM11495 for the bus and the
+sleep state); developer guides for the OMNIKEY 5422/5427 CK and the
+Feitian R502.
 
 Sources: esphome/esphome 2026.11.3; moggieuk/Happy-Hare; the library
 repositories and the PlatformIO registry; NXP PN7160_PN7161 data sheet
@@ -489,8 +490,8 @@ flipperdevices/flipperzero-firmware 1.5.1; the shop pages named.
 Which reader module works with which board, and what the USB readers need
 on each operating system. Derived from data sheets, module documents,
 library files and board documents read on 2026-12-12. Nothing was built
-or tested on hardware, except the build tests below; with the OmniSpool
-firmware only the RC522 on the NodeMCU is tested.
+or tested on hardware, except the build tests below. What was tried with the
+OmniSpool firmware since: [test status](../test-status.md).
 
 ### Board classes
 
@@ -640,7 +641,8 @@ stack).
 Not verified: the WS1850S data sheet; the M5Stack U216 schematic; whether
 sold PN5180 modules match the R1.1 schematic; whether the ST25R3916 I/O
 limit of 5.5 V holds with VDD_IO at 3.3 V; any library or firmware on
-hardware other than the RC522 on the NodeMCU; the nRF52840 builds after
+hardware other than the RC522 on the NodeMCU (since then:
+[test status](../test-status.md)); the nRF52840 builds after
 the `.hex` step; Windows on ARM64 drivers; escape commands through
 Apple's driver.
 
@@ -663,13 +665,12 @@ Measured on a CLRC66301/02 at 3.3 V: with TxAmp, DrvCon and RxThreshold of Table
 
 - ESP8266 core 3.1.2 has a 256-byte UART receive buffer by default
   (`cores/esp8266/HardwareSerial.cpp:41`, `_rx_size(256)`); our firmware
-  does not enlarge it (`firmware/OmniSpool/OmniSpool.ino:1546` only
-  calls `begin(115200)`).
+  enlarges it to one line (`LINE_BUF` in `firmware/OmniSpool/OmniSpool.ino`).
 - arduino-esp32 4.0.0 drops USB-Serial/JTAG input when its receive queue
   (256 bytes by default) is full (`cores/esp32/HWCDC.cpp:381`, `:652`); our
-  firmware sizes it for one line (`OmniSpool.ino:1551`).
-- Our firmware drops a line that grows beyond 8192 characters
-  (`OmniSpool.ino:369`).
+  firmware sizes it for one line, too.
+- Our firmware drops a line of more than 300 characters (`MAX_LINE`) and
+  answers `line_too_long`; only during `fwupdate` lines may be longer.
 - Opening the port of the D1 mini under Linux does not reset it: no
   `ready` arrives, so the app pings after connecting (measured twice,
   see [firmware/PROTOCOL.md](../../firmware/PROTOCOL.md)).
@@ -736,7 +737,7 @@ the reader operations each tag format needs.
 
 ## Sources
 
-- NXP data sheets: MFRC522 Rev 3.9, PN5180 Rev 3.6, PN7150 Rev 4.2,
+- NXP data sheets: MFRC522 Rev 3.9, PN5180 Rev 4.3, PN7150 Rev 4.2,
   PN7160 Rev 4.2, CLRC663 Rev 5.4, MFRC630 Rev 5.2; user manuals UM0701-02
   (PN532) and UM10936 Rev 2.0 (PN7150), all at https://www.nxp.com/docs/en/
 - ST data sheets DS12484 Rev 8 (ST25R3916) and DS11793 Rev 9 (ST25R3911B)

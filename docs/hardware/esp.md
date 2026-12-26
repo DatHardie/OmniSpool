@@ -1,7 +1,6 @@
 # ESP8266 and ESP32
 
-Tested on an ESP8266 (NodeMCU Lolin V3) with an RC522 over SPI and an ESP32 with a PN532 over I²C
-([test status](../test-status.md#boards-and-readers)); the other chips are **experimental**.
+ESP8266 and ESP32 are [tested](../test-status.md#boards-and-readers); the other chips are **experimental**.
 
 ## Wiring
 
@@ -36,6 +35,8 @@ This is needed once: from reader firmware 42 on, the running firmware takes upda
 when the boot loader cannot be reached, unless your own build gave the board smaller
 partitions. An ESP32 goes back to the firmware before if the new
 one does not start. An ESP8266 cannot: do not unplug it until it reports again.
+
+Updating an ESP32 from the PC keeps its stored Wi-Fi network and access password.
 
 ## LCDWIKI ES3C40P
 

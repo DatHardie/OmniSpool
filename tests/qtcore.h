@@ -43,7 +43,7 @@ namespace taganalysis {
 // e.g. "0–3, 5"
 inline QString sectorList(const QList<int> &sectors)
 {
-    return corebridge::orNull(osc::taganalysis::sectorList(std::vector<int>(sectors.begin(), sectors.end())));
+    return corebridge::fromStd(osc::taganalysis::sectorList(std::vector<int>(sectors.begin(), sectors.end())));
 }
 
 } // namespace taganalysis
@@ -345,7 +345,7 @@ struct WritePlan
 
 inline QByteArray defaultCc(const QString &type)
 {
-    return corebridge::orNullBytes(osc::ntag::defaultCc(type.toStdString()));
+    return corebridge::toQByteArray(osc::ntag::defaultCc(type.toStdString()));
 }
 
 inline QString describe(const TagInfo &tag)
@@ -387,7 +387,7 @@ using corebridge::toQByteArray;
 inline SystemInfo parseSystemInfo(const QByteArray &data, bool extended)
 {
     const osc::type5::SystemInfo i = osc::type5::parseSystemInfo(toBytes(data), extended);
-    return {i.valid, corebridge::orNullBytes(i.afi), corebridge::orNullBytes(i.icRef), i.blocks, i.blockSize};
+    return {i.valid, corebridge::toQByteArray(i.afi), corebridge::toQByteArray(i.icRef), i.blocks, i.blockSize};
 }
 
 inline QByteArray readRequest(int first, int count, bool multiple, bool extended)
@@ -485,7 +485,7 @@ namespace taganalysis {
 
 inline QByteArray ntagDeliveryData(const QString &type, int bytes)
 {
-    return corebridge::orNullBytes(osc::taganalysis::ntagDeliveryData(corebridge::toStd(type), bytes));
+    return corebridge::toQByteArray(osc::taganalysis::ntagDeliveryData(corebridge::toStd(type), bytes));
 }
 
 } // namespace taganalysis
@@ -494,7 +494,7 @@ namespace tagreset {
 
 inline QByteArray transportImage(int tagBlocks)
 {
-    return corebridge::orNullBytes(osc::tagreset::transportImage(tagBlocks));
+    return corebridge::toQByteArray(osc::tagreset::transportImage(tagBlocks));
 }
 
 } // namespace tagreset
@@ -678,7 +678,7 @@ inline QByteArray initialize(const Layout &layout, QString *error)
     const osc::Bytes image = osc::opt::initialize(toCore(layout), &text);
     if (image.empty())
         *error = toQString(text);
-    return corebridge::orNullBytes(image);
+    return corebridge::toQByteArray(image);
 }
 
 inline Layout layoutFor(int usableBytes, int blockSize, bool readMultiple)

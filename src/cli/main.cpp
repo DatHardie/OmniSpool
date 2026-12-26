@@ -2,6 +2,7 @@
 #include "core/language.h"
 
 #include <QCoreApplication>
+#include <QSettings>
 #include <QTextStream>
 
 #include <csignal>
@@ -16,6 +17,11 @@ int main(int argc, char *argv[])
     QCoreApplication::setApplicationName(u"OmniSpool"_s);
     QCoreApplication::setOrganizationName(u"OmniSpool"_s);
     QCoreApplication::setApplicationVersion(QStringLiteral(OMNISPOOL_VERSION));
+    // Tests keep the real settings untouched
+    if (const QString folder = qEnvironmentVariable("OMNISPOOL_SETTINGS_DIR"); !folder.isEmpty()) {
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, folder);
+    }
     language::installTranslators(app);
     QTextStream out(stdout);
     QTextStream err(stderr);

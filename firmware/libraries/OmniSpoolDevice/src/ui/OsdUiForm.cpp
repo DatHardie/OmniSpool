@@ -14,7 +14,7 @@ namespace {
 
 using texts::render;
 
-constexpr int OwnRow = -1, FirstRecent = -2; // see m_found
+constexpr int FirstRecent = OwnRow - 1; // see m_found
 constexpr size_t MaxName = 40;
 constexpr int Diameters[] = {175, 285};
 
@@ -26,6 +26,14 @@ std::string notSet()
 std::string orNotSet(const std::string &value, const char *unit)
 {
     return value.empty() ? notSet() : value + unit;
+}
+
+// Bytes a name may have, 0: any
+size_t nameBytes(bool openPrintTag, const char *name)
+{
+    const osc::opt::Field *f =
+        openPrintTag ? openprinttag::shipped().field(osc::opt::Region::Main, name) : nullptr;
+    return f ? static_cast<size_t>(f->maxLength) : 0;
 }
 
 size_t letters(const std::string &utf8)
@@ -61,17 +69,22 @@ osc::opt::Request Ui::request() const
 // Names of the form instead of the fields
 static std::vector<osc::Text> labelled(std::vector<osc::Text> errors)
 {
+    const auto own = [](const std::string &field) {
+        return field == "material_name" ? OSC_TR("OsdUi", "Color name") : osc::Text();
+    };
     for (osc::Text &e : errors)
-        e = osc::opt::withLabels(e);
+        e = osc::opt::withLabels(e.withArgs(own));
     return errors;
 }
 
 std::vector<osc::Text> Ui::dataErrors(Format format) const
 {
     if (format == Format::TigerTag) {
-        std::vector<osc::Text> errors = osc::tigertag::inputErrors(tigerData());
-        if (!m_product && m_filament.data.colorHex.size() != 6)
-            errors.push_back(OSC_TR("openspool", "Color code must have 6 hex digits (RRGGBB, e.g. FF8800)."));
+        std::vector<osc::Text> errors;
+        const osc::tiger::Data data =
+            m_product ? m_product->data : tigerTagData(m_filament, m_table, m_hooks.tiger->names(), &errors);
+        const std::vector<osc::Text> more = osc::tigertag::inputErrors(data);
+        errors.insert(errors.end(), more.begin(), more.end());
         return errors;
     }
     return format == Format::OpenSpool ? osc::openspool::validate(m_filament.data)
@@ -86,9 +99,10 @@ std::vector<osc::Text> Ui::tagReasons(Format format, bool *present) const
                                        : m_session.openPrintTagReasons(request(), present);
 }
 
-void Ui::openForm(Format format)
+void Ui::openForm(Format format, Page from)
 {
     m_format = format;
+    m_formFrom = from;
     m_formY = 0;
     if (format == Format::TigerTag)
         m_hooks.tiger->load(); // the card may be another one
@@ -128,7 +142,7 @@ void Ui::formScreen()
     statusBar();
     header(openPrintTag ? "OpenPrintTag" : "OpenSpool", [this] {
         m_protection = osc::TagProtection::None; // never by accident
-        open(Page::Start);
+        open(m_formFrom);
     });
     std::string product = m_filament.product();
     append(&product, d.colorName);
@@ -150,7 +164,7 @@ void Ui::formScreen()
         y += 48;
     };
     if (own)
-        value(render(OSC_TR("OsdUi", "Manufacturer")), orNotSet(d.brand, ""),
+        value(render(OSC_TR("OsdUi", "Brand")), orNotSet(d.brand, ""),
               [this] { openInput(Page::OwnMaker, m_filament.data.brand, Keys::Layout::Letters); });
     value(render(OSC_TR("OsdUi", "Filament type")), orNotSet(openPrintTag ? m_filament.materialType : d.type, ""),
           [this] { open(Page::Types); });
@@ -173,7 +187,7 @@ void Ui::formScreen()
     // Own color or entry without usable code
     if (own || m_table.colors[m_filament.color].digits != 6)
         value(render(OSC_TR("OsdUi", "Color code")), orNotSet(d.colorHex, ""),
-              [this] { openInput(Page::Hex, m_filament.data.colorHex, Keys::Layout::Hex); });
+              [this] { open(Page::Palette); });
     if (own)
         value(render(OSC_TR("OsdUi", "Color name")), orNotSet(d.colorName, ""),
               [this] { openInput(Page::ColorName, m_filament.data.colorName, Keys::Layout::Letters); });
@@ -236,7 +250,7 @@ void Ui::writeTag()
         m_session.begin(openSpoolMode(m_filament.data, m_protection, m_hooks.passwords, m_passwordName), m_hooks.now());
 }
 
-// ---- Manufacturer, material, color
+// ---- Brand, material, color
 
 void Ui::openMakers()
 {
@@ -250,7 +264,7 @@ void Ui::makersScreen()
     const auto fill = [this](int index, List::Row *r) {
         const int found = m_found[static_cast<size_t>(index)];
         if (found == OwnRow) {
-            r->name = render(OSC_TR("OsdUi", "Other manufacturer ..."));
+            r->name = render(OSC_TR("OsdUi", "Other brand ..."));
         } else if (found <= FirstRecent) {
             r->name = m_settings.makers[static_cast<size_t>(FirstRecent - found)];
             r->detail = render(OSC_TR("OsdUi", "last used"));
@@ -258,7 +272,7 @@ void Ui::makersScreen()
             r->name = m_table.makers[found].name;
         }
     };
-    searchList(render(OSC_TR("OsdUi", "Manufacturer")), {}, [this] { open(Page::Form); }, fill, [this](int found) {
+    searchList(render(OSC_TR("OsdUi", "Brand")), {}, [this] { open(Page::Form); }, fill, [this](int found) {
         if (found == OwnRow)
             openInput(Page::OwnMaker, m_text, Keys::Layout::Letters);
         else if (found <= FirstRecent)
@@ -319,7 +333,7 @@ void Ui::colorsScreen()
     const auto fill = [this](int index, List::Row *r) {
         const int found = m_found[static_cast<size_t>(index)];
         if (found == OwnRow) {
-            r->name = render(OSC_TR("OsdUi", "Custom color (hex) ..."));
+            r->name = render(OSC_TR("OsdUi", "Other color ..."));
             return;
         }
         const filaments::Color &c = m_table.colors[found];
@@ -335,7 +349,7 @@ void Ui::colorsScreen()
     searchList(render(OSC_TR("OsdUi", "Color")), m_ownMaker + " · " + m_ownMaterial,
                [this, several] { several ? open(Page::Materials) : openMakers(); }, fill, [this](int found) {
                    if (found == OwnRow) {
-                       openInput(Page::Hex, {}, Keys::Layout::Hex);
+                       open(Page::Palette);
                        return;
                    }
                    m_filament.pickColor(m_table, m_maker, m_material, found);
@@ -407,12 +421,12 @@ void Ui::search(bool keepPlace)
     m_list->setCount(static_cast<int>(m_found.size()), keepPlace ? m_list->scrollY() : 0);
 }
 
-// ---- Own manufacturer or color
+// ---- Own brand or color
 
 void Ui::ownMakerScreen()
 {
     statusBar();
-    header(render(OSC_TR("OsdUi", "Manufacturer")), [this] { m_chain ? openMakers() : open(Page::Form); });
+    header(render(OSC_TR("OsdUi", "Brand")), [this] { m_chain ? openMakers() : open(Page::Form); });
     field(92, 296, render(OSC_TR("OsdUi", "Name")), {});
     keys(MaxName, [this] { return !osc::trimmed(m_text).empty(); }, [this] {
         if (m_chain)
@@ -420,7 +434,7 @@ void Ui::ownMakerScreen()
         m_filament.data.brand = osc::trimmed(m_text);
         dataChanged();
         open(Page::Form);
-    });
+    }, nameBytes(m_format == Format::OpenPrintTag, "brand_name"));
 }
 
 void Ui::typesScreen()
@@ -448,7 +462,7 @@ void Ui::typesScreen()
         m_pending = [this, openPrintTag, type = types[static_cast<size_t>(index)]] {
             if (m_chain) {
                 m_ownMaterial = type;
-                openInput(Page::Hex, {}, Keys::Layout::Hex);
+                open(Page::Palette);
                 return;
             }
             // Same type: own temperatures stay
@@ -467,10 +481,11 @@ void Ui::typesScreen()
                                                          : (static_cast<int>(at - types.begin()) - 3) * List::RowHeight);
 }
 
-void Ui::hexScreen()
+// Common colors, others by their code
+void Ui::paletteScreen()
 {
     statusBar();
-    header(render(OSC_TR("OsdUi", "Color code")), [this] {
+    header(render(OSC_TR("OsdUi", "Color")), [this] {
         if (!m_chain)
             open(Page::Form);
         else if (m_maker < 0)
@@ -478,19 +493,50 @@ void Ui::hexScreen()
         else
             openColors(m_material);
     });
+    const std::pair<const char *, osc::Text> shades[] = {
+        {"000000", OSC_TR("OsdUi", "Black")},  {"FFFFFF", OSC_TR("OsdUi", "White")},
+        {"808080", OSC_TR("OsdUi", "Grey")},   {"C0C0C0", OSC_TR("OsdUi", "Silver")},
+        {"D32F2F", OSC_TR("OsdUi", "Red")},    {"F57C00", OSC_TR("OsdUi", "Orange")},
+        {"FBC02D", OSC_TR("OsdUi", "Yellow")}, {"388E3C", OSC_TR("OsdUi", "Green")},
+        {"1976D2", OSC_TR("OsdUi", "Blue")},   {"7B1FA2", OSC_TR("OsdUi", "Purple")},
+        {"E91E63", OSC_TR("OsdUi", "Pink")},   {"6D4C41", OSC_TR("OsdUi", "Brown")}};
+    const std::string current = m_chain ? std::string() : m_filament.data.colorHex;
+    int index = 0;
+    for (const auto &[hex, name] : shades) {
+        const bool selected = current == hex;
+        lv_obj_t *cell = box(m_screen, 12 + index % 4 * 76, 88 + index / 4 * 100, 76, 96, color::Background, 10);
+        lv_obj_t *dot = circle(cell, 10, 8, 56, parseColor(hex, color::Background));
+        outline(dot, 2, selected ? color::PrimaryLight : color::Line);
+        lv_obj_t *l = line(cell, 0, 68, 76, render(name), Size::Small, selected ? color::Text : color::Muted);
+        lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        tapped(cell, [this, code = std::string(hex)] { pickHex(code); });
+        ++index;
+    }
+    actionButton(0, 1, render(OSC_TR("OsdUi", "Other color (hex code)")), color::Raised, [this] {
+        openInput(Page::Hex, m_chain ? std::string() : m_filament.data.colorHex, Keys::Layout::Hex);
+    });
+}
+
+void Ui::hexScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Color code")), [this] { open(Page::Palette); });
     m_swatch = circle(m_screen, 252, 88, 56, color::Background);
     outline(m_swatch, 2, color::Line);
     field(92, 228, "RRGGBB", {});
-    keys(6, [this] { return m_text.size() == 6; }, [this] {
-        if (m_chain) {
-            m_filament.pickOwn(m_ownMaker, m_ownMaterial, m_text, {});
-            picked();
-            return;
-        }
-        m_filament.data.colorHex = m_text;
-        dataChanged();
-        open(Page::Form);
-    });
+    keys(6, [this] { return m_text.size() == 6; }, [this] { pickHex(m_text); });
+}
+
+void Ui::pickHex(const std::string &hex)
+{
+    if (m_chain) {
+        m_filament.pickOwn(m_ownMaker, m_ownMaterial, hex, {});
+        picked();
+        return;
+    }
+    m_filament.data.colorHex = hex;
+    dataChanged();
+    open(Page::Form);
 }
 
 void Ui::colorNameScreen()
@@ -502,7 +548,7 @@ void Ui::colorNameScreen()
         m_filament.data.colorName = osc::trimmed(m_text);
         dataChanged();
         open(Page::Form);
-    });
+    }, nameBytes(m_format == Format::OpenPrintTag, "material_name"));
 }
 
 // ---- Values
@@ -535,6 +581,8 @@ void Ui::stepper(int y, const std::string &name, bool lower)
         lv_obj_t *b = button(m_screen, step < 0 ? 12 : 252, y + 28, 56, 56, step < 0 ? LV_SYMBOL_MINUS : LV_SYMBOL_PLUS,
                              color::Raised);
         m_actions.push_back([this, step, lower] {
+            if (tooEarly())
+                return;
             osc::openspool::Data &d = m_filament.data;
             int &value = lower ? d.minTemp : d.maxTemp;
             if (value <= 0 && !osc::openspool::defaultTemperatures(d.type, &d.minTemp, &d.maxTemp))
@@ -695,6 +743,8 @@ void Ui::passwordField(int y)
     lv_obj_center(icon);
     // In place: the keys keep their state
     m_actions.push_back([this, icon] {
+        if (tooEarly())
+            return;
         m_visible = !m_visible;
         lv_label_set_text(icon, m_visible ? LV_SYMBOL_EYE_CLOSE : LV_SYMBOL_EYE_OPEN);
         updateField();
@@ -726,23 +776,22 @@ void Ui::updateField()
         lv_obj_set_style_bg_color(m_swatch, lv_color_hex(parseColor(m_text, color::Background)), 0);
 }
 
-void Ui::keys(size_t maxLetters, std::function<bool()> valid, Action done)
+void Ui::keys(size_t maxLetters, std::function<bool()> valid, Action done, size_t maxBytes)
 {
     m_valid = std::move(valid);
     Keys::Events events;
     // The tap that opened the page types nothing
-    const auto early = [this] { return m_hooks.now() - m_shownAt < GuardMs; };
-    events.typed = [this, maxLetters, early](const std::string &text) {
-        if (early())
+    events.typed = [this, maxLetters, maxBytes](const std::string &text) {
+        if (tooEarly())
             return;
         m_keys->setShift(false);
-        if (letters(m_text) >= maxLetters)
+        if (letters(m_text) >= maxLetters || (maxBytes > 0 && m_text.size() + text.size() > maxBytes))
             return;
         m_text += text;
         m_changed = true;
     };
-    events.erase = [this, early] {
-        if (early())
+    events.erase = [this] {
+        if (tooEarly())
             return;
         eraseLetter(&m_text);
         m_changed = true;

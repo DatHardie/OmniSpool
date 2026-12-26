@@ -10,7 +10,7 @@
 // USB serial at 115200 baud; see firmware/PROTOCOL.md
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 22
+#define SP_PROTOCOL_VERSION 23
 
 // Arduino: names stay in flash; SP_NO_PROGMEM: plain C++
 #if defined(ARDUINO) && !defined(SP_NO_PROGMEM)
@@ -63,8 +63,6 @@ static const char SP_KEY_MAXLINE[] SP_PROGMEM = "maxline"; // longest accepted r
 static const char SP_KEY_MAXDATA[] SP_PROGMEM = "maxdata"; // most data bytes per reply
 static const char SP_KEY_CHIPS[] SP_PROGMEM   = "chips";   // chips the reader setting accepts
 static const char SP_KEY_EVENTS[] SP_PROGMEM  = "events";  // event names (SP_EV_*)
-static const char SP_KEY_OPTS[] SP_PROGMEM    = "opts";    // reserved: later additions, "<command>.<key>"
-static const char SP_KEY_QUEUE[] SP_PROGMEM   = "queue";   // reserved: commands accepted at once
 static const char SP_KEY_READER[] SP_PROGMEM  = "reader";  // index into "readers", default 0
 static const char SP_KEY_TIMEOUT[] SP_PROGMEM = "timeout"; // tag wait time in ms
 static const char SP_KEY_EVENT[] SP_PROGMEM   = "event";   // event name in status "event"
@@ -108,9 +106,10 @@ static const char SP_KEY_SIZE[] SP_PROGMEM  = "size";  // fwupdate: bytes of the
 static const char SP_KEY_MD5[] SP_PROGMEM   = "md5";   // fwupdate: checksum of the new firmware as hex
 static const char SP_KEY_BAUD[] SP_PROGMEM  = "baud";  // fwupdate: serial port speed until the end
 static const char SP_KEY_OFFSET[] SP_PROGMEM = "offset"; // fwupdate: position of the data; reply: next one
-static const char SP_KEY_URL[] SP_PROGMEM   = "url";   // fwcheck, fwload: address of a firmware file
+static const char SP_KEY_URL[] SP_PROGMEM   = "url";   // fwcheck, fwload: firmware file; spoolsave: Spoolman server
 static const char SP_KEY_SSID[] SP_PROGMEM  = "ssid";  // wifiset, wifiget: name of the network
-static const char SP_KEY_PASSWORD[] SP_PROGMEM = "password"; // wifiset: of the network
+static const char SP_KEY_PASSWORD[] SP_PROGMEM = "password"; // wifiset: of the network; spoolsave: of the user
+static const char SP_KEY_USER[] SP_PROGMEM  = "user";  // spoolsave: login of the server
 static const char SP_KEY_ADDRESS[] SP_PROGMEM = "address"; // ping, wifiset, wifiget: the board's address there
 static const char SP_KEY_PROTECTED[] SP_PROGMEM = "protected"; // wifiget, wifipwd: network apps need a password
 static const char SP_KEY_SALT[] SP_PROGMEM  = "salt";  // wifipwd, login_needed: of the access key, hex
@@ -128,12 +127,6 @@ static const char SP_CHIP_PN5180[] SP_PROGMEM  = "pn5180";  // reader value
 static const char SP_CHIP_PN7150[] SP_PROGMEM  = "pn7150";  // reader value
 static const char SP_CHIP_PN7160[] SP_PROGMEM  = "pn7160";  // reader value
 static const char SP_CHIP_ST25R3916[] SP_PROGMEM = "st25r3916"; // reader value
-
-// Reserved keys for planned commands (not implemented)
-static const char SP_KEY_PRESENT[] SP_PROGMEM = "present"; // tag event: tag on reader
-static const char SP_KEY_BUTTON[] SP_PROGMEM  = "button";  // button event: button index
-static const char SP_KEY_PRESSED[] SP_PROGMEM = "pressed"; // button event: pressed or released
-static const char SP_KEY_TEXT[] SP_PROGMEM    = "text";    // log event: diagnostic text
 
 // --- Commands (App -> Reader) ---------------------------------------------
 static const char SP_CMD_PING[] SP_PROGMEM      = "ping";
@@ -155,6 +148,7 @@ static const char SP_CMD_CFG_SET[] SP_PROGMEM  = "cfgset";   // change device se
 static const char SP_CMD_I15_INV[] SP_PROGMEM  = "i15inv";   // ISO 15693: find tags
 static const char SP_CMD_I15_XFER[] SP_PROGMEM = "i15xfer";  // ISO 15693: one request to a tag
 static const char SP_CMD_PWD_SAVE[] SP_PROGMEM = "pwdsave";  // display boards: save tag passwords
+static const char SP_CMD_SPOOL_SAVE[] SP_PROGMEM = "spoolsave"; // display boards: save the Spoolman server
 static const char SP_CMD_FW_UPDATE[] SP_PROGMEM = "fwupdate"; // new firmware over the serial line
 static const char SP_CMD_WIFI_GET[] SP_PROGMEM = "wifiget"; // stored network
 static const char SP_CMD_WIFI_SET[] SP_PROGMEM = "wifiset"; // join and store a network, or forget it
@@ -162,12 +156,6 @@ static const char SP_CMD_WIFI_PWD[] SP_PROGMEM = "wifipwd"; // key for apps in t
 static const char SP_CMD_LOGIN[] SP_PROGMEM    = "login";   // only over Wi-Fi: proves the key
 static const char SP_CMD_FW_CHECK[] SP_PROGMEM = "fwcheck"; // firmware at an address, over Wi-Fi
 static const char SP_CMD_FW_LOAD[] SP_PROGMEM  = "fwload";  // install it, over Wi-Fi
-
-// Reserved commands (planned, not implemented)
-static const char SP_CMD_CANCEL[] SP_PROGMEM   = "cancel";   // stop the running command
-static const char SP_CMD_T2_READ[] SP_PROGMEM  = "t2read";   // Type 2: read pages
-static const char SP_CMD_T2_WRITE[] SP_PROGMEM = "t2write";  // Type 2: write pages
-static const char SP_CMD_SELFTEST[] SP_PROGMEM = "selftest"; // reader chip self-test
 
 // --- Wi-Fi: DNS-SD service "_omnispool._tcp" ------------------------------
 #define SP_NET_SERVICE "omnispool"
@@ -212,16 +200,10 @@ static const char SP_ERR_LOGIN_NEEDED[] SP_PROGMEM    = "login_needed"; // over 
 
 // --- Event names (SP_KEY_EVENT) -------------------------------
 static const char SP_EV_PROGRESS[] SP_PROGMEM = "progress"; // step of the running command
-static const char SP_EV_TAG[] SP_PROGMEM      = "tag";      // reserved: tag placed or removed
-static const char SP_EV_BUTTON[] SP_PROGMEM   = "button";   // reserved: hardware button
-static const char SP_EV_LOG[] SP_PROGMEM      = "log";      // reserved: diagnostic text
 
 // --- Air interfaces (SP_KEY_RF) -------------------------------------------
 static const char SP_RF_14A[] SP_PROGMEM    = "14a";    // ISO 14443-A
-static const char SP_RF_14B[] SP_PROGMEM    = "14b";    // ISO 14443-B
 static const char SP_RF_15693[] SP_PROGMEM  = "15693";  // ISO 15693 (NFC-V)
-static const char SP_RF_FELICA[] SP_PROGMEM = "felica"; // FeliCa (NFC-F)
-static const char SP_RF_LF[] SP_PROGMEM     = "lf";     // 125 kHz tags
 
 // --- Raw frame abilities (SP_KEY_RAW) -------------------------------------
 static const char SP_RAW_CRC[] SP_PROGMEM   = "crc";   // whole bytes with CRC_A

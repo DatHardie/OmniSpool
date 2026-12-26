@@ -10,9 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes the
 names of commands, keys or status values as string literals.
 
-This document describes **protocol 22** (firmware 53). Parts marked
-*planned* are reserved and specified as drafts; no reader implements them
-yet.
+This document describes **protocol 23** (firmware 54).
 
 ## Contents
 
@@ -25,9 +23,9 @@ yet.
 - [ISO 15693 tags (NFC-V)](#iso-15693-tags-nfc-v)
 - [Device settings](#device-settings)
 - [Saved passwords](#saved-passwords)
+- [Spoolman server](#spoolman-server)
 - [Firmware update](#firmware-update)
 - [In the network](#in-the-network)
-- [Planned commands](#planned-commands)
 - [Versioning](#versioning)
 - [Adding new commands](#adding-new-commands)
 
@@ -43,13 +41,15 @@ yet.
 | `timeout` | integer, ms | How long to wait for a tag (default 10000, range 100–60000); for `raw` how long to wait for the answer |
 
 Requests are JSON as in RFC 8259. Anything else the firmware happens to
-accept may be refused later.
+accept may be refused later. `\u0000` in a string is `invalid_json`.
 
 ### Replies (reader → app)
 
 Every request gets exactly one reply with `cmd` and, if the request had
 one, `id`. Its status is `ok`, or `error` for every failure (see
-[Errors](#errors)); only [`login`](#login) succeeds with `ready`.
+[Errors](#errors)); only [`login`](#login) succeeds with `ready`. Of a `cmd`
+longer than 15 bytes the reply carries only the beginning. The reply to
+`invalid_json` and `line_too_long` has neither, nor `cmd` if the request had none.
 
 Unsolicited messages are `ready` (after boot), `event` (only after
 `subscribe`) and the first line of a [TCP connection](#connection). No other
@@ -89,8 +89,7 @@ Readers send upper case.
   written in part on such readers.
 - The app accepts reply lines up to 1 MiB.
 - The app sends one command at a time and waits for its reply or its
-  timeout. Exceptions are reserved: `cancel` (planned) and readers that
-  announce `queue` greater than 1 (planned).
+  timeout.
 - `ready` during a command means that the reader restarted: the app ends the
   command, no reply will follow.
 - Replies arriving after a timeout are recognized by their `id` and
@@ -123,14 +122,13 @@ Readers send upper case.
 | `mcu` | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `RP2350`, `ATMEGA328P` |
 | `board` | Only builds that define a board ID send it (of the shipped images the LCDWIKI ES3C40P and the toolhead boards): the ID of its image in `firmware/images`. The app then flashes such a reader only with this image. Missing: the app chooses the board by `mcu` and USB ID |
 | `cmds` | All commands this connection may use, including `ping`. A single front end may still refuse one with `not_supported` |
-| `readers` | One object per reader slot; the index is the request key `reader` and never shifts. A slot without a reader chip is `{}`. Otherwise `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), `ver` (chip version, hex), `rf` (air interfaces: `14a`, `14b`, `15693`, `felica`, `lf`), `raw` (see below) and, except on 8-bit AVR boards, `bus` (`spi` or `i2c`) |
+| `readers` | One object per reader slot; the index is the request key `reader` and never shifts. A slot without a reader chip is `{}`. Otherwise `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), `ver` (chip version, hex), `rf` (air interfaces: `14a`, `15693`), `raw` (see below) and, except on 8-bit AVR boards, `bus` (`spi` or `i2c`) |
 | `chips` | Chips the setting [`reader`](#device-settings) accepts on this board; missing without `cfgset` |
 | `maxline` | Longest accepted request line |
 | `maxdata` | Most data bytes in one reply |
 | `events` | Events the reader can send (may be empty) |
 | `name`, `address` | Boards with Wi-Fi only: name and IPv4 address [in the network](#in-the-network) |
 | `opts` | Reserved for optional request keys added later, as `<command>.<key>`; missing while there are none |
-| `queue` | Planned: commands the reader accepts before replying (missing = 1) |
 
 `readers[].raw` says which frames the [`raw`](#raw-frames) command can send
 on this front end: `crc` (whole bytes with CRC_A), `bits` (last byte with
@@ -179,13 +177,13 @@ released; the app only recognizes it and offers the update.
 | `write_failed` | Writing failed |
 | `verify_failed` | Read-back after writing differs |
 | `locked` | Tag or configuration is locked |
-| `busy` | The screen of the device, or an app on the other connection (USB or network), uses the reader; nothing was done, try again later. Tag commands, `cfgset`, `pwdsave`, `fwupdate`, `fwload`, `fwcheck`, `wifiset` and `wifipwd` only. The other one gets the reader no earlier than 3 seconds after the last of them. As first line of a TCP connection: another app is connected |
-| `cancelled` | `pwdsave`, `wifiset`, `fwcheck` or `fwload` withdrawn by the app; reserved for `cancel` |
+| `busy` | The screen of the device, or an app on the other connection (USB or network), uses the reader; nothing was done, try again later. Tag commands, `cfgset`, `pwdsave`, `spoolsave`, `fwupdate`, `fwload`, `fwcheck`, `wifiset` and `wifipwd` only. The other one gets the reader no earlier than 3 seconds after the last of them. As first line of a TCP connection: another app is connected |
+| `cancelled` | `pwdsave`, `spoolsave`, `wifiset`, `fwcheck` or `fwload` withdrawn by the app |
 | `internal` | Firmware error |
 | `no_reader` | No reader chip answers at the configured pins, or it stopped answering while in use (firmware 46, not on 8-bit AVR boards) |
 | `tag_error` | The tag itself refused the request of `i15xfer`; `tagcode` is its error code as 2 hex digits, missing if it sent none |
-| `not_accepted` | `pwdsave`: the user declined on the screen, or did not answer in time |
-| `no_storage` | `pwdsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware. `wifipwd`: the flash memory did not take it. As first line of a TCP connection: the access password cannot be read, set it again over USB |
+| `not_accepted` | `pwdsave`, `spoolsave`: the user declined on the screen, or did not answer in time |
+| `no_storage` | `pwdsave`, `spoolsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware. `wifipwd`: the flash memory did not take it. As first line of a TCP connection: the access password cannot be read, set it again over USB |
 | `wifi_failed` | The network cannot be joined; `message` says why |
 | `login_needed` | The reader has an access password: only `login` is possible ([login](#login)) |
 | `download_failed` | The address cannot be reached, its server answers with an error, or the download broke off; `message` says why; the firmware did not change |
@@ -204,12 +202,9 @@ reset of the reader; the app subscribes again after every `ready`.
 Names the reader does not know are left out of the reply, not an error.
 An empty list ends all subscriptions.
 
-| Event | Keys | Status |
-|-------|------|--------|
+| Event | Keys | Commands |
+|-------|------|----------|
 | `progress` | `cmd`, `id` of the running command, `done`, `total` (steps, e.g. sectors; `fwload`: bytes) | `scan`, `mfcread`, `mfcwrite`, `fwload` |
-| `tag` | `present` (bool), `uid`, `type`, `reader` | planned |
-| `button` | `button` (index), `pressed` (bool) | planned (ROADMAP: hardware buttons) |
-| `log` | `text` | planned |
 
 Events are never replies: they do not end the running command. The app
 ignores events and keys it does not know.
@@ -315,7 +310,11 @@ Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
 - `ntagprotect` and `ntagunprotect` answer `locked` when the configuration
   is locked for good (CFGLCK).
 - `ntaglock` makes the tag read-only for good: CC byte 3 = `0F`, dynamic
-  lock bits, CFGLCK and the static lock bytes. It cannot be undone.
+  lock bits, CFGLCK and the static lock bytes, in this order. It cannot be
+  undone. Sent again after it stopped half way, it finishes the lock; a
+  CFGLCK that is set already is left out (firmware 54). Once the static lock
+  bytes are set, as on a completely locked tag, the answer is `write_failed`
+  with `page` 3; `ntagread` shows the state (`lock`, `access`).
 
 ### Boot message
 
@@ -336,7 +335,7 @@ and writes clones with `mfcwrite`.
 
 | Command | Request (besides `cmd`, `id`, `reader`) | Reply keys |
 |---------|------------------------------------------|------------|
-| `select` | – (option `timeout`) | `uid`, `atqa`, `sak`, `type`, optional `getver`, `ats`, `magic` |
+| `select` | – (option `timeout`) | `uid`, `atqa`, `sak`, `type`, optional `getver`, `ats`, `sig`, `magic` |
 | `mfcread` | `block`, `count`, `key`, optional `keyb`, `uid`, `anytype` | `uid`, `type`, `block`, `data` |
 | `mfcwrite` | `uid`, `block`, `data`, `key`, optional `keyb`, `block0`, `anytype` | `uid`, `type`, `bytes` |
 | `raw` | `data`, optional `bits`, `crc`, `wupa` (option `timeout`) | `data`, `bits`, `uid` (with `wupa`) |
@@ -505,7 +504,8 @@ sequences (e.g. magic card backdoor writes).
 - `wupa`: `true` first sends HLTA, WUPA, anticollision and select; the
   reply then contains `uid`. Without a tag: `no_tag`, with several: `several_tags`; `data` is not sent then.
 - The reply `data` contains every received byte including a CRC_A, `bits`
-  the valid bits of the last byte (0 = 8). No answer is not an error:
+  the valid bits of the last byte (0 = 8). A PN532 receives up to 35 bytes;
+  a longer answer is `read_failed`. No answer is not an error:
   `data` is empty. A 4-bit ACK is `"data":"0A","bits":4`.
 - Wait time for the answer: `timeout` if sent (100 ms or more), else
   100 ms. The firmware limits it to 1600 ms (MFRC522: 16-bit timer at
@@ -557,7 +557,7 @@ Sends one request to one tag and returns its answer.
 
 - `data`: 1–53 bytes: the command code and its parameters, without flags,
   UID and CRC; from code `A0` on the manufacturer code follows the command
-  code. Code 01h (use `i15inv`) and 02h (no tag answers it) are
+  code. Codes 00h, 01h (use `i15inv`) and 02h (no tag answers it) are
   `invalid_argument`.
 - `uid` is required, except for the codes that only read: 20h, 23h, 2Bh,
   2Ch, 30h, 33h, 3Bh and 3Ch. Without it the first tag found is used. The
@@ -649,8 +649,8 @@ without a line end; the app finds it there.
   `auto` sets up SPI again.
 - Boards whose I²C bus also serves other chips (touch screen, audio codec)
   accept no other `sda` and `scl` than their own, no `ss`, `rst`, `busy` or
-  `irq` on these two pins and no `addr` of those chips: `invalid_argument`. The
-  bus stays on.
+  `irq` on these two pins and no `addr` of those chips (LCDWIKI ES3C40P: 24
+  and 56): `invalid_argument`. The bus stays on.
 
 `cfgget` returns the setting in the same form, `auto` while `auto` found
 nothing. After a failed `cfgset` the slot stays empty with the setting
@@ -688,6 +688,29 @@ Only boards that save tag passwords themselves list `pwdsave` in `cmds`.
   password the device has already, also under a number, is not saved twice.
 - No command returns names or passwords. The lines are not encrypted: send
   them only over the cable.
+
+## Spoolman server
+
+Only boards that work with Spoolman themselves list `spoolsave` in `cmds`.
+
+| Command | Request | Reply |
+|---------|---------|-------|
+| `spoolsave` | `url` of the server, optional `user`, `password` | `ok` |
+
+```json
+{"cmd":"spoolsave","id":7,"timeout":60000,"url":"http://spoolman.local:7912","user":"hans","password":"…"}
+{"status":"ok","cmd":"spoolsave","id":7}
+```
+
+- `url`: `http://` or `https://`, a name or IPv4 address, optional port and path, at most 200 bytes. No login,
+  `?` or `#` in it, and not `localhost` or `127.…`, which the device cannot reach: `invalid_argument`.
+- `user` at most 64 bytes, `password` at most 128; without `user` the password is ignored. The whole line must
+  fit `maxline`.
+- The device asks on its screen and answers when the user has chosen; `timeout` is the time for that. Nothing
+  is saved before. Then the server and login replace the saved ones, also when no login was sent. The device does not
+  connect to the server before it answers.
+- Bytes from the app while the device asks withdraw the question (`cancelled`).
+- No command returns server or login. The line is not encrypted: send it only over the cable.
 
 ## Firmware update
 
@@ -762,7 +785,7 @@ ESP8266 and ESP32 boards with Wi-Fi stay in the stored network and take the same
 - `wifiset` stores a network only after it could join it, else the one before stays. Up to 30 s; any line
   from the app, also an empty one, withdraws it (`cancelled`). The password goes over the cable in clear text
   and stays readable in the flash memory for anyone who has the board; no command returns it.
-- **Nothing is encrypted.** `wifiset`, `wifipwd` and `pwdsave` therefore work only over USB; in the network
+- **Nothing is encrypted.** `wifiset`, `wifipwd`, `pwdsave` and `spoolsave` therefore work only over USB; in the network
   they are not in `cmds` and end with `not_supported`.
 - Boards with a screen choose the network there: no `wifiset`, `fwcheck` and `fwload`.
 - `name` (`omnispool-` and the last 6 digits of the MAC address) and, once in a network, `address` are also
@@ -801,28 +824,6 @@ With an access password the first line is an error with what the app needs:
 - The app must refuse `rounds` below 100000: a false reader could ask for a proof that is easy to crack.
 - Whoever can read or change the traffic in the network can also take over a connection after the login.
 
-## Planned commands
-
-Reserved names with draft request and reply shapes. They follow the
-generic reader operations in
-[docs/research/tag-formats.md](../docs/research/tag-formats.md#what-a-reader-must-be-able-to-do):
-the firmware moves bytes, the app knows the formats and derives keys. A
-draft may still change until the first reader lists the command in
-`cmds`; from then on the rules of [Versioning](#versioning) apply. All
-replies are `ok` or `error`.
-
-| Command | Request (besides `cmd`, `id`, `reader`) | Reply keys |
-|---------|------------------------------------------|------------|
-| `cancel` | – | own `ok`; the running command ends with `cancelled` |
-| `t2read` | `page`, `count`, optional `pwd`, `uid` | `page`, `data` |
-| `t2write` | `uid`, `page`, `data`, optional `pwd` | `bytes` |
-| `selftest` | – | `chip`, `ver`, result in `ok`/`error` |
-
-Reserved prefixes for further commands: `t2`, `ntag`, `mfc`, `i15`, `raw`,
-`cfg`, `diag`. The `ntag` commands know the NTAG21x configuration; the `t2`
-commands are for every Type 2 tag. Names starting with `x_` are experimental and never appear in a
-release.
-
 ## Versioning
 
 - `fw`: firmware version of the respective platform, increment by 1 on every
@@ -843,6 +844,7 @@ release.
 | 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
 | 21 | error `several_tags` (firmware 41) |
 | 22 | `fwupdate`, `wifiget`, `wifiset`, `wifipwd`, `login`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`; `ready`, `ping`: `name`, `address`; TCP (firmware 42) |
+| 23 | `spoolsave` (firmware 54, LCDWIKI ES3C40P 1042) |
 
 ### Compatibility rule
 
@@ -870,11 +872,18 @@ a newer app with an older firmware (it may then offer fewer functions).
 ## Adding new commands
 
 1. Add a constant to `OmniSpoolProtocol.h` (`SP_CMD_*`, keys `SP_KEY_*`).
-   Use a reserved name if one fits.
+   Commands start with `t2` (every Type 2 tag), `ntag` (NTAG21x configuration), `mfc`, `i15`, `raw`,
+   `cfg` or `diag` where one fits. Names starting with `x_` are experimental and never appear in a
+   release.
 2. Document it in `PROTOCOL.md` (request, reply, error codes) and increase
    `SP_PROTOCOL_VERSION`.
 3. Firmware: add a `handle*()` function, the dispatch in `handleRequest()`
-   and the name in `cmds`. Reply with `ok` or `error`; `jEnd()` adds `cmd`
+   and the name in `cmds` (`SUPPORTED_CMDS`). `handleRequest()` treats it as a
+   tag command (`no_reader` without a reader chip, `busy` while another
+   connection or the screens use the reader); one that needs no reader chip
+   goes into `general`, and into `changes` too if it still needs that `busy`.
+   One that works only over USB or only over Wi-Fi goes into
+   `isAllowedHere()`. Reply with `ok` or `error`; `jEnd()` adds `cmd`
    and `id`. A command that writes checks `uid` first.
 4. `OmniSpoolCore`: check `osc::ReaderInfo::supports()`, build the command
    and read the reply in a flow; app, `omnispool-cli` and display drive it

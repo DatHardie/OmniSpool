@@ -157,6 +157,14 @@ bool isDevicePassphrase(const std::string &text)
         && std::all_of(text.begin(), text.end(), [](char c) { return c >= ' ' && c <= '~'; });
 }
 
+Text devicePassphraseText()
+{
+    return OSC_TR("exportcrypto", "For the display device, the export password needs %1 to %2 characters: only a–z, A–Z, "
+                                  "digits and ASCII symbols.")
+        .arg(MinDevicePassphrase)
+        .arg(MaxDevicePassphrase);
+}
+
 bool isDeviceName(const std::string &name)
 {
     return !name.empty() && name.size() <= MaxDeviceName && isUtf8(name) && trimmed(name) == name

@@ -34,12 +34,12 @@ struct SoundSettings
 
     std::array<std::uint8_t, EventCount> tones = {1, 2, 3, 4}; // 0: off
     std::uint8_t running = 1;                                  // while it reads or writes, 0: off
-    std::uint8_t volume = 3;                                   // 1 to MaxVolume
+    std::uint8_t volume = 3;                                   // 0: all off, up to MaxVolume
 
     bool isSilent() const;
-    // Stored form, also the one without running
-    // false: not valid, unchanged
+    // Stored form
     std::vector<std::uint8_t> save() const;
+    // false: not valid, unchanged
     bool load(const std::vector<std::uint8_t> &bytes);
 };
 

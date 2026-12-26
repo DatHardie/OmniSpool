@@ -5,13 +5,17 @@
 #include "OscJson.h"
 #include "OscText.h"
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 // NFC-V tags (ISO/IEC 15693, NFC Forum Type 5)
-// ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.1
+// ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.2
 namespace osc::type5 {
+
+// Per read: with lock status, one reply
+inline constexpr int MaxReadBytes = 160;
 
 // Request codes the app sends, DS13519 Table 104
 enum Code : std::uint8_t {
@@ -50,6 +54,9 @@ inline constexpr char SelectType[] = "ISO15693";
 // and their system information as hex
 inline constexpr char KeySystemInfo[] = "sysinfo";
 
+// WRITE SINGLE BLOCK: one byte block number
+inline constexpr int MaxWriteBlock = 0xFF;
+
 // Answer to GET SYSTEM INFORMATION
 struct SystemInfo
 {
@@ -78,6 +85,13 @@ struct NxpInfo
     bool easLocked() const { return locks & 0x02; }
     bool dsfidLocked() const { return locks & 0x04; }
     bool protectionLocked() const { return locks & 0x08; }
+    // Pages L and H, up to block last
+    struct Page
+    {
+        int first, last; // last below first: empty
+        bool read, write; // needs a password
+    };
+    std::array<Page, 2> pages(int last) const;
     // Write protected by password, from the conditions
     bool writeProtected(int block) const;
 };
@@ -118,6 +132,8 @@ bool isSlix2(const std::string &uid);
 bool isCounterBlock(const std::string &uid, int block);
 // Request with the same result when done twice
 bool isRepeatable(const std::string &uid, const Bytes &data);
+// Unknown request codes count as writing
+bool changesTag(std::uint8_t code);
 // NDEF message; start: its offset from block 0
 Bytes ndefMessage(const Bytes &data, bool *found, size_t *start = nullptr);
 

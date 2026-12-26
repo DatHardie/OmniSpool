@@ -78,7 +78,7 @@ int main(int argc, char **argv)
     if (mode && std::strcmp(mode, "fail-115200") == 0) {
         for (int i = 1; i < argc; ++i) {
             if (std::strcmp(argv[i], "115200") == 0) {
-                std::printf("avrdude error: programmer is not responding\n");
+                std::printf("avrdude error: programmer is not responding\n\navrdude done.  Thank you.\n");
                 return 1;
             }
         }

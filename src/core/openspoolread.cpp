@@ -66,8 +66,8 @@ void OpenSpoolRead::proceed(const osc::FlowNext &next)
     m_result.ntag = ntag::fromCore(r.ntag);
     m_result.protectionKnown = r.protectionKnown;
     m_result.protection = r.protection;
-    m_result.code = corebridge::orNull(next.code);
-    m_result.message = corebridge::orNull(next.message);
+    m_result.code = corebridge::fromStd(next.code);
+    m_result.message = corebridge::toQString(next.message);
     const bool ok = next.kind == Kind::Finished;
     QString error;
     if (ok)

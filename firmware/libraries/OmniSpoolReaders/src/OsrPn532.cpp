@@ -176,6 +176,7 @@ int OsrPn532::list(uint8_t maxTags, bool restart, uint8_t *resp, uint8_t respMax
 }
 
 bool OsrPn532::wakeup(OsrTag &tag) {
+  mfcStop();
   uint8_t r[1 + 2 * 15];
   several_ = OSR_ONE;
   int n = list(2, true, r, sizeof(r));
@@ -323,14 +324,7 @@ OsrStatus OsrPn532::transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits,
   memcpy(rx, r + 1, len);
   *rxLen = len;
   *rxBits = bits;
-  if (!crc) return OSR_OK;
-  if (len == 1 && bits == 4) return OSR_OK; // ACK or NAK
-  if (len < 3 || bits) return OSR_ERROR;
-  uint8_t chk[2];
-  osrCrcA(rx, len - 2, chk);
-  if (chk[0] != rx[len - 2] || chk[1] != rx[len - 1]) return OSR_ERROR;
-  *rxLen = (uint8_t)(len - 2);
-  return OSR_OK;
+  return crc ? stripCrcA(rx, rxLen, bits) : OSR_OK;
 }
 
 #endif // __AVR__

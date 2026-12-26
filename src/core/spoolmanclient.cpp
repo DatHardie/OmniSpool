@@ -80,7 +80,7 @@ QString SpoolmanClient::minimumVersion()
 
 QString SpoolmanClient::normalizeUid(const QString &uid)
 {
-    return corebridge::orNull(spoolman::normalizeUid(corebridge::toStd(uid.toUpper())));
+    return corebridge::fromStd(spoolman::normalizeUid(corebridge::toStd(uid.toUpper())));
 }
 
 spoolman::Parser SpoolmanClient::parser()
@@ -101,7 +101,7 @@ QList<SpoolmanSpool> SpoolmanClient::fromCore(const std::vector<spoolman::Spool>
     for (const spoolman::Spool &s : spools)
         list.append({s.id, s.filamentId, fromStd(s.filament), fromStd(s.vendor), fromStd(s.material),
                      fromStd(s.colorHex), s.remainingWeight, s.archived, corebridge::toQStringList(s.tags),
-                     corebridge::orNull(s.firstColor())});
+                     corebridge::fromStd(s.firstColor())});
     return list;
 }
 
@@ -156,12 +156,14 @@ void SpoolmanClient::exchange(const spoolman::Request &r, Answered answered)
         request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json"_ba);
     QNetworkReply *reply = m_nam->sendCustomRequest(request, QByteArray::fromStdString(r.verb),
                                                     QByteArray::fromStdString(r.body));
+    limitReply(reply, m_maxReply);
     connect(reply, &QNetworkReply::finished, this, [this, reply, answered] {
         reply->deleteLater();
         const QNetworkReply::NetworkError error = reply->error();
         const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
         spoolman::Response response;
-        if (error == QNetworkReply::OperationCanceledError || error == QNetworkReply::TimeoutError) {
+        if (!isTooLong(reply)
+            && (error == QNetworkReply::OperationCanceledError || error == QNetworkReply::TimeoutError)) {
             response.kind = spoolman::Response::Kind::Timeout;
             response.detail = plainText(u"%1"_s.arg(m_timeoutMs / 1000.0));
         } else if (!status.isValid()) {

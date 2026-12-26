@@ -35,7 +35,7 @@ struct UpdatePort
     std::function<std::uint32_t(std::uint32_t *all)> loaded; // bytes of install()
     std::function<bool()> abandon; // no reply to the last call; false: installed
     std::function<void()> restart;
-    // The reader: flash writes disturb, a restart cuts
+    // Keeps the PC away until the restart
     std::function<bool()> claim; // false: the PC uses it
     std::function<void()> release;
     std::function<bool()> busy; // one given up still ends
@@ -93,6 +93,7 @@ private:
     unsigned m_revision = 0;
     long long m_doneMs = -1;
     bool m_claimed = false;
+    bool m_waits = false; // looks once the last one ended
 };
 
 } // namespace osd

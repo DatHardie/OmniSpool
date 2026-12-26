@@ -113,7 +113,7 @@ FlowNext WriteFlow::answered(bool yes)
 {
     if (m_state != State::Asking)
         return {};
-    return yes ? write() : fail("declined", OSC_TR("BambuClone", "Cancelled."));
+    return yes ? write() : fail(code::Declined, OSC_TR("BambuClone", "Cancelled."));
 }
 
 // The reader reads back and compares
@@ -149,12 +149,12 @@ FlowNext WriteFlow::reply(const Reply &reply)
 
 FlowNext WriteFlow::noAnswer()
 {
-    return m_state == State::Writing ? fail("no_answer", {}) : FlowNext();
+    return m_state == State::Writing ? fail(code::NoAnswer, noAnswerText()) : FlowNext();
 }
 
 FlowNext WriteFlow::notSent()
 {
-    return m_state == State::Writing ? fail("busy", {}) : FlowNext(); // the sender told why
+    return m_state == State::Writing ? fail(SP_ERR_BUSY, {}) : FlowNext(); // the sender told why
 }
 
 FlowNext WriteFlow::fail(const std::string &code, const Text &message)

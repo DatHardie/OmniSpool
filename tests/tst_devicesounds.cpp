@@ -59,7 +59,6 @@ private slots:
     void offAndOwnTone();
     void stored_data();
     void stored();
-    void storedBefore();
     void names();
     void tones_data();
     void tones();
@@ -145,6 +144,21 @@ void TestDeviceSounds::offAndOwnTone()
     QVERIFY(!settings.isSilent());
     settings.running = 0;
     QVERIFY(settings.isSilent());
+    // Volume 0: all off, whatever is chosen
+    settings = {};
+    settings.volume = 0;
+    QVERIFY(settings.isSilent());
+    played.clear();
+    std::vector<int> ran;
+    Sounds off([&](int t, int volume) { played.push_back({t, volume}); }, [&](int sound, int) { ran.push_back(sound); });
+    off.set(settings);
+    for (const View::State s : {View::State::Check, View::State::Ask, View::State::Done}) {
+        view.state = s;
+        ++view.shown;
+        ++view.laid;
+        off.tick(view, 0, 0);
+    }
+    QVERIFY(played.empty() && ran.empty());
 }
 
 void TestDeviceSounds::stored_data()
@@ -156,11 +170,11 @@ void TestDeviceSounds::stored_data()
     QTest::newRow("empty") << ""_ba << false;
     QTest::newRow("too short") << "05000107"_ba << false;
     QTest::newRow("too long") << "05000107020000"_ba << false;
-    QTest::newRow("volume 0") << "000001070201"_ba << false;
+    QTest::newRow("volume off") << "000001070201"_ba << true;
     QTest::newRow("volume 6") << "060001070201"_ba << false;
     QTest::newRow("unknown tone") << "050001080201"_ba << false;
     QTest::newRow("unknown running sound") << "050001070205"_ba << false;
-    QTest::newRow("v1017, unknown tone") << "0500010802"_ba << false;
+    QTest::newRow("without the running sound") << "0500010702"_ba << false;
 }
 
 void TestDeviceSounds::stored()
@@ -173,20 +187,6 @@ void TestDeviceSounds::stored()
     const std::vector<std::uint8_t> before = settings.save();
     QCOMPARE(settings.load(stored), valid);
     QCOMPARE(settings.save(), valid ? stored : before);
-}
-
-// v1017 did not store the running sound
-void TestDeviceSounds::storedBefore()
-{
-    SoundSettings settings;
-    settings.running = 3;
-    QVERIFY(settings.load({5, 0, 1, 7, 2}));
-    QCOMPARE(settings.volume, 5);
-    QCOMPARE(settings.tones, (std::array<std::uint8_t, 4>{0, 1, 7, 2}));
-    QCOMPARE(settings.running, SoundSettings().running);
-    // All off stays silent
-    QVERIFY(settings.load({3, 0, 0, 0, 0}));
-    QVERIFY(settings.isSilent());
 }
 
 void TestDeviceSounds::names()

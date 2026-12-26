@@ -11,8 +11,6 @@ namespace osc::mfcndef {
 
 namespace {
 
-constexpr int MaxBlocks = 64; // mfcread/mfcwrite limit, PROTOCOL.md
-
 template <typename T>
 bool contains(const std::vector<T> &list, const T &value)
 {
@@ -140,14 +138,14 @@ JobNext Job::notSent()
     if (m_state == State::Idle)
         return {}; // no command is out
     const Text error = notAcceptedText();
-    return m_state == State::Write && (m_written || m_locking) ? writeFailed(error) : fail(error, "busy");
+    return m_state == State::Write && (m_written || m_locking) ? writeFailed(error) : fail(error, SP_ERR_BUSY);
 }
 
 JobNext Job::noAnswer()
 {
     if (m_state == State::Idle)
         return {}; // no command is out
-    m_replyCode = "no_answer";
+    m_replyCode = code::NoAnswer;
     if (m_state == State::Write)
         sent(); // it may have reached the tag
     return writeFailed(noAnswerText());
@@ -190,8 +188,8 @@ JobNext Job::reply(const Reply &reply)
             return m_request.tagBlocks == 256 ? read(State::ReadMad2, 64, 3, mfc::madKeyA()) : afterMad();
         }
         if (authFailed && m_request.kind == Kind::Write) {
-            for (int b = 0; b < m_request.tagBlocks; b += MaxBlocks)
-                m_ranges.push_back({b, std::min(MaxBlocks, m_request.tagBlocks - b)});
+            for (int b = 0; b < m_request.tagBlocks; b += mfc::MaxBlocks)
+                m_ranges.push_back({b, std::min(mfc::MaxBlocks, m_request.tagBlocks - b)});
             return readNextRange();
         }
         if (authFailed)
@@ -285,18 +283,14 @@ JobNext Job::takeNdef(const Bytes &data)
 JobNext Job::afterMad()
 {
     const mfc::Mad mad = mfc::parseMad(m_mad1, m_mad2);
-    if (!mad.ok)
-        return fail(mad.error, m_request.kind == Kind::Read ? "invalid_data" : "not_possible");
     if (m_request.kind == Kind::Read) {
+        if (!mad.ok)
+            return fail(mad.error, "invalid_data");
         ndefRanges(mad.ndefSectors);
         return readNextRange();
     }
-    if (mad.otherApplications)
-        return fail(OSC_TR("MfcNdefJob", "Another application uses this tag; OmniSpool does not overwrite it."),
-                    "not_possible");
-    if (mad.ndefSectors != m_layout.sectors)
-        return fail(OSC_TR("MfcNdefJob", "The tag is formatted differently; OmniSpool cannot write it."),
-                    "not_possible");
+    if (const Text blocker = mfc::madBlocker(mad, m_request.tagBlocks); !blocker.isEmpty())
+        return fail(blocker, "not_possible");
     return read(State::CheckLock, mfc::trailerBlock(m_layout.sectors.front()), 1, mfc::ndefKeyA());
 }
 
@@ -308,7 +302,7 @@ void Job::ndefRanges(const std::vector<int> &sectors)
         const int first = mfc::firstBlock(s);
         const int count = mfc::blocksInSector(s);
         if (!m_ranges.empty() && m_ranges.back().block + m_ranges.back().count == first
-            && m_ranges.back().count + count <= MaxBlocks)
+            && m_ranges.back().count + count <= mfc::MaxBlocks)
             m_ranges.back().count += count;
         else
             m_ranges.push_back({first, count});
@@ -642,7 +636,10 @@ JobNext Job::fail(const Text &error, const std::string &code)
 {
     m_state = State::Idle;
     m_out.error = error;
-    m_out.code = m_written ? "write_failed" : !code.empty() ? code : !m_replyCode.empty() ? m_replyCode : "failed";
+    m_out.code = m_written              ? SP_ERR_WRITE_FAILED
+                 : !code.empty()        ? code
+                 : !m_replyCode.empty() ? m_replyCode
+                                        : code::Failed;
     JobNext next;
     next.log = std::exchange(m_log, {});
     next.error = error;

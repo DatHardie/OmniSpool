@@ -4,6 +4,7 @@
 #include "OscBambu.h"
 #include "OscFeatures.h"
 #include "OscJson.h"
+#include "OscQuestion.h"
 #include "OscTagAnalysis.h"
 #include "OscText.h"
 
@@ -16,6 +17,8 @@ namespace osc::sectorscan {
 
 // Why the analysed tag cannot be scanned
 std::vector<Text> check(const taganalysis::Report &report);
+// Asked before it starts
+Question question();
 
 struct Start
 {

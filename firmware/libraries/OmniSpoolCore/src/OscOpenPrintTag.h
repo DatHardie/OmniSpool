@@ -152,6 +152,7 @@ struct Record
     bool hasMain() const { return found && !main.section.corrupt; }
     bool hasAux() const { return found && aux.present && !aux.section.corrupt; }
 };
+Text damagedText();
 // data: the tag memory from block 0
 Record parseTag(const Bytes &data);
 // Material, brand, name, color of a tag

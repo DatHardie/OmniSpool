@@ -206,7 +206,7 @@ void PasswordFiles::exportAll(const std::string &passphrase)
     if (card != Storage::State::Ready)
         return end(State::Failed, cardError(card));
     if (!osc::pwexport::isDevicePassphrase(passphrase))
-        return end(State::Failed, OSC_TR("OsdPasswords", "The export password is too short."));
+        return end(State::Failed, osc::pwexport::devicePassphraseText());
     m_file.cost = osc::pwexport::Device;
     m_file.salt = m_hooks.crypto.random(osc::pwexport::SaltBytes);
     m_file.nonce = m_hooks.crypto.random(osc::pwexport::NonceBytes);

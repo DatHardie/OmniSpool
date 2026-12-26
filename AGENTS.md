@@ -31,10 +31,11 @@ for, given for that specific action:
   link`, `spoolman unlink` (their Spoolman server), `passwords add`,
   `passwords remove`, `passwords import` (system keychain), `passwords
   export` (writes every saved tag password, encrypted, to a file),
-  `passwords send` and the firmware command `pwdsave` (save tag passwords
-  on a display board), `wifi join`, `wifi forget`, `wifi protect`, `wifi
-  unprotect` and the firmware commands `wifiset`, `wifipwd` (Wi-Fi network and
-  access password stored on a board),
+  `passwords send`, `spoolman send` and the firmware commands `pwdsave`,
+  `spoolsave` (save tag passwords or the Spoolman server on a display board),
+  `wifi join`, `wifi forget`, `wifi protect`, `wifi unprotect` and the
+  firmware commands `wifiset`, `wifipwd` (Wi-Fi network and access password
+  stored on a board),
   `bambu read` without `--no-save` (their scan collection), `database update` (their product data),
   `--reader-password-stdin` (the access key goes into the system keychain), or run
   `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1` or
@@ -110,6 +111,8 @@ Every rule exists once ([layers](docs/development.md#layers)):
 - `src/core` wraps it for Qt, does input and output and holds what only the
   PC does. `src/ui`, `src/cli` and `OmniSpoolDevice` show, ask and pass on;
   they contain no such rules.
+- Updates and the network link of ESP boards are in
+  `firmware/libraries/OmniSpoolUpdate`.
 - Search `OmniSpoolCore` and `src/core` before you write a rule, table or
   message. If a second place needs it, move it there; never copy it, not
   even "as in the app".
@@ -164,16 +167,14 @@ cmake --build build --target update_device_texts       # after translating texts
 cmake --build build --target update_device_filaments   # after data/filament_db.json changes
 cmake --build build --target update_device_openprinttag # after data/openprinttag.json changes
 cmake --build build --target update_device_tigertag    # after data/tigertag changes
-cmake --build build --target update_firmware_images    # after FW_VERSION changes; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and all cores
-cmake --build build --target update_firmware_image_<id> # after FW_VERSION_<ID> changes of a board image; needs -DOMNISPOOL_BUILD_FIRMWARE=ON
+cmake --build build --target update_firmware_images    # after FW_VERSION changes; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and the cores of all shipped images
+cmake --build build --target update_firmware_image_<id> # after FW_VERSION_<ID> changes of a board image; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and that board's core
 build/omnispool-cli --port /dev/ttyUSB0 --json tag info # CLI, docs/CLI.md
-arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/OmniSpool
-arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs --libraries firmware/libraries firmware/OmniSpool
-arduino-cli compile --fqbn rp2040:rp2040:rpipico --libraries firmware/libraries firmware/OmniSpool
+arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries firmware/OmniSpool # other boards: docs/building.md
 ```
 
-Tests run with `QT_QPA_PLATFORM=offscreen`, `OMNISPOOL_NO_KEYCHAIN=1` and
-`OMNISPOOL_BAMBU_SCANS_DIR` (set by ctest). ctest passes on
+Tests run with `QT_QPA_PLATFORM=offscreen`, `OMNISPOOL_NO_KEYCHAIN=1`,
+`OMNISPOOL_BAMBU_SCANS_DIR` and `OMNISPOOL_TIGERTAG_DIR` (set by ctest). ctest passes on
 `OMNISPOOL_TEST_PORT` and `OMNISPOOL_TEST_KEYCHAIN` from your shell: then
 `tst_hardware` writes to the real tag and `tst_keychain` uses the real
 keychain. Never set them without the human's OK, nor

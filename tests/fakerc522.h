@@ -181,7 +181,13 @@ public:
         std::copy(cfg, cfg + 8, pages.begin() + cfg0 * 4);
         std::fill(pages.begin() + (cfg0 + 2) * 4, pages.begin() + (cfg0 + 3) * 4, 0xFF);
     }
-    void onPower() override { m_pwdOk = false; }
+    void onPower() override
+    {
+        m_pwdOk = false;
+        // CFGLCK applies from here on (Table 11)
+        m_cfgLocked = pages[(m_cfg0 + 1) * 4] & 0x40;
+        m_auth0 = pages[m_cfg0 * 4 + 3];
+    }
     void onWake() override { m_pwdOk = false; }
     void toIdle() override { Tag14A::toIdle(); m_pwdOk = false; }
     int pageCount() const { return m_cfg0 + 4; }
@@ -192,7 +198,7 @@ public:
         if (!body)
             return std::nullopt;
         const Bytes &b = *body;
-        const uint8_t auth0 = pages[m_cfg0 * 4 + 3];
+        const uint8_t auth0 = appliesLate ? m_auth0 : pages[m_cfg0 * 4 + 3];
         if (b[0] == 0x60 && b.size() == 1)
             return Frame{withCrc({0x00, 0x04, 0x04, 0x02, 0x01, 0x00, m_storage, 0x03}), 0};
         if (b[0] == 0x30 && b.size() == 2) {
@@ -211,11 +217,19 @@ public:
         }
         if (b[0] == 0xA2 && b.size() == 6) {
             const int p = b[1];
+            writes++;
             if (p < 2 || p >= pageCount() || (p >= auth0 && !m_pwdOk) || locked(p)) {
                 toIdle();
                 return nak(0x00);
             }
-            std::copy(b.begin() + 2, b.end(), pages.begin() + p * 4);
+            if (p == badPage)
+                return ack();
+            // Lock bits and CC only gain bits (8.5.2-8.5.4)
+            const bool ored = p == 2 || p == 3 || p == m_cfg0 - 1;
+            for (int j = p == 2 ? 2 : 0; j < 4; j++) {
+                uint8_t &to = pages[p * 4 + j];
+                to = ored ? uint8_t(to | b[2 + j]) : b[2 + j];
+            }
             return ack();
         }
         if (b[0] == 0x3C && b.size() == 2 && !signature.empty())
@@ -237,52 +251,67 @@ public:
             return pages[10] & (1 << page);
         if (page >= 8 && page <= 15)
             return pages[11] & (1 << (page - 8));
-        return false;
+        if (page == m_cfg0 || page == m_cfg0 + 1)
+            return m_cfgLocked;
+        if (page < 16 || page > m_cfg0 - 2)
+            return false;
+        // NTAG213: 2 pages per bit, else 16 (8.5.3)
+        const int bit = (page - 16) / (m_cfg0 == 0x29 ? 2 : 16);
+        return pages[(m_cfg0 - 1) * 4 + bit / 8] & (1 << (bit % 8));
     }
 
     Bytes signature; // READ_SIG, empty: no answer
     Bytes pages;
+    int writes = 0;           // A2h received
+    int badPage = -1;         // acknowledged, not stored
+    bool appliesLate = false; // AUTH0 only from power-up on
 
 private:
     uint8_t m_cfg0;
     uint8_t m_storage;
-    bool m_pwdOk = false;
+    bool m_pwdOk = false, m_cfgLocked = false;
+    uint8_t m_auth0 = 0xFF;
 };
 
-// MIFARE Classic 1K, transport keys; access bits ignored
+// MIFARE Classic, transport keys; access bits ignored
 class Mfc1k : public Tag14A
 {
 public:
     // UID of 4 or 7 bytes
-    Mfc1k(Bytes uid, bool gen2 = false)
-        : Tag14A(uid, uid.size() == 7 ? 0x0044 : 0x0004, 0x08), blocks(64 * 16, 0), m_gen2(gen2)
+    // SAK 09h: Mini, 18h: 4K
+    Mfc1k(Bytes uid, bool gen2 = false, uint8_t sak = 0x08)
+        : Tag14A(uid, uint16_t((uid.size() == 7 ? 0x40 : 0) | (sak == 0x18 ? 0x02 : 0x04)), sak),
+          blocks(size_t(sak == 0x18 ? 256 : sak == 0x09 ? 20 : 64) * 16, 0), m_gen2(gen2)
     {
         std::copy(uid.begin(), uid.end(), blocks.begin());
         if (uid.size() == 4)
             blocks[4] = uid[0] ^ uid[1] ^ uid[2] ^ uid[3];
-        for (int s = 0; s < 16; s++) {
-            uint8_t *t = blocks.data() + s * 64 + 48;
+        for (int s = 0; s <= sectorOf(blockCount() - 1); s++) {
+            uint8_t *t = trailer(s);
             std::fill(t, t + 6, 0xFF);
             t[6] = 0xFF; t[7] = 0x07; t[8] = 0x80; t[9] = 0x69;
             std::fill(t + 10, t + 16, 0xFF);
         }
     }
     Bytes uid() const override { return Bytes(blocks.begin(), blocks.begin() + int(m_uid.size())); }
-    void setKeyB(int sector, const Bytes &key)
-    {
-        std::copy(key.begin(), key.end(), blocks.begin() + sector * 64 + 58);
-    }
+    int blockCount() const { return int(blocks.size() / 16); }
+    // From block 128 on 16 blocks per sector
+    static int sectorOf(int block) { return block < 128 ? block / 4 : 32 + (block - 128) / 16; }
+    static int trailerOf(int sector) { return sector < 32 ? sector * 4 + 3 : (sector - 32) * 16 + 143; }
+    uint8_t *trailer(int sector) { return blocks.data() + trailerOf(sector) * 16; }
+    void setKeyA(int sector, const Bytes &key) { std::copy(key.begin(), key.end(), trailer(sector)); }
+    void setKeyB(int sector, const Bytes &key) { std::copy(key.begin(), key.end(), trailer(sector) + 10); }
     void onPower() override { m_pending = -1; }
     void toIdle() override { Tag14A::toIdle(); m_pending = -1; }
 
     bool auth(const Bytes &d) override
     {
-        if (state != Active || d.size() != 12 || d[1] >= 64) {
+        if (state != Active || d.size() != 12 || d[1] >= blockCount()) {
             toIdle();
             return false;
         }
-        const int s = d[1] >> 2;
-        const uint8_t *t = blocks.data() + s * 64 + 48 + (d[0] == 0x61 ? 10 : 0);
+        const int s = sectorOf(d[1]);
+        const uint8_t *t = trailer(s) + (d[0] == 0x61 ? 10 : 0);
         const Bytes u = uid();
         if (!std::equal(d.begin() + 2, d.begin() + 8, t) || !std::equal(u.end() - 4, u.end(), d.begin() + 8)) {
             authFails++;
@@ -297,19 +326,23 @@ public:
     Reply command(const Bytes &frame, bool authed) override
     {
         const auto body = stripCrc(frame);
+        const bool isData = authed && m_pending >= 0;
+        writes += !isData && body && body->size() == 2 && (*body)[0] == 0xA0;
         if (!authed) {
             if (body)
                 toIdle();
             return body ? Reply(nak(0x04)) : std::nullopt;
         }
-        if (m_pending >= 0) {
+        if (isData) {
+            dataWrites++;
             const int blk = m_pending;
             m_pending = -1;
             if (!body || body->size() != 16) {
                 toIdle();
                 return nak(0x04);
             }
-            std::copy(body->begin(), body->end(), blocks.begin() + blk * 16);
+            if (blk != badBlock)
+                std::copy(body->begin(), body->end(), blocks.begin() + blk * 16);
             return ack();
         }
         if (!body || body->size() != 2) {
@@ -317,13 +350,13 @@ public:
             return std::nullopt;
         }
         const uint8_t c = (*body)[0], blk = (*body)[1];
-        if (blk >= 64 || (blk >> 2) != authSector) {
+        if (blk >= blockCount() || sectorOf(blk) != authSector) {
             toIdle();
             return nak(0x04);
         }
         if (c == 0x30) {
             Bytes out(blocks.begin() + blk * 16, blocks.begin() + blk * 16 + 16);
-            if ((blk & 3) == 3)
+            if (blk == trailerOf(sectorOf(blk)))
                 std::fill(out.begin(), out.begin() + 6, 0);
             return Frame{withCrc(out), 0};
         }
@@ -341,6 +374,9 @@ public:
 
     Bytes blocks;
     int authFails = 0;
+    int writes = 0;     // A0h received
+    int dataWrites = 0; // and its data part
+    int badBlock = -1;  // acknowledged, not stored
 
 private:
     bool m_gen2;

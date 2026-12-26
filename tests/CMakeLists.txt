@@ -1,3 +1,7 @@
+# ENVIRONMENT_MODIFICATION, or the tests find no Qt
+if(WIN32 AND CMAKE_VERSION VERSION_LESS 3.22)
+    message(FATAL_ERROR "OmniSpool: the tests need CMake 3.22 on Windows, -DBUILD_TESTING=OFF builds without them")
+endif()
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
 set(_test_env "QT_QPA_PLATFORM=offscreen")
@@ -5,6 +9,13 @@ set(_test_env "QT_QPA_PLATFORM=offscreen")
 if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
     list(APPEND _test_env
         "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QOffscreenIntegrationPlugin>")
+endif()
+
+# Starts a test program outside ctest
+set(_run ${CMAKE_COMMAND} -E env)
+if(WIN32 AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.25)
+    # Qt's DLLs, as ctest gets them
+    list(APPEND _run --modify "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
 endif()
 
 function(omnispool_add_test name)
@@ -64,8 +75,9 @@ omnispool_add_test(tst_devicewifi)
 target_sources(tst_devicewifi PRIVATE fakedevice.h fakewifi.h ${_osds}/OsdSecrets.cpp ${_osds}/OsdWifi.cpp)
 target_include_directories(tst_devicewifi PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_devicepasswords)
-target_sources(tst_devicepasswords PRIVATE fakedevice.h fakepasswords.h fakewifi.h ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp
-    ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdTransfer.cpp)
+target_sources(tst_devicepasswords PRIVATE fakedevice.h fakehttp.h fakepasswords.h fakewifi.h ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp
+    ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSpoolman.cpp
+    ${_osds}/OsdTransfer.cpp ${_osds}/../data/OsdFilaments.cpp ${_osds}/../data/OsdFilamentData.cpp)
 target_include_directories(tst_devicepasswords PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_deviceupdate)
 target_sources(tst_deviceupdate PRIVATE fakeupdate.h ${_osds}/OsdUpdate.cpp)
@@ -87,6 +99,7 @@ omnispool_add_test(tst_openspool)
 # Type mapping of all shipped materials
 target_compile_definitions(tst_openspool PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
 omnispool_add_test(tst_filamentcolors)
+target_compile_definitions(tst_filamentcolors PRIVATE SPOOLMANDB_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/spoolmandb")
 omnispool_add_test(tst_tigertagdb)
 target_compile_definitions(tst_tigertagdb PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
@@ -155,12 +168,46 @@ omnispool_add_test(tst_st25r3916)
 target_sources(tst_st25r3916 PRIVATE fakerc522.h fakecrypto1.h fakest25r3916.h ${_osr}/OsrReader.cpp
     ${_osr}/OsrCrypto1.cpp ${_osr}/OsrSt25r3916.cpp)
 target_include_directories(tst_st25r3916 PRIVATE ${_osr})
+# The unchanged sketch on a simulated board (arduino/)
+set(_osrall ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp ${_osr}/OsrMfrc522.cpp ${_osr}/OsrPn532.cpp ${_osr}/OsrClrc663.cpp
+    ${_osr}/OsrPn5180.cpp ${_osr}/OsrPn71xx.cpp ${_osr}/OsrCrypto1.cpp ${_osr}/OsrSt25r3916.cpp)
+function(omnispool_add_sketch_test name)
+    omnispool_add_test(${name})
+    target_sources(${name} PRIVATE sketchboard.h fakewires.h readerchecks.h arduino/sim.h arduino/sketch.cpp ${_osrall})
+    target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/arduino
+        ${PROJECT_SOURCE_DIR}/firmware/OmniSpool ${_osr})
+    target_compile_definitions(${name} PRIVATE
+        OMNISPOOL_PROTOCOL_MD="${PROJECT_SOURCE_DIR}/firmware/PROTOCOL.md")
+endfunction()
+omnispool_add_sketch_test(tst_sketch)
+if(NOT MSVC) # OmniSpoolUpdate.cpp uses strcasecmp
+    # As ESP32, with its network, updates and USB
+    set(_osu ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolUpdate/src)
+    omnispool_add_sketch_test(tst_sketchnet)
+    target_sources(tst_sketchnet PRIVATE sketchesp.h arduino/esp32/esp32.h arduino/esp32/hal/usb_serial_jtag_ll.h
+        ${_osu}/OmniSpoolUpdate.cpp ${_osu}/OsuNet.cpp ${_osu}/OsuRelease.cpp ${_osu}/OsuStation.cpp)
+    target_include_directories(tst_sketchnet PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/arduino/esp32 ${_osu})
+    target_compile_definitions(tst_sketchnet PRIVATE ARDUINO_ARCH_ESP32 ARDUINO_USB_MODE=1)
+    # As the display board, with imitated screens
+    omnispool_add_sketch_test(tst_sketchdisplay)
+    target_sources(tst_sketchdisplay PRIVATE sketchesp.h fakecard.h fakehttp.h fakewifi.h arduino/esp32/esp32.h
+        arduino/esp32/hal/usb_serial_jtag_ll.h ${_osu}/OmniSpoolUpdate.cpp ${_osu}/OsuNet.cpp ${_osu}/OsuRelease.cpp
+        ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/OsdTransfer.cpp
+        ${_osds}/../data/OsdFilaments.cpp ${_osds}/../data/OsdFilamentData.cpp)
+    target_include_directories(tst_sketchdisplay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/arduino/esp32 ${_osu} ${_osds}
+        ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src)
+    target_compile_definitions(tst_sketchdisplay PRIVATE ARDUINO_ARCH_ESP32 ARDUINO_USB_MODE=1 OMNISPOOL_BOARD_ES3C40P)
+else()
+    message(STATUS "OmniSpool: no tst_sketchnet and tst_sketchdisplay with MSVC")
+endif()
 
 # Data parsers of tools/update_sources.py
 # An older one may come first in PATH
 find_package(Python3 3.12 COMPONENTS Interpreter)
 set(_python_ok ${Python3_Interpreter_FOUND})
 if(_python_ok)
+    # The comment rule of CONTRIBUTING.md
+    add_test(NAME tst_comments COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_comments.py)
     # PyYAML is often only in the system's Python
     foreach(_python ${Python3_EXECUTABLE} python3 python)
         execute_process(COMMAND ${_python} -c "import pathlib, sys, yaml; assert sys.version_info >= (3, 12); print(pathlib.Path(sys.executable).as_posix())"
@@ -176,7 +223,7 @@ if(_python_ok)
         add_test(NAME tst_sources COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_sources.py)
     endif()
 else()
-    message(WARNING "OmniSpool: no Python 3.12 or newer - tst_sources and tst_release do not run")
+    message(WARNING "OmniSpool: no Python 3.12 or newer - tst_comments, tst_sources and tst_release do not run")
 endif()
 
 # Reader with a simulated tag, for tst_release
@@ -186,7 +233,7 @@ target_include_directories(fake_reader PRIVATE ${_osr})
 if(_python_ok)
     add_test(NAME tst_release COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_release.py
              $<TARGET_FILE:omnispool-cli> $<TARGET_FILE:fake_reader> $<TARGET_FILE:tst_hardware>)
-    # On macOS they are in the app's bundle
+    # Data of the sources, not the copies
     set_tests_properties(tst_release PROPERTIES ENVIRONMENT
         "${_test_env};OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans;OMNISPOOL_TIGERTAG_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-tigertag;OMNISPOOL_FIRMWARE_DIR=${PROJECT_SOURCE_DIR}/firmware/images;OMNISPOOL_BAMBU_DUMPS_DIR=${PROJECT_SOURCE_DIR}/data/bambu_dumps;OMNISPOOL_TIGERTAG_DATA=${PROJECT_SOURCE_DIR}/data/tigertag")
     if(WIN32)
@@ -210,8 +257,9 @@ target_include_directories(tst_cli PRIVATE ${_osr})
 target_link_libraries(tst_cli PRIVATE omnispool_cli)
 target_compile_definitions(tst_cli PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     FAKE_ESPTOOL="$<TARGET_FILE:fake_esptool>"
+    OMNISPOOL_CLI="$<TARGET_FILE:omnispool-cli>"
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
-add_dependencies(tst_cli fake_esptool)
+add_dependencies(tst_cli fake_esptool omnispool-cli)
 add_dependencies(tst_translations release_translations)
 add_dependencies(tst_mainwindow release_translations)
 target_compile_definitions(tst_translations PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
@@ -219,9 +267,9 @@ target_compile_definitions(tst_translations PRIVATE OMNISPOOL_SOURCE_DIR="${PROJ
 # README screenshots: needs data/ next to the program
 omnispool_add_test(tst_screenshots)
 set_target_properties(tst_screenshots PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
-add_dependencies(tst_screenshots omnispool_data_copy)
+add_dependencies(tst_screenshots omnispool_data_copy release_translations)
 add_custom_target(update_screenshots
-    COMMAND ${CMAKE_COMMAND} -E env ${_test_env} OMNISPOOL_UPDATE_SCREENSHOTS=1
+    COMMAND ${_run} ${_test_env} OMNISPOOL_UPDATE_SCREENSHOTS=1
             "OMNISPOOL_SCREENSHOT_DIR=${PROJECT_SOURCE_DIR}/docs/screenshots"
             $<TARGET_FILE:tst_screenshots>
     DEPENDS tst_screenshots
@@ -237,7 +285,7 @@ target_sources(tst_devicetexts PRIVATE ${PROJECT_SOURCE_DIR}/tools/devicetexts.c
 target_include_directories(tst_devicetexts PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osd})
 target_compile_definitions(tst_devicetexts PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_custom_target(update_device_texts
-    COMMAND ${CMAKE_COMMAND} -E env OMNISPOOL_UPDATE_DEVICE_TEXTS=1
+    COMMAND ${_run} OMNISPOOL_UPDATE_DEVICE_TEXTS=1
             $<TARGET_FILE:tst_devicetexts> tableIsCurrent
     DEPENDS tst_devicetexts
     COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/i18n/OsdTextsDe.cpp"
@@ -254,7 +302,7 @@ target_sources(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools/devicefil
 target_include_directories(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osdd})
 target_compile_definitions(tst_devicefilaments PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_custom_target(update_device_filaments
-    COMMAND ${CMAKE_COMMAND} -E env OMNISPOOL_UPDATE_DEVICE_FILAMENTS=1
+    COMMAND ${_run} OMNISPOOL_UPDATE_DEVICE_FILAMENTS=1
             $<TARGET_FILE:tst_devicefilaments> tableIsCurrent
     DEPENDS tst_devicefilaments
     COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/data/OsdFilamentData.cpp"
@@ -270,7 +318,7 @@ target_sources(tst_deviceopenprinttag PRIVATE ${PROJECT_SOURCE_DIR}/tools/device
 target_include_directories(tst_deviceopenprinttag PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osdd})
 target_compile_definitions(tst_deviceopenprinttag PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_custom_target(update_device_openprinttag
-    COMMAND ${CMAKE_COMMAND} -E env OMNISPOOL_UPDATE_DEVICE_OPENPRINTTAG=1
+    COMMAND ${_run} OMNISPOOL_UPDATE_DEVICE_OPENPRINTTAG=1
             $<TARGET_FILE:tst_deviceopenprinttag> tableIsCurrent
     DEPENDS tst_deviceopenprinttag
     COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/data/OsdOpenPrintTagData.cpp"
@@ -287,7 +335,7 @@ target_include_directories(tst_devicetigertag PRIVATE ${PROJECT_SOURCE_DIR}/tool
 target_compile_definitions(tst_devicetigertag PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 add_custom_target(update_device_tigertag
-    COMMAND ${CMAKE_COMMAND} -E env OMNISPOOL_UPDATE_DEVICE_TIGERTAG=1
+    COMMAND ${_run} OMNISPOOL_UPDATE_DEVICE_TIGERTAG=1
             $<TARGET_FILE:tst_devicetigertag> tableIsCurrent
     DEPENDS tst_devicetigertag
     COMMENT "Writing firmware/libraries/OmniSpoolDevice/src/data/OsdTigerTagData.cpp"
@@ -334,14 +382,78 @@ if(_fw_lvgl AND _fw_font)
         $<TARGET_PROPERTY:omnispool_corelib,INCLUDE_DIRECTORIES>)
     target_link_libraries(omnispool_display_check PRIVATE omnispool_lvgl)
     add_dependencies(tst_deviceui omnispool_display_check)
+    # Their ESP32 layer, on imitations of ESP-IDF
+    set(_osdp ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/port)
+    set(_port_sources ${_osdp}/OsdAudio.cpp ${_osdp}/OsdDevice.cpp ${_osdp}/OsdHttp.cpp ${_osdp}/OsdJson.cpp
+        ${_osdp}/OsdKdf.cpp ${_osdp}/OsdLink.cpp ${_osdp}/OsdMemory.cpp ${_osdp}/OsdOta.cpp ${_osdp}/OsdPanel.cpp
+        ${_osdp}/OsdRadio.cpp ${_osdp}/OsdSd.cpp ${_osdp}/OsdTigerLoad.cpp ${_osdp}/OsdVault.cpp)
+    if(NOT UNIX)
+        message(STATUS "OmniSpool: tst_deviceport and tst_devicescript need Linux or macOS")
+    elseif(NOT (OMNISPOOL_WITH_SODIUM AND (SODIUM_FOUND OR (SODIUM_INCLUDE_DIR AND SODIUM_LIBRARY))))
+        message(WARNING "OmniSpool: no libsodium - tst_deviceport and tst_devicescript do not run")
+    else()
+        # The headers they include lead to the imitations
+        set(_esp ${CMAKE_CURRENT_BINARY_DIR}/esp)
+        foreach(_header Arduino.h Preferences.h Stream.h driver/i2c_master.h driver/i2s_std.h driver/sdmmc_host.h
+                driver/spi_master.h esp32-hal-i2c.h esp_core_dump.h esp_crt_bundle.h esp_event.h esp_heap_caps.h
+                esp_http_client.h esp_lcd_io_spi.h esp_lcd_panel_io.h esp_netif.h esp_ota_ops.h esp_random.h
+                esp_rom_crc.h esp_timer.h esp_vfs_fat.h esp_wifi.h freertos/FreeRTOS.h freertos/queue.h
+                freertos/stream_buffer.h freertos/task.h mbedtls/ssl.h mbedtls/x509_crt.h miniz.h nvs.h
+                psa/crypto.h sdkconfig.h)
+            file(GENERATE OUTPUT ${_esp}/${_header} CONTENT "#include <fakeesp.h>\n")
+        endforeach()
+        file(GENERATE OUTPUT ${_esp}/cJSON.h CONTENT "#include <fakecjson.h>\n")
+        file(GENERATE OUTPUT ${_esp}/sdmmc_cmd.h CONTENT "#include <fakesdcard.h>\n")
+        file(GENERATE OUTPUT ${_esp}/lwip/netdb.h CONTENT "#include <fakenetdb.h>\n")
+        file(GENERATE OUTPUT ${_esp}/lwip/sockets.h CONTENT "#include <fakesockets.h>\n")
+        set(_port_dirs ${_esp} ${CMAKE_CURRENT_SOURCE_DIR} ${_osr} ${_osds} ${_osdu} ${_osd} ${_osdd} ${_osdp}
+            ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src
+            ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolUpdate/src
+            ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolProtocol/src)
+        set(_port_fakes fakecjson.cpp fakecjson.h fakeesp.cpp fakeesp.h fakenetdb.h fakeosu.h fakesdcard.h fakesockets.h)
+
+        omnispool_add_test(tst_deviceport)
+        set(_parts ${_port_sources})
+        list(REMOVE_ITEM _parts ${_osdp}/OsdDevice.cpp) # the other program
+        target_sources(tst_deviceport PRIVATE ${_port_fakes} fakecard.h ${_parts}
+            ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSounds.cpp
+            ${_osds}/OsdSpoolman.cpp ${_osds}/OsdTiger.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
+            ${_osdu}/OsdScroll.cpp ${_osdu}/OsdSent.cpp)
+        target_compile_definitions(tst_deviceport PRIVATE ARDUINO_ARCH_ESP32
+            TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+
+        # Test build with OSD_SCRIPT, all of the screens
+        omnispool_add_test(tst_devicescript)
+        set(_parts ${_display_sources})
+        list(REMOVE_ITEM _parts ${OMNISPOOL_CORELIB_SOURCES})
+        target_sources(tst_devicescript PRIVATE ${_port_fakes} device_script.py ${_port_sources} ${_parts})
+        target_compile_definitions(tst_devicescript PRIVATE ARDUINO_ARCH_ESP32 OSD_SCRIPT
+            DEVICE_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/device_script.py")
+        if(_python_ok)
+            target_compile_definitions(tst_devicescript PRIVATE PYTHON="${Python3_EXECUTABLE}")
+        endif()
+
+        find_package(Threads REQUIRED)
+        foreach(_test tst_deviceport tst_devicescript)
+            target_include_directories(${_test} BEFORE PRIVATE ${_port_dirs})
+            target_link_libraries(${_test} PRIVATE omnispool_lvgl Threads::Threads)
+        endforeach()
+
+        # As the display image: without the PC features
+        add_library(omnispool_port_check OBJECT ${_port_sources})
+        target_compile_definitions(omnispool_port_check PRIVATE OSC_FEATURE_DEFAULT=0 ARDUINO_ARCH_ESP32)
+        target_include_directories(omnispool_port_check BEFORE PRIVATE ${_port_dirs})
+        target_link_libraries(omnispool_port_check PRIVATE omnispool_core omnispool_lvgl) # for libsodium
+        add_dependencies(tst_deviceport omnispool_port_check)
+    endif()
     # Pictures of docs/hardware/lcdwiki-es3c40p.md
     set(_screens ${PROJECT_BINARY_DIR}/device-screens)
     set(_shots ${PROJECT_SOURCE_DIR}/docs/screenshots)
     add_custom_target(update_device_screenshots
         COMMAND ${CMAKE_COMMAND} -E make_directory ${_screens}
-        COMMAND ${CMAKE_COMMAND} -E env ${_test_env} "OMNISPOOL_DEVICE_SCREENSHOT_DIR=${_screens}"
+        COMMAND ${_run} ${_test_env} "OMNISPOOL_DEVICE_SCREENSHOT_DIR=${_screens}"
                 $<TARGET_FILE:tst_deviceui>
-        COMMAND ${CMAKE_COMMAND} -E copy ${_screens}/start-openspool-en.png ${_shots}/device-start.png
+        COMMAND ${CMAKE_COMMAND} -E copy ${_screens}/start-all-modes-en.png ${_shots}/device-start.png
         COMMAND ${CMAKE_COMMAND} -E copy ${_screens}/form-en.png ${_shots}/device-openspool.png
         COMMAND ${CMAKE_COMMAND} -E copy ${_screens}/spoolman-spool-linked-en.png ${_shots}/device-spoolman.png
         DEPENDS tst_deviceui
@@ -349,5 +461,5 @@ if(_fw_lvgl AND _fw_font)
         VERBATIM
     )
 else()
-    message(WARNING "OmniSpool: no LVGL or Noto Sans - tst_deviceui does not run")
+    message(WARNING "OmniSpool: no LVGL or Noto Sans - tst_deviceui, tst_deviceport and tst_devicescript do not run")
 endif()

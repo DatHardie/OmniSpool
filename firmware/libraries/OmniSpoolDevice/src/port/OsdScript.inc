@@ -1,4 +1,5 @@
 // Test build only, part of OsdDevice.cpp
+// PC side: tests/device_script.py
 // Commands, one per line:
 // !tap X Y
 // !drag X FROM TO READS
@@ -12,6 +13,7 @@
 // !sd remove UID
 // !sd index
 // !sd scans
+// !sd view: process, its question or message
 // !sd ca NAME
 // !sd fault none|card|format|read|full|write
 // !sd put NAME HEX: appends
@@ -49,9 +51,13 @@
 // !ota clear
 // !ota add HEX: description
 // !ota size N
-// !ota fault none|404|503|hop|loop|away|flip|cut|long|stall|slow
-// Answers: !ok, !state ..., !more (next part)
-// Also !error, !request LINE
+// !ota fault none|404|503|hop|rel|loop|away|flip|cut|long|stall|slow
+// Answers: !ok, !error, !state KEY=VALUE ...
+// !more: after !reply+ and !reply
+// !sd ...: after !sd commands
+// !net ...: after !net, !web, !tiger, !tone, !ota
+// Both may be unknown or timeout (15 s)
+// !request LINE: any time after !reader 1
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
 std::uint32_t g_awayFrom = 0, g_awayMs = 0; // reader task only
@@ -295,10 +301,9 @@ void scriptCard()
         const unsigned before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
         DumpIndex index(json::parseObject);
         const int read = static_cast<int>(g_dumps->readIndex(&index));
-        snprintf(g_cardAnswer, sizeof g_cardAnswer, "read=%d ms=%d materials=%u types=%u colors=%u uids=%u psram=%u",
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "read=%d ms=%d materials=%u types=%u colors=%u psram=%u",
                  read, static_cast<int>(now() - start), static_cast<unsigned>(index.materials().size()),
                  static_cast<unsigned>(index.types().size()), static_cast<unsigned>(index.colors().size()),
-                 static_cast<unsigned>(index.uidCount()),
                  before - static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
     } else if (strcmp(g_cardLine, "scans") == 0) {
         std::vector<std::string> uids;
@@ -408,9 +413,9 @@ void scriptCard()
             g_spoolman->cancel();
         const SpoolmanView &v = g_spoolman->view(); // no address, no user
         snprintf(g_cardAnswer, sizeof g_cardAnswer,
-                 "state=%d action=%d code=%s http=%d key=%d stored=%d listed=%d spools=%u owner=%d spool=%d filament=%d "
+                 "state=%d action=%d code=%s key=%d stored=%d listed=%d spools=%u owner=%d spool=%d filament=%d "
                  "stack=%u ramlow=%u psram=%u text=%.90s",
-                 static_cast<int>(v.state), static_cast<int>(v.action), v.code.c_str(), v.httpStatus, v.askKey,
+                 static_cast<int>(v.state), static_cast<int>(v.action), v.code.c_str(), v.askKey,
                  v.stored, v.listed, static_cast<unsigned>(v.spools.size()), v.ownerKnown, v.spool ? v.spool->id : 0,
                  v.filament ? v.filament->id : 0, httpStackLeft(),
                  static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),

@@ -42,9 +42,13 @@ NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent, cons
     m_delete->setObjectName(prefix + u"passwordDelete"_s);
     row->addWidget(new QLabel(tr("Password:"), this));
     row->addWidget(m_combo, 1);
-    row->addWidget(create);
-    row->addWidget(m_delete);
     root->addLayout(row);
+    // Own row: leaves the forms more width
+    auto *manage = new QHBoxLayout;
+    manage->addWidget(create);
+    manage->addWidget(m_delete);
+    manage->addStretch(1);
+    root->addLayout(manage);
 
     m_note = new QLabel(this);
     m_note->setObjectName(prefix + u"protectionNote"_s);
@@ -59,8 +63,14 @@ NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent, cons
     connect(m_delete, &QPushButton::clicked, this, &NtagProtectionBox::deletePassword);
     connect(m_remove, &QPushButton::clicked, this, &NtagProtectionBox::removeProtectionRequested);
     connect(m_combo, &QComboBox::currentIndexChanged, this, [this] {
-        m_delete->setEnabled(isRemembered(selectedName()));
+        m_digitsShown = false;
+        showSelected();
     });
+    // Queued: the new text replaces the link
+    connect(m_note, &QLabel::linkActivated, this, [this] {
+        m_digitsShown = true;
+        showSelected();
+    }, Qt::QueuedConnection);
     connect(m_store, &PasswordStore::changed, this, &NtagProtectionBox::refresh);
     refresh();
 }
@@ -101,16 +111,16 @@ bool NtagProtectionBox::isRemembered(const QString &name) const
 
 void NtagProtectionBox::addSessionPassword(const NtagPassword &password)
 {
-    m_session.insert(password.name, password);
-    refresh();
+    m_store->addUnsaved(password);
     selectName(password.name);
 }
 
 void NtagProtectionBox::fetch(const QString &name, PasswordStore::Fetched done)
 {
-    const auto it = m_session.constFind(name);
-    if (it != m_session.cend())
-        done(true, *it, {});
+    const NtagPassword unsaved = m_store->unsaved(name);
+    // The write calls this name saved
+    if (unsaved.isValid() && !m_store->contains(name))
+        done(true, unsaved, {});
     else
         m_store->fetch(name, std::move(done));
 }
@@ -122,22 +132,40 @@ void NtagProtectionBox::refresh()
     m_combo->clear();
     for (const QString &name : m_store->names())
         m_combo->addItem(name, name);
-    for (auto it = m_session.cbegin(); it != m_session.cend(); ++it) {
-        if (!m_store->contains(it.key()))
-            m_combo->addItem(tr("%1 (this session only)").arg(it.key()), it.key());
+    for (const QString &name : m_store->unsavedNames()) {
+        if (!m_store->contains(name))
+            m_combo->addItem(name, name);
     }
     if (!selectName(current))
         m_combo->setCurrentIndex(m_combo->count() > 0 ? 0 : -1);
-    m_delete->setEnabled(isRemembered(selectedName()));
-    m_note->setText(tr("Passwords are only kept until OmniSpool is closed."));
-    m_note->setVisible(!m_store->isPersistent());
+    if (selectedName() != current)
+        m_digitsShown = false;
+    showSelected();
+}
+
+void NtagProtectionBox::showSelected()
+{
+    const QString name = selectedName();
+    const bool saved = isRemembered(name);
+    const NtagPassword unsaved = m_store->unsaved(name);
+    const bool session = !saved && unsaved.isValid();
+    m_delete->setEnabled(saved);
+    m_delete->setToolTip(saved ? QString() : tr("Only saved passwords can be deleted."));
+    m_note->setVisible(session || !m_store->isPersistent());
+    // A plain note takes no keyboard focus
+    m_note->setTextInteractionFlags(session ? Qt::TextBrowserInteraction : Qt::NoTextInteraction);
+    if (!session) {
+        m_note->setText(tr("Passwords are only kept until OmniSpool is closed."));
+        return;
+    }
+    const QString digits = m_digitsShown ? unsaved.digits()
+                                         : u"<a href=\"digits\">%1</a>"_s.arg(tr("Show digits"));
+    m_note->setText(tr("This password is only kept until OmniSpool is closed.") + u' ' + digits);
 }
 
 void NtagProtectionBox::createPassword()
 {
-    QStringList taken = m_store->names();
-    taken += m_session.keys();
-    NewPasswordDialog dialog(taken, m_store->isPersistent(), this);
+    NewPasswordDialog dialog(m_store->takenNames(), m_store->isPersistent(), this);
     if (dialog.exec() != QDialog::Accepted)
         return;
     const NtagPassword pw = dialog.password();

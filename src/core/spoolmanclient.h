@@ -1,6 +1,8 @@
 #ifndef SPOOLMANCLIENT_H
 #define SPOOLMANCLIENT_H
 
+#include "replylimit.h"
+
 #include <OscSpoolman.h>
 
 #include <QByteArray>
@@ -62,7 +64,10 @@ public:
     QUrl server() const { return m_server; }
     void setUser(const QString &user);
     void setPassword(const QString &password);
+    QString user() const { return m_user; }
+    QString password() const { return m_password; }
     void setTimeout(int milliseconds);
+    void setMaxReply(qint64 bytes) { m_maxReply = bytes; } // tests
 
     // One request of osc::spoolman; needs a valid server
     using Answered = std::function<void(const osc::spoolman::Response &response)>;
@@ -77,6 +82,7 @@ private:
     QString m_user;
     QString m_password;
     int m_timeoutMs = DefaultTimeoutMs;
+    qint64 m_maxReply = MaxReplyBytes;
 };
 
 #endif // SPOOLMANCLIENT_H

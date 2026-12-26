@@ -13,10 +13,12 @@
 using namespace Qt::StringLiterals;
 
 // Network reader with one tag, for tst_release.py
-// fake_reader ntag213|ntag215|classic|unprobed|slix2 FIRMWARE [FAIL [COUNT]]
-// COUNT writes fail from write FAIL (1-based)
-// NFC-V: block writes, WRITE PASSWORD, PROTECT PAGE count
+// fake_reader ntag213|ntag215|classic|unprobed|slix2 FIRMWARE
 // "fakestate" answers what the test asks
+// "fakefail": writes "on" fail from number "at"
+// "on": command, or start of its data
+// "done": "half" or "all" reaches the tag
+// Without "on" nothing fails
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
@@ -26,8 +28,6 @@ int main(int argc, char *argv[])
     // unprobed: a reader that finds no magic tags
     const bool unprobed = args.at(1) == "unprobed"_L1;
     const QString kind = unprobed ? u"classic"_s : args.at(1);
-    const int failAt = args.value(3).toInt();
-    const int failures = args.value(4, u"1"_s).toInt();
     FakeClassic classic(64);
     classic.block0Writable = true;
     classic.probesMagic = !unprobed;
@@ -68,6 +68,12 @@ int main(int argc, char *argv[])
         return true;
     };
     int writes = 0;
+    QJsonObject failing;
+    int matches = 0;
+    const auto fails = [&](const QString &name, const QString &data) {
+        const QString on = failing.value(u"on"_s).toString();
+        return !on.isEmpty() && (name == on || data.startsWith(on)) && ++matches >= failing.value(u"at"_s).toInt();
+    };
     const auto answer = [&](const QJsonObject &cmd) {
         const QString name = cmd.value(u"cmd"_s).toString();
         const QString data = cmd.value(u"data"_s).toString();
@@ -82,12 +88,26 @@ int main(int argc, char *argv[])
                                                        && slix->passwords == fake::slix2()->passwords
                                                  : kind == "classic"_L1 ? classicOpen() : ntag.auth0 == 0xFF;
             reply = {{u"status"_s, u"ok"_s}, {u"writes"_s, writes}, {u"open"_s, open}};
+        } else if (name == "fakefail"_L1) {
+            failing = cmd;
+            matches = 0;
+            reply = {{u"status"_s, u"ok"_s}};
         } else if ((name.startsWith("ntag"_L1) && name != "ntagread"_L1) || name == "mfcwrite"_L1
                    || (name == "i15xfer"_L1 && QStringList({u"21"_s, u"B4"_s, u"B6"_s}).contains(data.left(2)))) {
-            if (++writes >= failAt && writes < failAt + failures && failAt > 0)
+            ++writes;
+            if (fails(name, data)) {
+                const QString done = failing.value(u"done"_s).toString();
+                const int unit = name == "mfcwrite"_L1 ? 32 : 8; // hex digits of a block or page
+                QJsonObject half = cmd;
+                half.insert(u"data"_s, data.left(data.size() / unit / 2 * unit));
+                if (done == "all"_L1)
+                    tag(cmd);
+                else if (done == "half"_L1)
+                    tag(half);
                 reply = {{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s}, {u"message"_s, u"simulated"_s}};
-            else
+            } else {
                 reply = tag(cmd);
+            }
         } else {
             reply = tag(cmd);
         }

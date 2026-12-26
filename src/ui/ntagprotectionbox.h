@@ -5,7 +5,6 @@
 #include "core/tagprotection.h"
 
 #include <QGroupBox>
-#include <QHash>
 
 class QComboBox;
 class QLabel;
@@ -39,11 +38,11 @@ signals:
 
 private:
     void refresh();
+    void showSelected();
     void createPassword();
     void deletePassword();
 
     PasswordStore *m_store;
-    QHash<QString, NtagPassword> m_session; // passwords not remembered
     QRadioButton *m_none;
     QRadioButton *m_password;
     QRadioButton *m_lock;
@@ -51,6 +50,7 @@ private:
     QPushButton *m_remove;
     QPushButton *m_delete;
     QLabel *m_note;
+    bool m_digitsShown = false; // of the chosen session password
 };
 
 #endif // NTAGPROTECTIONBOX_H

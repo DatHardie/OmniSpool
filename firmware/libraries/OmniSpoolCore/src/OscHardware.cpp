@@ -205,63 +205,60 @@ const std::vector<Vendor> &vendors()
 
 const std::vector<Mcu> &mcus()
 {
-    // id, name, vendor, Wi-Fi, Bluetooth, experimental
-    // ESP32 radios: SOC_*_SUPPORTED in soc_caps.h
+    // id, name, vendor, Wi-Fi, experimental
+    // ESP32 Wi-Fi: SOC_WIFI_SUPPORTED in soc_caps.h
     static const std::vector<Mcu> list = {
-        {"esp8266_d1mini", "ESP8266 (NodeMCU / D1 mini)", "espressif", true, false},
-        {"esp32", "ESP32", "espressif", true, true},
-        {"esp32s2", "ESP32-S2", "espressif", true, false, true},
-        {"esp32s3", "ESP32-S3", "espressif", true, true, true},
-        {"esp32c3", "ESP32-C3", "espressif", true, true, true},
-        {"esp32c5", "ESP32-C5", "espressif", true, true, true},
-        {"esp32c6", "ESP32-C6", "espressif", true, true, true},
-        {"esp32h2", "ESP32-H2", "espressif", false, true, true},
-        {"esp32p4", "ESP32-P4", "espressif", true, false, true},
-        {"esp32s31", "ESP32-S31", "espressif", true, true, true},
-        {"esp32s3_lcdwiki_es3c40p", "ESP32-S3 (LCDWIKI ES3C40P)", "espressif", true, true},
-        {"rp2040", "RP2040 (Pico / Pico W)", "raspberrypi", true, true},
-        {"rp2350", "RP2350 (Pico 2 / Pico 2 W)", "raspberrypi", true, true, true},
+        {"esp8266_d1mini", "ESP8266 (NodeMCU / D1 mini)", "espressif", true},
+        {"esp32", "ESP32", "espressif", true},
+        {"esp32s2", "ESP32-S2", "espressif", true, true},
+        {"esp32s3", "ESP32-S3", "espressif", true, true},
+        {"esp32c3", "ESP32-C3", "espressif", true, true},
+        {"esp32c5", "ESP32-C5", "espressif", true, true},
+        {"esp32c6", "ESP32-C6", "espressif", true, true},
+        {"esp32h2", "ESP32-H2", "espressif", false, true},
+        {"esp32p4", "ESP32-P4", "espressif", true, true},
+        {"esp32s31", "ESP32-S31", "espressif", true, true},
+        {"esp32s3_lcdwiki_es3c40p", "ESP32-S3 (LCDWIKI ES3C40P)", "espressif", true},
+        {"rp2040", "RP2040 (Pico / Pico W)", "raspberrypi", true},
+        {"rp2350", "RP2350 (Pico 2 / Pico 2 W)", "raspberrypi", true, true},
         // Arduino boards; Uno R4 WiFi radio: ESP32-S3 module
-        {"avr", "ATmega328P (Arduino Uno / Nano)", "microchip", false, false, true},
-        {"atmega2560", "ATmega2560 (Arduino Mega 2560)", "microchip", false, false, true},
-        {"atmega32u4", "ATmega32U4 (Arduino Leonardo)", "microchip", false, false, true},
-        {"atmega4809", "ATmega4809 (Arduino Nano Every)", "microchip", false, false, true},
-        {"ra4m1", "RA4M1 (Arduino Uno R4 Minima)", "renesas", false, false, true},
-        {"ra4m1_wifi", "RA4M1 (Arduino Uno R4 WiFi)", "renesas", true, true, true},
+        {"avr", "ATmega328P (Arduino Uno / Nano)", "microchip", false, true},
+        {"atmega2560", "ATmega2560 (Arduino Mega 2560)", "microchip", false, true},
+        {"atmega32u4", "ATmega32U4 (Arduino Leonardo)", "microchip", false, true},
+        {"atmega4809", "ATmega4809 (Arduino Nano Every)", "microchip", false, true},
+        {"ra4m1", "RA4M1 (Arduino Uno R4 Minima)", "renesas", false, true},
+        {"ra4m1_wifi", "RA4M1 (Arduino Uno R4 WiFi)", "renesas", true, true},
         // Toolhead boards, used over USB
-        {"rp2040_mellow_sb2040_v3", "RP2040 (Mellow Fly SB2040 V3 / Pro V3)", "raspberrypi", false, false, true},
-        {"rp2040_mellow_sb2040_v1", "RP2040 (Mellow Fly SB2040 V1 / V2 / Pro)", "raspberrypi", false, false, true},
-        {"rp2040_mellow_sht36_v3", "RP2040 (Mellow Fly SHT36 V3)", "raspberrypi", false, false, true},
-        {"rp2040_ldo_nitehawk_sb_v1", "RP2040 (LDO Nitehawk-SB V1)", "raspberrypi", false, false, true},
-        {"rp2040_btt_sb2209_usb", "RP2040 (BTT EBB SB2209 USB)", "raspberrypi", false, false, true},
-        {"rp2040_mks_thr", "RP2040 (MKS THR36 / THR42)", "raspberrypi", false, false, true},
+        {"rp2040_mellow_sb2040_v3", "RP2040 (Mellow Fly SB2040 V3 / Pro V3)", "raspberrypi", false, true},
+        {"rp2040_mellow_sb2040_v1", "RP2040 (Mellow Fly SB2040 V1 / V2 / Pro)", "raspberrypi", false, true},
+        {"rp2040_mellow_sht36_v3", "RP2040 (Mellow Fly SHT36 V3)", "raspberrypi", false, true},
+        {"rp2040_ldo_nitehawk_sb_v1", "RP2040 (LDO Nitehawk-SB V1)", "raspberrypi", false, true},
+        {"rp2040_btt_sb2209_usb", "RP2040 (BTT EBB SB2209 USB)", "raspberrypi", false, true},
+        {"rp2040_mks_thr", "RP2040 (MKS THR36 / THR42)", "raspberrypi", false, true},
     };
     return list;
 }
 
 const std::vector<Reader> &readers()
 {
-    // id, name, supported, PC device
+    // id, name, buses, I2C addresses, experimental, preferI2c
     static const std::vector<Reader> list = {
         // MFRC522 I2C, EA LOW: 0101xxx (Rev. 3.9 8.1.4.4)
-        {"rc522", "RC522 (MFRC522)", true, false, BusSpi | BusI2c,
+        {"rc522", "RC522 (MFRC522)", BusSpi | BusI2c,
          {0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F}},
-        {"rfid2", "M5Stack RFID2 (WS1850S, I²C)", true, false, BusI2c, {0x28}, true},
+        {"rfid2", "M5Stack RFID2 (WS1850S, I²C)", BusI2c, {0x28}, true},
         // PN532 I2C address fixed (UM0701-02 6.2.4)
-        {"pn532", "PN532", true, false, BusSpi | BusI2c, {0x24}, true},
+        {"pn532", "PN532", BusSpi | BusI2c, {0x24}, true},
         // 01010xx (CLRC663 Rev. 5.4 8.4.4.6); Elechouse: 0x2B
-        {"clrc663", "CLRC663 / MFRC630", true, false, BusSpi | BusI2c,
+        {"clrc663", "CLRC663 / MFRC630", BusSpi | BusI2c,
          {0x2B, 0x2A, 0x29, 0x28}, true},
-        {"pn5180", "PN5180", true, false, BusSpi, {}, true},
+        {"pn5180", "PN5180", BusSpi, {}, true},
         // 01010xx (UM10936 Table 3, PN7160 Table 14)
-        {"pn7150", "PN7150", true, false, BusI2c, {0x28, 0x29, 0x2A, 0x2B}, true},
-        {"pn7160", "PN7160 / PN7161", true, false, BusSpi | BusI2c,
+        {"pn7150", "PN7150", BusI2c, {0x28, 0x29, 0x2A, 0x2B}, true},
+        {"pn7160", "PN7160 / PN7161", BusSpi | BusI2c,
          {0x28, 0x29, 0x2A, 0x2B}, true, true},
         // I2C address fixed (DS12484 4.3.4)
-        {"st25r3916", "ST25R3916 / ST25R3916B", true, false, BusSpi | BusI2c, {0x50}, true},
-        {"acr122u", "ACR122U (USB)", false, true, 0},
-        {"proxmark3", "Proxmark3 Easy (USB)", false, true, 0},
-        {"chameleon", "Chameleon Ultra (USB/BLE)", false, true, 0},
+        {"st25r3916", "ST25R3916 / ST25R3916B", BusSpi | BusI2c, {0x50}, true},
     };
     return list;
 }
@@ -322,7 +319,7 @@ std::vector<PinRole> readerPins(const std::string &mcuId, const std::string &rea
     const bool pn5180 = readerId == "pn5180";
     // NCI chips: IRQ and VEN
     const bool nci = readerId == "pn7150" || readerId == "pn7160";
-    if (!reader || reader->pcDevice || (!mfrc522 && !noReset && !pn5180 && !nci))
+    if (!reader || (!mfrc522 && !noReset && !pn5180 && !nci))
         return {};
     const ArduinoPins *a = findArduino(mcuId);
     // 8-bit AVR firmware: MFRC522 on SPI only

@@ -55,7 +55,7 @@ bool OpenSpoolWrite::start(const Request &request)
                        corebridge::toStd(request.passwordName), request.removeOnly},
                       &error)) {
         emit logMessage(corebridge::toQString(error));
-        m_result.code = u"invalid_argument"_s;
+        m_result.code = proto::str(SP_ERR_INVALID_ARGUMENT);
         return false;
     }
     m_running = true;
@@ -67,7 +67,7 @@ bool OpenSpoolWrite::start(const Request &request)
     };
     m_gate->setPassword(request.passwordName, m_fetch);
     if (!m_gate->start(u"OpenSpool"_s, check, [this] { proceed(m_flow.cleared()); })) {
-        m_result.code = u"busy"_s; // the gate logged why
+        m_result.code = proto::str(SP_ERR_BUSY); // the gate logged why
         m_running = false;
         m_connection->processes()->end(m_task);
         return false;
@@ -118,7 +118,7 @@ void OpenSpoolWrite::proceed(const osc::FlowNext &next)
     }
     m_result.identity = tagid::fromCore(m_flow.identity());
     m_result.protection = m_flow.protection();
-    m_result.code = corebridge::orNull(next.code);
+    m_result.code = corebridge::fromStd(next.code);
     if (!next.message.isEmpty())
         m_result.message = corebridge::toQString(next.message);
     if (next.hint == osc::FlowNext::Hint::Reset)

@@ -12,6 +12,11 @@ constexpr std::size_t MaxSmallFile = 512 * 1024; // the tables take up to 54 KB
 constexpr std::size_t MaxElement = 16 * 1024;    // a product takes up to 2 KB
 constexpr std::size_t MaxBrandFile = 32 * 1024 * 1024;
 
+bool hasProducts(const Tables &tables)
+{
+    return std::any_of(tables.files.begin(), tables.files.end(), [](const BrandFile &f) { return f.products > 0; });
+}
+
 } // namespace
 
 Update::Update(JsonParser parse, Store store, Tables current)
@@ -219,7 +224,7 @@ Update::Next Update::nextBrand()
 
 Update::Next Update::finish()
 {
-    if (std::none_of(m_new.files.begin(), m_new.files.end(), [](const BrandFile &f) { return f.products > 0; }))
+    if (!hasProducts(m_new))
         return fail("bad_reply");
     if (!m_store.begin(IndexName) || !m_store.write(tablesText(m_new)) || !m_store.commit())
         return fail("save_failed");
@@ -249,6 +254,8 @@ void Update::keep()
             part.files.erase(part.files.begin() + std::ptrdiff_t(*it));
     }
     m_next = 0;
+    if (!hasProducts(part))
+        return;
     if (m_store.begin(IndexName) && m_store.write(tablesText(part)))
         m_store.commit();
 }

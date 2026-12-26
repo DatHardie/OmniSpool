@@ -63,6 +63,8 @@ std::string contentText(const Content &content);
 // The device cannot type other characters or more
 inline constexpr std::size_t MinPassphrase = 8, MinDevicePassphrase = 12, MaxDevicePassphrase = 128;
 bool isDevicePassphrase(const std::string &text);
+// Why it is none
+Text devicePassphraseText();
 inline constexpr std::size_t MaxDeviceName = 64; // bytes
 // pwdsave: most lines, see PROTOCOL.md
 inline constexpr int MaxTransferLines = 511;

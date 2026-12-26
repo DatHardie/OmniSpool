@@ -366,7 +366,7 @@ void TestDeviceTexts::generatorGuards()
     QVERIFY(write(u"firmware/libraries/OmniSpoolCore/src/OscA.cpp"_s, R"(OSC_TR("C", "always");
 #if OSC_FEATURE_ONE
 OSC_TR("C", "one"); OSC_TR("C", "one more"); OSC_TR("C", "always"); OSC_TR("C", "one or two");
-OSC_TR("D", "one");
+OSC_TR("D", "one"); OSC_TR("C", "moved");
 #endif
 )"));
     QVERIFY(write(u"firmware/libraries/OmniSpoolCore/src/OscB.cpp"_s, R"(#if OSC_FEATURE_TWO
@@ -377,6 +377,8 @@ OSC_TR("C", "nested or two");
 OSC_TR("C", "nested or two");
 #endif
 )"));
+    // No location of the .ts names this file
+    QVERIFY(write(u"firmware/libraries/OmniSpoolCore/src/OscC.cpp"_s, "OSC_TR(\"C\", \"moved\");\n"));
     const char *a = "../firmware/libraries/OmniSpoolCore/src/OscA.cpp";
     const char *b = "../firmware/libraries/OmniSpoolCore/src/OscB.cpp";
     const auto both = [&](const char *source, const QByteArray &translation) {
@@ -387,6 +389,7 @@ OSC_TR("C", "nested or two");
                             + message(a, "one", "<translation>eins</translation>")
                             + message(a, "one more", "<translation>noch eins</translation>")
                             + both("one or two", "<translation>eins oder zwei</translation>")
+                            + message(a, "moved", "<translation>verschoben</translation>")
                             + message(b, "nested or two", "<translation>beide oder zwei</translation>")
                             + message(a, "not in the code", "<translation>fehlt</translation>")
                             + "</context><context><name>D</name>"
@@ -403,6 +406,7 @@ namespace osd::texts {
 
 const Entry Test[] = {
     {"C", "always", "immer"},
+    {"C", "moved", "verschoben"},
 #if (OSC_FEATURE_TWO) || (OSC_FEATURE_TWO && OSC_FEATURE_ONE)
     {"C", "nested or two", "beide oder zwei"},
 #endif
@@ -420,6 +424,14 @@ const Entry Test[] = {
 };
 )"),
              table.constData());
+    // An unreadable source stops the table
+    const QString unread = dir.filePath(u"firmware/libraries/OmniSpoolCore/src/OscC.cpp"_s);
+    QVERIFY(QFile::setPermissions(unread, QFile::Permissions()));
+    if (!QFile(unread).open(QIODevice::ReadOnly)) { // root and Windows still read it
+        QVERIFY(devicetexts::generate(ts, "Test", &error).isEmpty());
+        QCOMPARE(error, u"cannot open ../firmware/libraries/OmniSpoolCore/src/OscC.cpp"_s);
+    }
+    QVERIFY(QFile::setPermissions(unread, QFile::ReadOwner | QFile::WriteOwner));
     // A broken source stops the table
     QVERIFY(write(u"firmware/libraries/OmniSpoolCore/src/OscB.cpp"_s, "#if OSC_FEATURE_TWO\n"));
     QVERIFY(devicetexts::generate(ts, "Test", &error).isEmpty());

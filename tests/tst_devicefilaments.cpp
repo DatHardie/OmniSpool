@@ -189,21 +189,21 @@ void TestDeviceFilaments::search()
 void TestDeviceFilaments::generatorRefuses_data()
 {
     QTest::addColumn<ColorEntry>("entry");
-    QTest::addColumn<bool>("ok");
-    QTest::newRow("valid") << color(u"FF0000"_s) << true;
-    QTest::newRow("no color") << color({}) << true;
-    QTest::newRow("8 digits") << color(u"ff0000aa"_s) << true;
-    QTest::newRow("7 digits") << color(u"FF00001"_s) << false;
-    QTest::newRow("not hex") << color(u"FF00GG"_s) << false;
-    QTest::newRow("6 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 65535}) << true;
-    QTest::newRow("7 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 6, 7}) << false;
-    QTest::newRow("weight 0") << color(u"FF0000"_s, {0}) << false;
-    QTest::newRow("weight 65536") << color(u"FF0000"_s, {65536}) << false;
-    QTest::newRow("no diameter") << color(u"FF0000"_s, {}, {}) << true;
-    QTest::newRow("4 diameters") << color(u"FF0000"_s, {}, {1, 2, 3, 4}) << false;
-    QTest::newRow("diameter 1.755") << color(u"FF0000"_s, {}, {1.755}) << false;
-    QTest::newRow("diameter -1") << color(u"FF0000"_s, {}, {-1}) << false;
-    QTest::newRow("temperature -1") << color(u"FF0000"_s, {}, {}, -1) << false;
+    QTest::addColumn<QString>("why"); // empty: accepted
+    QTest::newRow("valid") << color(u"FF0000"_s) << QString();
+    QTest::newRow("no color") << color({}) << QString();
+    QTest::newRow("8 digits") << color(u"ff0000aa"_s) << QString();
+    QTest::newRow("7 digits") << color(u"FF00001"_s) << u"color code \"FF00001\""_s;
+    QTest::newRow("not hex") << color(u"FF00GG"_s) << u"color code \"FF00GG\""_s;
+    QTest::newRow("6 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 65535}) << QString();
+    QTest::newRow("7 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 6, 7}) << u"PLA Red: 7 weights"_s;
+    QTest::newRow("weight 0") << color(u"FF0000"_s, {0}) << u"PLA Red: weight 0"_s;
+    QTest::newRow("weight 65536") << color(u"FF0000"_s, {65536}) << u"PLA Red: weight 65536"_s;
+    QTest::newRow("no diameter") << color(u"FF0000"_s, {}, {}) << QString();
+    QTest::newRow("4 diameters") << color(u"FF0000"_s, {}, {1, 2, 3, 4}) << u"PLA Red: 4 diameters"_s;
+    QTest::newRow("diameter 1.755") << color(u"FF0000"_s, {}, {1.755}) << u"PLA Red: diameter 1.755"_s;
+    QTest::newRow("diameter -1") << color(u"FF0000"_s, {}, {-1}) << u"PLA Red: diameter -1"_s;
+    QTest::newRow("temperature -1") << color(u"FF0000"_s, {}, {}, -1) << u"PLA Red: temperature -1 to 220"_s;
     const auto with = [](double density, int bed, const QMap<int, double> &spools) {
         ColorEntry c = color(u"FF0000"_s, {1000});
         c.density = density;
@@ -211,25 +211,27 @@ void TestDeviceFilaments::generatorRefuses_data()
         c.spoolWeights = spools;
         return c;
     };
-    QTest::newRow("bed, density, spool") << with(1.1965, 110, {{1000, 219.2}}) << true;
-    QTest::newRow("bed -1") << with(1.24, -1, {}) << false;
-    QTest::newRow("density 1.23456") << with(1.23456, 60, {}) << false;
-    QTest::newRow("density 7") << with(7, 60, {}) << false;
-    QTest::newRow("density -1") << with(-1, 60, {}) << false;
-    QTest::newRow("spool 0.05") << with(1.24, 60, {{1000, 0.05}}) << false;
-    QTest::newRow("spool 6554") << with(1.24, 60, {{1000, 6554}}) << false;
-    QTest::newRow("spool of another weight") << with(1.24, 60, {{750, 200}}) << false;
+    QTest::newRow("bed, density, spool") << with(1.1965, 110, {{1000, 219.2}}) << QString();
+    QTest::newRow("bed -1") << with(1.24, -1, {}) << u"PLA Red: bed temperature 0 to -1"_s;
+    QTest::newRow("density 1.23456") << with(1.23456, 60, {}) << u"PLA Red: density 1.23456"_s;
+    QTest::newRow("density 7") << with(7, 60, {}) << u"PLA Red: density 7"_s;
+    QTest::newRow("density -1") << with(-1, 60, {}) << u"PLA Red: density -1"_s;
+    QTest::newRow("spool 0.05") << with(1.24, 60, {{1000, 0.05}}) << u"PLA Red: empty spool 0.05"_s;
+    QTest::newRow("spool 6554") << with(1.24, 60, {{1000, 6554}}) << u"PLA Red: empty spool 6554"_s;
+    QTest::newRow("spool of another weight") << with(1.24, 60, {{750, 200}}) << u"PLA Red: empty spool of a weight not listed"_s;
 }
 
 void TestDeviceFilaments::generatorRefuses()
 {
     QFETCH(ColorEntry, entry);
-    QFETCH(bool, ok);
+    QFETCH(QString, why);
+    const bool ok = why.isEmpty();
     QString error;
     const Manufacturer m{u"Maker \"1\""_s, {u"PLA"_s}, {entry}};
     const QByteArray table = devicefilaments::generate({m}, &error);
     QCOMPARE(!table.isEmpty(), ok);
     QCOMPARE(error.isEmpty(), ok);
+    QVERIFY2(error.contains(why), qPrintable(error));
     QCOMPARE(table.contains("\"Maker \\\"1\\\"\""), ok);
 
     // Colors without a listed material, and nothing

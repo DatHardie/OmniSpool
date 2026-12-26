@@ -7,6 +7,7 @@
 #include <QList>
 #include <QString>
 
+class QIODevice;
 class QJsonObject;
 
 // A reader in the network
@@ -30,10 +31,13 @@ struct NetworkReader
     // From "ready", ping and wifiget; empty name: none
     static NetworkReader fromMessage(const QJsonObject &message);
     static bool isName(const QString &name);
+    // First line of a connection; false: still incomplete
+    static bool readFirstLine(QIODevice *device, QByteArray *line);
 
     // Finds readers behind routers, where no search gets
     static QList<NetworkReader> known();
     void remember() const;
+    void forget() const;
 };
 
 #endif // NETWORKREADER_H

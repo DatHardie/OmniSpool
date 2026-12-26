@@ -327,7 +327,7 @@ Source of this version: https://github.com/espressif/esptool/tree/v5.7.0
 
 "Flash firmware" runs these as separate programs for the Arduino boards. The
 build downloads their release binaries unchanged and adds the license texts
-from their sources: avrdude 8.3 (`COPYING`, GPL-2.0-or-later), dfu-util
+of their sources from `cmake/licenses/`: avrdude 8.3 (`COPYING`, GPL-2.0-or-later), dfu-util
 0.11-arduino6 (`COPYING`, GPL-2.0-or-later, statically linked with libusb
 1.0.30: `COPYING.libusb`, LGPL-2.1-or-later) and bossac 1.9.1-arduino7
 (`LICENSE`, BSD-3-Clause).
@@ -379,7 +379,9 @@ recorded authentications from the self-test of
 Only these numbers are used, no code.
 
 The search for magic cards in the reader firmware follows the frames and answers that Proxmark3 documents
-(`armsrc/mifarecmd.c` and `doc/magic_cards_notes.md`, commit b1dbc19a). Only these facts are used, no code.
+(`armsrc/mifarecmd.c` and `doc/magic_cards_notes.md`, commit b1dbc19a; GPL-3.0-or-later). From Proxmark3 also come the
+steps for writing Gen 1 cards (`hf mf cload`), the content a reset writes to magic cards (`hf mf cwipe`) and the
+time limit for a block of a Gen 4 card (`MifareG4WriteBlk`). Only these facts are used, no code.
 
 ## Bambu key derivation
 

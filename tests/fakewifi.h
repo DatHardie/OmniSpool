@@ -93,6 +93,9 @@ public:
     {
         osd::Secrets::Hooks h = hooks();
         h.seal = [](const Bytes &key, const Bytes &nonce, const Bytes &ad, const Bytes &plain) {
+            if (key.size() != crypto_aead_xchacha20poly1305_ietf_KEYBYTES
+                || nonce.size() != crypto_aead_xchacha20poly1305_ietf_NPUBBYTES)
+                return Bytes();
             Bytes sealed(plain.size() + crypto_aead_xchacha20poly1305_ietf_ABYTES, '\0');
             unsigned long long size = 0;
             crypto_aead_xchacha20poly1305_ietf_encrypt(raw(sealed), &size, raw(plain), plain.size(), raw(ad),
@@ -100,6 +103,10 @@ public:
             return sealed;
         };
         h.open = [](const Bytes &key, const Bytes &nonce, const Bytes &ad, const Bytes &sealed, Bytes *plain) {
+            if (key.size() != crypto_aead_xchacha20poly1305_ietf_KEYBYTES
+                || nonce.size() != crypto_aead_xchacha20poly1305_ietf_NPUBBYTES
+                || sealed.size() < crypto_aead_xchacha20poly1305_ietf_ABYTES)
+                return false;
             plain->resize(sealed.size());
             unsigned long long size = 0;
             const bool good = crypto_aead_xchacha20poly1305_ietf_decrypt(
@@ -137,6 +144,8 @@ public:
         r.join = [this](const std::string &ssid, const std::string &password) {
             log.push_back("join " + ssid);
             lastPassword = password;
+            if (ssid.size() > 32 || password.size() > 63) // as OsdRadio.cpp
+                return false;
             return badJoins > 0 ? --badJoins < 0 : joins;
         };
         r.rejoin = [this] { log.push_back("rejoin"); return joins; };

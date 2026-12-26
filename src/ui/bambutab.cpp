@@ -57,7 +57,7 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
 {
     auto *root = new QVBoxLayout(this);
 
-    // Originals are read-only: full clone onto magic cards
+    // Originals are read-only: full clone onto magic tags
     auto *box = new QGroupBox(tr("Filament to clone"), this);
     auto *form = new QFormLayout(box);
     m_material = new QComboBox(box);
@@ -77,9 +77,8 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     auto *buttons = new QHBoxLayout;
     m_read = new QPushButton(tr("Read Bambu tag"), this);
     m_read->setObjectName(u"bambuRead"_s);
-    m_clone = new QPushButton(tr("Write clone to magic card"), this);
+    m_clone = new QPushButton(tr("Write clone to magic tag"), this);
     m_clone->setObjectName(u"bambuClone"_s);
-    m_clone->setDefault(true);
     m_amsCheck = new QPushButton(tr("Check AMS safety"), this);
     m_amsCheck->setObjectName(u"bambuAmsCheck"_s);
     m_amsCheck->setToolTip(tr("Checks whether the AMS could make the clone unusable."));
@@ -99,8 +98,11 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     connect(m_read, &QPushButton::clicked, this, &BambuTab::readTag);
     connect(m_clone, &QPushButton::clicked, this, &BambuTab::writeClone);
     connect(m_amsCheck, &QPushButton::clicked, this, [this] { m_cloner->checkAms(); });
-    for (QPushButton *b : {m_read, m_clone, m_amsCheck})
+    for (QPushButton *b : {m_read, m_amsCheck})
         ui::needsReader(b, m_connection);
+    m_offerClone = ui::needsReader(m_clone, m_connection, [this] { return m_variant->currentIndex() > 0; },
+                                   tr("Select material and filament/color first."));
+    connect(m_variant, &QComboBox::currentIndexChanged, m_clone, m_offerClone);
     m_cloner = new BambuClone(m_connection, passwords, &m_asker, this);
     connect(m_cloner, &BambuClone::logMessage, this, &BambuTab::logMessage);
     connect(m_cloner, &BambuClone::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
@@ -151,6 +153,7 @@ void BambuTab::refreshVariants()
         if (color.isValid())
             m_variant->setItemData(m_variant->count() - 1, color, Qt::DecorationRole);
     }
+    m_offerClone();
 }
 
 void BambuTab::updateDatabaseInfo()
@@ -206,14 +209,6 @@ void BambuTab::onReadFinished(bool ok, const QString &error)
 
 void BambuTab::writeClone()
 {
-    if (const QString reason = m_connection->inUseMessage(); !reason.isEmpty()) {
-        emit logMessage(reason);
-        return;
-    }
-    if (m_material->currentIndex() <= 0 || m_variant->currentIndex() <= 0) {
-        emit logMessage(tr("Select material and filament/color first."));
-        return;
-    }
     if (!pickRandomDump())
         return;
     const QStringList uids = m_store.uids(m_material->currentText(), m_variant->currentText());

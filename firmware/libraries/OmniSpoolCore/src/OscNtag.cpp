@@ -140,6 +140,16 @@ WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage)
     return plan;
 }
 
+// "ntaglock": container first, static lock bytes last
+bool lockStopped(const TagInfo &tag, const Bytes &ndefMessage)
+{
+    if (!tag.isValid() || !tag.isFormatted() || (std::uint8_t(tag.cc[3]) & 0x0F) != 0x0F
+        || slice(tag.lock, 0, 2) != Bytes(2, '\0'))
+        return false;
+    bool found = false;
+    return ndef::findTlvMessage(tag.data, &found) == ndefMessage && found;
+}
+
 #if OSC_FEATURE_TAG_REPORT
 Text describe(const TagInfo &tag)
 {

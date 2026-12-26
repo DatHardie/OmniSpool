@@ -1,6 +1,6 @@
 # Raspberry Pi Pico
 
-Tested on a Pico with an RC522 ([test status](../test-status.md#boards-and-readers)); the Pico 2 is
+The Pico is [tested](../test-status.md#boards-and-readers); the Pico 2 is
 **experimental**. Pico and Pico W use the entry *RP2040*, Pico 2 and Pico 2 W *RP2350*.
 
 | Board | SDA (SS) | SCK | MOSI | MISO | RST | I²C SDA / SCL | Supply |

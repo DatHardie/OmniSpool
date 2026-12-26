@@ -16,11 +16,6 @@ std::string cleanUid(const QString &uid)
     return osc::toHex(toBytes(QByteArray::fromHex(uid.toLatin1())));
 }
 
-QByteArray orNull(const osc::Bytes &bytes)
-{
-    return bytes.empty() ? QByteArray() : toQByteArray(bytes);
-}
-
 QList<int> toList(const std::vector<int> &v)
 {
     return QList<int>(v.begin(), v.end());
@@ -44,7 +39,7 @@ Memory fromCore(const osc::type5::Memory &m)
     Memory out;
     out.blockSize = m.blockSize;
     for (const osc::type5::Block &b : m.blocks)
-        out.blocks.append({orNull(b.data), b.locked});
+        out.blocks.append({toQByteArray(b.data), b.locked});
     out.multiple = m.multiple;
     out.nxp = m.nxp;
     return out;
@@ -57,7 +52,7 @@ QList<int> Memory::lockedBlocks() const
 
 QByteArray Memory::data(const QString &uid) const
 {
-    return orNull(toCore(*this).data(cleanUid(uid)));
+    return toQByteArray(toCore(*this).data(cleanUid(uid)));
 }
 
 QString manufacturer(const QString &uid)

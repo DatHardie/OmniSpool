@@ -373,7 +373,7 @@ void setUpRegions(Record *r, const Bytes &payload)
 {
     const Section metaSection = decodeSection(payload.substr(0, MaxRegion));
     if (metaSection.corrupt) {
-        r->error = OSC_TR("opt", "The OpenPrintTag data on the tag is damaged.");
+        r->error = damagedText();
         return;
     }
     // Not an integer 0 to INT_MAX: outside, corrupt
@@ -390,7 +390,7 @@ void setUpRegions(Record *r, const Bytes &payload)
     const std::optional<long long> auxOffset = number(2);
     const std::optional<long long> auxSize = number(3);
     if (auxSize && !auxOffset) {
-        r->error = OSC_TR("opt", "The OpenPrintTag data on the tag is damaged.");
+        r->error = damagedText();
         return;
     }
     const long long end = static_cast<long long>(payload.size());
@@ -419,6 +419,23 @@ void setUpRegions(Record *r, const Bytes &payload)
     r->main = area(mainOffset, mainSize);
     if (auxOffset)
         r->aux = area(*auxOffset, auxSize);
+    // Overlapping regions: writing one ruins the other
+    const bool shared = r->main.size > 0 && r->aux.size > 0 && r->main.offset < r->aux.offset + r->aux.size
+                        && r->aux.offset < r->main.offset + r->main.size;
+    for (Area *a : {&r->main, &r->aux}) {
+        if (shared)
+            a->size = 0;
+        if (a->present && a->offset < metaSection.used) {
+            a->size = 0;
+            a->section = Section();
+            a->section.corrupt = true;
+        }
+    }
+    // Aux within the data of main: none
+    if (shared && r->aux.offset >= r->main.offset && r->aux.offset < r->main.offset + r->main.section.used) {
+        r->aux.section = Section();
+        r->aux.section.corrupt = true;
+    }
     r->found = true;
 }
 
@@ -434,6 +451,11 @@ void addIfGreater(const Fields &fields, const char *low, const char *high, std::
 }
 
 } // namespace
+
+Text damagedText()
+{
+    return OSC_TR("opt", "The OpenPrintTag data on the tag is damaged.");
+}
 
 const char *regionName(Region region)
 {
@@ -658,7 +680,7 @@ Text withLabels(const Text &text)
         {"primary_color", OSC_TR("OptLabel", "Color code")},
         {"material_class", OSC_TR("OptLabel", "Material class")},
         {"material_type", OSC_TR("OptLabel", "Material type")},
-        {"tags", OSC_TR("OptLabel", "Material tags")},
+        {"tags", OSC_TR("OptLabel", "Material properties")},
         {"min_print_temperature", OSC_TR("OptLabel", "Nozzle temperature (min)")},
         {"max_print_temperature", OSC_TR("OptLabel", "Nozzle temperature (max)")},
         {"preheat_temperature", OSC_TR("OptLabel", "Preheat temperature")},
@@ -673,6 +695,53 @@ Text withLabels(const Text &text)
         {"empty_container_weight", OSC_TR("OptLabel", "Empty spool")},
         {"gtin", OSC_TR("OptLabel", "GTIN")},
         {"manufactured_date", OSC_TR("OptLabel", "Manufactured")},
+#if OSC_FEATURE_PC_EXTRAS
+        {"instance_uuid", OSC_TR("OptLabel", "Spool UUID")},
+        {"package_uuid", OSC_TR("OptLabel", "Package UUID")},
+        {"material_uuid", OSC_TR("OptLabel", "Material UUID")},
+        {"brand_uuid", OSC_TR("OptLabel", "Brand UUID")},
+        {"brand_specific_instance_id", OSC_TR("OptLabel", "Spool ID of the brand")},
+        {"brand_specific_package_id", OSC_TR("OptLabel", "Package ID of the brand")},
+        {"brand_specific_material_id", OSC_TR("OptLabel", "Material ID of the brand")},
+        {"material_abbreviation", OSC_TR("OptLabel", "Material abbreviation")},
+        {"write_protection", OSC_TR("OptLabel", "Write protection")},
+        {"country_of_origin", OSC_TR("OptLabel", "Country of origin")},
+        {"expiration_date", OSC_TR("OptLabel", "Expiration date")},
+        {"primary_color_lab", OSC_TR("OptLabel", "Color (L*a*b*)")},
+        {"primary_color_ral", OSC_TR("OptLabel", "Color (RAL)")},
+        {"secondary_color_0", OSC_TR("OptLabel", "Secondary color 1")},
+        {"secondary_color_1", OSC_TR("OptLabel", "Secondary color 2")},
+        {"secondary_color_2", OSC_TR("OptLabel", "Secondary color 3")},
+        {"secondary_color_3", OSC_TR("OptLabel", "Secondary color 4")},
+        {"secondary_color_4", OSC_TR("OptLabel", "Secondary color 5")},
+        {"transmission_distance", OSC_TR("OptLabel", "Transmission distance (TD)")},
+        {"certifications", OSC_TR("OptLabel", "Certifications")},
+        {"hardness_shore_a", OSC_TR("OptLabel", "Hardness (Shore A)")},
+        {"hardness_shore_d", OSC_TR("OptLabel", "Hardness (Shore D)")},
+        {"min_nozzle_diameter", OSC_TR("OptLabel", "Nozzle diameter (min)")},
+        {"min_chamber_temperature", OSC_TR("OptLabel", "Chamber temperature (min)")},
+        {"max_chamber_temperature", OSC_TR("OptLabel", "Chamber temperature (max)")},
+        {"chamber_temperature", OSC_TR("OptLabel", "Chamber temperature")},
+        {"container_width", OSC_TR("OptLabel", "Spool width")},
+        {"container_outer_diameter", OSC_TR("OptLabel", "Spool outer diameter")},
+        {"container_inner_diameter", OSC_TR("OptLabel", "Spool inner diameter")},
+        {"container_hole_diameter", OSC_TR("OptLabel", "Spool hole diameter")},
+        {"viscosity_18c", OSC_TR("OptLabel", "Viscosity at 18 °C")},
+        {"viscosity_25c", OSC_TR("OptLabel", "Viscosity at 25 °C")},
+        {"viscosity_40c", OSC_TR("OptLabel", "Viscosity at 40 °C")},
+        {"viscosity_60c", OSC_TR("OptLabel", "Viscosity at 60 °C")},
+        {"container_volumetric_capacity", OSC_TR("OptLabel", "Container volume")},
+        {"cure_wavelength", OSC_TR("OptLabel", "Curing wavelength")},
+        {"drying_temperature", OSC_TR("OptLabel", "Drying temperature")},
+        {"drying_time", OSC_TR("OptLabel", "Drying time")},
+        {"workgroup", OSC_TR("OptLabel", "Workgroup")},
+        {"general_purpose_range_user", OSC_TR("OptLabel", "User of the general purpose range")},
+        {"last_stir_time", OSC_TR("OptLabel", "Last stirred")},
+        {"storage_location", OSC_TR("OptLabel", "Storage location")},
+        {"purchase_time", OSC_TR("OptLabel", "Purchased")},
+        {"purchase_price", OSC_TR("OptLabel", "Purchase price")},
+        {"purchase_currency", OSC_TR("OptLabel", "Purchase currency")},
+#endif
         {"consumed_weight", OSC_TR("OptLabel", "Used")}};
     return text.withArgs([](const std::string &arg) {
         const auto it = labels.find(arg);
@@ -816,7 +885,7 @@ Record parseTag(const Bytes &data)
         const int type = p;
         const int payload = p + typeLength + idLength;
         if (typeLength < 0 || idLength < 0 || payload + payloadLength > stop) {
-            r.error = OSC_TR("opt", "The OpenPrintTag data on the tag is damaged.");
+            r.error = damagedText();
             return r;
         }
         const Bytes typeName = mid(type, typeLength);

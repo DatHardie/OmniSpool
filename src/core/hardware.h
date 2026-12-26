@@ -27,7 +27,6 @@ struct Mcu
     QString name;
     QString vendor;  // Vendor::id
     bool wifi;       // of the chip, or of one beside it
-    bool bluetooth;
     bool experimental = false; // not tested on hardware
 };
 
@@ -40,8 +39,6 @@ struct Reader
 {
     QString id;
     QString name;
-    bool supported;
-    bool pcDevice;   // directly on the PC, no controller
     int buses = BusSpi;
     QList<int> i2cAddresses = {}; // choices, first is the default
     bool experimental = false;    // driver not tested on hardware
@@ -84,7 +81,7 @@ QJsonObject settingCommand(const QString &value);
 // Reader ids for a reported chip, usual first
 QStringList readersForChip(const QString &chip, int bus);
 // "mcu" of ready/ping; USB IDs tell boards apart
-// Fitting boards; a reported "board" only
+// With a reported board: that one or none
 QStringList mcuCandidates(const QString &reported, quint16 usbProductId = 0,
                           quint16 usbVendorId = 0, const QString &board = {});
 // Reported "board" if known and fitting, else empty

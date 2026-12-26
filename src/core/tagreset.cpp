@@ -99,7 +99,8 @@ void TagResetJob::proceed(const osc::JobNext &next)
         return;
     }
     stop();
-    emit finished(next.kind == osc::JobNext::Kind::Finished, corebridge::orNull(next.error));
+    m_errorCode = corebridge::fromStd(next.code);
+    emit finished(next.kind == osc::JobNext::Kind::Finished, corebridge::toQString(next.error));
 }
 
 void TagResetJob::stop()

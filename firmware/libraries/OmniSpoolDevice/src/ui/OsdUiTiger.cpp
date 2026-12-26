@@ -13,8 +13,6 @@ namespace {
 
 using texts::render;
 
-constexpr int OwnRow = -1; // see m_found
-
 std::string notSet()
 {
     return render(OSC_TR("OpenSpoolTab", "not set"));
@@ -81,8 +79,20 @@ osc::Text Ui::tigerHint() const
     if (m_product || brand.empty() || osc::equalNoCase(brand, osc::tiger::GenericName) || tigerData().brand != osc::tiger::GenericBrand)
         return {};
     //: %1 = name TigerTag has for it
-    return OSC_TR("OsdUi", "TigerTag does not know this manufacturer. Tag readers show \"%1\".")
+    return OSC_TR("OsdUi", "TigerTag does not know this brand. Tag readers show \"%1\".")
         .arg(osc::tiger::GenericName);
+}
+
+std::string Ui::tigerSetting() const
+{
+    return m_hooks.tiger->hasProducts() ? dateOf(m_hooks.tiger->card()) : render(OSC_TR("OsdUi", "not loaded"));
+}
+
+void Ui::openTigerUpdate(Page from)
+{
+    m_productsFrom = from;
+    m_hooks.tiger->load(); // the card may be another one
+    open(Page::TigerUpdate);
 }
 
 void Ui::tigerForm()
@@ -91,7 +101,7 @@ void Ui::tigerForm()
     const osc::openspool::Data &d = m_filament.data;
     const osc::tiger::Data t = tigerData();
     statusBar();
-    header("TigerTag", [this] { open(Page::Start); });
+    header("TigerTag", [this] { open(m_formFrom); });
     std::string brand = d.brand, product = tigerMaterialName(), hex = d.colorHex;
     append(&product, d.colorName);
     if (m_product) {
@@ -126,7 +136,7 @@ void Ui::tigerForm()
         const osc::tigerdb::Aspect *finish = names.aspect(t.aspect1);
         const bool own = !m_product && m_filament.color < 0;
         if (own)
-            value(OSC_TR("OsdUi", "Manufacturer"), d.brand,
+            value(OSC_TR("OsdUi", "Brand"), d.brand,
                   [this] { openInput(Page::OwnMaker, m_filament.data.brand, Keys::Layout::Letters); });
         value(OSC_TR("OsdUi", "Material"), material ? material->name : std::string(), [this] { open(Page::TigerMaterials); });
         value(OSC_TR("OsdUi", "Finish"), finish && osc::tigerdb::offered(*finish) ? finish->name : std::string(),
@@ -145,12 +155,10 @@ void Ui::tigerForm()
               [this] { open(Page::Diameter); });
         if (own || (!m_product && m_table.colors[m_filament.color].digits != 6))
             value(OSC_TR("OsdUi", "Color code"), d.colorHex,
-                  [this] { openInput(Page::Hex, m_filament.data.colorHex, Keys::Layout::Hex); });
+                  [this] { open(Page::Palette); });
     }
-    const osc::tigerdb::Tables &card = m_hooks.tiger->card();
-    add(render(OSC_TR("OsdUi", "Products")),
-        m_hooks.tiger->hasProducts() ? dateOf(card) : render(OSC_TR("OsdUi", "not loaded")),
-        [this] { open(Page::TigerUpdate); });
+    if (!m_hooks.tiger->hasProducts())
+        add(render(OSC_TR("OsdUi", "Products")), tigerSetting(), [this] { openTigerUpdate(Page::Form); });
     if (!chosen)
         return;
     m_fit = label(m_form, 4, y + 10, 288, "", Size::Small, color::Muted);
@@ -211,7 +219,7 @@ void Ui::tigerBrandsScreen()
         const int found = m_found[static_cast<std::size_t>(index)];
         r->name = found == OwnRow ? render(ownValues()) : m_tigerBrands[static_cast<std::size_t>(found)].name;
     };
-    searchList(render(OSC_TR("OsdUi", "Manufacturer")), "TigerTag", [this] { open(Page::Form); }, fill, [this](int found) {
+    searchList(render(OSC_TR("OsdUi", "Brand")), "TigerTag", [this] { open(Page::Form); }, fill, [this](int found) {
         found == OwnRow ? openTigerOwn() : openTigerProducts(m_tigerBrands[static_cast<std::size_t>(found)].id);
     });
 }
@@ -393,7 +401,7 @@ void Ui::tigerUpdateScreen()
     header(render(OSC_TR("OsdUi", "Products")), [this, loads] {
         if (!loads)
             m_hooks.tigerUpdate->cancel();
-        open(Page::Form);
+        open(m_productsFrom);
     }, "TigerTag");
     lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, 312);
     int y = 0;

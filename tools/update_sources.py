@@ -78,6 +78,34 @@ def load_parser(name):
     return module
 
 
+def remove(path):
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def convert(src, src_dir, source):
+    """The old data stays until the new data is complete."""
+    out = ROOT / src["output"]
+    part, old = (out.with_name(out.name + end) for end in (".tmp", ".old"))
+    if old.exists() and not out.exists():  # stopped between the two renames
+        os.replace(old, out)
+    remove(part)
+    try:
+        if out.is_dir():
+            shutil.copytree(out, part)  # parsers compare with it
+        stats = load_parser(src["parser"]).parse(src_dir, part, source)
+        remove(old)
+        if out.is_dir():  # only a file is replaced at once
+            os.replace(out, old)
+        os.replace(part, out)
+        remove(old)
+    finally:
+        remove(part)
+    return stats
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--bump", action="store_true", help="move to the newest commit of 'ref'")
@@ -110,7 +138,7 @@ def main(argv=None):
         src_dir = Path(local[name]) if name in local else fetch(name, src)
         # Local copy: commit unknown, date of today
         used = src | {"commit": "", "date": datetime.date.today().isoformat()} if name in local else src
-        stats = load_parser(src["parser"]).parse(src_dir, ROOT / src["output"], used)
+        stats = convert(src, src_dir, used)
         print(f"[{name}] {used['commit'][:7] or 'local'}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
         if args.bump:  # after each source, to match data/
             part = SOURCES.with_name(SOURCES.name + ".tmp")

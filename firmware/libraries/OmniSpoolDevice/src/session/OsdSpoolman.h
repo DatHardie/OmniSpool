@@ -51,7 +51,6 @@ struct SpoolmanView
     State state = State::Idle;
     Action action = Action::None; // under way or the last one
     std::string code; // CLI codes, "offline" or "secret"
-    int httpStatus = 0;
     osc::Text message;
     osc::Question question; // of Ask
 
@@ -76,7 +75,8 @@ class Spoolman
 {
 public:
     using View = SpoolmanView;
-    static constexpr std::size_t MaxServer = 200, MaxUser = 64, MaxPassword = 128;
+    static constexpr std::size_t MaxServer = osc::spoolman::MaxServer, MaxUser = osc::spoolman::MaxUser,
+                                 MaxPassword = osc::spoolman::MaxPassword;
 
     // For an authority of one's own
     static constexpr const char *CaPath = "/OmniSpool/ca.pem";
@@ -88,6 +88,7 @@ public:
     const View &view() const { return m_view; }
     unsigned revision() const { return m_revision; } // changes with the view
     Storage::State card() const { return m_secrets.card(); }
+    Secrets::State key() const { return m_secrets.key(); } // of the card
     bool entered() const { return m_entered; } // not checked yet
     bool hasRecord() const;                   // maybe of another server
     // Link under way: do not leave
@@ -101,6 +102,10 @@ public:
     // Checks the server, then stores it
     // No password: the known one is kept
     void setUp(const std::string &server, const std::string &user, const std::optional<std::string> &password);
+    // From the PC: stored at once, then begin()
+    // Not stored: nothing changes
+    Secrets::State take(const std::string &server, const std::string &user, const std::string &password,
+                        bool createKey);
     void answerKey(bool create);
     void store(); // again
     void forget();
@@ -128,6 +133,8 @@ private:
     void forgetOwner();
     void moved(int spoolId); // 0: unlinked
     Secrets::State read(std::string *server, std::string *user, std::string *password) const;
+    Secrets::State write(const std::string &server, const std::string &user, const std::string &password,
+                         bool createKey) const;
     void save(bool createKey);
     void dropPassword();
     void changed() { ++m_revision; }

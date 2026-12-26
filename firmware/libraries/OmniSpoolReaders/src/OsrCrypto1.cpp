@@ -5,7 +5,7 @@
 #if !defined(__AVR__)
 
 namespace {
-// Feedback taps as in M5Unit-NFC crypto1.hpp:22
+// Feedback taps: M5Unit-NFC mifare_classic_crypto1.hpp:22
 const uint64_t Taps = 0x846B50D41170ULL;
 const uint64_t Mask = 0xFFFFFFFFFFFFULL;
 

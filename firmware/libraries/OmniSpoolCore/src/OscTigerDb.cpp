@@ -227,6 +227,16 @@ std::string membersText(const std::string &json, const std::vector<std::string> 
     return out.empty() ? "{}" : out + '}';
 }
 
+void fillFromMaterial(tiger::Data *data, const Material &material)
+{
+    data->nozzleMin = static_cast<std::uint16_t>(material.nozzleMin);
+    data->nozzleMax = static_cast<std::uint16_t>(material.nozzleMax);
+    data->bedMin = static_cast<std::uint8_t>(material.bedMin);
+    data->bedMax = static_cast<std::uint8_t>(material.bedMax);
+    data->dryTemp = static_cast<std::uint8_t>(material.dryTemp);
+    data->dryTime = static_cast<std::uint8_t>(material.dryTime);
+}
+
 const Material *Tables::material(std::uint16_t id) const
 {
     return find(materials, id);

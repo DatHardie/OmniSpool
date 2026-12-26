@@ -1,6 +1,8 @@
 #include "OscSpoolman.h"
 
 #include "OscOpenSpool.h"
+#include "OscProtocol.h"
+#include "OscReply.h"
 #include "OscStrings.h"
 
 #include <algorithm>
@@ -205,6 +207,26 @@ Server parseServer(const std::string &text, Text *error)
     return good && isHost(server.host) ? server : fail(bad);
 }
 
+Text tooLongForDevice()
+{
+    return OSC_TR("SpoolmanClient", "Server address, user name or password is too long for the device.");
+}
+
+Text deviceProblem(const std::string &server, const std::string &user, const std::string &password)
+{
+    Text error;
+    const Server parsed = parseServer(server, &error);
+    if (!parsed.isValid())
+        return error;
+    if (parsed.host == "localhost" || parsed.host.compare(0, 4, "127.") == 0)
+        //: %1 = localhost or 127.0.0.1
+        return OSC_TR("SpoolmanClient", "%1 only works on the computer itself. Enter the name or address the "
+                                        "computer has in the network.").arg(parsed.host);
+    if (parsed.text().size() > MaxServer || user.size() > MaxUser || password.size() > MaxPassword)
+        return tooLongForDevice();
+    return {};
+}
+
 std::string origin(const std::string &address)
 {
     const std::size_t scheme = address.find("://");
@@ -233,7 +255,7 @@ std::string errorCode(Error error)
 {
     switch (error) {
     case Error::None: return {};
-    case Error::Input: return "invalid_argument";
+    case Error::Input: return SP_ERR_INVALID_ARGUMENT;
     case Error::Network: return "network";
     case Error::Timeout: return "timeout";
     case Error::Http: return "http";
@@ -242,7 +264,7 @@ std::string errorCode(Error error)
     case Error::Conflict: return "conflict";
     case Error::NotLinked: return "not_linked";
     }
-    return "failed";
+    return code::Failed;
 }
 
 // ---- Job
@@ -613,7 +635,7 @@ Flow::Next Flow::answer(bool yes)
 
 Flow::Next Flow::declined(const Text &message)
 {
-    m_outcome.code = "declined";
+    m_outcome.code = code::Declined;
     return finish(message);
 }
 

@@ -540,7 +540,7 @@ private slots:
         QTest::addColumn<int>("kind");
         QTest::addColumn<QString>("reason");
         QTest::addColumn<bool>("reset");
-        QTest::newRow("secret key B") << 0 << u"Sectors 0–15: key B is needed and not known"_s << false;
+        QTest::newRow("secret key B") << 0 << u"Sectors 0–15: the key for changing the protection is not known"_s << false;
         QTest::newRow("locked for good") << 1 << u"Sectors 0–15: locked for good."_s << false;
         QTest::newRow("Bambu content") << 2 << u"Sectors 0–15: the access bits do not allow writing."_s << true;
         QTest::newRow("unknown key A") << 3 << u"Sector 7: no known key fits."_s << false;
@@ -693,13 +693,16 @@ private slots:
         QTest::addColumn<bool>("obeys");
         QTest::addColumn<bool>("written");
         QTest::addColumn<bool>("probed");
-        QTest::newRow("read-only, obeyed") << mfc::accessBytes({2, 0, 0, 1}) << true << false << true;
-        QTest::newRow("read-only, ignored") << mfc::accessBytes({2, 0, 0, 1}) << false << true << true;
-        QTest::newRow("key B writes") << mfc::accessBytes({4, 0, 0, 3}) << true << true << true;
-        QTest::newRow("key B readable") << mfc::accessBytes({4, 0, 0, 1}) << true << false << true;
-        QTest::newRow("open") << mfc::accessBytes({0, 0, 0, 1}) << true << true << true;
-        QTest::newRow("read-only, probe lost") << mfc::accessBytes({2, 0, 0, 1}) << false << false << false;
-        QTest::newRow("open, probe lost") << mfc::accessBytes({0, 0, 0, 1}) << true << true << false;
+        QTest::addColumn<bool>("fuid");
+        QTest::newRow("read-only, obeyed") << mfc::accessBytes({2, 0, 0, 1}) << true << false << true << false;
+        QTest::newRow("read-only, ignored") << mfc::accessBytes({2, 0, 0, 1}) << false << true << true << false;
+        QTest::newRow("FUID, read-only, obeyed") << mfc::accessBytes({2, 0, 0, 1}) << true << false << true << true;
+        QTest::newRow("FUID, read-only, ignored") << mfc::accessBytes({2, 0, 0, 1}) << false << true << true << true;
+        QTest::newRow("key B writes") << mfc::accessBytes({4, 0, 0, 3}) << true << true << true << false;
+        QTest::newRow("key B readable") << mfc::accessBytes({4, 0, 0, 1}) << true << false << true << false;
+        QTest::newRow("open") << mfc::accessBytes({0, 0, 0, 1}) << true << true << true << false;
+        QTest::newRow("read-only, probe lost") << mfc::accessBytes({2, 0, 0, 1}) << false << false << false << false;
+        QTest::newRow("open, probe lost") << mfc::accessBytes({0, 0, 0, 1}) << true << true << false << false;
     }
     void block0Bits()
     {
@@ -707,11 +710,14 @@ private slots:
         QFETCH(bool, obeys);
         QFETCH(bool, written);
         QFETCH(bool, probed);
+        QFETCH(bool, fuid);
         FakeClassic from = card("11223344"), to = card("A1B2C3D4");
         from.memory.replace(16, 16, QByteArray(16, 'd'));
         to.block0Writable = true;
         to.block0Obeys = obeys;
         to.probeLost = !probed;
+        if (fuid)
+            to.extraMagic << u"fuid"_s;
         to.setTrailer(0, mfc::transportKey(), bits, 0x69, mfc::transportKey());
         const QByteArray before = to.memory;
         QVERIFY(read(from));
@@ -736,7 +742,7 @@ private slots:
             QCOMPARE(m_hints.first().kind, Hint::Kind::Reset);
             return;
         }
-        QCOMPARE(m_flow->result().method, Method::Cuid);
+        QCOMPARE(m_flow->result().method, fuid ? Method::Fuid : Method::Cuid);
         QCOMPARE(to.uid, u"11223344"_s);
         QCOMPARE(to.memory, from.memory);
     }
@@ -1092,11 +1098,16 @@ private slots:
         QVERIFY2(write(raw), qPrintable(message()));
         QCOMPARE(raw.cc, h("E1106D00"));
         QCOMPARE(raw.data.left(145), QByteArray(144, 'x') + '\0');
-        raw.cc = h("01020304");
         raw.data.fill('\0');
-        QVERIFY(!write(raw));
-        QVERIFY2(message().contains(u"container 01020304 cannot be changed"_s), qPrintable(message()));
-        QVERIFY(m_writes.isEmpty());
+        const std::pair<const char *, QString> foreign[] = {
+            {"01020300", u"not NDEF formatted (capability container 01020300)"_s},
+            {"01020304", u"locked for good"_s}}; // forbids writing, too
+        for (const auto &[cc, reason] : foreign) {
+            raw.cc = h(cc);
+            QVERIFY(!write(raw));
+            QVERIFY2(message().contains(reason), qPrintable(message()));
+            QVERIFY(m_writes.isEmpty());
+        }
     }
 
     // The target container announces less, or another version

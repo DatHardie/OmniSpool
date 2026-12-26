@@ -6,7 +6,7 @@ namespace osc::access {
 Text passwordError(const std::string &password)
 {
     if (password.size() < MinPassword || password.size() > MaxPassword)
-        return OSC_TR("Access", "The access password needs %1 to %2 characters.")
+        return OSC_TR("Access", "The access password needs %1 to %2 bytes (umlauts count twice).")
             .arg(static_cast<int>(MinPassword))
             .arg(static_cast<int>(MaxPassword));
     return {};

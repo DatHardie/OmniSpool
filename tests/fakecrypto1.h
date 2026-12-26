@@ -142,7 +142,7 @@ public:
         }
         const auto body = stripCrc(plain);
         if (m_tag->state == Tag14A::Active && !rx.lastBits && body && body->size() == 2
-            && ((*body)[0] == 0x60 || (*body)[0] == 0x61) && (*body)[1] < 64)
+            && ((*body)[0] == 0x60 || (*body)[0] == 0x61) && (*body)[1] < m_tag->blockCount())
             return challenge((*body)[0], (*body)[1]);
         const bool session = m_on;
         const Reply r = m_tag->handle(plain, rx.lastBits, m_on);
@@ -220,7 +220,7 @@ private:
     }
     const uint8_t *key() const
     {
-        return m_tag->blocks.data() + (m_block >> 2) * 64 + 48 + (m_cmd == 0x61 ? 10 : 0);
+        return m_tag->trailer(Mfc1k::sectorOf(m_block)) + (m_cmd == 0x61 ? 10 : 0);
     }
     std::optional<AirFrame> challenge(uint8_t cmd, uint8_t block)
     {

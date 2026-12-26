@@ -10,16 +10,12 @@ namespace osc::tagid {
 
 namespace {
 
-// Hex pairs, plus one final \n (old regex)
+// Hex pairs
 bool isHex(const std::string &text)
 {
-    size_t n = text.size();
-    if (n > 0 && text[n - 1] == '\n')
-        --n;
-    if (n == 0 || n % 2 != 0)
+    if (text.empty() || text.size() % 2 != 0)
         return false;
-    for (size_t i = 0; i < n; ++i) {
-        const char c = text[i];
+    for (const char c : text) {
         if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f')))
             return false;
     }
@@ -30,7 +26,7 @@ bool isHex(const std::string &text)
 Bytes bytesOf(const std::string &hex)
 {
     Bytes out;
-    fromHex(hex.substr(0, hex.size() - (!hex.empty() && hex.back() == '\n' ? 1 : 0)), &out);
+    fromHex(hex, &out);
     return out;
 }
 
@@ -252,9 +248,9 @@ std::vector<Text> magicDescriptions(const Identity &identity)
     if (identity.isNfcV())
         return {};
     if (!identity.magicChecked)
-        return {OSC_TR("tagid", "Magic card features not checked (the reader cannot probe).")};
+        return {OSC_TR("tagid", "Magic tag features not checked (the reader cannot probe).")};
     if (identity.magic.empty())
-        return {OSC_TR("tagid", "No magic card features found.")};
+        return {OSC_TR("tagid", "No magic tag features found.")};
     std::vector<Text> out;
     for (const std::string &m : identity.magic) {
         if (m == SP_MAGIC_GEN1A)
@@ -330,9 +326,9 @@ ClonePath clonePath(const Identity &identity, Text *reason)
         return ClonePath::None;
     };
     if (identity.classicBlocks() != 64)
-        return fail(OSC_TR("tagid", "A Bambu Lab clone needs a MIFARE Classic 1K card."));
+        return fail(OSC_TR("tagid", "A Bambu Lab clone needs a MIFARE Classic 1K tag."));
     if (identity.uidBytes() != 4)
-        return fail(OSC_TR("tagid", "A Bambu Lab clone needs a card with a 4-byte UID."));
+        return fail(OSC_TR("tagid", "A Bambu Lab clone needs a tag with a 4-byte UID."));
     if (!identity.magicChecked)
         return ClonePath::Unknown;
     if (identity.hasMagic(SP_MAGIC_GEN4GTU))
@@ -482,6 +478,11 @@ std::string typedUid(const std::string &text)
 {
     const std::string uid = spoolman::normalizeUid(text);
     return isUid(uid) ? uid : std::string();
+}
+
+Text invalidUidText()
+{
+    return OSC_TR("tagid", "Invalid UID: enter 8, 14, 16 or 20 hex digits.");
 }
 #endif // OSC_FEATURE_PC_EXTRAS
 

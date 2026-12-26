@@ -131,7 +131,6 @@ private:
             return;
         m_regs[0x6304] = uint8_t((m_regs[0x6304] & ~0x03) | (on ? 0x03 : 0));
         m_target = false;
-        crypto(false);
         if (!on)
             m_offAt = now;
         else {

@@ -32,7 +32,6 @@ struct Mcu
     std::string name;
     std::string vendor;  // Vendor::id
     bool wifi;       // of the chip, or of one beside it
-    bool bluetooth;
     bool experimental = false; // not tested on hardware
 };
 
@@ -43,8 +42,6 @@ struct Reader
 {
     std::string id;
     std::string name;
-    bool supported;
-    bool pcDevice;   // directly on the PC, no controller
     int buses = BusSpi;
     std::vector<int> i2cAddresses = {}; // choices, first is the default
     bool experimental = false;    // driver not tested on hardware
@@ -85,7 +82,7 @@ JsonObject settingCommand(const std::string &value);
 // Reader ids for a reported chip, usual first
 std::vector<std::string> readersForChip(const std::string &chip, int bus);
 // "mcu" of ready/ping; USB IDs tell boards apart
-// Fitting boards; a reported "board" only
+// With a reported board: that one or none
 std::vector<std::string> mcuCandidates(const std::string &reported, std::uint16_t usbProductId = 0,
                           std::uint16_t usbVendorId = 0, const std::string &board = {});
 // Reported "board" if known and fitting, else empty

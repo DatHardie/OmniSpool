@@ -10,8 +10,6 @@
 namespace exportcrypto {
 
 inline constexpr int MinPassphraseLength = int(osc::pwexport::MinPassphrase);
-inline constexpr int MinDevicePassphraseLength = int(osc::pwexport::MinDevicePassphrase);
-inline constexpr int MaxDevicePassphraseLength = int(osc::pwexport::MaxDevicePassphrase);
 
 bool available();
 // Why not, for the user

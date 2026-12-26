@@ -116,9 +116,9 @@ private:
         const osd::ListKind kindOfList = osd::listOf(r);
         if (kindOfList == osd::ListKind::None || reply.response.status != 200)
             return reply;
-        // As the port: element by element
+        // As port/OsdHttp.cpp: element by element
         const osc::spoolman::Parser parser = SpoolmanClient::parser();
-        osc::JsonList cut(4096, [&](const std::string &json) {
+        osc::JsonList cut(65536, [&](const std::string &json) {
             if (kindOfList == osd::ListKind::Spools) {
                 std::vector<osc::spoolman::Spool> one;
                 const bool good = parser.spools('[' + json + ']', &one) && one.size() == 1;

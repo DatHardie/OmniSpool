@@ -1,5 +1,6 @@
 #include "cli/cli.h"
 #include "core/passwordtransfer.h"
+#include "core/spoolmantransfer.h"
 #include "core/bambudumpstore.h"
 #include "core/exportcrypto.h"
 #include "core/firmwareflasher.h"
@@ -7,7 +8,9 @@
 #include "core/ndef.h"
 #include "core/openprinttag.h"
 #include "core/openspool.h"
+#include "core/passwordstore.h"
 #include "core/protocol.h"
+#include "core/readerconnection.h"
 #include "core/secretbackend.h"
 #include "fakeclassic.h"
 #include "fakenetreader.h"
@@ -26,6 +29,8 @@
 #include <QScopeGuard>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QProcess>
+#include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSettings>
 #include <QTcpServer>
@@ -34,14 +39,29 @@
 #include <QTest>
 #include <QTextStream>
 #include <QTimer>
+#include <QTranslator>
 #include <QUuid>
 
 #include <csignal>
 #include <functional>
+#include <utility>
+
+#ifdef Q_OS_UNIX
+#include <signal.h>
+#include <unistd.h>
+#endif
+#ifdef Q_OS_LINUX
+#include <fcntl.h>
+#include <poll.h>
+#include <stdlib.h>
+#include <termios.h>
+#endif
 
 using namespace Qt::StringLiterals;
 
 namespace {
+
+const QStringList ConfirmedScan{u"classic"_s, u"scan"_s, u"--confirm"_s, u"sector-scan"_s};
 
 // Identification of firmware 32 with an RC522
 const char *const Fw32 =
@@ -78,6 +98,10 @@ public:
     bool isPersistent() const override { return true; }
     void read(const QString &key, Done done) override
     {
+        if (onRead)
+            onRead();
+        if (broken)
+            return done(false, {}, u"Keychain locked"_s);
         const auto it = m_data->constFind(key);
         if (it == m_data->cend())
             done(false, {}, u"Entry not found."_s);
@@ -86,17 +110,34 @@ public:
     }
     void write(const QString &key, const QByteArray &data, Done done) override
     {
+        if (broken)
+            return done(false, {}, u"Keychain locked"_s);
         m_data->insert(key, data);
         done(true, {}, {});
     }
     void remove(const QString &key, Done done) override
     {
+        if (broken)
+            return done(false, {}, u"Keychain locked"_s);
         m_data->remove(key);
         done(true, {}, {});
     }
+    bool broken = false;
+    std::function<void()> onRead;
 
 private:
     QHash<QString, QByteArray> *m_data;
+};
+
+// Another language's yes
+class GermanYes : public QTranslator
+{
+public:
+    bool isEmpty() const override { return false; }
+    QString translate(const char *context, const char *source, const char *, int) const override
+    {
+        return qstrcmp(context, "Cli") == 0 && qstrcmp(source, "y") == 0 ? u"j"_s : QString();
+    }
 };
 
 // Shipped firmware for the fake reader's chip
@@ -110,6 +151,87 @@ void shipFirmware(const QString &dir, int fw, int proto, const QString &id = u"e
     json.write(QJsonDocument(QJsonObject{{u"mcu"_s, id}, {u"fw"_s, fw}, {u"proto"_s, proto}})
                    .toJson());
 }
+
+#ifdef Q_OS_UNIX
+// omnispool-cli as its own program
+void startProgram(QProcess *program, const QStringList &args, const QString &settings, std::function<void()> prepare = {})
+{
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(u"OMNISPOOL_NO_KEYCHAIN"_s, u"1"_s);
+    env.insert(u"OMNISPOOL_SETTINGS_DIR"_s, settings);
+    env.insert(u"LC_ALL"_s, u"C"_s);
+    program->setProcessEnvironment(env);
+    program->setChildProcessModifier([prepare = std::move(prepare)] {
+        // The test may run with them ignored
+        ::signal(SIGINT, SIG_DFL);
+        ::signal(SIGTERM, SIG_DFL);
+        if (prepare)
+            prepare();
+    });
+    program->start(QStringLiteral(OMNISPOOL_CLI), args);
+}
+#endif
+
+#ifdef Q_OS_LINUX
+// A person's terminal with omnispool-cli in it
+class Terminal
+{
+public:
+    Terminal()
+        : m_person(::posix_openpt(O_RDWR | O_NOCTTY))
+    {
+        if (m_person >= 0 && ::grantpt(m_person) == 0 && ::unlockpt(m_person) == 0)
+            m_program = ::open(::ptsname(m_person), O_RDWR | O_NOCTTY);
+    }
+    ~Terminal()
+    {
+        program.kill();
+        program.waitForFinished();
+        ::close(m_program);
+        ::close(m_person);
+    }
+    Q_DISABLE_COPY_MOVE(Terminal)
+
+    bool isOpen() const { return m_program >= 0; }
+    // withErrors: stderr goes there, too
+    void start(const QStringList &args, const QString &settings, bool withErrors)
+    {
+        startProgram(&program, args, settings, [terminal = m_program, withErrors] {
+            ::dup2(terminal, STDIN_FILENO);
+            if (withErrors)
+                ::dup2(terminal, STDERR_FILENO);
+        });
+    }
+    bool showsInput() const
+    {
+        termios mode{};
+        return ::tcgetattr(m_program, &mode) == 0 && (mode.c_lflag & ECHO);
+    }
+    bool type(const QByteArray &text)
+    {
+        return ::write(m_person, text.constData(), size_t(text.size())) == text.size();
+    }
+    // Everything on the screen so far
+    QByteArray screen()
+    {
+        pollfd p{m_person, POLLIN, 0};
+        char data[256];
+        while (::poll(&p, 1, 0) > 0 && (p.revents & POLLIN)) {
+            const ssize_t n = ::read(m_person, data, sizeof data);
+            if (n <= 0)
+                break;
+            m_screen.append(data, n);
+        }
+        return m_screen;
+    }
+
+    QProcess program;
+
+private:
+    int m_person = -1, m_program = -1;
+    QByteArray m_screen;
+};
+#endif
 
 } // namespace
 
@@ -211,6 +333,14 @@ private slots:
     void version();
     void capabilities();
     void questionsAreListed();
+    void questionsInTerminal();
+    void secretsInTerminal();
+    void newPasswordRepeated();
+    void hiddenInput_data();
+    void hiddenInput();
+    void hiddenInputStopped_data();
+    void hiddenInputStopped();
+    void helpAndJson();
     void unusedOptions();
     void usageErrors_data();
     void usageErrors();
@@ -238,6 +368,7 @@ private slots:
     void tagInfo();
     void tagInfoErrors();
     void tagScan();
+    void tagScanAsks();
     void tagScanErrors();
     void tagScanWithKeys();
     void tagScanKeysFallBack();
@@ -255,6 +386,7 @@ private slots:
     void type5WriteRefused();
     void tigerTagWriteAndRead();
     void tigerTagQuestions();
+    void tigerTagSigned();
     void tigerTagInvalid_data();
     void tigerTagInvalid();
     void tigerTagForeignChip();
@@ -279,6 +411,7 @@ private slots:
     void openSpoolWritePassword();
     void openSpoolWriteNewCc();
     void openSpoolWriteStopped();
+    void writeCancelled();
     void openSpoolWriteLock();
     void openSpoolWriteRefused();
     void openSpoolUnprotect();
@@ -293,9 +426,14 @@ private slots:
     void tagResetOriginal();
     void tagResetCloneSwapped();
     void tagClone();
+    void tagCloneMethods_data();
+    void tagCloneMethods();
     void tagCloneStops_data();
     void tagCloneStops();
     void bambuCloneCuid();
+    void bambuCloneUfuid();
+    void bambuCloneAms_data();
+    void bambuCloneAms();
     void bambuCloneFinishes();
     void bambuCloneStops_data();
     void bambuCloneStops();
@@ -317,14 +455,21 @@ private slots:
     void spoolmanSettings();
     void spoolmanPlainHttp();
     void spoolmanKeychain();
+    void spoolmanSend();
+    void spoolmanSendFails_data();
+    void spoolmanSendFails();
+    void spoolmanSendKeychainFails();
     void firmwareCheck();
     void firmwareFlash();
     void firmwareFlashArguments_data();
     void firmwareFlashArguments();
     void firmwareFlashStopped_data();
     void firmwareFlashStopped();
+    void secondSignalEnds_data();
+    void secondSignalEnds();
     void passwords();
     void passwordsExportImport();
+    void passwordsKeychainFails();
     void wifi();
     void network();
     void wifiRefuses();
@@ -343,7 +488,7 @@ private:
         QString err;
         QJsonObject json;
     };
-    Run run(const QStringList &args, bool withDevice = true, const QString &input = {});
+    Run run(const QStringList &args, bool withDevice = true, const QString &input = {}, bool terminal = false);
     void tagCommands();
     static void verifyKeys(const QJsonObject &o, QStringList keys);
     static void verifyTag(const QJsonValue &value, const QString &uid, const QString &family,
@@ -351,6 +496,8 @@ private:
     static void verifyTagV(const QJsonValue &value, const QString &uid,
                            const QJsonValue &original = QJsonValue::Null);
     static void verifyError(const Run &r, int exit, const QString &code);
+    // Rows of passwordsSendFails_data()
+    void verifySendFails(const QString &command, const QStringList &args);
     // PN5180 with these NFC-V tags
     FakeReaderV *useNfcV(std::vector<std::shared_ptr<fake::TagV>> tags);
     std::unique_ptr<FakeReaderV> m_nfcV;
@@ -393,7 +540,7 @@ void TestCli::cleanup()
     delete m_device;
 }
 
-TestCli::Run TestCli::run(const QStringList &args, bool withDevice, const QString &input)
+TestCli::Run TestCli::run(const QStringList &args, bool withDevice, const QString &input, bool terminal)
 {
     QString out;
     QString err;
@@ -405,7 +552,7 @@ TestCli::Run TestCli::run(const QStringList &args, bool withDevice, const QStrin
     if (withDevice)
         m_reader->opened();
     r.exit = cli::run(QStringList{u"omnispool-cli"_s} + args, o, e, withDevice ? m_device : nullptr,
-                      &in);
+                      &in, terminal);
     o.flush();
     e.flush();
     r.out = out;
@@ -415,7 +562,7 @@ TestCli::Run TestCli::run(const QStringList &args, bool withDevice, const QStrin
         r.json = QJsonDocument::fromJson(out.toUtf8(), &error).object();
         // Exactly one JSON object
         if (error.error != QJsonParseError::NoError || out.count(u'\n') != 1)
-            qWarning().noquote() << "not one JSON line:" << out;
+            QTest::qFail(qPrintable(u"not one JSON line: "_s + out), __FILE__, __LINE__);
     }
     return r;
 }
@@ -574,6 +721,199 @@ void TestCli::questionsAreListed()
         QVERIFY2(found.contains(id), qPrintable(id + u" is listed, but nothing asks it"_s));
 }
 
+// Only y, yes or its translation count
+void TestCli::questionsInTerminal()
+{
+    const QStringList reset{u"--json"_s, u"tag"_s, u"reset"_s};
+    const QString prompt = u"Answer y for yes: "_s;
+    const auto answer = [&](const QString &input) {
+        FakeClassic tag = openSpoolCard();
+        const QByteArray before = tag.memory;
+        m_reader->tag = [&tag](const QJsonObject &cmd) { return tag.handle(cmd); };
+        Run r = run(reset, true, input, true);
+        m_reader->tag = nullptr;
+        if ((r.exit == cli::Ok) != (tag.memory != before))
+            r.exit = -1; // answer and tag must agree
+        return r;
+    };
+    for (const QString &yes : {u"y\n"_s, u"Y\n"_s, u"yes\n"_s, u" y \n"_s}) {
+        const Run r = answer(yes);
+        QVERIFY2(r.exit == cli::Ok, qPrintable(yes + r.err));
+        QVERIFY(r.err.contains(prompt));
+    }
+    for (const QString &no : {u"\n"_s, u""_s, u"n\n"_s, u"j\n"_s, u"yy\n"_s}) {
+        const Run r = answer(no);
+        QVERIFY(r.err.contains(prompt));
+        verifyError(r, cli::Refused, u"declined"_s);
+    }
+    GermanYes translator;
+    QVERIFY(QCoreApplication::installTranslator(&translator));
+    const int translated = answer(u"j\n"_s).exit;
+    QCoreApplication::removeTranslator(&translator);
+    QCOMPARE(translated, int(cli::Ok));
+    // For good: no prompt, only --confirm
+    FakeNtag tag(u"NTAG215"_s);
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const Run r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s,
+                       u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s,
+                       u"--protect"_s, u"lock"_s}, true, u"y\n"_s, true);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm lock-permanent"_s));
+    QVERIFY(!r.err.contains(prompt));
+    QCOMPARE(tag.writes, 0);
+}
+
+void TestCli::secretsInTerminal()
+{
+    QHash<QString, QByteArray> secrets;
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    QSettings().remove(u"ntag"_s);
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"ntag"_s);
+    });
+    const QString prompt = u"Tag password (12 or 8 hex digits): "_s;
+    for (const bool terminal : {true, false}) {
+        const Run r = run({u"passwords"_s, u"add"_s, terminal ? u"Shelf"_s : u"Box"_s}, false, u"11223344\n"_s, terminal);
+        QCOMPARE(r.exit, int(cli::Ok));
+        QCOMPARE(r.err.contains(prompt), terminal);
+        QVERIFY(!(r.out + r.err).contains(u"11223344"_s));
+    }
+    QCOMPARE(secrets.size(), 2);
+    // Nothing typed
+    verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Spare"_s}, false, u"\n"_s, true), cli::Usage,
+                u"invalid_argument"_s);
+}
+
+// A typing mistake would lock the tag
+void TestCli::newPasswordRepeated()
+{
+    const QString prompt = u"Repeat the password: "_s;
+    FakeClassic tag(64);
+    m_reader->tag = [&tag](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QStringList write{u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s,
+                            u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s,
+                            u"--password-stdin"_s};
+    const QStringList protect = write + QStringList{u"--protect"_s, u"password"_s};
+    const QString file = m_dir.filePath(u"repeated.json"_s);
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(R"({"data":{"main":{"material_class":"FFF","material_type":"PLA"}}})");
+    f.close();
+    const QStringList openPrintTag{u"--json"_s, u"openprinttag"_s, u"write"_s, u"--data"_s, file,
+                                   u"--password-stdin"_s, u"--protect"_s, u"password"_s};
+    // Not the same, or nothing: before connecting
+    for (const QStringList &args : {protect, openPrintTag}) {
+        for (const QString &again : {u"5A6B7C8DE1F3\n"_s, u"5A6B7C8D\n"_s, u"\n"_s, u""_s}) {
+            const Run r = run(args, true, u"5A6B7C8DE1F2\n"_s + again, true);
+            verifyError(r, cli::Usage, u"invalid_argument"_s);
+            QCOMPARE(r.json.value(u"message"_s).toString(), PasswordStore::noMatchText());
+            QVERIFY(r.err.contains(prompt));
+            QVERIFY(!(r.out + r.err).contains(u"5A6B7C8D"_s));
+        }
+    }
+    // Refused at once: no second question
+    Run r = run(protect, true, u"FFFFFFFF\n"_s, true);
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(!r.err.contains(prompt));
+    QVERIFY(m_reader->commands.isEmpty());
+    QCOMPARE(tag.writes, 0);
+    // The same digits
+    r = run(protect, true, u"5A6B7C8DE1F2\n5a6b7c8de1f2\n"_s, true);
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QCOMPARE(tag.keyB(1), QByteArray::fromHex("5A6B7C8DE1F2"));
+    // The tag's own password is asked once
+    r = run(write, true, u"5A6B7C8DE1F2\n"_s, true);
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QVERIFY(!r.err.contains(prompt));
+    // Scripts give one line
+    tag = FakeClassic(64);
+    r = run(protect, true, u"5A6B7C8DE1F2\n"_s);
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QVERIFY(!r.err.contains(prompt));
+    QCOMPARE(tag.keyB(1), QByteArray::fromHex("5A6B7C8DE1F2"));
+}
+
+void TestCli::hiddenInput_data()
+{
+    QTest::addColumn<bool>("withErrors");
+    QTest::newRow("terminal") << true;
+    QTest::newRow("stderr redirected") << false;
+}
+
+void TestCli::hiddenInput()
+{
+#ifdef Q_OS_LINUX
+    QFETCH(bool, withErrors);
+    Terminal terminal;
+    QVERIFY(terminal.isOpen() && terminal.showsInput());
+    terminal.start({u"--json"_s, u"passwords"_s, u"add"_s, u"Shelf"_s}, m_dir.filePath(u"program"_s), withErrors);
+    QTRY_VERIFY_WITH_TIMEOUT(!terminal.showsInput(), 20000);
+    QVERIFY(terminal.type("11223344\n"));
+    QTRY_COMPARE_WITH_TIMEOUT(terminal.program.state(), QProcess::NotRunning, 20000);
+    // The digits arrived; there is no keychain
+    const QByteArray out = terminal.program.readAllStandardOutput();
+    QCOMPARE(QJsonDocument::fromJson(out).object().value(u"code"_s).toString(), u"no_keychain"_s);
+    QCOMPARE(terminal.program.exitCode(), int(cli::Failed));
+    QVERIFY2(!terminal.screen().contains("11223344"), terminal.screen().constData());
+    QCOMPARE(terminal.screen().contains("Tag password (12 or 8 hex digits): "), withErrors);
+    QVERIFY(terminal.showsInput());
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
+}
+
+void TestCli::hiddenInputStopped_data()
+{
+    QTest::addColumn<int>("number");
+    QTest::newRow("Ctrl+C") << int(SIGINT);
+    QTest::newRow("kill") << int(SIGTERM);
+}
+
+// The terminal shows input again
+void TestCli::hiddenInputStopped()
+{
+#ifdef Q_OS_LINUX
+    QFETCH(int, number);
+    Terminal terminal;
+    QVERIFY(terminal.isOpen() && terminal.showsInput());
+    terminal.start({u"passwords"_s, u"add"_s, u"Shelf"_s}, m_dir.filePath(u"program"_s), true);
+    QTRY_VERIFY_WITH_TIMEOUT(!terminal.showsInput(), 20000);
+    QCOMPARE(::kill(pid_t(terminal.program.processId()), number), 0);
+    QTRY_COMPARE_WITH_TIMEOUT(terminal.program.state(), QProcess::NotRunning, 20000);
+    QCOMPARE(terminal.program.exitStatus(), QProcess::CrashExit);
+    QCOMPARE(terminal.program.exitCode(), number);
+    QVERIFY(terminal.showsInput());
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
+}
+
+void TestCli::helpAndJson()
+{
+    const auto text = [](const QStringList &args, int *exit) {
+        QString out, err, in;
+        QTextStream o(&out), e(&err), i(&in);
+        *exit = cli::run(QStringList{u"omnispool-cli"_s} + args, o, e, nullptr, &i);
+        o.flush();
+        e.flush();
+        return std::pair(out, err);
+    };
+    int exit = -1;
+    // Help stays text
+    for (const QStringList &args : {QStringList{u"--help"_s}, QStringList{u"-h"_s}, QStringList{u"--help"_s, u"--json"_s}}) {
+        const auto [out, err] = text(args, &exit);
+        QCOMPARE(exit, int(cli::Ok));
+        QVERIFY(out.contains(u"--reply-timeout"_s) && out.contains(u"openspool write"_s));
+        QVERIFY(err.isEmpty());
+    }
+    // "--json" as the value of another option
+    const auto [out, err] = text({u"openspool"_s, u"write"_s, u"--note"_s, u"--json"_s}, &exit);
+    QCOMPARE(exit, int(cli::Usage));
+    QVERIFY2(out.isEmpty(), qPrintable(out));
+    QVERIFY2(err.startsWith(u"Error: "_s), qPrintable(err));
+}
+
 void TestCli::capabilities()
 {
     const Run r = run({u"--json"_s, u"capabilities"_s});
@@ -629,6 +969,7 @@ void TestCli::capabilities()
         {u"spoolman link"_s, server + tag + QStringList{u"spool"_s}},
         {u"spoolman unlink"_s, server + QStringList{u"spool"_s}},
         {u"spoolman find"_s, server + tag},
+        {u"spoolman send"_s, server},
         {u"firmware check"_s, {u"board"_s, u"release"_s, u"url"_s}},
         {u"firmware flash"_s, {u"board"_s, u"file"_s, u"release"_s, u"url"_s}},
         {u"wifi status"_s, {}},
@@ -661,7 +1002,8 @@ void TestCli::capabilities()
                           u"password-remove"_s, u"reader-send"_s, u"block-write"_s, u"tag-clone"_s,
                           u"openprinttag-overwrite"_s, u"password-send"_s, u"ntag-cc"_s, u"protection-remove"_s,
                           u"openprinttag-replace"_s, u"magic-overwrite"_s, u"tigertag-overwrite"_s,
-                          u"tigertag-signed"_s, u"openspool-overwrite"_s}));
+                          u"tigertag-signed"_s, u"openspool-overwrite"_s, u"sector-scan"_s,
+                          u"spoolman-send"_s}));
     QCOMPARE(list(res.value(u"confirm_required"_s)),
              (QStringList{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
                           u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s,
@@ -976,7 +1318,9 @@ void TestCli::readerSetting()
 
     // Accepted, but still no chip
     reader->tag = [](const QJsonObject &) { return QJsonObject{{u"status"_s, u"ok"_s}}; };
-    verifyError(run(args), cli::ReaderProblem, u"not_identified"_s);
+    r = run(args);
+    verifyError(r, cli::ReaderProblem, u"no_reader"_s);
+    QCOMPARE(r.json.value(u"message"_s).toString(), u"No reader chip answers with this setting."_s);
 }
 
 void TestCli::ports()
@@ -992,6 +1336,15 @@ void TestCli::ports()
         for (const QString &key : p.toObject().keys())
             QVERIFY(p.toObject().value(key) != QJsonValue(QString()));
     }
+    QCOMPARE(cli::portJson(u"ttyUSB0"_s, u"/dev/ttyUSB0"_s, u"CP2102"_s, u"Silicon Labs"_s, 0x10C4, 0x0001),
+             (QJsonObject{{u"name"_s, u"ttyUSB0"_s}, {u"location"_s, u"/dev/ttyUSB0"_s},
+                          {u"description"_s, u"CP2102"_s}, {u"manufacturer"_s, u"Silicon Labs"_s},
+                          {u"vendor_id"_s, u"10C4"_s}, {u"product_id"_s, u"0001"_s}}));
+    // Not told: null
+    QCOMPARE(cli::portJson(u"COM3"_s, u"\\\\.\\COM3"_s, {}, {}, {}, {}),
+             (QJsonObject{{u"name"_s, u"COM3"_s}, {u"location"_s, u"\\\\.\\COM3"_s},
+                          {u"description"_s, QJsonValue()}, {u"manufacturer"_s, QJsonValue()},
+                          {u"vendor_id"_s, QJsonValue()}, {u"product_id"_s, QJsonValue()}}));
 }
 
 // Every command that reads a tag
@@ -1000,9 +1353,10 @@ void TestCli::tagCommands()
     QTest::addColumn<QStringList>("args");
     const QStringList data{u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color-hex"_s,
                            u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
-    for (const char *c : {"tag info", "tag analyse", "classic scan", "type2 details",
-                          "openspool read", "openspool unprotect", "tigertag read", "bambu read"})
+    for (const char *c : {"tag info", "tag analyse", "type2 details", "openspool read", "openspool unprotect",
+                          "tigertag read", "bambu read"})
         QTest::newRow(c) << QString::fromLatin1(c).split(u' ');
+    QTest::newRow("classic scan") << ConfirmedScan;
     QTest::newRow("tag reset") << QStringList{u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s};
     QTest::newRow("openspool write") << QStringList{u"openspool"_s, u"write"_s} + data;
     QTest::newRow("tigertag write") << QStringList{u"tigertag"_s, u"write"_s, u"--data"_s, tigerFile(R"({"material":"PLA"})")};
@@ -1333,7 +1687,7 @@ void TestCli::tagScan()
                    R"({"s":3,"key":"-","slot":"-","read":false,"write":false}]})")
             .object();
     };
-    const Run r = run({u"--json"_s, u"classic"_s, u"scan"_s});
+    const Run r = run(QStringList{u"--json"_s} + ConfirmedScan);
     QCOMPARE(r.exit, int(cli::Ok));
     const QJsonObject res = r.json.value(u"result"_s).toObject();
     verifyKeys(res, {u"tag"_s, u"sectors"_s, u"sectors_writable"_s});
@@ -1348,14 +1702,41 @@ void TestCli::tagScan()
     QCOMPARE(sectors.at(2).toObject(),
              (QJsonObject{{u"sector"_s, 3}, {u"key"_s, QJsonValue()}, {u"slot"_s, QJsonValue()},
                           {u"read"_s, false}, {u"write"_s, false}}));
-    const Run t = run({u"classic"_s, u"scan"_s});
+    const Run t = run(ConfirmedScan);
     QCOMPARE(t.exit, int(cli::Ok));
     QVERIFY(t.out.endsWith(u"1 of 3 sectors writable.\n"_s));
 }
 
+void TestCli::tagScanAsks()
+{
+    FakeClassic tag(64);
+    m_reader->tag = [&tag](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const QByteArray before = tag.memory;
+    m_reader->commands.clear();
+    QCOMPARE(run({u"--json"_s, u"tag"_s, u"analyse"_s}).exit, int(cli::Ok));
+    const QStringList analysis = std::exchange(m_reader->commands, {});
+    const QString question = u"writes the first block of each sector back unchanged"_s;
+    for (const QStringList &more : {QStringList{}, QStringList{u"--confirm"_s, u"reset"_s}}) {
+        const Run r = run(QStringList{u"--json"_s, u"classic"_s, u"scan"_s} + more);
+        verifyError(r, cli::Refused, u"declined"_s);
+        QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm sector-scan"_s));
+        QVERIFY(r.err.contains(question));
+        QCOMPARE(std::exchange(m_reader->commands, {}), analysis);
+        QCOMPARE(tag.memory, before);
+    }
+    QCOMPARE(run(QStringList{u"--json"_s} + ConfirmedScan).exit, int(cli::Ok));
+    QCOMPARE(m_reader->commands.count(u"scan"_s), 1);
+    // Refused by the check: no question
+    FakeNtag ntag(u"NTAG213"_s);
+    m_reader->tag = [&ntag](const QJsonObject &cmd) { return ntag.handle(cmd); };
+    const Run r = run({u"--json"_s, u"classic"_s, u"scan"_s});
+    verifyError(r, cli::Refused, u"refused"_s);
+    QVERIFY(!r.err.contains(question));
+}
+
 void TestCli::tagScanErrors()
 {
-    Run r = run({u"--json"_s, u"classic"_s, u"scan"_s});
+    Run r = run(QStringList{u"--json"_s} + ConfirmedScan);
     verifyError(r, cli::Failed, u"no_tag"_s);
     QVERIFY(!m_reader->commands.contains(u"scan"_s));
 }
@@ -1366,7 +1747,7 @@ void TestCli::tagScanWithKeys()
     m_reader = new Responder(m_device, object(Fw32));
     FakeClassic tag = bambuCard();
     m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
-    Run r = run({u"--json"_s, u"classic"_s, u"scan"_s});
+    Run r = run(QStringList{u"--json"_s} + ConfirmedScan);
     QCOMPARE(r.exit, int(cli::Ok));
     // Checked first, then scanned with its keys
     const QStringList order = m_reader->commands.mid(m_reader->commands.indexOf(u"select"_s));
@@ -1400,7 +1781,7 @@ void TestCli::tagScanKeysFallBack()
     // Wrong keys: the dictionary finds the transport key
     FakeClassic plain(64);
     m_reader->tag = [&](const QJsonObject &cmd) { return plain.handle(cmd); };
-    Run r = run({u"--json"_s, u"classic"_s, u"scan"_s});
+    Run r = run(QStringList{u"--json"_s} + ConfirmedScan);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(plain.scanKeys.size(), 192);
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"sectors_writable"_s).toInt(), 15);
@@ -1409,7 +1790,7 @@ void TestCli::tagScanKeysFallBack()
     // 4K: no Bambu tag, no derived keys
     FakeClassic big(256);
     m_reader->tag = [&](const QJsonObject &cmd) { return big.handle(cmd); };
-    r = run({u"--json"_s, u"classic"_s, u"scan"_s});
+    r = run(QStringList{u"--json"_s} + ConfirmedScan);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(big.scanKeys.size(), 0);
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"sectors"_s).toArray().size(), 39);
@@ -1418,11 +1799,11 @@ void TestCli::tagScanKeysFallBack()
     FakeNtag ntag(u"NTAG213"_s);
     m_reader->tag = [&](const QJsonObject &cmd) { return ntag.handle(cmd); };
     m_reader->commands.clear();
-    verifyError(run({u"--json"_s, u"classic"_s, u"scan"_s}), cli::Failed, u"wrong_tag"_s);
+    verifyError(run(QStringList{u"--json"_s} + ConfirmedScan), cli::Refused, u"refused"_s);
     QVERIFY(!m_reader->commands.contains(u"scan"_s));
     // No tag: the error of select
     m_reader->tag = nullptr;
-    verifyError(run({u"--json"_s, u"classic"_s, u"scan"_s}), cli::Failed, u"no_tag"_s);
+    verifyError(run(QStringList{u"--json"_s} + ConfirmedScan), cli::Failed, u"no_tag"_s);
 }
 
 void TestCli::ntagDetails()
@@ -2007,7 +2388,7 @@ void TestCli::type5OtherCommands_data()
     QTest::addColumn<QString>("code");
     const QStringList data{u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s, u"--color-hex"_s,
                            u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s};
-    QTest::newRow("classic scan") << QStringList{u"classic"_s, u"scan"_s} << int(cli::Failed) << u"wrong_tag"_s;
+    QTest::newRow("classic scan") << QStringList{u"classic"_s, u"scan"_s} << int(cli::Refused) << u"refused"_s;
     QTest::newRow("type2 details") << QStringList{u"type2"_s, u"details"_s} << int(cli::Failed) << u"wrong_tag"_s;
     QTest::newRow("openspool read") << QStringList{u"openspool"_s, u"read"_s} << int(cli::Failed) << u"wrong_tag"_s;
     QTest::newRow("openspool write") << QStringList{u"openspool"_s, u"write"_s} + data
@@ -2127,6 +2508,107 @@ void TestCli::tigerTagQuestions()
     verifyError(run(write), cli::Refused, u"refused"_s);
 }
 
+// Signed with an own key
+void TestCli::tigerTagSigned()
+{
+    osc::tiger::setSignatureKey(
+        QByteArray::fromHex("AC91263E1617584EBCAC41CDE3DCE933F45301CE39FCA5572AFCCBADFA27D2D7"
+                            "89B554F9BC6A826D30D962482879543C71C5E4DE2D26D9B6E397C83B7BD7F30F").toStdString());
+    const auto restore = qScopeGuard([] { osc::tiger::setSignatureKey({}); });
+    // Tag and signature as in tst_corelib, tigerSignature()
+    osc::tiger::Data d;
+    d.kind = osc::tiger::Kind::Plus;
+    d.product = 123456789;
+    d.material = 38219;
+    d.aspect1 = 104;
+    d.diameter = osc::tiger::Diameter175;
+    d.brand = 65535;
+    d.color = {0x12, 0x34, 0x56};
+    d.measure = d.available = 1000;
+    d.nozzleMin = 200;
+    d.nozzleMax = 230;
+    d.bedMin = 50;
+    d.bedMax = 60;
+    d.dryTemp = 50;
+    d.dryTime = 6;
+    d.timestamp = 0x2F7A0A5C;
+    d.message = "Test";
+    QByteArray content = QByteArray::fromStdString(osc::tiger::build(d));
+    content.replace(int(osc::tiger::FieldBytes), 64,
+                    QByteArray::fromHex("485893E3F8EB76BB223C33B2640BA33B597BFF43AB67D36101D9B1C1A9184E5B"
+                                        "A2EEB9B230B924BDCBB48377D3F8D30A541DEE9082E69B21B95D0B3B27868BBF"));
+    FakeNtag tag(u"NTAG215"_s);
+    const auto certified = [&] {
+        tag = FakeNtag(u"NTAG215"_s);
+        tag.uid = u"04B1C2D3E4F506"_s;
+        tag.data.replace(0, content.size(), content);
+    };
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    const auto signature = [this] {
+        return run({u"--json"_s, u"tigertag"_s, u"read"_s}).json[u"result"_s][u"signature"_s].toString();
+    };
+    const QStringList openSpool{u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s,
+                                u"Acme"_s, u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s,
+                                u"--max-temp"_s, u"220"_s};
+    const QStringList tigerTag{u"--json"_s, u"tigertag"_s, u"write"_s, u"--data"_s, tigerFile(R"({"material":"PLA"})")};
+    const QString text = u"This is a certified TigerTag+"_s;
+    for (const QStringList &write : {tigerTag, openSpool}) {
+        certified();
+        QCOMPARE(signature(), u"valid"_s);
+        const QByteArray before = tag.data;
+        // Neither a typed yes nor another ID
+        for (const QStringList &confirm : {QStringList{}, QStringList{u"--confirm"_s, u"tigertag-overwrite"_s,
+                                                                      u"--confirm"_s, u"openspool-overwrite"_s}}) {
+            const Run r = run(write + confirm, true, u"y\n"_s, true);
+            verifyError(r, cli::Refused, u"declined"_s);
+            QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm tigertag-signed"_s));
+            QVERIFY2(r.err.contains(text), qPrintable(r.err));
+            QVERIFY(!r.err.contains(u"Answer y for yes"_s));
+            QCOMPARE(tag.data, before);
+        }
+        const Run r = run(write + QStringList{u"--confirm"_s, u"tigertag-signed"_s});
+        QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+        QVERIFY(tag.data != before);
+    }
+    // Named by another question: shown although confirmed
+    certified();
+    const Run lock = run(openSpool + QStringList{u"--protect"_s, u"lock"_s, u"--confirm"_s, u"lock-permanent"_s});
+    QVERIFY2(lock.exit == int(cli::Ok), qPrintable(lock.err));
+    QVERIFY2(lock.err.contains(text), qPrintable(lock.err));
+    // A clone, too
+    certified();
+    FakeNtag from(u"NTAG215"_s);
+    from.data.replace(0, 21, QByteArray::fromHex("0312D1010E5402656E68656C6C6F20776F726C64FE"));
+    int looks = 0;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        looks += cmd.value(u"cmd"_s).toString() == u"select"_s && cmd.value(u"timeout"_s).toInt() == 300;
+        return looks == 0 ? from.handle(cmd) : tag.handle(cmd);
+    };
+    const QStringList clone{u"--json"_s, u"tag"_s, u"clone"_s};
+    Run r = run(clone + QStringList{u"--confirm"_s, u"tag-clone"_s});
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm tigertag-signed"_s));
+    looks = 0;
+    r = run(clone + QStringList{u"--confirm"_s, u"tigertag-signed"_s});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    // TigerTag's own key: not certified, no question
+    osc::tiger::setSignatureKey({});
+    m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
+    certified();
+    QCOMPARE(signature(), u"invalid"_s);
+    QCOMPARE(run(tigerTag).exit, int(cli::Ok));
+    // No program replaces the key
+    int uses = 0;
+    QDirIterator it(QStringLiteral(OMNISPOOL_SOURCE_DIR "/src"), {u"*.cpp"_s, u"*.h"_s}, QDir::Files,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        QFile f(it.next());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        uses += f.readAll().contains("setSignatureKey");
+    }
+    QCOMPARE(uses, 0);
+}
+
 void TestCli::tigerTagInvalid_data()
 {
     QTest::addColumn<QByteArray>("json");
@@ -2140,7 +2622,7 @@ void TestCli::tigerTagInvalid_data()
           R"({"material":"PLA","min_temp":230,"max_temp":200})", R"({"material":"PLA","bed_max_temp":256})",
           R"({"material":"PLA","td":0.9})", R"({"material":"PLA","td":101})", R"({"material":"PLA","date":"yesterday"})",
           R"({"material":"PLA","td":0})", R"({"material":"PLA","td":0.04})", R"({"material":"PLA","td":0.96})",
-          R"({"material":"PLA","td":100.04})", R"({"material":"PLA","weight":1,"remaining":16777216})",
+          R"({"material":"PLA","td":100.04})",
           R"({"material":"PLA","diameter":"1.75"})", R"({"material":"PLA","diameter":1.76})",
           R"({"material":"PLA","date":"1999-01-01T00:00:00Z"})", R"({"material":"PLA","tag_count":16})",
           R"({"material":"PLA","message":"12345678901234567890123456789"})", R"({"material":"PLA","type":"resin"})",
@@ -2487,6 +2969,13 @@ void TestCli::bambuRead()
     r = run({u"--json"_s, u"bambu"_s, u"read"_s});
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"stored"_s).toString(),
              u"already_stored"_s);
+    // Another content than stored
+    const QByteArray original = tag.memory;
+    tag.memory.replace(16, 16, QByteArray(16, '\x22'));
+    r = run({u"--json"_s, u"bambu"_s, u"read"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"stored"_s).toString(), u"differs"_s);
+    tag.memory = original;
     // The file belongs to another tag: it stays
     QFile foreign(res.value(u"file"_s).toString());
     QVERIFY(foreign.open(QIODevice::ReadWrite));
@@ -2748,6 +3237,59 @@ void TestCli::openSpoolWriteNewCc()
     QCOMPARE(tag.cc, QByteArray::fromHex("E1103E00"));
     // Only once
     QCOMPARE(run(write).exit, int(cli::Ok));
+}
+
+// Ctrl+C or kill after the first write command
+void TestCli::writeCancelled()
+{
+    // Data written, password step never sent
+    FakeNtag tag(u"NTAG215"_s);
+    const QByteArray before = tag.data;
+    bool raised = false; // a second one ends the program
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        if (cmd.value(u"cmd"_s).toString() == u"ntagwrite"_s && !std::exchange(raised, true))
+            std::raise(SIGINT);
+        return tag.handle(cmd);
+    };
+    Run r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--type"_s, u"PLA"_s, u"--brand"_s, u"Acme"_s,
+                 u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s, u"--max-temp"_s, u"220"_s,
+                 u"--protect"_s, u"password"_s, u"--password-stdin"_s}, true, u"5A6B7C8DE1F2\n"_s);
+    verifyError(r, cli::Failed, u"protect_failed"_s);
+    QCOMPARE(cli::stopSignal(), int(SIGINT));
+    QVERIFY(r.err.contains(u"Cancelled; no further command is sent."_s));
+    QVERIFY(tag.data != before);
+    QCOMPARE(int(tag.auth0), 0xFF);
+    QVERIFY(!m_reader->commands.contains(u"ntagprotect"_s));
+    // A clone of several steps
+    storeBambuDump(bambuCard());
+    FakeClassic card(64);
+    card.block0Writable = true;
+    m_reader->commands.clear();
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        if (cmd.value(u"cmd"_s).toString() == u"mfcwrite"_s && card.writes == 0)
+            std::raise(SIGTERM);
+        return card.handle(cmd);
+    };
+    const QStringList clone{u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s, u"--confirm"_s,
+                            u"magic-cuid"_s};
+    verifyError(run(clone), cli::Failed, u"write_failed"_s);
+    QCOMPARE(cli::stopSignal(), int(SIGTERM));
+    QCOMPARE(m_reader->commands.count(u"mfcwrite"_s), 1);
+    // Too late: only the AMS check is missing
+    card = FakeClassic(64);
+    card.block0Writable = true;
+    raised = false;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        if (cmd.value(u"cmd"_s).toString() == u"mfcread"_s && card.writes > 0 && !std::exchange(raised, true))
+            std::raise(SIGINT);
+        return card.handle(cmd);
+    };
+    r = run(clone);
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QCOMPARE(r.json[u"result"_s][u"verified"_s], QJsonValue(true));
+    QCOMPARE(r.json[u"result"_s][u"ams"_s].toString(), u"not_checked"_s);
+    // The next command runs as usual
+    QCOMPARE(run({u"tag"_s, u"info"_s}).exit, int(cli::Ok));
 }
 
 // A stopped first format stays repairable
@@ -3239,6 +3781,48 @@ void TestCli::tagClone()
     QVERIFY(looks >= 3);
 }
 
+void TestCli::tagCloneMethods_data()
+{
+    QTest::addColumn<QString>("method");
+    QTest::addColumn<QString>("question");
+    QTest::newRow("NTAG") << u"memory"_s << u"tag-clone"_s;
+    QTest::newRow("Gen 1") << u"gen1"_s << u"tag-clone"_s;
+    QTest::newRow("Gen 4") << u"gen4"_s << u"tag-clone"_s;
+    QTest::newRow("FUID") << u"fuid"_s << u"magic-fuid"_s;
+}
+
+// Each value of "method"
+void TestCli::tagCloneMethods()
+{
+    QFETCH(QString, method);
+    QFETCH(QString, question);
+    const bool ntag = method == u"memory"_s;
+    FakeClassic from = bambuCard(), to(64);
+    to.gen1a = method == u"gen1"_s;
+    to.gen4 = method == u"gen4"_s;
+    to.block0Writable = method == u"fuid"_s;
+    if (to.block0Writable)
+        to.extraMagic << method;
+    FakeNtag fromNtag(u"NTAG213"_s), toNtag(u"NTAG213"_s);
+    fromNtag.data.replace(0, 21, QByteArray::fromHex("0312D1010E5402656E68656C6C6F20776F726C64FE"));
+    toNtag.uid = u"04B1C2D3E4F506"_s;
+    int looks = 0;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        looks += cmd.value(u"cmd"_s).toString() == u"select"_s && cmd.value(u"timeout"_s).toInt() == 300;
+        if (ntag)
+            return looks == 0 ? fromNtag.handle(cmd) : toNtag.handle(cmd);
+        return looks == 0 ? from.handle(cmd) : to.handle(cmd);
+    };
+    const Run r = run({u"--json"_s, u"tag"_s, u"clone"_s, u"--confirm"_s, question});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out + r.err));
+    const QJsonObject res = r.json.value(u"result"_s).toObject();
+    QCOMPARE(res.value(u"method"_s).toString(), method);
+    QCOMPARE(res.value(u"uid_cloned"_s), QJsonValue(!ntag));
+    QCOMPARE(res.value(u"verified"_s), QJsonValue(true));
+    QCOMPARE(to.uid, ntag ? u"3A1C6DAE"_s : u"C0FFEE01"_s);
+    QCOMPARE(toNtag.data == fromNtag.data, ntag);
+}
+
 void TestCli::tagCloneStops_data()
 {
     QTest::addColumn<int>("kind");
@@ -3368,6 +3952,67 @@ void TestCli::bambuCloneCuid()
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"method"_s).toString(), u"fuid"_s);
     QCOMPARE(once.uid, u"C0FFEE01"_s);
     QCOMPARE(once.block(1), dumpTag.block(1));
+}
+
+void TestCli::bambuCloneUfuid()
+{
+    const FakeClassic dumpTag = bambuCard();
+    storeBambuDump(dumpTag);
+    FakeClassic card(64);
+    card.gen1a = true;
+    card.extraMagic = {u"uscuid"_s};
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        // Sealed: an ordinary tag from now on
+        if (cmd.value(u"cmd"_s).toString() == u"raw"_s
+            && cmd.value(u"data"_s).toString() == u"85000000000000000000000000000008"_s) {
+            card.gen1a = false;
+            card.extraMagic.clear();
+        }
+        return card.handle(cmd);
+    };
+    const Run r = run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s, u"--confirm"_s,
+                       u"magic-ufuid"_s});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out + r.err));
+    QCOMPARE(r.json[u"result"_s][u"method"_s].toString(), u"ufuid"_s);
+    QCOMPARE(r.json[u"result"_s][u"ams"_s].toString(), u"safe"_s);
+    QCOMPARE(card.uid, u"C0FFEE01"_s);
+    QCOMPARE(card.block(1), dumpTag.block(1));
+}
+
+void TestCli::bambuCloneAms_data()
+{
+    QTest::addColumn<QString>("ams"); // empty: no clone
+    QTest::newRow("no answer to the check") << u"no_result"_s;
+    QTest::newRow("reader without raw frames") << u"skipped"_s;
+    QTest::newRow("reader without magic probes") << QString();
+}
+
+// "safe", "writable" and "not_checked" are elsewhere
+void TestCli::bambuCloneAms()
+{
+    QFETCH(QString, ams);
+    storeBambuDump(bambuCard());
+    FakeClassic card(64);
+    card.block0Writable = true;
+    card.probesMagic = !ams.isEmpty();
+    if (ams == u"skipped"_s)
+        m_reader->identity.insert(u"readers"_s, QJsonArray{QJsonObject{{u"chip"_s, u"MFRC522"_s},
+                                                                       {u"rf"_s, QJsonArray{u"14a"_s}},
+                                                                       {u"raw"_s, QJsonArray{u"crc"_s}}}});
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        card.probeLost = ams == u"no_result"_s && card.writes > 0;
+        return card.handle(cmd);
+    };
+    const Run r = run({u"--json"_s, u"bambu"_s, u"clone"_s, u"--dump"_s, u"C0FFEE01"_s, u"--confirm"_s,
+                       u"magic-cuid"_s});
+    if (ams.isEmpty()) {
+        verifyError(r, cli::ReaderProblem, u"not_supported"_s);
+        QCOMPARE(card.writes, 0);
+        return;
+    }
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out + r.err));
+    QCOMPARE(r.json[u"result"_s][u"verified"_s], QJsonValue(true));
+    QCOMPARE(r.json[u"result"_s][u"ams"_s].toString(), ams);
 }
 
 // Another random dump: a stopped clone keeps its
@@ -3581,6 +4226,7 @@ void TestCli::bambuCloneGen4Filled()
     r = run(clone);
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"method"_s).toString(), u"gen4"_s);
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"ams"_s).toString(), u"safe"_s);
 }
 
 void TestCli::spoolmanCheck()
@@ -3886,6 +4532,132 @@ void TestCli::spoolmanPlainHttp()
     QVERIFY(!server.requests.last().headers.contains("authorization"_ba));
 }
 
+void TestCli::spoolmanSend()
+{
+    QHash<QString, QByteArray> secrets{{u"spoolman-password"_s, "correct horse"_ba}};
+    cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
+    QSettings().remove(u"spoolman"_s);
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"spoolman"_s);
+    });
+    const QString address = u"http://spoolman.local:7912"_s;
+    const QStringList send{u"--json"_s, u"spoolman"_s, u"send"_s};
+    const QStringList yes{u"--confirm"_s, u"spoolman-send"_s};
+    const QJsonObject without = m_reader->identity;
+    QJsonArray cmds = without.value(u"cmds"_s).toArray();
+    cmds.append(u"spoolsave"_s);
+    m_reader->identity.insert(u"cmds"_s, cmds);
+    m_reader->tag = [](const QJsonObject &) { return QJsonObject{{u"status"_s, u"ok"_s}}; };
+    const auto lines = [this] {
+        QList<QJsonObject> list;
+        for (QJsonObject cmd : std::as_const(m_reader->sent)) {
+            cmd.remove(u"id"_s);
+            if (cmd.value(u"cmd"_s) == u"spoolsave"_s)
+                list << cmd;
+        }
+        m_reader->sent.clear();
+        return list;
+    };
+    // Before connecting
+    for (const QString &bad : {QString(), u"spoolman.local"_s, u"http://localhost:7912"_s, u"http://127.0.0.1"_s,
+                               u"http://a:b@host"_s})
+        verifyError(run(send + QStringList{u"--server"_s, bad} + yes), cli::Usage, u"invalid_argument"_s);
+    QVERIFY(m_reader->commands.isEmpty());
+    // Not without the OK
+    QSettings().setValue(u"spoolman/url"_s, address);
+    QSettings().setValue(u"spoolman/user"_s, u"alice"_s);
+    QSettings().setValue(u"spoolman/passwordServer"_s, address);
+    Run r = run(send);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm spoolman-send"_s));
+    QVERIFY2(r.err.contains(address) && r.err.contains(SpoolmanTransfer::warningText()), qPrintable(r.err));
+    QVERIFY(SpoolmanTransfer::warningText().contains(u"clear text"_s));
+    QVERIFY(!r.err.contains(u"No login is sent."_s));
+    QVERIFY(lines().isEmpty());
+    // As the app saved it
+    r = run(send + yes);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject(),
+             (QJsonObject{{u"server"_s, address}, {u"user"_s, u"alice"_s}, {u"password_sent"_s, true}}));
+    QVERIFY(r.err.contains(PasswordTransfer::confirmText()));
+    QVERIFY(!(r.out + r.err).contains(u"correct horse"_s));
+    QCOMPARE(lines(), (QList<QJsonObject>() << QJsonObject{{u"cmd"_s, u"spoolsave"_s}, {u"url"_s, address}, {u"user"_s, u"alice"_s},
+                                                           {u"password"_s, u"correct horse"_s}, {u"timeout"_s, 60000}}));
+    // Another server gets no login
+    const QStringList other{u"--server"_s, u"https://other/"_s};
+    r = run(send + other + yes);
+    QCOMPARE(r.json.value(u"result"_s).toObject(),
+             (QJsonObject{{u"server"_s, u"https://other"_s}, {u"user"_s, QJsonValue::Null}, {u"password_sent"_s, false}}));
+    QVERIFY(r.err.contains(u"belongs to "_s + address));
+    QVERIFY(!r.err.contains(SpoolmanTransfer::warningText()));
+    QVERIFY(r.err.contains(u"No login is sent."_s));
+    QCOMPARE(lines(), (QList<QJsonObject>() << QJsonObject{{u"cmd"_s, u"spoolsave"_s}, {u"url"_s, u"https://other"_s},
+                                                           {u"timeout"_s, 60000}}));
+    // Unless it is given for it
+    r = run(send + other + yes + QStringList{u"--user"_s, u"bob"_s, u"--spoolman-password-stdin"_s}, true,
+            u"battery staple\n"_s);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(!(r.out + r.err).contains(u"battery staple"_s));
+    const QList<QJsonObject> sent = lines();
+    QCOMPARE(sent.size(), 1);
+    QCOMPARE(sent.first().value(u"user"_s).toString(), u"bob"_s);
+    QCOMPARE(sent.first().value(u"password"_s).toString(), u"battery staple"_s);
+    // Longer than the device takes
+    r = run(send + yes + QStringList{u"--spoolman-password-stdin"_s}, true, QString(129, u'x') + u'\n');
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QVERIFY(lines().isEmpty());
+    // Not listed, as in the network: no question
+    m_reader->identity = without;
+    r = run(send);
+    verifyError(r, cli::ReaderProblem, u"not_supported"_s);
+    QCOMPARE(r.json.value(u"message"_s).toString(), SpoolmanTransfer::notSupportedMessage());
+    QVERIFY(lines().isEmpty());
+}
+
+void TestCli::spoolmanSendFails_data()
+{
+    passwordsSendFails_data();
+}
+
+void TestCli::spoolmanSendFails()
+{
+    verifySendFails(u"spoolsave"_s, {u"spoolman"_s, u"send"_s, u"--server"_s, u"http://spoolman.local:7912"_s,
+                                     u"--confirm"_s, u"spoolman-send"_s});
+}
+
+// Else the device would lose its password
+void TestCli::spoolmanSendKeychainFails()
+{
+    QHash<QString, QByteArray> secrets{{u"spoolman-password"_s, "correct horse"_ba}};
+    cli::setSecretsFactory([&secrets] {
+        auto backend = std::make_unique<SharedSecrets>(&secrets);
+        backend->broken = true;
+        return backend;
+    });
+    const QString address = u"http://spoolman.local:7912"_s;
+    QSettings().setValue(u"spoolman/url"_s, address);
+    QSettings().setValue(u"spoolman/user"_s, u"alice"_s);
+    QSettings().setValue(u"spoolman/passwordServer"_s, address);
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"spoolman"_s);
+    });
+    QJsonArray cmds = m_reader->identity.value(u"cmds"_s).toArray();
+    cmds.append(u"spoolsave"_s);
+    m_reader->identity.insert(u"cmds"_s, cmds);
+    m_reader->tag = [](const QJsonObject &) { return QJsonObject{{u"status"_s, u"ok"_s}}; };
+    const QStringList send{u"--json"_s, u"spoolman"_s, u"send"_s, u"--confirm"_s, u"spoolman-send"_s};
+    Run r = run(send);
+    verifyError(r, cli::Failed, u"password"_s);
+    QVERIFY2(r.json.value(u"message"_s).toString().contains(u"Keychain locked"_s), qPrintable(r.out));
+    QVERIFY(!m_reader->commands.contains(u"spoolsave"_s));
+    // A typed password needs no keychain
+    r = run(send + QStringList{u"--spoolman-password-stdin"_s}, true, u"battery staple\n"_s);
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QCOMPARE(m_reader->sent.last().value(u"password"_s).toString(), u"battery staple"_s);
+}
+
 void TestCli::spoolmanKeychain()
 {
     QHash<QString, QByteArray> secrets{{u"spoolman-password"_s, "saved"_ba}};
@@ -3896,6 +4668,7 @@ void TestCli::spoolmanKeychain()
     // User from the setting, password from the keychain
     QSettings().setValue(u"spoolman/user"_s, u"alice"_s);
     QSettings().setValue(u"spoolman/url"_s, server.url());
+    QSettings().setValue(u"spoolman/passwordServer"_s, server.url());
     const auto removeSettings = qScopeGuard([] { QSettings().remove(u"spoolman"_s); });
     const QStringList check{u"spoolman"_s, u"check"_s, u"--confirm"_s, u"plain-http"_s};
     server.reply(200, SpoolmanInfo);
@@ -3910,6 +4683,15 @@ void TestCli::spoolmanKeychain()
     QVERIFY(!other.requests.last().headers.contains("authorization"_ba));
     QVERIFY2(r.err.contains(u"belongs to "_s + server.url()), qPrintable(r.err));
     QVERIFY(!r.err.contains(u"saved\n"_s));
+    // So there is nothing to confirm
+    other.reply(200, SpoolmanInfo);
+    QCOMPARE(run({u"spoolman"_s, u"check"_s, u"--server"_s, other.url()}, false).exit, int(cli::Ok));
+    QVERIFY(!other.requests.last().headers.contains("authorization"_ba));
+    // Here there is
+    r = run({u"--json"_s, u"spoolman"_s, u"check"_s}, false);
+    verifyError(r, cli::Refused, u"declined"_s);
+    QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm plain-http"_s));
+    QCOMPARE(server.requests.size(), 1);
     // Unless it is given for it
     other.reply(200, SpoolmanInfo);
     r = run(toOther + QStringList{u"--spoolman-password-stdin"_s}, false, u"typed\n"_s);
@@ -4194,7 +4976,7 @@ void TestCli::firmwareFlash()
     r = run({u"--json"_s, u"firmware"_s, u"flash"_s, u"--confirm"_s, u"firmware-flash"_s});
     verifyError(r, cli::ReaderProblem, u"not_supported"_s);
     QVERIFY(!QFile::exists(argsFile));
-    // General firmware: flashed as before
+    // General firmware: flashed
     m_reader->identity = object(Fw32);
     r = run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s});
     QCOMPARE(r.exit, int(cli::Ok));
@@ -4364,6 +5146,48 @@ void TestCli::firmwareFlashStopped()
     QCOMPARE(run({u"--json"_s, u"--port"_s, u"wifi"_s, u"reader"_s, u"info"_s}, false).exit, int(cli::Ok));
 }
 
+void TestCli::secondSignalEnds_data()
+{
+    QTest::addColumn<int>("first");
+    QTest::addColumn<int>("second");
+    QTest::newRow("Ctrl+C twice") << int(SIGINT) << int(SIGINT);
+    QTest::newRow("Ctrl+C, then kill") << int(SIGINT) << int(SIGTERM);
+    QTest::newRow("kill, then Ctrl+C") << int(SIGTERM) << int(SIGINT);
+}
+
+// Without waiting for the reader
+void TestCli::secondSignalEnds()
+{
+#ifdef Q_OS_UNIX
+    QFETCH(int, first);
+    QFETCH(int, second);
+    FakeNetReader net;
+    const auto restore = qScopeGuard([] { ReaderSearch::setResponder(QHostAddress::LocalHost, 9); });
+    QTimer watch;
+    connect(&watch, &QTimer::timeout, this, [&net] { net.reader.holds = !net.reader.addresses.isEmpty(); }); // after fwcheck
+    watch.start(0);
+    QProcess program;
+    const auto end = qScopeGuard([&program] {
+        program.kill();
+        program.waitForFinished();
+    });
+    startProgram(&program, {u"--json"_s, u"--port"_s, u"wifi:127.0.0.1:%1"_s.arg(net.port()), u"firmware"_s, u"flash"_s,
+                            u"--release"_s, u"--confirm"_s, u"firmware-flash"_s}, m_dir.filePath(u"program"_s));
+    QTRY_VERIFY_WITH_TIMEOUT(net.reader.isHolding(), 20000);
+    net.reader.send = [](const QByteArray &) {}; // it hangs
+    QCOMPARE(::kill(pid_t(program.processId()), first), 0);
+    QTRY_COMPARE(net.reader.interrupts, 1);
+    QCOMPARE(program.state(), QProcess::Running);
+    QCOMPARE(::kill(pid_t(program.processId()), second), 0);
+    QTRY_COMPARE(program.state(), QProcess::NotRunning);
+    QCOMPARE(program.exitStatus(), QProcess::CrashExit);
+    QCOMPARE(program.exitCode(), second);
+    QCOMPARE(program.readAllStandardOutput(), QByteArray()); // no result
+#else
+    QSKIP("Needs signals from another program");
+#endif
+}
+
 void TestCli::passwords()
 {
     QHash<QString, QByteArray> secrets;
@@ -4405,8 +5229,10 @@ void TestCli::passwords()
     }
     verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"Workshop"_s}, false, u"11223344\n"_s),
                 cli::Usage, u"invalid_argument"_s);
-    verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"  "_s}, false, u"11223344\n"_s),
-                cli::Usage, u"invalid_argument"_s);
+    // Reserved for the typed password
+    for (const QString &name : {u"  "_s, u"--password-stdin"_s})
+        verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s, u"--"_s, name}, false, u"11223344\n"_s),
+                    cli::Usage, u"invalid_argument"_s);
     verifyError(run({u"--json"_s, u"passwords"_s, u"add"_s}, false), cli::Usage,
                 u"missing_argument"_s);
     QCOMPARE(secrets.size(), 3);
@@ -4462,10 +5288,10 @@ void TestCli::wifi()
         return QJsonObject{{u"ssid"_s, name}, {u"address"_s, address}, {u"name"_s, u"omnispool-1a2b3c"_s},
                            {u"protected"_s, isProtected}};
     };
-    const auto start = [&](const QStringList &args, const QString &input = {}) {
+    const auto start = [&](const QStringList &args, const QString &input = {}, bool terminal = false) {
         m_reader->identity = wifiIdentity();
         m_reader->tag = answer;
-        return run(args, true, input);
+        return run(args, true, input, terminal);
     };
     Run r = start({u"--json"_s, u"wifi"_s, u"status"_s});
     QCOMPARE(r.exit, int(cli::Ok));
@@ -4495,6 +5321,16 @@ void TestCli::wifi()
     r = start({u"--json"_s, u"wifi"_s, u"unprotect"_s});
     QCOMPARE(r.exit, int(cli::Ok));
     QVERIFY(key.isEmpty());
+    // In a terminal the new one twice
+    const QStringList protect{u"--json"_s, u"wifi"_s, u"protect"_s, u"--reader-password-stdin"_s};
+    r = start(protect, u"geheim 12\ngeheim 13\n"_s, true);
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QCOMPARE(r.json.value(u"message"_s).toString(), PasswordStore::noMatchText());
+    QVERIFY(key.isEmpty());
+    r = start(protect, u"geheim 12\ngeheim 12\n"_s, true);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(key.size(), 64);
+    QVERIFY(!(r.out + r.err).contains(u"geheim"_s));
 }
 
 // Without a cable, as with one
@@ -4743,18 +5579,57 @@ void TestCli::passwordsSend()
 
 void TestCli::passwordsSendFails_data()
 {
-    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("code"); // of the program
+    QTest::addColumn<QString>("raw");  // text of the device
     QTest::addColumn<int>("exit");
-    QTest::newRow("declined on the screen") << u"not_accepted"_s << int(cli::Refused);
-    QTest::newRow("in use") << u"busy"_s << int(cli::ReaderProblem);
-    QTest::newRow("no card") << u"no_storage"_s << int(cli::Failed);
-    QTest::newRow("withdrawn") << u"cancelled"_s << int(cli::Failed);
+    QTest::addColumn<QString>("shown"); // the only message
+    const QString declined = u"Error: Not confirmed on the screen of the device; nothing was saved."_s;
+    QTest::newRow("declined on the screen") << u"not_accepted"_s << u"Declined on the screen."_s << int(cli::Refused)
+                                            << declined;
+    QTest::newRow("not confirmed in time") << u"not_accepted"_s << u"Nobody confirmed it on the screen in time."_s
+                                           << int(cli::Refused) << declined;
+    QTest::newRow("in use") << u"busy"_s << u"In use"_s << int(cli::ReaderProblem)
+                            << u"Error: The reader is in use on its own screen or by another program."_s;
+    QTest::newRow("no card") << u"no_storage"_s << u"No card"_s << int(cli::Failed)
+                             << u"Error: The device could not save it: No card"_s;
+    QTest::newRow("withdrawn") << u"cancelled"_s << u"Cancelled by the PC."_s << int(cli::Failed)
+                               << u"Reader error: Cancelled by the PC."_s;
+    QTest::newRow("without a code") << u"failed"_s << u"Broken"_s << int(cli::Failed) << u"Reader error: Broken"_s;
+    QTest::newRow("restarted") << u"no_answer"_s << QString() << int(cli::ReaderProblem)
+                               << u"The reader restarted; stopped: "_s;
+}
+
+void TestCli::verifySendFails(const QString &command, const QStringList &args)
+{
+    QFETCH(QString, code);
+    QFETCH(QString, raw);
+    QFETCH(int, exit);
+    QFETCH(QString, shown);
+    QJsonArray cmds = m_reader->identity.value(u"cmds"_s).toArray();
+    cmds.append(command);
+    m_reader->identity.insert(u"cmds"_s, cmds);
+    m_reader->tag = [this, code, raw](const QJsonObject &) {
+        if (code == u"no_answer"_s)
+            m_reader->restartAt = 2;
+        QJsonObject reply{{u"status"_s, u"error"_s}, {u"message"_s, raw}};
+        if (code != u"failed"_s)
+            reply.insert(u"code"_s, code);
+        return reply;
+    };
+    Run r = run(QStringList{u"--json"_s} + args);
+    verifyError(r, exit, code);
+    QVERIFY(!r.json.value(u"message"_s).toString().isEmpty());
+    // Told once, not also in the device's words
+    r = run(args);
+    QCOMPARE(r.exit, exit);
+    QVERIFY2(r.err.count(shown) == 1, qPrintable(r.err));
+    QCOMPARE(r.err.count(u"rror: "_s), shown.count(u"rror: "_s));
+    QVERIFY2(raw.isEmpty() || r.err.count(raw) == shown.count(raw), qPrintable(r.err));
+    QVERIFY2(!r.err.contains(u"did not answer"_s), qPrintable(r.err));
 }
 
 void TestCli::passwordsSendFails()
 {
-    QFETCH(QString, code);
-    QFETCH(int, exit);
     QHash<QString, QByteArray> secrets;
     cli::setSecretsFactory([&secrets] { return std::make_unique<SharedSecrets>(&secrets); });
     QSettings().remove(u"ntag"_s);
@@ -4763,15 +5638,7 @@ void TestCli::passwordsSendFails()
         QSettings().remove(u"ntag"_s);
     });
     QCOMPARE(run({u"passwords"_s, u"add"_s, u"Shelf"_s}, false, u"11223344AABB\n"_s).exit, int(cli::Ok));
-    QJsonArray cmds = m_reader->identity.value(u"cmds"_s).toArray();
-    cmds.append(u"pwdsave"_s);
-    m_reader->identity.insert(u"cmds"_s, cmds);
-    m_reader->tag = [code](const QJsonObject &) {
-        return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"message"_s, u"No card"_s}};
-    };
-    const Run r = run({u"--json"_s, u"passwords"_s, u"send"_s, u"--all"_s, u"--confirm"_s, u"password-send"_s});
-    verifyError(r, exit, code);
-    QVERIFY(!r.json.value(u"message"_s).toString().isEmpty());
+    verifySendFails(u"pwdsave"_s, {u"passwords"_s, u"send"_s, u"--all"_s, u"--confirm"_s, u"password-send"_s});
 }
 
 void TestCli::passwordsExportImport()
@@ -4798,7 +5665,7 @@ void TestCli::passwordsExportImport()
                 u"missing_argument"_s);
     verifyError(run({u"--json"_s, u"passwords"_s, u"export"_s, file, u"--passphrase-stdin"_s},
                     false, u"short\n"_s),
-                cli::Failed, u"failed"_s);
+                cli::Usage, u"invalid_argument"_s);
     QVERIFY(!QFile::exists(file));
     Run r = run({u"--json"_s, u"passwords"_s, u"export"_s, file, u"--passphrase-stdin"_s}, false,
                 u"long enough phrase\n"_s);
@@ -4813,12 +5680,28 @@ void TestCli::passwordsExportImport()
     verifyError(run({u"--json"_s, u"passwords"_s, u"export"_s, file, u"--passphrase-stdin"_s},
                     false, u"long enough phrase\n"_s),
                 cli::Usage, u"invalid_argument"_s);
+    // In a terminal asked twice, for import once
+    const QString typed = m_dir.filePath(u"typed.json"_s);
+    QFile::remove(typed);
+    const QStringList exportTyped{u"--json"_s, u"passwords"_s, u"export"_s, typed, u"--passphrase-stdin"_s};
+    r = run(exportTyped, false, u"long enough phrase\nlong enough phrasr\n"_s, true);
+    verifyError(r, cli::Usage, u"invalid_argument"_s);
+    QCOMPARE(r.json.value(u"message"_s).toString(), PasswordStore::noMatchText());
+    QVERIFY(!QFile::exists(typed));
+    r = run(exportTyped, false, u"long enough phrase\nlong enough phrase\n"_s, true);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(QFile::exists(typed));
+    QVERIFY(!(r.out + r.err).contains(u"long enough"_s));
+    r = run({u"--json"_s, u"passwords"_s, u"import"_s, typed, u"--passphrase-stdin"_s}, false,
+            u"long enough phrase\n"_s, true);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(!r.err.contains(u"Repeat"_s));
     // For the display device: less memory, longer password
     const QString device = m_dir.filePath(u"device.json"_s);
     QFile::remove(device);
     const QStringList forDevice{u"--json"_s, u"passwords"_s, u"export"_s, device, u"--passphrase-stdin"_s,
                                 u"--for-device"_s};
-    verifyError(run(forDevice, false, u"eleven char\n"_s), cli::Failed, u"failed"_s);
+    verifyError(run(forDevice, false, u"eleven char\n"_s), cli::Usage, u"invalid_argument"_s);
     QVERIFY(!QFile::exists(device));
     QCOMPARE(run(forDevice, false, u"twelve chars\n"_s).exit, int(cli::Ok));
     QFile small(device);
@@ -4846,20 +5729,80 @@ void TestCli::passwordsExportImport()
     QFile::remove(again);
     r = run({u"passwords"_s, u"export"_s, again, u"--passphrase-stdin"_s}, false, u"long enough phrase\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
-    QVERIFY2(r.out.contains(u"NTAG passwords exported (encrypted): "_s + again), qPrintable(r.out + r.err));
+    QVERIFY2(r.out.contains(u"Tag passwords exported (encrypted): "_s + again), qPrintable(r.out + r.err));
     r = run({u"passwords"_s, u"import"_s, file, u"--passphrase-stdin"_s}, false, u"long enough phrase\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
-    QVERIFY2(r.out.contains(u"NTAG passwords imported: 0 new."_s), qPrintable(r.out + r.err));
+    QVERIFY2(r.out.contains(u"Tag passwords imported: 0 new."_s), qPrintable(r.out + r.err));
     // Another password under a name of the file
     QCOMPARE(run({u"passwords"_s, u"remove"_s, u"Shelf"_s, u"--confirm"_s, u"password-remove"_s}, false).exit,
              int(cli::Ok));
     QCOMPARE(run({u"passwords"_s, u"add"_s, u"Shelf"_s}, false, u"010203040506\n"_s).exit, int(cli::Ok));
     r = run({u"passwords"_s, u"import"_s, file, u"--passphrase-stdin"_s}, false, u"long enough phrase\n"_s);
     QCOMPARE(r.exit, int(cli::Ok));
-    QVERIFY2(r.out.contains(u"NTAG passwords imported: 1 new, 1 of them renamed (name already used)."_s),
+    QVERIFY2(r.out.contains(u"Tag passwords imported: 1 new, 1 of them renamed (name already used)."_s),
              qPrintable(r.out + r.err));
     QCOMPARE(secrets.value(u"ntag-password/Shelf"_s), QByteArray::fromHex("010203040506"));
     QCOMPARE(secrets.value(u"ntag-password/Shelf (2)"_s), QByteArray::fromHex("AABBCCDDEEFF"));
+    // A name too long for the device
+    QCOMPARE(run({u"passwords"_s, u"add"_s, QString(65, u'x')}, false, u"11223344\n"_s).exit, int(cli::Ok));
+    QFile::remove(device);
+    verifyError(run(forDevice, false, u"twelve chars\n"_s), cli::Usage, u"invalid_argument"_s);
+    QVERIFY(!QFile::exists(device));
+    // Another program creates the file meanwhile
+    const QString raced = m_dir.filePath(u"raced.json"_s);
+    QFile::remove(raced);
+    cli::setSecretsFactory([&secrets, &raced] {
+        auto backend = std::make_unique<SharedSecrets>(&secrets);
+        backend->onRead = [&raced] {
+            QFile f(raced);
+            if (f.open(QIODevice::WriteOnly))
+                f.write("theirs");
+        };
+        return backend;
+    });
+    verifyError(run({u"--json"_s, u"passwords"_s, u"export"_s, raced, u"--passphrase-stdin"_s}, false,
+                    u"long enough phrase\n"_s),
+                cli::Failed, u"failed"_s);
+    QFile theirs(raced);
+    QVERIFY(theirs.open(QIODevice::ReadOnly));
+    QCOMPARE(theirs.readAll(), "theirs"_ba);
+}
+
+// Its own code, as for passwords send
+void TestCli::passwordsKeychainFails()
+{
+    QHash<QString, QByteArray> secrets;
+    bool broken = false;
+    cli::setSecretsFactory([&secrets, &broken] {
+        auto backend = std::make_unique<SharedSecrets>(&secrets);
+        backend->broken = broken;
+        return backend;
+    });
+    QSettings().remove(u"ntag"_s);
+    const auto reset = qScopeGuard([] {
+        cli::setSecretsFactory({});
+        QSettings().remove(u"ntag"_s);
+    });
+    const QStringList cmd{u"--json"_s, u"passwords"_s};
+    const QString phrase = u"long enough phrase\n"_s, file = m_dir.filePath(u"keychain.json"_s);
+    QFile::remove(file);
+    QCOMPARE(run(cmd + QStringList{u"add"_s, u"Shelf"_s}, false, u"11223344\n"_s).exit, int(cli::Ok));
+    const bool crypto = exportcrypto::available();
+    const QStringList exported = cmd + QStringList{u"export"_s, file, u"--passphrase-stdin"_s};
+    const QStringList imported = cmd + QStringList{u"import"_s, file, u"--passphrase-stdin"_s};
+    if (crypto)
+        QCOMPARE(run(exported, false, phrase).exit, int(cli::Ok));
+    broken = true;
+    verifyError(run(cmd + QStringList{u"add"_s, u"Box"_s}, false, u"11223344\n"_s), cli::Failed, u"password"_s);
+    verifyError(run(cmd + QStringList{u"remove"_s, u"Shelf"_s, u"--confirm"_s, u"password-remove"_s}, false),
+                cli::Failed, u"password"_s);
+    if (crypto) {
+        verifyError(run(imported, false, phrase), cli::Failed, u"password"_s);
+        QVERIFY(QFile::remove(file));
+        verifyError(run(exported, false, phrase), cli::Failed, u"password"_s);
+        QVERIFY(!QFile::exists(file));
+    }
+    QCOMPARE(secrets.size(), 1);
 }
 
 void TestCli::raw()
@@ -4883,6 +5826,13 @@ void TestCli::raw()
             uR"({"cmd":"field","on":true})"_s + u'\n');
     QCOMPARE(r.exit, int(cli::Ok));
     QCOMPARE(m_reader->sent.last().value(u"cmd"_s).toString(), u"field"_s);
+    QVERIFY(!r.err.contains(u"JSON command"_s));
+    // In a terminal it is asked for
+    r = run({u"--json"_s, u"reader"_s, u"send"_s, u"-"_s, u"--confirm"_s, u"reader-send"_s}, true,
+            uR"({"cmd":"field","on":false})"_s + u'\n', true);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QVERIFY(r.err.contains(u"JSON command: "_s));
+    QCOMPARE(m_reader->sent.last(), (QJsonObject{{u"cmd"_s, u"field"_s}, {u"on"_s, false}}));
     // A refusal never shows a password
     r = run({u"--json"_s, u"reader"_s, u"send"_s, u"-"_s}, true, uR"({"cmd":"ntagread","pwd":"5A6B7C8D"})"_s + u'\n');
     verifyError(r, cli::Refused, u"declined"_s);

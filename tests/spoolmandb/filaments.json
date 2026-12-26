@@ -1,0 +1,20 @@
+[
+{"manufacturer": "Acme", "name": "Matte White", "material": "PLA", "weight": 1000, "spool_weight": 230, "diameter": 1.75, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "FFFFFF"},
+{"manufacturer": "Acme", "name": "Matte Red", "material": "PLA", "weight": 1000, "spool_weight": 230, "diameter": 1.75, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "FF0000"},
+{"manufacturer": "Acme", "name": "Matte White", "material": "PLA", "weight": 1000, "spool_weight": 230, "diameter": 1.75, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "F0F0F0"},
+{"manufacturer": "Acme", "name": "Matte white", "material": "PLA", "weight": 1000, "spool_weight": 230, "diameter": 1.75, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "F8F8F8"},
+{"manufacturer": "Acme", "name": "Matte White", "material": "PLA", "weight": 1000, "spool_weight": 230, "diameter": 2.85, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "FFFFFF"},
+{"manufacturer": "Acme", "name": "Matte Red", "material": "PLA", "weight": 1000, "spool_weight": 230, "diameter": 2.85, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "FF0000"},
+{"manufacturer": "Acme", "name": "Matte White", "material": "PLA", "weight": 1000, "spool_weight": 230, "diameter": 2.85, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "F0F0F0"},
+{"manufacturer": "Acme", "name": "Matte white", "material": "PLA", "weight": 1000, "spool_weight": 230, "diameter": 2.85, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "F8F8F8"},
+{"manufacturer": "Acme", "name": "Matte White", "material": "PLA", "weight": 250.5, "spool_weight": 90.5, "diameter": 1.75, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "FFFFFF"},
+{"manufacturer": "Acme", "name": "Matte Red", "material": "PLA", "weight": 250.5, "spool_weight": 90.5, "diameter": 1.75, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "FF0000"},
+{"manufacturer": "Acme", "name": "Matte White", "material": "PLA", "weight": 250.5, "spool_weight": 90.5, "diameter": 1.75, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "F0F0F0"},
+{"manufacturer": "Acme", "name": "Matte white", "material": "PLA", "weight": 250.5, "spool_weight": 90.5, "diameter": 1.75, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "F8F8F8"},
+{"manufacturer": "Acme", "name": "Matte White", "material": "PLA", "weight": 250.5, "spool_weight": 90.5, "diameter": 2.85, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "FFFFFF"},
+{"manufacturer": "Acme", "name": "Matte Red", "material": "PLA", "weight": 250.5, "spool_weight": 90.5, "diameter": 2.85, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "FF0000"},
+{"manufacturer": "Acme", "name": "Matte White", "material": "PLA", "weight": 250.5, "spool_weight": 90.5, "diameter": 2.85, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "F0F0F0"},
+{"manufacturer": "Acme", "name": "Matte white", "material": "PLA", "weight": 250.5, "spool_weight": 90.5, "diameter": 2.85, "density": 1.24, "extruder_temp": 210.9, "bed_temp_range": [65.9, 55], "color_hex": "F8F8F8"},
+{"manufacturer": "Acme", "name": "Matte Red", "material": "PLA", "weight": 1000, "spool_weight": 180, "diameter": 1.75, "density": 1.27, "extruder_temp": 230, "bed_temp": 60, "color_hex": "FF0000"},
+{"manufacturer": "Acme", "name": "Duo", "material": "PETG", "weight": 500, "spool_weight": null, "diameter": 1.75, "extruder_temp_range": [220, 200], "bed_temp": "70", "bed_temp_range": [0.5, 80], "color_hexes": ["00FF00", "0000FF"]}
+]

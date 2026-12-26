@@ -26,10 +26,14 @@ struct FakeUpdate
     osd::UpdatePort port()
     {
         osd::UpdatePort p;
-        p.look = [this](const std::string &address) { asked.push_back(address); };
+        p.look = [this](const std::string &address) {
+            asked.push_back(address);
+            reply.reset();
+        };
         p.install = [this](const std::string &address, const osc::release::Offer &offer) {
             asked.push_back(address);
             taken = offer;
+            reply.reset();
         };
         p.next = [this](osd::UpdatePort::Reply *r) {
             if (!reply)
@@ -43,8 +47,11 @@ struct FakeUpdate
             return loaded;
         };
         p.abandon = [this] {
-            abandoned += !tooLate;
-            return !tooLate;
+            if (tooLate)
+                return false;
+            ++abandoned;
+            reply.reset();
+            return true;
         };
         p.restart = [this] { ++restarts; };
         p.claim = [this] {

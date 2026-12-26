@@ -8,7 +8,7 @@
 // 8-bit AVR: no ST25R3916 (flash)
 #if !defined(__AVR__)
 
-// reg 00h-3Fh space A, 40h-7Fh space B
+// reg 00h-3Fh space A
 // 80h FIFO load, 9Fh FIFO read
 // C0h-FBh direct command (len 0), FCh test access
 class OsrSt25rBus : public OsrRegBus {

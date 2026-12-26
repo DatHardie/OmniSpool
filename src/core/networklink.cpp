@@ -30,7 +30,6 @@ namespace {
 
 constexpr int ConnectMs = 4000;
 constexpr int FirstLineMs = 6000;
-constexpr qsizetype MaxFirstLine = 16384;
 constexpr int IdleS = 5, ProbeS = 2, Probes = 3; // a reader without power
 
 QString secretName(const QString &name)
@@ -163,14 +162,9 @@ void NetworkLink::connectTo()
     });
     connect(m_socket, &QTcpSocket::errorOccurred, this, [this] { lost(m_socket->errorString()); });
     connect(m_socket, &QTcpSocket::readyRead, this, [this] {
-        while (m_socket && m_step == Step::Connect) {
-            if (m_socket->canReadLine())
-                onLine(m_socket->readLine(MaxFirstLine).trimmed());
-            else if (m_socket->bytesAvailable() >= MaxFirstLine)
-                lost(tr("no OmniSpool reader"));
-            else
-                return;
-        }
+        QByteArray line;
+        while (m_socket && m_step == Step::Connect && NetworkReader::readFirstLine(m_socket, &line))
+            onLine(line);
     });
     m_timer.start(ConnectMs);
     m_socket->connectToHost(m_reader.address, m_reader.port);
@@ -203,6 +197,7 @@ void NetworkLink::onLine(const QByteArray &line)
     }
     // The address belongs to another one now
     if (!m_reader.name.isEmpty() && !told.name.isEmpty() && told.name != m_reader.name) {
+        m_reader.forget();
         lost(tr("another reader answers"));
         return;
     }
@@ -222,7 +217,7 @@ void NetworkLink::onLine(const QByteArray &line)
     }
     if (status != proto::str(SP_ST_READY))
         return;
-    if (m_loggedIn)
+    if (m_loggedIn && m_unsaved.remove(m_reader.name))
         keepAccess(m_reader.name, m_keys.value(m_reader.name));
     m_reader.remember();
     QTcpSocket *socket = m_socket;
@@ -274,6 +269,7 @@ void NetworkLink::onLoginNeeded(const QJsonObject &message)
         if (ok && data.size() == Salt + Key && data.left(Salt) == corebridge::toQByteArray(access.salt)) {
             access.key = corebridge::toBytes(data.mid(Salt));
             self->m_keys.insert(self->m_reader.name, access);
+            self->m_unsaved.remove(self->m_reader.name);
         }
         if (!self->m_keys.contains(self->m_reader.name))
             self->askPassword(false);
@@ -318,6 +314,7 @@ void NetworkLink::usePassword(const QString &password)
         if (m_run != run)
             return;
         m_keys.insert(m_reader.name, access);
+        m_unsaved.insert(m_reader.name);
         m_searched = false;
         connectTo();
     });

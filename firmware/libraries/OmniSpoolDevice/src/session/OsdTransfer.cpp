@@ -8,9 +8,21 @@
 
 namespace osd {
 
+namespace {
+
+// Of the Spoolman server
+osc::Text problemOf(Secrets::State state)
+{
+    return state == Secrets::State::Newer ? Secrets::notSavedNewer() : Secrets::text(state);
+}
+
+} // namespace
+
 void Transfer::drop()
 {
     osc::pwexport::wipe(&m_content);
+    osc::wipe(&m_server.password);
+    m_server = {};
     m_next = m_count = 0;
     if (m_asks != Asks::Nothing)
         ++m_revision;
@@ -83,6 +95,31 @@ void Transfer::add(Line *line, long long nowMs)
     ++m_revision;
 }
 
+void Transfer::add(Server *server, long long nowMs)
+{
+    const Secret password(server->password);
+    osc::wipe(&server->password);
+    drop();
+    const std::string user = osc::trimmed(server->user);
+    if (const osc::Text problem = osc::spoolman::deviceProblem(server->address, user, password.bytes); !problem.isEmpty())
+        return end(SP_ERR_INVALID_ARGUMENT, problem);
+    if (m_spoolman->isWriting())
+        return end(SP_ERR_BUSY, osc::Text("", "The device is in use."));
+    // Nothing asked if nothing can be saved
+    const Secrets::State key = m_spoolman->key();
+    if (key != Secrets::State::Ok && key != Secrets::State::NoKey)
+        return end(SP_ERR_NO_STORAGE, problemOf(key));
+    m_server.address = osc::spoolman::parseServer(server->address, nullptr).text();
+    m_server.user = user;
+    m_server.password.reserve(Spoolman::MaxPassword + 1); // no copies while it grows
+    if (!user.empty())
+        m_server.password.append(password.bytes);
+    m_next = m_count = 1;
+    m_untilMs = nowMs + server->waitMs;
+    m_asks = Asks::Save;
+    ++m_revision;
+}
+
 void Transfer::cancel()
 {
     if (m_asks != Asks::Nothing)
@@ -114,17 +151,22 @@ void Transfer::answer(bool yes)
     if (!yes)
         return end(SP_ERR_NOT_ACCEPTED, osc::Text("", "Declined on the screen."));
     Passwords::Merged merged;
-    Passwords::State state = m_passwords->open();
-    if (state == Passwords::State::Ok)
-        state = m_passwords->merge(m_content, m_asks == Asks::Key, &merged);
-    m_passwords->close();
-    if (state == Passwords::State::NoKey && m_asks == Asks::Save && !m_passwords->stored()) {
+    Secrets::State state;
+    if (isServer()) {
+        state = m_spoolman->take(m_server.address, m_server.user, m_server.password, m_asks == Asks::Key);
+    } else {
+        state = m_passwords->open();
+        if (state == Secrets::State::Ok)
+            state = m_passwords->merge(m_content, m_asks == Asks::Key, &merged);
+        m_passwords->close();
+    }
+    if (state == Secrets::State::NoKey && m_asks == Asks::Save && (isServer() || !m_passwords->stored())) {
         m_asks = Asks::Key;
         ++m_revision;
         return;
     }
-    if (state != Passwords::State::Ok)
-        return end(SP_ERR_NO_STORAGE, Passwords::text(state));
+    if (state != Secrets::State::Ok)
+        return end(SP_ERR_NO_STORAGE, isServer() ? problemOf(state) : Passwords::text(state));
     end("", {});
     m_answer.saved = true;
     m_answer.added = merged.added;

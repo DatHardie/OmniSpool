@@ -45,8 +45,9 @@ std::string diameterText(int hundredths);
 osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments::Table &table,
                                       osc::TagProtection protection);
 // Own values, no product of the database
+// errors: gets what no value stands for
 osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &table,
-                              const osc::tigerdb::Tables &names);
+                              const osc::tigerdb::Tables &names, std::vector<osc::Text> *errors = nullptr);
 
 } // namespace osd
 

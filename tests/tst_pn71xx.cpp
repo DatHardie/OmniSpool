@@ -54,6 +54,27 @@ private:
             m_bus.chip.ackStatus = 0x14; // short frame status
         }
     }
+    // What the data sheets leave open, per chip
+    static void behaviors()
+    {
+        QTest::addColumn<bool>("nci2");
+        QTest::addColumn<bool>("sleepRejected");
+        QTest::addColumn<bool>("credit");
+        for (bool nci2 : {false, true}) {
+            const char *const chip = nci2 ? "PN7160" : "PN7150";
+            QTest::addRow("%s", chip) << nci2 << false << true;
+            QTest::addRow("%s, sleep rejected", chip) << nci2 << true << true;
+            QTest::addRow("%s, no credit if mute", chip) << nci2 << false << false;
+        }
+    }
+    void useBehavior()
+    {
+        useChip();
+        QFETCH(bool, sleepRejected);
+        QFETCH(bool, credit);
+        m_bus.chip.sleepRejectedOnTagCmd = sleepRejected;
+        m_bus.chip.creditOnMute = credit;
+    }
 
 private slots:
     void init()
@@ -156,6 +177,28 @@ private slots:
         QVERIFY(m_pn->wakeup(t));
         uint8_t out[16];
         QVERIFY(!m_pn->read16(4, out));
+    }
+
+    void refusedWriteKeepsTheCredit_data()
+    {
+        QTest::addColumn<int>("refusals");
+        QTest::newRow("once: repeated") << 1;
+        QTest::newRow("twice: given up") << 2;
+    }
+    // A packet arrives before the repeat
+    void refusedWriteKeepsTheCredit()
+    {
+        QFETCH(int, refusals);
+        ntag215();
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        m_bus.nackWrites = refusals;
+        m_bus.afterRefusal = {Bytes{0x60, 0x0A, 0x00}};
+        uint8_t out[16];
+        QCOMPARE(m_pn->read16(4, out), refusals == 1);
+        QCOMPARE(m_bus.nackWrites, 0);
+        QVERIFY(m_pn->read16(4, out)); // same activation
     }
 
     void unusablePacketsAreSkipped()
@@ -639,42 +682,66 @@ private slots:
     }
 
     // Crypto1 ends only with a new activation
-    void classicWriteAnswerLost_data()
-    {
-        QTest::addColumn<bool>("nci2");
-        QTest::newRow("PN7150") << false;
-        QTest::newRow("PN7160") << true;
-    }
+    void classicWriteAnswerLost_data() { behaviors(); }
     void classicWriteAnswerLost()
     {
-        useChip();
+        useBehavior();
         checks::lostWriteAnswer(*m_pn, m_bus.chip);
     }
 
-    void pageAnswerLost_data() { classicWriteAnswerLost_data(); }
+    void classicKeys_data() { behaviors(); }
+    void classicKeys()
+    {
+        useBehavior();
+        checks::classicKeys(*m_pn, m_bus.chip);
+    }
+
+    void pageAnswerLost_data() { chips(); }
     void pageAnswerLost()
     {
         useChip();
         checks::lostPageAnswer(*m_pn, m_bus.chip);
     }
 
+    // No credit: no second try, no success claimed
+    void pageAnswerLostWithoutCredit_data() { chips(); }
+    void pageAnswerLostWithoutCredit()
+    {
+        useChip();
+        m_bus.chip.creditOnMute = false;
+        auto tag = std::make_shared<checks::LossyNtag>(Bytes{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, 0x83, 0x11);
+        m_bus.chip.setTag(tag);
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        QVERIFY(m_pn->wakeup(t));
+        const uint8_t page[4] = {0xCA, 0xFE, 0x00, 0x01};
+        const auto wait = [](uint16_t) {};
+        tag->lose = true;
+        QVERIFY(!m_pn->ulWriteSure(4, page, wait));
+        QCOMPARE(tag->writes, 1);
+        QVERIFY(m_pn->wakeup(t) || m_pn->wakeup(t));
+        uint8_t out[16];
+        QVERIFY(m_pn->read16(4, out));
+        QCOMPARE(Bytes(out, out + 4), Bytes(page, page + 4));
+        QVERIFY(m_pn->ulWriteSure(5, page, wait));
+        QCOMPARE(tag->writes, 2);
+    }
+
     void everyDriver_data()
     {
         QTest::addColumn<bool>("nci2");
         QTest::addColumn<int>("check");
-        const char *const names[] = {"key A and key B", "7-byte UID", "wakeup in a session", "odd answers"};
-        for (int i = 0; i < 8; i++)
-            QTest::addRow("%s, %s", i / 4 ? "PN7160" : "PN7150", names[i % 4]) << (i / 4 == 1) << i % 4;
+        const char *const names[] = {"7-byte UID", "wakeup in a session", "odd answers"};
+        for (int i = 0; i < 6; i++)
+            QTest::addRow("%s, %s", i / 3 ? "PN7160" : "PN7150", names[i % 3]) << (i / 3 == 1) << i % 3;
     }
     void everyDriver()
     {
         QFETCH(int, check);
         useChip();
         if (check == 0)
-            checks::classicKeys(*m_pn, m_bus.chip);
-        else if (check == 1)
             checks::classicSevenByteUid(*m_pn, m_bus.chip);
-        else if (check == 2)
+        else if (check == 1)
             checks::wakeupInSession(*m_pn, m_bus.chip);
         else
             checks::oddAnswers(*m_pn, m_bus.chip);

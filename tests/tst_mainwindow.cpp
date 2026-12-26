@@ -13,6 +13,7 @@
 #include "core/openspool.h"
 #include "core/passwordstore.h"
 #include "core/readerconnection.h"
+#include "core/readersearch.h"
 #include "fakeclassic.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
@@ -34,6 +35,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
 #include <QDialogButtonBox>
@@ -65,6 +67,7 @@
 #include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStatusBar>
+#include <QStyleOptionComboBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QRegularExpression>
@@ -125,10 +128,19 @@ private slots:
     void avrPinNote();
     void openSpoolFormFits_data();
     void openSpoolFormFits();
+    void formsShowWholeNames_data();
+    void formsShowWholeNames();
+    void formsUseTheWidth_data();
+    void formsUseTheWidth();
+    void colorDialog();
     void esp32PinsAndConnections();
     void readerInNetwork();
     void networkOtherChip();
     void networkNothingFound();
+    void networkListStaysCurrent();
+    void networkKeepsShownReader();
+    void portsFollowPlugging();
+    void connectNeedsPort();
     void networkPassword();
     void networkFlash();
     void usbStaysUsb();
@@ -174,6 +186,7 @@ private slots:
     void resetWrongTypeKeepsPassword();
     void resetOriginalNeedsCheckBox();
     void resetRefusals();
+    void resetFailuresInLog();
     void cloneTag();
     void nfcVBox();
     void nfcVOtherTabs();
@@ -181,6 +194,7 @@ private slots:
     void openPrintTagTab();
     void openPrintTagTabModes();
     void openPrintTagFromDatabase();
+    void openPrintTagRefreshKeepsForm();
     void tigerTagTabForm();
     void tigerTagTabWriteAndRead();
     void tigerTagTabUpdate();
@@ -194,6 +208,7 @@ private slots:
     void savedPasswordOfReadTag();
     void filamentDbMaterialOrder();
     void filamentDbRefresh();
+    void filamentDbRefreshKeepsForm();
     void bambuCloneGen4();
     void bambuCloneVerifyFails();
     void bambuCloneRefusesGen1();
@@ -215,6 +230,7 @@ private slots:
     void flashPicoFlow();
     void firmwareUpdateNotice();
     void firmwareUpdateNeeded();
+    void firmwareUpdateToldOnce();
     void firmwareUpdateNamesBoard();
     void buttonsWaitForKeychain();
     void readerRestartDuringWrite();
@@ -229,9 +245,11 @@ private slots:
     void openSpoolKeyboardEntry();
     void openSpoolTypedFieldsThenMouse();
     void openSpoolDeleteOwnColor();
+    void buttonsWithoutInput();
     void buttonsWithoutReader();
     void disconnectDuringActions();
     void readerPanelShowsAllText();
+    void tabsShowWrappedTextInFull();
     void openSpoolWriteFailuresPointToReset();
     void logLinksStartResetAndAnalysis();
     void openSpoolSelectRoutesTags();
@@ -240,6 +258,7 @@ private slots:
     void openSpoolFormFromDatabase();
     void openSpoolWriteBlankTag();
     void newPasswordDialog();
+    void sessionPassword();
     void deletePassword();
     void exportPasswordDialog();
     void sendPasswordsDialog();
@@ -264,9 +283,20 @@ private slots:
     void progressInStatusBar();
     void processStatusFollowsWriteCheck();
     void passwordMenu();
-    void screenshots();
 
 private:
+    // Inside the frame, beside the arrow
+    static int textRoom(const QComboBox *combo)
+    {
+        QStyleOptionComboBox option;
+        option.initFrom(combo);
+        option.editable = combo->isEditable();
+        return combo->style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, combo).width();
+    }
+    static bool showsWholeEntry(const QComboBox *combo)
+    {
+        return textRoom(combo) >= combo->fontMetrics().horizontalAdvance(combo->currentText());
+    }
     template<typename T> T *child(const QString &name) const
     {
         T *w = m_window->findChild<T *>(name);
@@ -345,6 +375,8 @@ private:
     void noTag();
     // Buttons that send reader commands
     static QStringList readerActions();
+    // What some of them need besides a reader
+    void fillActionInputs();
     // Focus, select all, type keys
     static bool typeKeys(QWidget *widget, const QString &text);
     // Window manager's job after a dialog
@@ -525,8 +557,8 @@ void TestMainWindow::feedReader(int limit)
 {
     const qsizetype warnings = logText().count(u"older than this program"_s);
     const QByteArray n = QByteArray::number(limit);
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":22,"mcu":"ESP8266",)"
-                   R"("cmds":["ping","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":)" + QByteArray::number(SP_PROTOCOL_VERSION)
+                   + R"(,"mcu":"ESP8266","cmds":["ping","scan","ntagread","ntagwrite","ntagprotect","ntagunprotect",)"
                    R"("ntaglock","select","mfcread","mfcwrite","raw","field","mfcwprobe"],)"
                    R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}],)"
                    R"("maxline":)" + n + R"(,"maxdata":)" + n + "}\n");
@@ -876,11 +908,17 @@ void TestMainWindow::noTag()
 QStringList TestMainWindow::readerActions()
 {
     return {u"openSpoolWrite"_s, u"openSpoolRead"_s, u"removeProtection"_s, u"bambuRead"_s,
-            u"bambuClone"_s, u"bambuAmsCheck"_s, u"spoolmanReadUid"_s, u"spoolmanFind"_s,
+            u"bambuClone"_s, u"bambuAmsCheck"_s, u"spoolmanUnlink"_s, u"spoolmanFind"_s,
             u"scanButton"_s, u"tagInfoButton"_s, u"analyseButton"_s, u"ntagButton"_s,
             u"resetTagButton"_s, u"cloneReadButton"_s, u"cloneWriteButton"_s, u"nfcVReadButton"_s,
             u"nfcVWriteButton"_s, u"pingButton"_s, u"consoleSend"_s, u"optWrite"_s,
             u"optRead"_s, u"opt_removeProtection"_s, u"tigerWrite"_s, u"tigerRead"_s};
+}
+
+void TestMainWindow::fillActionInputs()
+{
+    selectBambuVariant();
+    child<QLineEdit>(u"nfcVHex"_s)->setText(u"01 02 03 04"_s);
 }
 
 void TestMainWindow::reactivate()
@@ -1084,7 +1122,7 @@ void TestMainWindow::vendorListFiltersChips()
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     auto *view = qobject_cast<QListView *>(mcu->view());
     QVERIFY(view);
-    // Makers with firmware, planned ones greyed
+    // Makers with firmware
     QCOMPARE(vendor->count(), 4);
     QCOMPARE(vendor->itemText(0), u"Espressif"_s);
     QCOMPARE(vendor->itemText(1), u"Raspberry Pi (Pico, BTT, LDO, Mellow, MKS)"_s);
@@ -1092,10 +1130,6 @@ void TestMainWindow::vendorListFiltersChips()
     QCOMPARE(vendor->itemText(3), u"Renesas (Arduino Uno R4)"_s);
     for (const QString &id : {u"espressif"_s, u"raspberrypi"_s, u"microchip"_s, u"renesas"_s})
         QVERIFY2(enabled(vendor, id), qPrintable(id));
-    // "Planned" tooltip only for makers without firmware
-    for (int i : {2, 3})
-        QVERIFY2(vendor->itemData(i, Qt::ToolTipRole).isNull(), qPrintable(QString::number(i)));
-    QVERIFY(vendor->itemData(0, Qt::ToolTipRole).isNull());
 
     // Default: ESP8266, only Espressif chips shown
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
@@ -1164,9 +1198,6 @@ void TestMainWindow::mcuFollowsReader()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-RA4M1","fw":32,"proto":16,"mcu":"RA4M1"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"ra4m1"_s);
     QCOMPARE(vendor->currentData().toString(), u"renesas"_s);
-    // A chip without a board keeps the choice
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-SAMD21","fw":32,"proto":16,"mcu":"SAMD21"})" "\n");
-    QCOMPARE(mcu->currentData().toString(), u"ra4m1"_s);
     // Board image: the board, not the chip
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":1001,"proto":19,"mcu":"ESP32-S3",)"
                    R"("board":"esp32s3_lcdwiki_es3c40p"})" "\n");
@@ -1309,14 +1340,13 @@ void TestMainWindow::plannedEntriesDisabled()
     QVERIFY(enabled(reader, u"st25r3916"_s));
     QCOMPARE(reader->itemText(reader->findData(u"st25r3916"_s)),
              u"ST25R3916 / ST25R3916B (experimental)"_s);
-    for (const QString &id : {u"acr122u"_s,
-                              u"proxmark3"_s, u"chameleon"_s})
-        QVERIFY2(!enabled(reader, id), qPrintable(id));
+    for (int i = 0; i < reader->count(); ++i)
+        QVERIFY2(enabled(reader, reader->itemData(i).toString()), qPrintable(reader->itemText(i)));
 
     auto *transport = child<QComboBox>(u"transportCombo"_s);
     QVERIFY(enabled(transport, u"usb"_s));
     QVERIFY(enabled(transport, u"wifi"_s));
-    QCOMPARE(transport->findData(u"bluetooth"_s), -1); // ESP8266 has no Bluetooth
+    QCOMPARE(transport->count(), 2);
 }
 
 void TestMainWindow::defaultPinsAndBootPinNotes()
@@ -1423,6 +1453,158 @@ void TestMainWindow::openSpoolFormFits()
     }
 }
 
+void TestMainWindow::formsShowWholeNames_data()
+{
+    QTest::addColumn<bool>("german");
+    QTest::newRow("en") << false;
+    QTest::newRow("de") << true;
+}
+
+void TestMainWindow::formsShowWholeNames()
+{
+    QFETCH(bool, german);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+    }
+    MainWindow window;
+    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    window.show();
+    const auto fits = [](const QWidget *field, const QString &text) {
+        return field->width() >= field->fontMetrics().horizontalAdvance(text);
+    };
+    tabs->setCurrentIndex(1);
+    QCoreApplication::processEvents();
+    auto *color = window.findChild<QComboBox *>(u"colorCombo"_s);
+    QVERIFY2(fits(color->lineEdit(), u"Prusa Galaxy Black"_s), qPrintable(QString::number(color->width())));
+    tabs->setCurrentIndex(2);
+    QCoreApplication::processEvents();
+    auto *type = window.findChild<QComboBox *>(u"optType"_s);
+    type->setCurrentIndex(type->findData(u"PETG"_s));
+    QVERIFY(type->currentIndex() > 0);
+    QVERIFY2(showsWholeEntry(type), qPrintable(QString::number(textRoom(type))));
+    auto *tags = window.findChild<QListWidget *>(u"optTags"_s);
+    QCOMPARE(tags->horizontalScrollBar()->maximum(), 0);
+    QVERIFY(tags->viewport()->height() >= 6 * tags->visualItemRect(tags->item(0)).height());
+}
+
+void TestMainWindow::formsUseTheWidth_data()
+{
+    formsShowWholeNames_data();
+}
+
+// Form on the left, the rest beside it
+void TestMainWindow::formsUseTheWidth()
+{
+    QFETCH(bool, german);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+    }
+    MainWindow window;
+    window.show();
+    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    const auto show = [tabs](int tab) {
+        tabs->setCurrentIndex(tab);
+        for (int i = 0; i < 5; ++i)
+            QCoreApplication::processEvents();
+    };
+    const auto rect = [&window](const QString &name) {
+        const auto *w = window.findChild<QWidget *>(name);
+        return w ? QRect(w->mapTo(&window, QPoint()), w->size()) : QRect();
+    };
+    // Equally wide, only the dash between
+    const auto even = [&](const QString &from, const QString &to) {
+        const QRect a = rect(from), b = rect(to);
+        const int gap = b.left() - a.right();
+        return a.isValid() && a.top() == b.top() && qAbs(a.width() - b.width()) <= 1 && gap > 0 && gap < 40;
+    };
+    show(1);
+    QVERIFY(even(u"minTemp"_s, u"maxTemp"_s));
+    QCOMPARE(rect(u"maxTemp"_s).right(), rect(u"brandCombo"_s).right());
+    show(2);
+    for (const auto &[from, to] : {std::pair{u"min_print_temperature"_s, u"max_print_temperature"_s},
+                                   {u"min_bed_temperature"_s, u"max_bed_temperature"_s},
+                                   {u"nominal_netto_full_weight"_s, u"actual_netto_full_weight"_s},
+                                   {u"nominal_full_length"_s, u"actual_full_length"_s}})
+        QVERIFY2(even(u"opt_"_s + from, u"opt_"_s + to), qPrintable(from));
+    const QRect protection = rect(u"optProtection"_s), form = rect(u"optBrand"_s);
+    QVERIFY(protection.left() > form.right());
+    QVERIFY(rect(u"optWrite"_s).top() > protection.bottom() && rect(u"optWrite"_s).left() > form.right());
+    // From the first row to below the buttons
+    const auto *area = window.findChild<OpenPrintTagTab *>()->findChild<QScrollArea *>();
+    QVERIFY(area && area->mapTo(&window, QPoint(0, area->height())).y() >= rect(u"optWrite"_s).bottom());
+    show(3);
+    QVERIFY(even(u"tigerMinTemp"_s, u"tigerMaxTemp"_s) && even(u"tigerBedMin"_s, u"tigerBedMax"_s)
+            && even(u"tigerDryTemp"_s, u"tigerDryTime"_s));
+    // Only margins between the form and the buttons
+    const QRect product = rect(u"tigerProduct"_s);
+    QVERIFY(rect(u"tigerWrite"_s).left() > product.right() && rect(u"tigerWrite"_s).left() - product.right() < 40);
+    auto *products = window.findChild<QComboBox *>(u"tigerProduct"_s);
+    QVERIFY(products->toolTip().isEmpty());
+    auto *brands = window.findChild<QComboBox *>(u"tigerBrand"_s);
+    for (int i = 0; i < brands->count() && products->count() < 2; ++i)
+        brands->setCurrentIndex(i);
+    QVERIFY(products->count() > 1);
+    products->setCurrentIndex(1);
+    QCOMPARE(products->toolTip(), products->currentText());
+    products->setCurrentIndex(0); // own values
+    QVERIFY(products->toolTip().isEmpty());
+}
+
+// Beside every color code: shows it, sets it
+void TestMainWindow::colorDialog()
+{
+    QColor offered;
+    const auto choose = [&](const QString &button, const QColor &color) {
+        QTimer::singleShot(0, [&offered, color] {
+            auto *dialog = qobject_cast<QColorDialog *>(QApplication::activeModalWidget());
+            if (!dialog)
+                return;
+            offered = dialog->currentColor();
+            dialog->setCurrentColor(color);
+            color.isValid() ? dialog->accept() : dialog->reject();
+        });
+        child<QToolButton>(button)->click();
+    };
+    const auto shown = [this](const QString &button) {
+        const QIcon icon = child<QToolButton>(button)->icon();
+        return icon.isNull() ? QColor() : icon.pixmap(16).toImage().pixelColor(8, 8);
+    };
+    const QString button = u"colorHexButton"_s;
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    QVERIFY(!shown(button).isValid());
+    hex->setText(u"FF880"_s); // no complete code
+    QVERIFY(!shown(button).isValid());
+    hex->setText(u"#ff8800"_s);
+    QCOMPARE(shown(button), QColor(0xFF, 0x88, 0x00));
+    choose(button, QColor()); // cancelled
+    QCOMPARE(offered, QColor(0xFF, 0x88, 0x00));
+    QCOMPARE(hex->text(), u"#ff8800"_s);
+    choose(button, QColor(0x11, 0x22, 0xAB));
+    QCOMPARE(hex->text(), u"1122AB"_s);
+    QCOMPARE(shown(button), QColor(0x11, 0x22, 0xAB));
+
+    // Only OpenPrintTag stores transparency
+    auto *opt = child<QLineEdit>(u"optColor"_s);
+    opt->setText(u"FF8800CC"_s);
+    choose(u"optColorButton"_s, QColor(1, 2, 3, 0x0C));
+    QCOMPARE(offered.alpha(), 0xCC);
+    QCOMPARE(opt->text(), u"0102030C"_s);
+    choose(u"optColorButton"_s, QColor(1, 2, 3));
+    QCOMPARE(opt->text(), u"010203"_s);
+
+    // As many as the finish has colors
+    auto *aspect = child<QComboBox>(u"tigerAspect"_s);
+    QVERIFY(child<QToolButton>(u"tigerColor3Button"_s)->isHidden());
+    aspect->setCurrentIndex(aspect->findText(u"Tricolor"_s));
+    QVERIFY(!child<QToolButton>(u"tigerColor3Button"_s)->isHidden());
+    choose(u"tigerColor3Button"_s, QColor(4, 5, 6));
+    QCOMPARE(child<QLineEdit>(u"tigerColor3"_s)->text(), u"040506"_s);
+}
+
 void TestMainWindow::esp32PinsAndConnections()
 {
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
@@ -1447,7 +1629,6 @@ void TestMainWindow::esp32PinsAndConnections()
     rst->setCurrentIndex(rst->findData(45));
     QVERIFY(panel->pinNote().contains(u"GPIO45 is a boot pin and must be LOW at power-up."_s));
     QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
-    QVERIFY(transport->findData(u"bluetooth"_s) >= 0);
 
     mcu->setCurrentIndex(mcu->findData(u"esp32c3"_s));
     QCOMPARE(panel->pinGpio(u"RST"_s), 3);
@@ -1455,13 +1636,14 @@ void TestMainWindow::esp32PinsAndConnections()
     QVERIFY(child<QComboBox>(u"pin_RST"_s)->findData(4) < 0);
     mcu->setCurrentIndex(mcu->findData(u"esp32h2"_s));
     QCOMPARE(transport->findData(u"wifi"_s), -1);
-    QVERIFY(transport->findData(u"bluetooth"_s) >= 0);
     mcu->setCurrentIndex(mcu->findData(u"esp32p4"_s));
     QVERIFY(enabled(transport, u"wifi"_s)); // by the chip beside it
-    QCOMPARE(transport->findData(u"bluetooth"_s), -1);
     // Has Wi-Fi, but not in this firmware
     mcu->setCurrentIndex(mcu->findData(u"ra4m1_wifi"_s));
-    QVERIFY(!enabled(transport, u"wifi"_s));
+    QCOMPARE(transport->count(), 1);
+    mcu->setCurrentIndex(mcu->findData(u"rp2040"_s));
+    QCOMPARE(transport->count(), 1);
+    QCOMPARE(transport->currentData().toString(), u"usb"_s);
 }
 
 // Chip, Wi-Fi: the app finds the reader itself
@@ -1526,17 +1708,135 @@ void TestMainWindow::networkNothingFound()
     auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s),
          *port = child<QComboBox>(u"portCombo"_s);
     auto *note = child<QLabel>(u"networkNote"_s), *status = child<QLabel>(u"statusLabel"_s);
+    auto *connect = child<QPushButton>(u"connectButton"_s);
+    auto *search = child<ReaderPanel>(u"readerPanel"_s)->findChild<ReaderSearch *>(Qt::FindDirectChildrenOnly);
     m_window->show();
     mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
     transport->setCurrentIndex(transport->findData(u"wifi"_s));
     QVERIFY(note->isVisible());
     QCOMPARE(note->text(), u"Looking for readers in the network ..."_s);
-    child<QPushButton>(u"connectButton"_s)->click();
+    QVERIFY(!connect->isEnabled());
+    QCOMPARE(connect->toolTip(), u"No reader found in the network yet."_s);
+    child<QPushButton>(u"flashButton"_s)->click();
     QCOMPARE(status->text(), u"No reader found in the network yet."_s);
     QTRY_VERIFY_WITH_TIMEOUT(note->text().startsWith(u"No reader found."_s), ReaderSearch::SearchMs + 1000);
     QCOMPARE(port->count(), 0);
+    // The next search does not change the note
+    child<QTimer>(u"searchAgain"_s)->start(0);
+    QTRY_VERIFY(search->isRunning());
+    QVERIFY(note->text().startsWith(u"No reader found."_s));
     transport->setCurrentIndex(transport->findData(u"usb"_s));
     QVERIFY(!note->isVisible());
+}
+
+// Searches again; the list keeps its readers meanwhile
+void TestMainWindow::networkListStaysCurrent()
+{
+    FakeNetReader net;
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s),
+         *port = child<QComboBox>(u"portCombo"_s);
+    auto *search = child<ReaderPanel>(u"readerPanel"_s)->findChild<ReaderSearch *>(Qt::FindDirectChildrenOnly);
+    auto *again = child<QTimer>(u"searchAgain"_s);
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QTRY_COMPARE(port->count(), 1);
+    QTRY_VERIFY_WITH_TIMEOUT(again->isActive(), ReaderSearch::SearchMs + 1000);
+    // It leaves: gone after the next search
+    net.announces = false;
+    again->start(0);
+    QTRY_VERIFY(search->isRunning());
+    QCOMPARE(port->count(), 1);
+    QCOMPARE(port->currentData().toString(), u"wifi:omnispool-1a2b3c"_s);
+    QTRY_COMPARE_WITH_TIMEOUT(port->count(), 0, ReaderSearch::SearchMs + 1000);
+}
+
+// Another reader answers: the shown one stays
+void TestMainWindow::networkKeepsShownReader()
+{
+    FakeNetReader net;
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s),
+         *port = child<QComboBox>(u"portCombo"_s);
+    auto *search = child<ReaderPanel>(u"readerPanel"_s)->findChild<ReaderSearch *>(Qt::FindDirectChildrenOnly);
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    QTRY_COMPARE(port->count(), 1);
+    const QString shown = u"wifi:omnispool-1a2b3c"_s;
+    QCOMPARE(port->currentData().toString(), shown);
+    // Sorted before it, nothing saved
+    net.others = {"omnispool-0a0a0a"};
+    search->start();
+    QTRY_COMPARE(port->count(), 2);
+    QCOMPARE(port->itemData(0).toString(), u"wifi:omnispool-0a0a0a"_s);
+    QCOMPARE(port->currentData().toString(), shown);
+    // The saved one is away, then comes back
+    const QString saved = u"wifi:omnispool-9f9f9f"_s;
+    QSettings().setValue(u"reader/network"_s, saved);
+    search->start();
+    QCOMPARE(port->currentData().toString(), shown);
+    net.others << "omnispool-9f9f9f";
+    search->start();
+    QTRY_COMPARE(port->count(), 3);
+    QCOMPARE(port->currentData().toString(), saved);
+}
+
+// Off without a port; the tooltip tells why
+void TestMainWindow::connectNeedsPort()
+{
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *connect = child<QPushButton>(u"connectButton"_s);
+    panel->showPorts({});
+    QVERIFY(!connect->isEnabled());
+    QCOMPARE(connect->toolTip(), u"No serial port selected."_s);
+    const std::pair port{u"ttyA"_s, u"ttyA"_s};
+    panel->showPorts({port});
+    QVERIFY(connect->isEnabled());
+    QVERIFY(connect->toolTip().isEmpty());
+    // An open reader can always be disconnected
+    connectLoopback();
+    child<QComboBox>(u"portCombo"_s)->clear();
+    QVERIFY(connect->isEnabled());
+    m_window->connection()->close();
+    QVERIFY(!connect->isEnabled());
+}
+
+void TestMainWindow::portsFollowPlugging()
+{
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *port = child<QComboBox>(u"portCombo"_s);
+    const std::pair a{u"ttyA"_s, u"ttyA - Board"_s}, b{u"ttyB"_s, u"ttyB"_s}, c{u"ttyC"_s, u"ttyC"_s},
+        d{u"ttyD"_s, u"ttyD"_s}, e{u"ttyE"_s, u"ttyE"_s}, f{u"ttyF"_s, u"ttyF"_s};
+    const auto now = [port] { return port->currentData().toString(); };
+    panel->showPorts({});
+    QCOMPARE(port->count(), 0);
+    panel->showPorts({a});
+    QCOMPARE(port->currentText(), a.second);
+    // Another board: the choice stays
+    panel->showPorts({b, a});
+    QCOMPARE(port->count(), 2);
+    QCOMPARE(now(), a.first);
+    // Unplugged: no other board in its place
+    panel->showPorts({b});
+    QCOMPARE(port->count(), 1);
+    QCOMPARE(port->currentIndex(), -1);
+    // Back: chosen again
+    panel->showPorts({a, b});
+    QCOMPARE(now(), a.first);
+    // Back under another name, at once or later
+    panel->showPorts({b, c});
+    QCOMPARE(now(), c.first);
+    panel->showPorts({b});
+    QCOMPARE(port->currentIndex(), -1);
+    panel->showPorts({b, d});
+    QCOMPARE(now(), d.first);
+    // Two new ones: the user chooses
+    panel->showPorts({b});
+    panel->showPorts({b, e, f});
+    QCOMPARE(port->currentIndex(), -1);
+    // The user's choice stays when it returns
+    port->setCurrentIndex(port->findData(b.first));
+    emit port->activated(port->currentIndex());
+    panel->showPorts({b, d, e, f});
+    QCOMPARE(now(), b.first);
 }
 
 void TestMainWindow::networkPassword()
@@ -1649,6 +1949,7 @@ void TestMainWindow::picoPinsAndConnections()
             QVERIFY2(rst->findData(gpio) >= 0, qPrintable(id + QString::number(gpio)));
         QVERIFY(!panel->pinNote().contains(u"boot pin"_s));
         QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
+        QCOMPARE(child<QComboBox>(u"transportCombo"_s)->count(), 1); // USB
     }
 }
 
@@ -1937,6 +2238,8 @@ void TestMainWindow::cancelFlashButton()
     auto *cancel = child<QPushButton>(u"cancelFlashButton"_s);
     auto *connect = child<QPushButton>(u"connectButton"_s);
     QVERIFY(cancel->isHidden());
+    const std::pair port{u"ttyA"_s, u"ttyA"_s};
+    child<ReaderPanel>(u"readerPanel"_s)->showPorts({port}); // else it stays off
     auto *flasher = m_window->findChild<FirmwareFlasher *>();
     QVERIFY(flasher);
     QSignalSpy finished(flasher, &FirmwareFlasher::finished);
@@ -2539,6 +2842,7 @@ void TestMainWindow::connectAndDeviceLabel()
 
 void TestMainWindow::busyDisablesActions()
 {
+    fillActionInputs();
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
     const QStringList actions = readerActions();
@@ -2555,8 +2859,21 @@ void TestMainWindow::sectorScanOutput()
     connectLoopback();
     feedReader();
     FakeClassic tag(64);
+    // Declined: nothing is sent
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
-    answerCheck(tag); // checked like every command that writes
+    const QStringList asked = dialogsDuring([&] { answerCheck(tag); }, {u"Cancel"_s});
+    QCOMPARE(asked.size(), 1);
+    QVERIFY2(asked.first().contains(u"writes the first block of each sector back unchanged"_s), qPrintable(asked.first()));
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText().endsWith(u"\nCancelled."_s));
+    // Another tag: refused without a question
+    FakeNtag ntag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
+    QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
+    QVERIFY(dialogsDuring([&] { answerCheck(ntag); }, {}).isEmpty());
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
+    QCOMPARE(dialogsDuring([&] { answerCheck(tag); }, {u"Start scan"_s}).size(), 1);
     QCOMPARE(tag.writes, 0);
     const QJsonObject scan = sent();
     QCOMPARE(scan.value(u"cmd"_s).toString(), u"scan"_s);
@@ -2583,7 +2900,7 @@ void TestMainWindow::pingOutput()
 void TestMainWindow::kdfValidatesUid()
 {
     auto *uid = child<QLineEdit>(u"kdfUid"_s);
-    auto *out = child<QPlainTextEdit>(u"deviceOutput"_s);
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
     auto *button = child<QPushButton>(u"kdfButton"_s);
     // Works without a reader
     QVERIFY(button->isEnabled());
@@ -3470,9 +3787,9 @@ void TestMainWindow::flashPicoFlow()
     // Reader reports RP2040 with older firmware: offer
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":32,"proto":16,"mcu":"RP2040"})" "\n");
-    QCOMPARE(child<QLabel>(u"updateNote"_s)->text(), u"Firmware update available: v32 → v33"_s);
+    QCOMPARE(flash->text(), u"Update firmware: v32 → v33"_s);
     m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2350","fw":32,"proto":16,"mcu":"RP2350"})" "\n");
-    QVERIFY(child<QLabel>(u"updateNote"_s)->isHidden()); // nothing shipped for it
+    QCOMPARE(flash->text(), u"Flash firmware"_s); // nothing shipped for it
 }
 
 void TestMainWindow::firmwareUpdateNotice()
@@ -3485,17 +3802,15 @@ void TestMainWindow::firmwareUpdateNotice()
             qunsetenv(name);
     });
     shipFirmware(dir, u"esp8266_d1mini"_s, 34, SP_PROTOCOL_VERSION);
-    auto *note = child<QLabel>(u"updateNote"_s);
-    auto *update = child<QPushButton>(u"updateButton"_s);
-    QVERIFY(note->isHidden());
-    QVERIFY(update->isHidden());
+    auto *update = child<QPushButton>(u"flashButton"_s);
+    const QString plain = u"Flash firmware"_s, offered = u"Update firmware: v33 → v34"_s;
+    QCOMPARE(update->text(), plain);
 
     // Older firmware, current protocol: notice, no question
     connectLoopback();
     feedReader();
-    QVERIFY(!note->isHidden());
-    QCOMPARE(note->text(), u"Firmware update available: v33 → v34"_s);
-    QVERIFY(!update->isHidden());
+    QCOMPARE(update->text(), offered);
+    QVERIFY(update->isDefault());
     QVERIFY(update->isEnabled());
     QVERIFY(!updateBoxShown());
 
@@ -3511,19 +3826,18 @@ void TestMainWindow::firmwareUpdateNotice()
     };
     for (const char *line : noOffer) {
         feedReader();
-        QVERIFY(!note->isHidden());
+        QCOMPARE(update->text(), offered);
         m_device->feed(QByteArray(line) + '\n');
-        QVERIFY2(note->isHidden(), line);
-        QVERIFY2(update->isHidden(), line);
+        QVERIFY2(update->text() == plain, line);
+        QVERIFY2(!update->isDefault(), line);
     }
 
-    // Disconnecting hides it
+    // Disconnecting ends the offer
     feedReader();
     m_window->connection()->close();
-    QVERIFY(note->isHidden());
-    QVERIFY(update->isHidden());
+    QCOMPARE(update->text(), plain);
 
-    // Button: asks as "Flash firmware"; cancel writes nothing
+    // It asks first; cancel writes nothing
     connectLoopback();
     feedReader();
     answerNextMessageBox(QMessageBox::Cancel);
@@ -3534,21 +3848,21 @@ void TestMainWindow::firmwareUpdateNotice()
     answerDialogs({u"Flash"_s});
     QTest::mouseClick(update, Qt::LeftButton);
     QTRY_VERIFY(logText().contains(u"Firmware written."_s));
-    QVERIFY(note->isHidden());
+    QCOMPARE(update->text(), plain);
     QStringList args = flashArgs(dir);
     QVERIFY(args.contains(u"esp8266"_s));
     QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":19,"mcu":"ESP8266"})" "\n");
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v34."_s));
-    QVERIFY(note->isHidden());
+    QCOMPARE(update->text(), plain);
 
     // Reader reports another chip: its firmware, its MCU
     shipFirmware(dir, u"esp32s3"_s, 34, SP_PROTOCOL_VERSION);
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":33,"proto":19,"mcu":"ESP32-S3"})" "\n");
-    QVERIFY(!note->isHidden());
+    QCOMPARE(update->text(), offered);
     answerDialogs({u"Flash"_s});
     QTest::mouseClick(update, Qt::LeftButton);
     QCOMPARE(mcu->currentData().toString(), u"esp32s3"_s);
@@ -3562,8 +3876,7 @@ void TestMainWindow::firmwareUpdateNotice()
     mcu->setCurrentIndex(mcu->findData(u"esp8266_d1mini"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":33,"proto":19,"mcu":"ESP32-S3",)"
                    R"("board":"esp32s3_unknown_board"})" "\n");
-    QVERIFY(note->isHidden());
-    QVERIFY(update->isHidden());
+    QCOMPARE(update->text(), plain);
     QVERIFY(!updateBoxShown());
     const QString unknownText = FirmwareUpdate::unknownBoard(u"esp32s3_unknown_board"_s);
     QCOMPARE(logText().count(unknownText), 1); // says why
@@ -3575,24 +3888,22 @@ void TestMainWindow::firmwareUpdateNotice()
     m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":19,"mcu":"RP2040",)"
                    R"("board":"rp2040_mks_thr"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"rp2040_mks_thr"_s);
-    QVERIFY(!note->isHidden());
-    QCOMPARE(note->text(), u"Firmware update available: v33 → v34"_s);
+    QCOMPARE(update->text(), offered);
     // Board without mcu: the board decides
     mcu->setCurrentIndex(mcu->findData(u"esp8266_d1mini"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":33,"proto":19,"board":"rp2040_mks_thr"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"rp2040_mks_thr"_s);
-    QVERIFY(!note->isHidden());
+    QCOMPARE(update->text(), offered);
     // Unknown board, sidebar on its chip: no offer
     mcu->setCurrentIndex(mcu->findData(u"esp32s3"_s));
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":33,"proto":19,"mcu":"ESP32-S3",)"
                    R"("board":"esp32s3_unknown_board"})" "\n");
-    QVERIFY(note->isHidden());
-    QVERIFY(update->isHidden());
+    QCOMPARE(update->text(), plain);
     QCOMPARE(mcu->currentData().toString(), u"esp32s3"_s);
-    // Flash button: refused, nothing written
+    // The button refuses, nothing written
     QFile::remove(dir.filePath(u"args.txt"_s));
     QCOMPARE(logText().count(unknownText + u" Nothing written."_s), 0);
-    QTest::mouseClick(child<QPushButton>(u"flashButton"_s), Qt::LeftButton);
+    QTest::mouseClick(update, Qt::LeftButton);
     QCOMPARE(logText().count(unknownText + u" Nothing written."_s), 1);
     QVERIFY(flashArgs(dir).isEmpty());
     // ES3C40P image: only its own firmware offered
@@ -3601,11 +3912,10 @@ void TestMainWindow::firmwareUpdateNotice()
                                R"("mcu":"ESP32-S3","board":"esp32s3_lcdwiki_es3c40p"})" "\n";
     m_device->feed(es3c40p);
     QCOMPARE(mcu->currentData().toString(), u"esp32s3_lcdwiki_es3c40p"_s);
-    QVERIFY(note->isHidden());
+    QCOMPARE(update->text(), plain);
     shipFirmware(dir, u"esp32s3_lcdwiki_es3c40p"_s, 1002, SP_PROTOCOL_VERSION);
     m_device->feed(es3c40p);
-    QVERIFY(!note->isHidden());
-    QCOMPARE(note->text(), u"Firmware update available: v1001 → v1002"_s);
+    QCOMPARE(update->text(), u"Update firmware: v1001 → v1002"_s);
     answerDialogs({u"Flash"_s});
     QTest::mouseClick(update, Qt::LeftButton);
     QTRY_COMPARE(logText().count(u"Firmware written."_s), 3);
@@ -3624,24 +3934,25 @@ void TestMainWindow::firmwareUpdateNeeded()
             qunsetenv(name);
     });
     shipFirmware(dir, u"esp8266_d1mini"_s, 33, SP_PROTOCOL_VERSION);
-    auto *note = child<QLabel>(u"updateNote"_s);
+    auto *flash = child<QPushButton>(u"flashButton"_s);
+    const QString offered = u"Update firmware: v31 → v33"_s;
 
     // Protocol 15: question; later writes nothing
     connectLoopback();
     feedOldFirmware();
     QVERIFY(updateBoxShown());
-    QVERIFY(!note->isHidden());
+    QCOMPARE(flash->text(), offered);
     QVERIFY(answerUpdateBox(u"Later"_s));
     QTRY_VERIFY(!updateBoxShown());
     QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
-    QVERIFY(!note->isHidden());
+    QCOMPARE(flash->text(), offered);
     QVERIFY(m_window->connection()->isOpen());
 
     // Shipped firmware no newer in protocol: notice only
     shipFirmware(dir, u"esp8266_d1mini"_s, 33, 15);
     feedOldFirmware();
     QVERIFY(!updateBoxShown());
-    QVERIFY(!note->isHidden());
+    QCOMPARE(flash->text(), offered);
 
     // Disconnecting closes the question
     shipFirmware(dir, u"esp8266_d1mini"_s, 33, SP_PROTOCOL_VERSION);
@@ -3664,7 +3975,7 @@ void TestMainWindow::firmwareUpdateNeeded()
                    + QByteArray::number(SP_PROTOCOL_VERSION) + R"(,"mcu":"ESP8266"})" "\n");
     QVERIFY(logText().contains(u"OK: the reader runs the new firmware v33."_s));
     QVERIFY(!updateBoxShown());
-    QVERIFY(note->isHidden());
+    QCOMPARE(flash->text(), u"Flash firmware"_s);
 
     // Tool missing: said, nothing written
     QVERIFY(QFile::remove(dir.filePath(u"args.txt"_s)));
@@ -3674,6 +3985,47 @@ void TestMainWindow::firmwareUpdateNeeded()
     QTRY_VERIFY(logText().contains(u"esptool not found."_s));
     QVERIFY(!QFile::exists(dir.filePath(u"args.txt"_s)));
     QVERIFY(m_window->connection()->isOpen());
+}
+
+// The reader reports again after every setting
+void TestMainWindow::firmwareUpdateToldOnce()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    prepareFlash(dir);
+    const auto restore = qScopeGuard([] {
+        for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS"})
+            qunsetenv(name);
+    });
+    const QByteArray old = R"({"status":"ready","device":"OmniSpool-ESP8266","fw":31,"proto":15,"mcu":"ESP8266",)"
+                           R"("cmds":["ping"]})" "\n";
+    const auto warnings = [this] { return logText().count(u"older than this program"_s); };
+    auto *flash = child<QPushButton>(u"flashButton"_s);
+
+    // A line in the log
+    connectLoopback();
+    m_device->feed(old);
+    QCOMPARE(warnings(), 1);
+    m_device->feed(old);
+    QCOMPARE(warnings(), 1);
+    m_window->connection()->close();
+    connectLoopback();
+    m_device->feed(old);
+    QCOMPARE(warnings(), 2); // another connection
+    m_window->connection()->close();
+
+    // The question: not again after "Later"
+    shipFirmware(dir, u"esp8266_d1mini"_s, 33, SP_PROTOCOL_VERSION);
+    connectLoopback();
+    m_device->feed(old);
+    QVERIFY(updateBoxShown());
+    m_device->feed(old);
+    QVERIFY(updateBoxShown()); // still the open one
+    QVERIFY(answerUpdateBox(u"Later"_s));
+    QTRY_VERIFY(!updateBoxShown());
+    m_device->feed(old);
+    QVERIFY(!updateBoxShown());
+    QCOMPARE(flash->text(), u"Update firmware: v31 → v33"_s);
 }
 
 // Boards with one chip look alike
@@ -3773,8 +4125,8 @@ void TestMainWindow::buttonsWaitForKeychain()
     tab.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
     const QList<QPushButton *> buttons{
         tab.findChild<QPushButton *>(u"openSpoolWrite"_s), child<QPushButton>(u"openSpoolRead"_s),
-        child<QPushButton>(u"tagInfoButton"_s), child<QPushButton>(u"spoolmanReadUid"_s),
-        child<QPushButton>(u"flashButton"_s), child<QPushButton>(u"updateButton"_s)};
+        child<QPushButton>(u"tagInfoButton"_s), child<QPushButton>(u"spoolmanFind"_s),
+        child<QPushButton>(u"flashButton"_s)};
     for (QPushButton *b : buttons)
         QVERIFY2(b && b->isEnabled(), b ? qPrintable(b->objectName()) : "missing");
 
@@ -4002,7 +4354,6 @@ void TestMainWindow::readerPanelShowsAllText()
             QCoreApplication::installTranslator(&german);
         }
         MainWindow window;
-        window.resize(1100, 720);
         window.show();
         QCoreApplication::processEvents();
         auto *panel = window.findChild<QWidget *>(u"readerPanel"_s);
@@ -4017,7 +4368,7 @@ void TestMainWindow::readerPanelShowsAllText()
         }
         for (QComboBox *c : panel->findChildren<QComboBox *>()) {
             if (c->isVisible())
-                QVERIFY2(c->width() >= c->minimumSizeHint().width(), qPrintable(c->objectName()));
+                QVERIFY2(showsWholeEntry(c), qPrintable(c->objectName()));
         }
         // Every wiring: note in full, buttons in view
         auto *mcu = window.findChild<QComboBox *>(u"mcuCombo"_s);
@@ -4026,6 +4377,7 @@ void TestMainWindow::readerPanelShowsAllText()
         auto *note = window.findChild<QLabel *>(u"pinNote"_s);
         auto *area = window.findChild<QScrollArea *>(u"readerSettings"_s);
         int scrolled = 0, notes = 0;
+        panel->setMaximumHeight(460); // lower than some settings need
         // The texts wrap again beside a scroll bar
         const auto settle = [] {
             for (int i = 0; i < 5; ++i)
@@ -4043,6 +4395,8 @@ void TestMainWindow::readerPanelShowsAllText()
                         ++notes;
                         QVERIFY2(note->height() >= note->heightForWidth(note->width()), qPrintable(name));
                     }
+                    for (const QComboBox *c : panel->findChildren<QComboBox *>())
+                        QVERIFY2(!c->isVisible() || showsWholeEntry(c), qPrintable(name + u": "_s + c->currentText()));
                     scrolled += area->verticalScrollBar()->maximum() > 0;
                     QVERIFY2(area->verticalScrollBar()->maximum() == 0 || area->height() < area->sizeHint().height(),
                              qPrintable(name));
@@ -4055,12 +4409,51 @@ void TestMainWindow::readerPanelShowsAllText()
         }
         QVERIFY(notes > 100 && scrolled > 0);
         // A high window needs no scroll bar
-        window.resize(1100, 1400);
+        panel->setMaximumHeight(QWIDGETSIZE_MAX);
+        window.resize(1280, 1400);
         for (int m = 0; m < mcu->count(); ++m) {
             mcu->setCurrentIndex(m);
             settle();
             QCOMPARE(area->verticalScrollBar()->maximum(), 0);
         }
+        QCoreApplication::removeTranslator(&german);
+    }
+}
+
+void TestMainWindow::tabsShowWrappedTextInFull()
+{
+    for (const bool de : {false, true}) {
+        QTranslator german;
+        if (de) {
+            QVERIFY(german.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+            QCoreApplication::installTranslator(&german);
+        }
+        MainWindow window;
+        window.show();
+        auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+        // The note about a password not saved
+        const QList<NtagProtectionBox *> boxes = window.findChildren<NtagProtectionBox *>();
+        QCOMPARE(boxes.size(), 2);
+        for (NtagProtectionBox *box : boxes)
+            box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
+        int notes = 0;
+        for (int tab = 0; tab < tabs->count(); ++tab) {
+            tabs->setCurrentIndex(tab);
+            for (const bool smallest : {false, true}) {
+                window.resize(smallest ? QSize(1, 1) : QSize(1280, 720));
+                for (int i = 0; i < 5; ++i)
+                    QCoreApplication::processEvents();
+                QVERIFY(window.height() >= window.minimumSizeHint().height());
+                QVERIFY(!smallest || window.width() < 1280);
+                for (const QLabel *l : tabs->currentWidget()->findChildren<QLabel *>()) {
+                    if (!l->isVisible() || !l->wordWrap())
+                        continue;
+                    notes += l->objectName().endsWith(u"protectionNote"_s);
+                    QVERIFY2(l->height() >= l->heightForWidth(l->width()), qPrintable(l->text()));
+                }
+            }
+        }
+        QCOMPARE(notes, 4); // two tabs, two sizes
         QCoreApplication::removeTranslator(&german);
     }
 }
@@ -4545,6 +4938,7 @@ void TestMainWindow::openSpoolDeleteOwnColor()
     QVERIFY(!remove->isEnabled());
     typeIn(color, u"Free"_s);
     QVERIFY(!remove->isEnabled());
+    QCOMPARE(remove->toolTip(), u"Only own colors can be deleted."_s);
     QVERIFY(!dialogDuring([this, color] { pick(color, u"Night"_s); }, u"Use color code 112233"_s)
                  .isEmpty());
     QVERIFY(remove->isEnabled());
@@ -4582,12 +4976,73 @@ void TestMainWindow::openSpoolDeleteOwnColor()
     QVERIFY(color->findText(u"Sky"_s) > 0);
     QVERIFY(!dialogDuring([this, color] { pick(color, u"Sky"_s); }, u"Keep both"_s).isEmpty());
     QVERIFY(remove->isEnabled());
+    QCOMPARE(remove->toolTip(), u"Delete own color"_s);
     child<QComboBox>(u"brandCombo"_s)->setEditText(u"Other"_s);
     QVERIFY(!remove->isEnabled());
 }
 
+// Off until there is something to write
+void TestMainWindow::buttonsWithoutInput()
+{
+    auto *clone = child<QPushButton>(u"bambuClone"_s);
+    auto *material = child<QComboBox>(u"bambuMaterial"_s);
+    auto *info = child<QPushButton>(u"tagInfoButton"_s);
+    QCOMPARE(clone->toolTip(), ReaderConnection::notConnectedMessage());
+    QCOMPARE(info->toolTip(), ReaderConnection::notConnectedMessage());
+    connectReader();
+    QVERIFY(info->toolTip().startsWith(u"Chip, UID, magic tag features"_s));
+    const int task = m_window->connection()->processes()->begin(u"Other"_s);
+    QCOMPARE(info->toolTip(), m_window->connection()->busyMessage());
+    m_window->connection()->processes()->end(task);
+    QVERIFY(!clone->isEnabled());
+    QCOMPARE(clone->toolTip(), u"Select material and filament/color first."_s);
+    material->setCurrentIndex(material->findText(u"PLA"_s));
+    QVERIFY(!clone->isEnabled()); // no color yet
+    selectBambuVariant();
+    QVERIFY(clone->isEnabled());
+    QVERIFY(clone->toolTip().isEmpty());
+    material->setCurrentIndex(0);
+    QVERIFY(!clone->isEnabled());
+
+    auto *write = child<QPushButton>(u"nfcVWriteButton"_s);
+    auto *hex = child<QLineEdit>(u"nfcVHex"_s);
+    for (const auto &[text, on] : {std::pair("", false), {"01020304", true}, {"0102030", false}, {"01 02", true}, {"", false}}) {
+        hex->setText(QString::fromLatin1(text));
+        QCOMPARE(write->isEnabled(), on);
+        QCOMPARE(write->toolTip() == hex->toolTip(), !on);
+    }
+
+    auto *other = child<QTableWidget>(u"optOther"_s);
+    auto *remove = child<QPushButton>(u"optOtherRemove"_s);
+    auto *field = child<QComboBox>(u"optOtherField"_s);
+    QVERIFY(!remove->isEnabled());
+    for (const QString &name : {u"country_of_origin"_s, u"aux.workgroup"_s}) {
+        field->setCurrentIndex(field->findData(name));
+        child<QPushButton>(u"optOtherAdd"_s)->click();
+    }
+    QCOMPARE(other->rowCount(), 2);
+    other->selectRow(0);
+    QVERIFY(remove->isEnabled());
+    remove->click();
+    QCOMPARE(other->rowCount(), 1);
+    QCOMPARE(other->currentRow(), 0); // the next can go at once
+    QVERIFY(remove->isEnabled());
+    remove->click();
+    QCOMPARE(other->rowCount(), 0);
+    QVERIFY(!remove->isEnabled());
+    // Emptied by reading a tag
+    child<QPushButton>(u"optOtherAdd"_s)->click();
+    QVERIFY(remove->isEnabled());
+    QVERIFY(remove->toolTip().isEmpty());
+    m_window->findChild<OpenPrintTagTab *>()->setFields({}, {});
+    QCOMPARE(other->rowCount(), 0);
+    QVERIFY(!remove->isEnabled());
+    QCOMPARE(remove->toolTip(), u"Select a field in the table first."_s);
+}
+
 void TestMainWindow::buttonsWithoutReader()
 {
+    fillActionInputs();
     showWindow(0);
     const auto states = [this] {
         QList<bool> enabled;
@@ -4622,6 +5077,7 @@ void TestMainWindow::disconnectDuringActions()
     showWindow(0);
     auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
     fillOpenSpoolForm();
+    fillActionInputs();
     for (const QString &name : readerActions()) {
         connectLoopback();
         feedReader();
@@ -4930,7 +5386,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     // Different content: stored file kept
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerBambuRead(u"0E8976BB"_s, blocks("PETG", "PETG HF"));
-    QVERIFY(logText().contains(u"Warning: the tag differs from the stored dump 0E8976BB"_s));
+    QVERIFY(logText().contains(u"Warning: the tag differs from the saved data of tag 0E8976BB"_s));
     QCOMPARE(fileBytes(), before);
     QVERIFY(child<QLabel>(u"bambuDumpInfo"_s)->text().contains(u"PETG HF"_s));
 
@@ -5210,8 +5666,9 @@ void TestMainWindow::nfcVBox()
     for (const char *bad : {"", "CAFE000"}) {
         out->clear();
         hex->setText(QString::fromLatin1(bad));
+        QVERIFY(!write->isEnabled());
         write->click();
-        QCOMPARE(out->toPlainText(), u"Enter the new bytes as hex digits, two per byte."_s);
+        QVERIFY(out->toPlainText().isEmpty());
         QVERIFY(sent().isEmpty());
     }
     QTest::keyClicks(hex, u"xyz"_s); // only hex and separators
@@ -5279,8 +5736,8 @@ void TestMainWindow::nfcVOtherTabs()
     QVERIFY2(click(u"openSpoolRead"_s).contains(needs), qPrintable(logText()));
     QVERIFY2(click(u"openSpoolWrite"_s).contains(needs), qPrintable(logText()));
     QVERIFY2(click(u"bambuRead"_s).contains(u"Not a MIFARE Classic tag"_s), qPrintable(logText()));
-    click(u"spoolmanReadUid"_s);
-    QCOMPARE(child<QLabel>(u"spoolmanUid"_s)->text(), u"E0040108662F6FBC"_s);
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(u"http://127.0.0.1:9"_s);
+    QVERIFY2(click(u"spoolmanFind"_s).contains(u"Tag UID read: E0040108662F6FBC"_s), qPrintable(logText()));
     auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
     click(u"tagInfoButton"_s);
     QVERIFY2(out->toPlainText().contains(u"ICODE SLIX2, UID E0040108662F6FBC"_s), qPrintable(out->toPlainText()));
@@ -5381,8 +5838,13 @@ void TestMainWindow::openPrintTagTab()
 
     // Another field through the table, then read back
     auto *field = tab->findChild<QComboBox *>(u"optOtherField"_s);
-    field->setCurrentIndex(field->findText(u"country_of_origin"_s));
+    for (int i = 0; i < field->count(); ++i) // names, not keys
+        QVERIFY2(!field->itemText(i).contains(u'_') && !field->itemText(i).startsWith(u"aux."_s),
+                 qPrintable(field->itemText(i)));
+    QVERIFY(field->findData(u"aux.workgroup"_s) >= 0 && field->findData(u"aux.consumed_weight"_s) < 0);
+    field->setCurrentIndex(field->findData(u"country_of_origin"_s));
     tab->findChild<QPushButton *>(u"optOtherAdd"_s)->click();
+    QCOMPARE(other->item(0, 0)->text(), u"Country of origin"_s);
     other->item(0, 1)->setText(u"CZ"_s);
     // Added again: the value stays
     tab->findChild<QPushButton *>(u"optOtherAdd"_s)->click();
@@ -5770,7 +6232,7 @@ void TestMainWindow::resetRefusals()
     QTest::mouseClick(button, Qt::LeftButton);
     QVERIFY(answerFake(original).isEmpty());
     QVERIFY(out->toPlainText().contains(u"Reset:    not possible"_s));
-    QVERIFY(out->toPlainText().contains(u"Sectors 0–15: key B is needed and not known"_s));
+    QVERIFY(out->toPlainText().contains(u"Sectors 0–15: the key for changing the protection is not known"_s));
     QVERIFY(logText().contains(u"Reset not possible:"_s));
 
     // Unknown key in one sector
@@ -5781,6 +6243,41 @@ void TestMainWindow::resetRefusals()
     QVERIFY(answerFake(foreign).isEmpty());
     QVERIFY(out->toPlainText().contains(u"Sector 3: no known key fits."_s));
     QCOMPARE(original.writes + foreign.writes, 0);
+}
+
+// Stopped before writing: told in the log, too
+void TestMainWindow::resetFailuresInLog()
+{
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
+    connectLoopback();
+    feedReader();
+    FakeClassic tag(64);
+    tag.memory.replace(16, 16, QByteArray(16, 'x'));
+    const QByteArray before = tag.memory;
+    const auto reset = [&](const QString &answer, bool gone) {
+        out->clear();
+        child<QPlainTextEdit>(u"log"_s)->clear();
+        answerDialogs({answer});
+        child<QPushButton>(u"resetTagButton"_s)->click();
+        // Taken away once the question is answered
+        bool asked = false;
+        answerAllLines([&](const QJsonObject &cmd) {
+            asked = asked || out->toPlainText().contains(u"Reset:"_s);
+            QJsonObject line = asked && gone ? QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
+                                                            {u"message"_s, u"No tag detected"_s}}
+                                              : tag.handle(cmd);
+            line.insert(u"id"_s, cmd.value(u"id"_s));
+            return line;
+        });
+        return out->toPlainText().section(u'\n', -1);
+    };
+    const QString failed = reset(u"Reset"_s, true);
+    QVERIFY(!failed.isEmpty());
+    QVERIFY2(logText().contains(failed), qPrintable(failed + u" | "_s + logText()));
+    const QString declined = reset(u"Cancel"_s, false);
+    QCOMPARE(declined, u"Reset cancelled; the tag was not changed."_s);
+    QVERIFY(!logText().contains(declined));
+    QCOMPARE(tag.memory, before);
 }
 
 void TestMainWindow::bambuErrorsPointToReset()
@@ -5898,7 +6395,7 @@ void TestMainWindow::bambuCloneUsesSavedPassword()
         return ntag.handle(c);
     });
     QCOMPARE(passwords, 0);
-    QVERIFY(logText().contains(u"needs a MIFARE Classic 1K card"_s));
+    QVERIFY(logText().contains(u"needs a MIFARE Classic 1K tag"_s));
 }
 
 void TestMainWindow::bambuVariantShowsColor()
@@ -6108,6 +6605,59 @@ void TestMainWindow::filamentDbMaterialOrder()
     QCOMPARE(openspool::materialForType(u"PLA"_s, db.materialsOf(u"Acme"_s)), u"PLA+MATTE"_s);
 }
 
+void TestMainWindow::filamentDbRefreshKeepsForm()
+{
+    auto *brand = child<QComboBox>(u"brandCombo"_s);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *db = m_window->findChild<FilamentDb *>();
+    // From the lists, then own names
+    for (const QStringList &form : {QStringList{u"Acme"_s, u"PLA+"_s, u"Basic Black"_s},
+                                    QStringList{u"Own"_s, u"Mix"_s, u"Mud"_s}}) {
+        brand->setEditText(form.at(0));
+        material->setEditText(form.at(1));
+        color->setEditText(form.at(2));
+        const OpenSpoolData before = m_window->findChild<OpenSpoolTab *>()->data();
+        emit db->refreshed(true, u"New data"_s);
+        const OpenSpoolData after = m_window->findChild<OpenSpoolTab *>()->data();
+        QCOMPARE(after.brand, form.at(0));
+        QCOMPARE(after.material, form.at(1));
+        QCOMPARE(after.colorName, form.at(2));
+        QCOMPARE(after.minTemp, before.minTemp);
+        QCOMPARE(after.weight, before.weight);
+        // The lists of the brand are there
+        const bool known = form.at(0) == u"Acme"_s;
+        QCOMPARE(material->findText(u"PETG"_s) >= 0, known);
+        QCOMPARE(color->findText(u"Basic White"_s) >= 0, known);
+    }
+}
+
+// Lists of a typed brand follow new data
+void TestMainWindow::openPrintTagRefreshKeepsForm()
+{
+    auto *brand = child<QComboBox>(u"optBrand"_s);
+    auto *material = child<QComboBox>(u"optDbMaterial"_s);
+    auto *name = child<QComboBox>(u"optName"_s);
+    auto *db = m_window->findChild<FilamentDb *>();
+    for (const QStringList &form : {QStringList{u"Acme"_s, u"PLA+"_s, u"Basic Black"_s},
+                                    QStringList{u"Own"_s, u"Mix"_s, u"Mud"_s}}) {
+        brand->setEditText(form.at(0));
+        material->setEditText(form.at(1));
+        name->setEditText(form.at(2));
+        material->blockSignals(true);
+        material->clear(); // as typed before the data came
+        material->setEditText(form.at(1));
+        material->blockSignals(false);
+        emit db->refreshed(true, u"New data"_s);
+        QCOMPARE(brand->currentText(), form.at(0));
+        QCOMPARE(material->currentText(), form.at(1));
+        QCOMPARE(name->currentText(), form.at(2));
+        const bool known = form.at(0) == u"Acme"_s;
+        QCOMPARE(material->findText(u"PETG"_s) >= 0, known);
+        QCOMPARE(name->findText(u"Basic White"_s) >= 0, known);
+    }
+}
+
 void TestMainWindow::filamentDbRefresh()
 {
     const auto restore = qScopeGuard([this] {
@@ -6240,6 +6790,13 @@ void TestMainWindow::filamentDbRefresh()
              qPrintable(done.at(1).at(1).toString()));
     QCOMPARE(net.colorsFor(u"Acme"_s, u"PLA"_s).size(), 2);
 #endif
+    // Longer than allowed: refused
+    done.clear();
+    net.setDownload(url, 5000, reply.size() - 1);
+    net.refreshFromInternet();
+    QVERIFY(done.wait(5000));
+    QCOMPARE(done.at(0).at(0).toBool(), false);
+    QCOMPARE(done.at(0).at(1).toString(), u"Invalid response from SpoolmanDB."_s);
     qDeleteAll(stalled);
 }
 
@@ -6263,7 +6820,7 @@ void TestMainWindow::openSpoolTemperatures()
         QCOMPARE(range(), Range(190, 240));
         type->setEditText(none);
         QCOMPARE(range(), Range(0, 0));
-        QVERIFY(child<QLabel>(u"payloadSize"_s)->text().contains(u"Nozzle temperatures must satisfy"_s));
+        QVERIFY(child<QLabel>(u"payloadSize"_s)->text().contains(u"Enter both nozzle temperatures"_s));
     }
     type->setEditText(u"PA6-CF"_s);
     QCOMPARE(range(), Range(260, 300));
@@ -6307,7 +6864,7 @@ void TestMainWindow::openSpoolTemperatures()
     QCOMPARE(range(), Range(0, 0));
     child<QLineEdit>(u"colorHex"_s)->setText(u"112233"_s);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
-    QVERIFY2(logText().contains(u"Nozzle temperatures must satisfy"_s), qPrintable(logText()));
+    QVERIFY2(logText().contains(u"Enter both nozzle temperatures"_s), qPrintable(logText()));
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
@@ -6450,6 +7007,12 @@ void TestMainWindow::exportPasswordDialog()
     PassphraseDialog import(PassphraseDialog::Purpose::Import);
     QVERIFY(!import.findChild<QCheckBox *>(u"exportForDevice"_s));
     QVERIFY(!import.forDevice());
+    ok = import.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+    QVERIFY(!ok->isEnabled());
+    QCOMPARE(ok->toolTip(), u"Enter the export password."_s);
+    import.findChild<QLineEdit *>(u"passphrase"_s)->setText(u"1"_s);
+    QVERIFY(ok->isEnabled());
+    QVERIFY(ok->toolTip().isEmpty());
 }
 
 void TestMainWindow::sendPasswordsDialog()
@@ -6465,6 +7028,7 @@ void TestMainWindow::sendPasswordsDialog()
     auto *all = dialog.findChild<QCheckBox *>(u"selectAll"_s);
     auto *ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
     QVERIFY(!ok->isEnabled());
+    QCOMPARE(ok->toolTip(), u"Select a password in the list first."_s);
     QVERIFY(dialog.selected().isEmpty());
     QVERIFY(!(names->item(1)->flags() & Qt::ItemIsEnabled));
     QVERIFY(names->item(1)->toolTip().contains(tooLong));
@@ -6492,11 +7056,11 @@ void TestMainWindow::sendPasswords()
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":1016,"proto":22,"mcu":"ESP32-S3",)"
                    R"("cmds":["ping","select","pwdsave"]})" "\n");
-    QVERIFY(action->isEnabled());
-    action->trigger();
-    QVERIFY(logText().contains(u"No saved passwords to send."_s));
+    QVERIFY(!action->isEnabled());
+    QCOMPARE(action->toolTip(), u"No saved passwords to send."_s);
     m_window->passwordStore()->add(NtagPassword::fromHex(u"Shelf"_s, u"11223344AABB"_s), [](bool, const QString &) {});
     QTRY_VERIFY(m_window->passwordStore()->contains(u"Shelf"_s));
+    QVERIFY(action->isEnabled());
     const auto send = [&](bool accept) {
         QTimer::singleShot(0, m_window, [accept] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
@@ -6525,8 +7089,11 @@ void TestMainWindow::sendPasswords()
     send(true);
     written.clear();
     QTRY_VERIFY((written += m_device->takeWritten()).contains("11223344"));
+    const QString before = logText();
     m_device->feedReply(R"({"status":"error","cmd":"pwdsave","code":"not_accepted","message":"x"})");
-    QVERIFY(logText().contains(u"Not confirmed on the screen of the device; nothing was saved."_s));
+    const QString told = logText().mid(before.size()).trimmed();
+    QVERIFY2(told.endsWith(u"Not confirmed on the screen of the device; nothing was saved."_s), qPrintable(told));
+    QVERIFY2(!told.contains(u'\n'), qPrintable(told));
     m_window->connection()->close();
     QVERIFY(!action->isEnabled());
 }
@@ -6540,8 +7107,10 @@ void TestMainWindow::newPasswordDialog()
     auto *ok = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
     QCOMPARE(hex->text().size(), 12); // PWD and PACK
     QVERIFY(!ok->isEnabled()); // no name
+    QCOMPARE(ok->toolTip(), PasswordStore::nameProblem(QString(), {}));
     name->setText(u"Shelf"_s);
     QVERIFY(ok->isEnabled());
+    QVERIFY(ok->toolTip().isEmpty());
     QCOMPARE(dialog.password().digits(), hex->text());
     // Remembered unless the user says no
     auto *remember = dialog.findChild<QCheckBox *>(u"newPasswordRemember"_s);
@@ -6567,6 +7136,53 @@ void TestMainWindow::newPasswordDialog()
     hex->setText(u"A1B2C3D4"_s);
     name->setText(u"Taken"_s);
     QVERIFY(!ok->isEnabled());
+}
+
+// Not saved: the digits can still be read
+void TestMainWindow::sessionPassword()
+{
+    PasswordStore *store = m_window->passwordStore();
+    auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
+    auto *combo = child<QComboBox>(u"passwordCombo"_s);
+    auto *note = child<QLabel>(u"protectionNote"_s);
+    const NtagPassword temp = NtagPassword::fromHex(u"Temp"_s, u"11223344AABB"_s);
+    box->addSessionPassword(temp);
+    QCOMPARE(combo->currentText(), u"Temp"_s);
+    QVERIFY(!note->isHidden());
+    QVERIFY(note->text().startsWith(u"This password is only kept until OmniSpool is closed."_s));
+    QVERIFY(!note->text().contains(temp.digits()));
+    emit note->linkActivated(u"digits"_s);
+    QTRY_VERIFY(note->text().contains(temp.digits()));
+    // Hidden again with another choice
+    box->addSessionPassword(NtagPassword::fromHex(u"Second"_s, u"55667788CCDD"_s));
+    QVERIFY(!note->text().contains(temp.digits()) && !note->text().contains(u"55667788CCDD"_s));
+    QVERIFY(box->selectName(u"Temp"_s));
+    QVERIFY(!note->text().contains(temp.digits()));
+
+    // The other tab offers it, too
+    auto *otherBox = child<NtagProtectionBox>(u"optProtection"_s);
+    QVERIFY(!otherBox->selectName(u"Missing"_s));
+    QVERIFY(otherBox->selectName(u"Temp"_s));
+    auto *otherNote = child<QLabel>(u"opt_protectionNote"_s);
+    emit otherNote->linkActivated(u"digits"_s);
+    QTRY_VERIFY(otherNote->text().contains(temp.digits()));
+    QVERIFY(!child<QPushButton>(u"opt_passwordDelete"_s)->isEnabled());
+    // and must not use the name again
+    QVERIFY(store->takenNames().contains(u"Temp"_s));
+    QVERIFY(!store->contains(u"Temp"_s));
+    const auto digits = [box] {
+        QString found;
+        box->fetch(u"Temp"_s, [&found](bool ok, const NtagPassword &p, const QString &) { found = ok ? p.digits() : QString(); });
+        return found;
+    };
+    QCOMPARE(digits(), temp.digits());
+    // Saved under this name elsewhere: that one counts
+    store->add(NtagPassword::fromHex(u"Temp"_s, u"99887766EEFF"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store->contains(u"Temp"_s));
+    QCOMPARE(digits(), u"99887766EEFF"_s);
+    QCOMPARE(combo->count(), 2); // each name once
+    QVERIFY(box->selectName(u"Temp"_s));
+    QVERIFY(!note->text().contains(u"This password"_s));
 }
 
 void TestMainWindow::deletePassword()
@@ -7013,6 +7629,27 @@ void TestMainWindow::tigerTagTabUpdate()
     emit m_window->findChild<TigerTagDb *>()->updated(true, true, {}, u"New data"_s);
     QCOMPARE(color->text(), u"12"_s);
     QVERIFY(state->text().contains(u"6 hex digits"_s));
+    // Stopped halfway: the lists show what came
+    auto *db = m_window->findChild<TigerTagDb *>();
+    auto *brand = tab->findChild<QComboBox *>(u"tigerBrand"_s);
+    QDir own(m_dataDir.filePath(u"tigertag"_s));
+    const auto store = [&own](const char *name) {
+        QFile from(QStringLiteral(TIGERTAG_VECTORS "/expected/index.tsv")), to(own.filePath(u"index.tsv"_s));
+        QVERIFY(QDir().mkpath(own.path()) && from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly));
+        to.write(from.readAll().replace("Acme 3D", name));
+    };
+    store("Acme One");
+    QVERIFY(db->load());
+    QCOMPARE(brand->findText(u"Acme One"_s), -1);
+    button->click(); // cancelled
+    button->click();
+    QVERIFY(brand->findText(u"Acme One"_s) >= 0);
+    store("Acme Two");
+    button->click(); // fails
+    QTRY_COMPARE(button->text(), u"Update"_s);
+    QVERIFY(brand->findText(u"Acme Two"_s) >= 0);
+    QCOMPARE(color->text(), u"12"_s);
+    QVERIFY(own.removeRecursively());
 }
 
 void TestMainWindow::openSpoolTooLargeForTag()
@@ -7227,7 +7864,13 @@ void TestMainWindow::actionsBeforeIdentification()
     child<QPushButton>(u"analyseButton"_s)->click();
     child<QPushButton>(u"tagInfoButton"_s)->click();
     QCOMPARE(analysis->toPlainText().count(u"has not identified itself yet"_s), 2);
-    child<QPushButton>(u"spoolmanReadUid"_s)->click();
+    for (const QString &name : {u"tigerRead"_s, u"optRead"_s}) {
+        child<QPlainTextEdit>(u"log"_s)->clear();
+        child<QPushButton>(name)->click();
+        QCOMPARE(logText().count(u"has not identified itself yet"_s), 1);
+    }
+    child<QPlainTextEdit>(u"log"_s)->clear();
+    child<QPushButton>(u"spoolmanFind"_s)->click();
     QVERIFY(logText().contains(u"has not identified itself yet"_s));
     QVERIFY(!logText().contains(u"needs version"_s));
     QVERIFY(!tools->toPlainText().contains(u"needs version"_s));
@@ -7238,7 +7881,7 @@ void TestMainWindow::actionsBeforeIdentification()
     feedOldFirmware();
     child<QPushButton>(u"resetTagButton"_s)->click();
     QVERIFY(tools->toPlainText().contains(u"OmniSpool needs version 32 or newer"_s));
-    child<QPushButton>(u"spoolmanReadUid"_s)->click();
+    child<QPushButton>(u"spoolmanFind"_s)->click();
     QVERIFY(logText().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
@@ -7254,7 +7897,7 @@ void TestMainWindow::progressInStatusBar()
     QVERIFY(bar);
     auto *status = bar->findChild<ProcessStatus *>(u"processStatus"_s);
     QVERIFY(status);
-    QCOMPARE(status->text(), u"Ready"_s);
+    QCOMPARE(status->text(), QString()); // no reader
     QCOMPARE(status->percent(), -1);
     const int idleHeight = status->sizeHint().height();
     connectLoopback();
@@ -7268,7 +7911,7 @@ void TestMainWindow::progressInStatusBar()
 
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
     FakeClassic tag(64);
-    answerCheck(tag);
+    QCOMPARE(dialogsDuring([&] { answerCheck(tag); }, {u"Start scan"_s}).size(), 1);
     const QByteArray id = QByteArray::number(sent().value(u"id"_s).toInt());
     // Busy without known length
     QCOMPARE(status->text(), u"Sector scan"_s);
@@ -7403,6 +8046,9 @@ void TestMainWindow::progressInStatusBar()
     QCOMPARE(own.step(), QString());
     QVERIFY(step->isHidden());
     QCOMPARE(status->step(), QString());
+    // Not ready without a reader
+    m_window->connection()->close();
+    QTRY_COMPARE(own.text(), QString());
 }
 
 void TestMainWindow::processStatusFollowsWriteCheck()
@@ -7447,34 +8093,16 @@ void TestMainWindow::passwordMenu()
     auto *exportAction = m_window->findChild<QAction *>(u"exportPasswords"_s);
     auto *importAction = m_window->findChild<QAction *>(u"importPasswords"_s);
     QVERIFY(exportAction && importAction);
-    QCOMPARE(exportAction->isEnabled(), exportcrypto::available());
     QCOMPARE(importAction->isEnabled(), exportcrypto::available());
-}
-
-void TestMainWindow::screenshots()
-{
-    const QString dir = qEnvironmentVariable("OMNISPOOL_SCREENSHOT_DIR");
-    if (dir.isEmpty())
-        QSKIP("OMNISPOOL_SCREENSHOT_DIR not set");
-    // German with OMNISPOOL_SCREENSHOT_LANG=de
-    QTranslator german;
-    const bool de = qEnvironmentVariable("OMNISPOOL_SCREENSHOT_LANG") == u"de";
-    if (de) {
-        QVERIFY(german.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR))
-                                .filePath(u"OmniSpool_de.qm"_s)));
-        QCoreApplication::installTranslator(&german);
-    }
-    MainWindow window;
-    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
-    window.resize(1150, 720);
-    window.show();
-    for (int i = 0; i < tabs->count(); ++i) {
-        tabs->setCurrentIndex(i);
-        QCoreApplication::processEvents();
-        const QString name = u"%1tab%2.png"_s.arg(de ? u"de_"_s : QString()).arg(i + 1);
-        QVERIFY(window.grab().save(QDir(dir).filePath(name)));
-    }
-    QCoreApplication::removeTranslator(&german);
+    // Nothing saved: nothing to export
+    QVERIFY(!exportAction->isEnabled());
+    PasswordStore *store = m_window->passwordStore();
+    store->add(NtagPassword::fromHex(u"Shelf"_s, u"11223344AABB"_s), [](bool, const QString &) {});
+    QTRY_VERIFY(store->contains(u"Shelf"_s));
+    QCOMPARE(exportAction->isEnabled(), exportcrypto::available());
+    store->remove(u"Shelf"_s, [](bool, const QString &) {});
+    QTRY_VERIFY(!store->contains(u"Shelf"_s));
+    QVERIFY(!exportAction->isEnabled());
 }
 
 QTEST_MAIN(TestMainWindow)

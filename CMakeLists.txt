@@ -103,10 +103,12 @@ qt_add_library(omnispool_core STATIC
     src/core/readerinfo.cpp src/core/readerinfo.h
     src/core/readersearch.cpp src/core/readersearch.h
     src/core/readerwifi.cpp src/core/readerwifi.h
+    src/core/replylimit.h
     src/core/sectorscan.cpp src/core/sectorscan.h
     src/core/secretbackend.cpp src/core/secretbackend.h
     src/core/spoolmanclient.cpp src/core/spoolmanclient.h
     src/core/spoolmanlink.cpp src/core/spoolmanlink.h
+    src/core/spoolmantransfer.cpp src/core/spoolmantransfer.h
     src/core/tagidentity.cpp src/core/tagidentity.h
     src/core/tigertag.cpp src/core/tigertag.h
     src/core/tigertagdb.cpp src/core/tigertagdb.h
@@ -211,12 +213,19 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.26)
 else()
     set(OMNISPOOL_COPY_DIR copy_directory)
 endif()
+# Where the programs look for data and tools
+set(OMNISPOOL_PROGRAM_DIRS $<TARGET_FILE_DIR:OmniSpool>)
+if(APPLE)
+    # omnispool-cli lies outside the app's bundle
+    list(APPEND OMNISPOOL_PROGRAM_DIRS $<TARGET_FILE_DIR:omnispool-cli>)
+endif()
+set(_copies)
+foreach(_dir ${OMNISPOOL_PROGRAM_DIRS})
+    list(APPEND _copies COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR}
+                                ${CMAKE_CURRENT_SOURCE_DIR}/data ${_dir}/data)
+endforeach()
 # Every build, not only on relink
-add_custom_target(omnispool_data_copy ALL
-    COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR}
-            ${CMAKE_CURRENT_SOURCE_DIR}/data $<TARGET_FILE_DIR:OmniSpool>/data
-    VERBATIM
-)
+add_custom_target(omnispool_data_copy ALL ${_copies} VERBATIM)
 add_dependencies(omnispool_data_copy OmniSpool)
 
 # Windows: DLLs next to the programs
@@ -237,10 +246,7 @@ endif()
 option(OMNISPOOL_FETCH_ESPTOOL "Download the official esptool binary for flashing" ON)
 option(OMNISPOOL_FETCH_ARDUINO_TOOLS "Download avrdude, dfu-util and bossac for flashing" ON)
 option(OMNISPOOL_BUILD_FIRMWARE "Build the reader firmware with arduino-cli instead of using firmware/images" OFF)
-if(OMNISPOOL_FETCH_ESPTOOL)
-    include(cmake/esptool.cmake)
-endif()
-if(OMNISPOOL_FETCH_ARDUINO_TOOLS)
+if(OMNISPOOL_FETCH_ESPTOOL OR OMNISPOOL_FETCH_ARDUINO_TOOLS)
     include(cmake/arduinotools.cmake)
 endif()
 include(CTest)

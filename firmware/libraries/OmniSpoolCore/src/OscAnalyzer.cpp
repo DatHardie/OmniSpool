@@ -28,8 +28,6 @@ struct TypeProbe
 };
 const TypeProbe TypeProbes[] = {{"FFFFFFFFFFFF", false}, {"A0A1A2A3A4A5", false}, {"FFFFFFFFFFFF", true}};
 
-// Answer with lock status fits one reply
-constexpr int Type5MaxBytes = 160;
 constexpr int Type5MaxBlocks = 256; // size not reported
 constexpr int SigTries = 3;         // as the firmware repeats reads
 
@@ -166,12 +164,12 @@ Text Analyzer::stepText(State state) const
 
 Analyzer::Next Analyzer::notSent()
 {
-    return fail(notAcceptedText(), "busy"); // as the flows
+    return fail(notAcceptedText(), SP_ERR_BUSY); // as the flows
 }
 
 Analyzer::Next Analyzer::noAnswer()
 {
-    return fail(noAnswerText(), "no_answer");
+    return fail(noAnswerText(), code::NoAnswer);
 }
 
 Analyzer::Next Analyzer::reply(const Reply &reply)
@@ -566,7 +564,7 @@ Analyzer::Next Analyzer::readType5()
     if (total > 0)
         progress(first, total);
     const bool multiple = m_multiple && m_singles == 0 && total > 0;
-    m_count = multiple ? std::max(1, std::min(Type5MaxBytes / (m_report.type5.blockSize + 1), total - first)) : 1;
+    m_count = multiple ? std::max(1, std::min(type5::MaxReadBytes / (m_report.type5.blockSize + 1), total - first)) : 1;
     return send(State::Type5Read, type5::request(m_report.identity.uid,
                                                  type5::readRequest(first, m_count, multiple, total > 256), m_option));
 }
@@ -656,7 +654,7 @@ Analyzer::Next Analyzer::fail(const Text &error, const std::string &code)
     Next next;
     next.kind = Next::Kind::Failed;
     next.error = error;
-    next.code = code.empty() ? "failed" : code;
+    next.code = code.empty() ? code::Failed : code;
     return next;
 }
 

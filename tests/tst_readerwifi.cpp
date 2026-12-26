@@ -31,6 +31,9 @@ private slots:
     void initTestCase();
     void init();
     void cleanup();
+    void fakeRefusesAsFirmware_data();
+    void fakeRefusesAsFirmware();
+    void joinInTheNetwork();
     void support_data();
     void support();
     void joinRefusal_data();
@@ -135,6 +138,86 @@ FirmwareUpdate::Request TestReaderWifi::request(int fw) const
     r.firmware.fw = fw;
     r.confirmed = r.overWifi = true;
     return r;
+}
+
+void TestReaderWifi::fakeRefusesAsFirmware_data()
+{
+    QTest::addColumn<bool>("wireless");
+    QTest::addColumn<bool>("screen");
+    QTest::addColumn<QByteArrayList>("lines");
+    QTest::addColumn<QString>("code"); // of the last reply; empty: ok
+    const QByteArray join = R"({"cmd":"wifiset","ssid":"Home"})", protect = R"({"cmd":"wifipwd"})";
+    const QString unknown = u"unknown_command"_s, usbOnly = u"not_supported"_s, invalid = u"invalid_argument"_s;
+    QTest::newRow("unknown") << false << false << QByteArrayList{R"({"cmd":"nonsense"})"} << unknown;
+    QTest::newRow("join over USB") << false << false << QByteArrayList{join} << QString();
+    QTest::newRow("join in the network") << true << false << QByteArrayList{join} << usbOnly;
+    QTest::newRow("join, network on the screen") << false << true << QByteArrayList{join} << unknown;
+    QTest::newRow("protect over USB") << false << false << QByteArrayList{protect} << QString();
+    QTest::newRow("protect in the network") << true << false << QByteArrayList{protect} << usbOnly;
+    QTest::newRow("check, other version") << false << false << QByteArrayList{R"({"cmd":"fwcheck","fw":42})"} << QString();
+    QTest::newRow("load, other version")
+        << false << false << QByteArrayList{R"({"cmd":"fwload","fw":42})"} << u"update_refused"_s;
+    const auto md5 = [](const QByteArray &data) { return QCryptographicHash::hash(data, QCryptographicHash::Md5).toHex(); };
+    const auto start = [](const QByteArray &sum, const QByteArray &more = {}) {
+        return QByteArray(R"({"cmd":"fwupdate","size":4,"md5":")" + sum + '"' + more + '}');
+    };
+    const auto block = [&md5](const QByteArray &data) {
+        return QByteArray(R"({"cmd":"fwupdate","offset":0,"data":")" + data.toHex() + R"(","md5":")" + md5(data) + R"("})");
+    };
+    const QByteArray good = start(md5("1234"));
+    QTest::newRow("start") << false << false << QByteArrayList{good} << QString();
+    QTest::newRow("short md5") << false << false << QByteArrayList{start("00ff")} << invalid;
+    QTest::newRow("md5 no hex") << false << false << QByteArrayList{start(QByteArray(32, 'x'))} << invalid;
+    QTest::newRow("fastest") << false << false << QByteArrayList{start(md5("1234"), R"(,"baud":921600)")} << QString();
+    QTest::newRow("too fast") << false << false << QByteArrayList{start(md5("1234"), R"(,"baud":921601)")} << invalid;
+    QTest::newRow("too slow") << false << false << QByteArrayList{start(md5("1234"), R"(,"baud":9600)")} << invalid;
+    QTest::newRow("block") << false << false << QByteArrayList{good, block("123")} << QString();
+    QTest::newRow("empty block") << false << false << QByteArrayList{good, block("")} << invalid;
+    const QByteArray sum = R"("md5":")" + md5("123") + '"', data = R"({"cmd":"fwupdate","data":"313233")";
+    const QString missing = u"missing_argument"_s;
+    QTest::newRow("block without offset") << false << false << QByteArrayList{good, data + ',' + sum + '}'} << missing;
+    QTest::newRow("offset null") << false << false << QByteArrayList{good, data + R"(,"offset":null,)" + sum + '}'} << missing;
+    QTest::newRow("offset as text") << false << false << QByteArrayList{good, data + R"(,"offset":"0",)" + sum + '}'} << invalid;
+    QTest::newRow("offset with fraction") << false << false << QByteArrayList{good, data + R"(,"offset":0.5,)" + sum + '}'} << invalid;
+    QTest::newRow("block without md5") << false << false << QByteArrayList{good, data + R"(,"offset":0})"} << missing;
+    QTest::newRow("block beyond the end") << false << false << QByteArrayList{good, block("12345")} << invalid;
+}
+
+// Else tests miss what OmniSpool.ino refuses
+void TestReaderWifi::fakeRefusesAsFirmware()
+{
+    QFETCH(bool, wireless);
+    QFETCH(bool, screen);
+    QFETCH(QByteArrayList, lines);
+    FakeFwReader reader;
+    reader.wifi = true;
+    reader.name = u"omnispool-1a2b3c"_s;
+    reader.wireless = wireless;
+    reader.screen = screen;
+    QJsonObject reply;
+    reader.send = [&reply](const QByteArray &line) { reply = QJsonDocument::fromJson(line).object(); };
+    for (const QByteArray &line : lines) {
+        reply = {};
+        reader.take(line);
+    }
+    QFETCH(QString, code);
+    QCOMPARE(reply.value(u"status"_s).toString(), code.isEmpty() ? u"ok"_s : u"error"_s);
+    QCOMPARE(reply.value(u"code"_s).toString(), code);
+}
+
+// The network is chosen over USB only
+void TestReaderWifi::joinInTheNetwork()
+{
+    m_reader->name = u"omnispool-1a2b3c"_s;
+    m_reader->wireless = true;
+    connectReader();
+    QVERIFY(!ReaderWifi::canJoin(m_connection->readerInfo()));
+    ReaderWifi wifi(m_connection.get());
+    QSignalSpy failed(&wifi, &ReaderWifi::failed);
+    QVERIFY(wifi.join(u"Home"_s, u"geheim123"_s));
+    QTRY_COMPARE(failed.size(), 1);
+    QCOMPARE(failed.first().first().toString(), u"not_supported"_s);
+    QVERIFY(m_reader->ssid.isEmpty());
 }
 
 void TestReaderWifi::support_data()
@@ -656,10 +739,13 @@ void TestReaderWifi::dialogProtects()
     auto *password = dialog.findChild<QLineEdit *>(u"wifiAccessPassword"_s);
     QVERIFY(set->isVisible());
     QVERIFY(!set->isEnabled() && !remove->isEnabled());
+    QCOMPARE(set->toolTip(), NetworkLink::passwordError(QString()));
+    QCOMPARE(remove->toolTip(), u"No password is set."_s);
     password->setText(u"short"_s);
     QVERIFY(!set->isEnabled());
     password->setText(u"long enough"_s);
     QTRY_VERIFY(set->isEnabled());
+    QVERIFY(set->toolTip().isEmpty());
     set->click();
     QVERIFY(!set->isEnabled());
     QTRY_VERIFY_WITH_TIMEOUT(remove->isEnabled(), 20000);
@@ -700,6 +786,9 @@ void TestReaderWifi::dialogJoins()
     QTRY_COMPARE(text(u"wifiNetwork"), u"The reader has no network yet."_s);
     QVERIFY(!button(u"wifiJoin")->isEnabled());
     QVERIFY(!button(u"wifiLook")->isEnabled());
+    QCOMPARE(button(u"wifiJoin")->toolTip(), ReaderWifi::entryError(QString(), QString()));
+    QCOMPARE(button(u"wifiLook")->toolTip(), u"The reader has no network yet."_s);
+    QCOMPARE(button(u"wifiForget")->toolTip(), button(u"wifiLook")->toolTip());
     ssid->setText(u"<b>Home</b>"_s);
     password->setText(u"short"_s);
     QVERIFY(!button(u"wifiJoin")->isEnabled());
@@ -734,6 +823,7 @@ void TestReaderWifi::dialogInstalls()
     QTRY_VERIFY(button(u"wifiLook")->isEnabled());
     QCOMPARE(text(u"wifiFirmware"), u"The reader runs firmware v42."_s);
     QVERIFY(!button(u"wifiInstall")->isEnabled());
+    QCOMPARE(button(u"wifiInstall")->toolTip(), u"Check for new firmware first."_s);
     const auto finds = [&](int fw, const QString &message) {
         QTRY_VERIFY(button(u"wifiLook")->isEnabled());
         m_reader->webFw = fw;

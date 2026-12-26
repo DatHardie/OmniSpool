@@ -8,11 +8,13 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QScopeGuard>
 #include <QSettings>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -23,7 +25,20 @@
 
 using namespace Qt::StringLiterals;
 
+// QSKIP leaves only the function it is in
+#define REQUIRE_CRYPTO() \
+    do { \
+        if (!exportcrypto::available()) \
+            QSKIP("Build without libsodium"); \
+    } while (false)
+
 namespace {
+
+class PersistentBackend : public MemorySecretBackend
+{
+public:
+    bool isPersistent() const override { return true; }
+};
 
 // Like the system keychain: persistent and asynchronous
 class AsyncPersistentBackend : public MemorySecretBackend
@@ -129,9 +144,11 @@ private slots:
     void importKeepsExistingEntries();
     void newOnes();
     void importLostEntry();
+    void importAvoidsReservedNames();
     void importNeedsReadableStore();
     void importRejects();
     void exportRejectsShortPassphrase();
+    void exportKeepsFile();
     void exportWithoutCryptoFails();
     void importFirstFormat();
     void exportForDevice();
@@ -143,7 +160,6 @@ private:
     static Result fetch(PasswordStore &store, const QString &name);
     static Result exportTo(PasswordStore &store, const QString &path, const QString &pass, bool forDevice = false);
     static Result importFrom(PasswordStore &store, const QString &path, const QString &pass);
-    void requireCrypto();
 
     QTemporaryDir m_dir;
 };
@@ -206,12 +222,6 @@ Result TestPasswordStore::importFrom(PasswordStore &store, const QString &path, 
     if (!QTest::qWaitFor([&r] { return r.finished; }, 30000))
         r.error = u"timeout"_s;
     return r;
-}
-
-void TestPasswordStore::requireCrypto()
-{
-    if (!exportcrypto::available())
-        QSKIP("Build ohne libsodium");
 }
 
 void TestPasswordStore::initTestCase()
@@ -357,12 +367,13 @@ void TestPasswordStore::addNeedsReadableStore()
     QVERIFY(r.finished);
     QVERIFY(!r.ok);
     QVERIFY(r.error.contains(u"access denied"_s));
+    QCOMPARE(store.errorCode(), u"password"_s);
     QCOMPARE(raw->writes, 0); // might replace an entry
 }
 
 void TestPasswordStore::pendingPassword()
 {
-    PasswordStore store(std::make_unique<MemorySecretBackend>());
+    PasswordStore store(std::make_unique<PersistentBackend>());
     for (const QString &name : {u"Old"_s, u"New"_s, u"Newer, 2"_s})
         store.add(NtagPassword::generate(name), [](bool ok, const QString &) { QVERIFY(ok); });
     const QString uid = u"3a1c6dae"_s;
@@ -424,10 +435,18 @@ void TestPasswordStore::sessionOnlyBackendKeepsNamesOutOfSettings()
         QVERIFY(!store.isPersistent());
         QVERIFY(add(store, pw("a", "11223344", "AABB")).ok);
         QCOMPARE(store.names(), QStringList{u"a"_s});
+        store.setPasswordForUid(u"04aa"_s, u"a"_s);
+        QVERIFY(store.addPendingPasswordForUid(u"04bb"_s, u"a"_s));
+        QCOMPARE(store.passwordForUid(u"04AA"_s), u"a"_s);
+        QCOMPARE(store.pendingPasswordsForUid(u"04BB"_s), QStringList{u"a"_s});
     }
-    QVERIFY(!QSettings().contains(u"ntag/passwordNames"_s));
+    QVERIFY(QSettings().allKeys().isEmpty());
     PasswordStore again(std::make_unique<MemorySecretBackend>());
     QVERIFY(again.names().isEmpty());
+    // Another password of that name: not the tag's
+    QVERIFY(add(again, pw("a", "55667788", "CCDD")).ok);
+    QVERIFY(again.passwordForUid(u"04AA"_s).isEmpty());
+    QVERIFY(again.pendingPasswordsForUid(u"04BB"_s).isEmpty());
 }
 
 void TestPasswordStore::persistentAsyncBackend()
@@ -440,6 +459,12 @@ void TestPasswordStore::persistentAsyncBackend()
     QTRY_VERIFY(called);
     QCOMPARE(QSettings().value(u"ntag/passwordNames"_s).toStringList(), QStringList{u"a"_s});
     QCOMPARE(fetch(store, u"a"_s).password.pack, QByteArray::fromHex("AABB"));
+    // The tags are known after a restart, too
+    store.setPasswordForUid(u"04aa"_s, u"a"_s);
+    QVERIFY(store.addPendingPasswordForUid(u"04bb"_s, u"a"_s));
+    const PasswordStore again(std::make_unique<AsyncPersistentBackend>());
+    QCOMPARE(again.passwordForUid(u"04AA"_s), u"a"_s);
+    QCOMPARE(again.pendingPasswordsForUid(u"04BB"_s), QStringList{u"a"_s});
 }
 
 void TestPasswordStore::failingBackend()
@@ -448,12 +473,16 @@ void TestPasswordStore::failingBackend()
     const Result r = add(store, pw("a", "11223344", "AABB"));
     QVERIFY(!r.ok);
     QVERIFY(r.error.contains(u"locked keyring"_s));
+    QCOMPARE(store.errorCode(), u"password"_s);
+    // Not the keychain's fault
+    QVERIFY(!add(store, pw(" ", "11223344", "AABB")).ok);
+    QCOMPARE(store.errorCode(), QString());
     QVERIFY(store.names().isEmpty());
 }
 
 void TestPasswordStore::exportImportRoundTrip()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     const QString file = m_dir.filePath(u"export.json"_s);
     {
         PasswordStore store(std::make_unique<AsyncPersistentBackend>());
@@ -488,7 +517,7 @@ void TestPasswordStore::exportImportRoundTrip()
 
 void TestPasswordStore::importKeepsExistingEntries()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     const QString file = m_dir.filePath(u"conflict.json"_s);
     {
         PasswordStore source(std::make_unique<MemorySecretBackend>());
@@ -558,7 +587,7 @@ void TestPasswordStore::newOnes()
 {
     const QStringList taken{u"Shelf"_s};
     QVERIFY(PasswordStore::nameProblem(u"Box"_s, taken).isEmpty());
-    for (const QString &name : {u""_s, u"  "_s, u"Shelf"_s, u" Shelf "_s})
+    for (const QString &name : {u""_s, u"  "_s, u"Shelf"_s, u" Shelf "_s, PasswordStore::typedName()})
         QVERIFY2(!PasswordStore::nameProblem(name, taken).isEmpty(), qPrintable(name));
     for (const QString &digits : {u"11223344"_s, u"112233445566"_s, u"FFFFFFFE"_s, u"00000000FFFF"_s})
         QVERIFY2(PasswordStore::digitsProblem(digits).isEmpty(), qPrintable(digits));
@@ -572,7 +601,7 @@ void TestPasswordStore::newOnes()
 // The keychain lost the digits of a name
 void TestPasswordStore::importLostEntry()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     const QString file = m_dir.filePath(u"lost.json"_s);
     {
         PasswordStore source(std::make_unique<MemorySecretBackend>());
@@ -591,9 +620,38 @@ void TestPasswordStore::importLostEntry()
     QCOMPARE(target.names(), (QStringList{u"Regal"_s, u"Regal (2)"_s}));
 }
 
+// A tab holds a password with that name
+void TestPasswordStore::importAvoidsReservedNames()
+{
+    REQUIRE_CRYPTO();
+    const QString file = m_dir.filePath(u"reserved.json"_s);
+    {
+        PasswordStore source{std::make_unique<MemorySecretBackend>()};
+        for (const QString &name : {u"Shelf"_s, u"Box"_s})
+            source.add({name, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")}, [](bool, const QString &) {});
+        source.add({u"Other"_s, QByteArray::fromHex("55667788"), QByteArray::fromHex("CCDD")}, [](bool, const QString &) {});
+        QVERIFY(exportTo(source, file, u"geheim-123"_s).ok);
+    }
+    PasswordStore target{std::make_unique<MemorySecretBackend>()};
+    QVERIFY(!target.unsaved(u"Other"_s).isValid());
+    QSignalSpy changed(&target, &PasswordStore::changed);
+    const NtagPassword other = NtagPassword::fromHex(u"Other"_s, u"99887766EEFF"_s);
+    target.addUnsaved(other);
+    target.addUnsaved(other);
+    QCOMPARE(changed.size(), 2);
+    QCOMPARE(target.unsaved(u"Other"_s).digits(), other.digits());
+    QCOMPARE(target.takenNames(), QStringList{u"Other"_s});
+    QVERIFY(!target.contains(u"Other"_s));
+    const Result r = importFrom(target, file, u"geheim-123"_s);
+    QVERIFY2(r.ok, qPrintable(r.error));
+    QCOMPARE(r.renamed, 1);
+    QVERIFY(!target.contains(u"Other"_s));
+    QVERIFY(target.contains(u"Other (2)"_s));
+}
+
 void TestPasswordStore::importNeedsReadableStore()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     const QString file = m_dir.filePath(u"unreadable.json"_s);
     {
         PasswordStore source(std::make_unique<MemorySecretBackend>());
@@ -614,7 +672,7 @@ void TestPasswordStore::importNeedsReadableStore()
 
 void TestPasswordStore::importRejects()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     const QString file = m_dir.filePath(u"reject.json"_s);
     PasswordStore store(std::make_unique<MemorySecretBackend>());
     QVERIFY(add(store, pw("a", "11223344", "AABB")).ok);
@@ -660,7 +718,7 @@ void TestPasswordStore::importRejects()
 
 void TestPasswordStore::exportRejectsShortPassphrase()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     PasswordStore store(std::make_unique<MemorySecretBackend>());
     const QString file = m_dir.filePath(u"short.json"_s);
     const Result r = exportTo(store, file, u"1234567"_s);
@@ -669,10 +727,30 @@ void TestPasswordStore::exportRejectsShortPassphrase()
     QVERIFY(!QFile::exists(file));
 }
 
+void TestPasswordStore::exportKeepsFile()
+{
+    REQUIRE_CRYPTO();
+    PasswordStore store(std::make_unique<MemorySecretBackend>());
+    QVERIFY(add(store, pw("a", "11223344", "AABB")).ok);
+    const QString file = m_dir.filePath(u"kept.json"_s);
+    const auto exported = [&](bool overwrite) {
+        bool ok = false;
+        store.exportTo(file, u"geheim-123"_s, [&ok](bool success, const QString &) { ok = success; }, false, overwrite);
+        return ok;
+    };
+    QVERIFY(exported(false));
+    QVERIFY(QFile::resize(file, 0));
+    QVERIFY(!exported(false));
+    QCOMPARE(QFileInfo(file).size(), qint64(0));
+    QCOMPARE(store.errorCode(), QString());
+    QVERIFY(exported(true));
+    QVERIFY(QFileInfo(file).size() > 0);
+}
+
 void TestPasswordStore::exportWithoutCryptoFails()
 {
     if (exportcrypto::available())
-        QSKIP("Build mit libsodium");
+        QSKIP("Build with libsodium");
     PasswordStore store(std::make_unique<MemorySecretBackend>());
     QVERIFY(add(store, pw("a", "11223344", "AABB")).ok);
     const QString file = m_dir.filePath(u"nocrypto.json"_s);
@@ -686,7 +764,7 @@ void TestPasswordStore::exportWithoutCryptoFails()
 // Made with PyNaCl, not with this code
 void TestPasswordStore::importFirstFormat()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     const char *cipher =
         "tR+cFUpk8h2+kIALuWSxk6nH3F7c9g+H4q3NeR4BahvLqbTJB7CHvQpbAIY+fYwcXEZDDlWUV/8k"
         "K428q7c1f6BmuLgK6KlpCTe5laXMzbx/5f4DMzi5r78/77msOOt2OkFcytyTm7g1x8gJ4PirdRCY"
@@ -711,7 +789,7 @@ void TestPasswordStore::importFirstFormat()
 
 void TestPasswordStore::exportForDevice()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     const QString file = m_dir.filePath(u"device.json"_s);
     {
         PasswordStore store(std::make_unique<MemorySecretBackend>());
@@ -750,7 +828,7 @@ void TestPasswordStore::exportForDevice()
 
 void TestPasswordStore::exportForDeviceRejects()
 {
-    requireCrypto();
+    REQUIRE_CRYPTO();
     PasswordStore store(std::make_unique<MemorySecretBackend>());
     const QString file = m_dir.filePath(u"rejected.json"_s);
     QVERIFY(add(store, pw("Regal", "11223344", "AABB")).ok);
@@ -830,14 +908,17 @@ void TestPasswordStore::transfer()
 
 void TestPasswordStore::transferFails_data()
 {
-    QTest::addColumn<int>("at"); // line with the error, -1: closed
+    QTest::addColumn<int>("at"); // line with the error, -1: closed, -2: none
     QTest::addColumn<QString>("code");
     QTest::addColumn<QString>("message");
-    QTest::newRow("in use") << 0 << u"busy"_s << u"on its own screen"_s;
-    QTest::newRow("no card") << 0 << u"no_storage"_s << u"could not save it: No card"_s;
-    QTest::newRow("declined") << 1 << u"not_accepted"_s << u"nothing was saved"_s;
-    QTest::newRow("withdrawn") << 1 << u"cancelled"_s << u"No card"_s;
-    QTest::newRow("unplugged") << -1 << u"no_answer"_s << u"did not answer"_s;
+    QTest::addColumn<QString>("logged"); // by the connection; empty: nothing
+    QTest::newRow("in use") << 0 << u"busy"_s << u"on its own screen"_s << QString();
+    QTest::newRow("no card") << 0 << u"no_storage"_s << u"could not save it: No card"_s << QString();
+    QTest::newRow("declined") << 1 << u"not_accepted"_s << u"nothing was saved"_s << QString();
+    QTest::newRow("withdrawn") << 1 << u"cancelled"_s << u"No card"_s << u"Reader error: No card"_s;
+    QTest::newRow("without a code") << 0 << u"failed"_s << u"No card"_s << u"Reader error: No card"_s;
+    QTest::newRow("no reply") << -2 << u"no_answer"_s << u"did not answer"_s << u"Timeout: Send passwords"_s;
+    QTest::newRow("unplugged") << -1 << u"no_answer"_s << ReaderConnection::lostText() << QString();
 }
 
 void TestPasswordStore::transferFails()
@@ -845,6 +926,7 @@ void TestPasswordStore::transferFails()
     QFETCH(int, at);
     QFETCH(QString, code);
     QFETCH(QString, message);
+    QFETCH(QString, logged);
     QSettings().clear();
     PasswordStore store(std::make_unique<AsyncPersistentBackend>());
     for (const QString &name : {u"A"_s, u"B"_s}) {
@@ -855,6 +937,9 @@ void TestPasswordStore::transferFails()
     PasswordTransfer transfer(&display.connection, &store);
     int finished = 0;
     connect(&transfer, &PasswordTransfer::finished, this, [&](bool ok) { finished += ok ? 100 : 1; });
+    QSignalSpy log(&display.connection, &ReaderConnection::logMessage);
+    if (at == -2)
+        display.connection.setTimeout(20);
     QString error;
     QVERIFY(transfer.start({u"A"_s, u"B"_s}, &error));
     for (int i = 0; i < at; ++i) {
@@ -862,13 +947,19 @@ void TestPasswordStore::transferFails()
         display.answer({{u"status"_s, u"ok"_s}, {u"index"_s, i}});
     }
     QVERIFY(!display.line().isEmpty());
-    if (at < 0)
+    if (at == -1)
         display.connection.close();
-    else
+    else if (code == u"failed"_s)
+        display.answer({{u"status"_s, u"error"_s}, {u"message"_s, u"No card"_s}});
+    else if (at >= 0)
         display.answer({{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"message"_s, u"No card"_s}});
     QTRY_COMPARE(finished, 1);
     QCOMPARE(transfer.result().code, code);
     QVERIFY2(transfer.result().message.contains(message), qPrintable(transfer.result().message));
+    // One of the two tells it, never both
+    QCOMPARE(transfer.result().logged, !logged.isEmpty());
+    QCOMPARE(log.size(), logged.isEmpty() ? 0 : 1);
+    QVERIFY(logged.isEmpty() || log.first().first().toString().startsWith(logged));
     QVERIFY(!display.connection.isTaskRunning());
     QVERIFY(display.line().isEmpty());
 }

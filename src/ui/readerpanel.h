@@ -3,10 +3,14 @@
 
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
+#include "core/networkreader.h"
 
 #include <QJsonObject>
+#include <QList>
 #include <QMap>
+#include <QPair>
 #include <QPointer>
+#include <QStringList>
 #include <QWidget>
 
 class QComboBox;
@@ -34,12 +38,15 @@ public:
     int selectedBus() const; // hw::ReaderBus
     int pinGpio(const QString &role) const;
     QString pinNote() const;
-
-public slots:
-    void refreshPorts();
+    // Name and text of every serial port
+    using Ports = QList<QPair<QString, QString>>;
+    void showPorts(const Ports &ports);
 
 signals:
     void logMessage(const QString &text);
+
+protected:
+    bool event(QEvent *event) override;
 
 private:
     void fillVendors();
@@ -52,6 +59,8 @@ private:
     void applyReaderSetting(bool changed);
     void fillConnections();
     bool isWifi() const; // the chosen connection
+    void refreshPorts();
+    void fillPorts(const Ports &ports);
     void fillNetwork();
     void askPassword(const QString &name, bool wrong);
     void fillReaders();
@@ -60,6 +69,7 @@ private:
     void fitWidth();
     void updatePinNote();
     void savePin(const QString &role, int gpio);
+    QString noPortText() const;
     void toggleConnect();
     void onConnectionChanged(bool open);
     void onMessage(const QJsonObject &message);
@@ -72,8 +82,8 @@ private:
     void checkForUpdate();
     // unsure: other boards report the same chip
     void askForUpdate(const FirmwareUpdate::Offer &offer);
-    void updateFirmware(bool confirmed);
-    void hideUpdate();
+    void showOffer(const FirmwareUpdate::Offer &offer);
+    void closeUpdateBox();
     void showWifi();
     QString pinSettingsKey(const QString &role) const;
 
@@ -84,7 +94,9 @@ private:
     QComboBox *m_transport;
     QComboBox *m_port;
     QLabel *m_portLabel = nullptr;
-    QPushButton *m_refreshPorts;
+    Ports m_serialPorts; // last seen
+    QString m_lostPort;  // chosen, then unplugged
+    QTimer *m_portTimer;
     QComboBox *m_reader;
     QComboBox *m_bus;
     QComboBox *m_i2cAddress;
@@ -93,19 +105,19 @@ private:
     QFormLayout *m_pinsLayout;
     QMap<QString, QComboBox *> m_pinCombos;
     QLabel *m_pinNote;
-    QPushButton *m_flash;
+    QPushButton *m_flash; // names a newer firmware
     QPushButton *m_cancelFlash; // only while flashing
     QPushButton *m_connect;
     ReaderSearch *m_network;
+    QList<NetworkReader> m_readers; // shown, also during the next search
     QLabel *m_networkNote; // while no reader is found
     QTimer *m_searchAgain;
+    bool m_searched = false; // one search has ended
     bool m_flashNext = false; // once connected
     QLabel *m_status;
     QLabel *m_device;
-    QLabel *m_updateNote;
-    QPushButton *m_update;
     QPushButton *m_wifi; // readers that load updates themselves
-    QString m_updateMcu;              // MCU id the offer is for
+    QStringList m_told; // reader and offer of the last notice
     QPointer<QMessageBox> m_updateBox; // open "update needed" question
     FirmwareUpdate *m_firmware;
     FirmwareFlasher *m_flasher; // owned by m_firmware

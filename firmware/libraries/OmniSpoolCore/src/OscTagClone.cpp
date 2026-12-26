@@ -96,8 +96,7 @@ void readNtag(const Report &report, Source *s)
 {
     const ntag::TagInfo &tag = report.ntag;
     if (!tag.isValid()) {
-        s->blockers.push_back(
-            OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords."));
+        s->blockers.push_back(taganalysis::notReadText());
         return;
     }
     s->cc = tag.cc;
@@ -114,7 +113,7 @@ void readType5(const Report &report, Source *s)
     s->memory = report.type5;
     const std::vector<int> unread = s->memory.unreadableBlocks();
     if (!s->memory.isRead()) {
-        s->blockers.push_back(OSC_TR("writecheck", "The memory of the tag could not be read."));
+        s->blockers.push_back(taganalysis::memoryUnreadText());
     } else if (!unread.empty()) {
         //: %1 = block list
         const Text text = OSC_TR("tagclone", "Blocks not readable (password protection): %1.");
@@ -153,7 +152,7 @@ Text planSector(const Source &source, const Report &target, const Sector &s, boo
         return taganalysis::noKeyFitsText();
     mfc::Conditions c;
     if (!mfc::decodeAccess(s.access, &c))
-        return OSC_TR("tagreset", "the access bits could not be read.");
+        return taganalysis::accessUnreadText();
 
     const bool keyBUsable = !s.keyB.isEmpty() && !mfc::keyBReadable(c[3]);
     // MF1S50YYX_V1 Tables 7 and 8
@@ -173,7 +172,7 @@ Text planSector(const Source &source, const Report &target, const Sector &s, boo
         if (frozen(c[3]))
             return OSC_TR("tagclone", "locked for good.");
         return !keyBUsable && !mfc::keyBReadable(c[3])
-                   ? OSC_TR("tagreset", "key B is needed and not known (a tag never returns it).")
+                   ? taganalysis::keyBNeededText()
                    : bitsRefuse;
     }
     const auto write = [&](int block, const Bytes &data, bool b, const std::string &to) {
@@ -266,8 +265,7 @@ void planNtag(const Source &source, const Report &target, Plan *p)
 {
     const ntag::TagInfo &tag = target.ntag;
     if (!tag.isValid()) {
-        p->blockers.push_back(
-            OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords."));
+        p->blockers.push_back(taganalysis::notReadText());
         return;
     }
     Bytes data = source.data;
@@ -284,26 +282,20 @@ void planNtag(const Source &source, const Report &target, Plan *p)
         return;
     }
     data.append(tag.data.size() - data.size(), '\0');
-    const bool writeCc = ndef && tag.cc == Bytes(4, '\0');
-    if (ndef && !writeCc && !tag.isFormatted()) {
-        //: %1 = capability container, hex
-        const Text text = OSC_TR("tagclone", "The capability container %1 cannot be changed any more.");
-        p->blockers.push_back(Text(text).arg(toHex(tag.cc)));
-        return;
-    }
-    if (data == tag.data && !writeCc)
+    if (data == tag.data && (!ndef || tag.isFormatted()))
         return;
     if (tag.isReadOnly()) {
         p->blockers.push_back(taganalysis::lockedForGoodText());
         return;
     }
+    ntag::WritePlan area;
     if (ndef) {
         bool found = false;
         size_t start = 0;
         const Bytes message = ndef::findTlvMessage(data, &found, &start);
-        const Text error = ntag::planArea(tag, found ? int(start + message.size()) : 0).error;
-        if (!error.isEmpty()) {
-            p->blockers.push_back(error);
+        area = ntag::planArea(tag, found ? int(start + message.size()) : 0);
+        if (!area.error.isEmpty()) {
+            p->blockers.push_back(area.error);
             return;
         }
     }
@@ -317,12 +309,13 @@ void planNtag(const Source &source, const Report &target, Plan *p)
         ++from;
     while (to > from && data[to - 1] == tag.data[to - 1])
         --to;
-    from = writeCc ? 0 : from / 4 * 4;
+    // A new capability container comes first
+    from = area.bytes.empty() ? from / 4 * 4 : 0;
     to = (to + 3) / 4 * 4;
-    const Bytes bytes = (writeCc ? ntag::defaultCc(tag.type) : Bytes()) + slice(data, from, to - from);
+    const Bytes bytes = area.bytes + slice(data, from, to - from);
     JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_NTAG_WRITE)},
                    {SP_KEY_UID, jsonString(target.identity.uid)},
-                   {SP_KEY_PAGE, jsonNumber(writeCc ? 3 : int(4 + from / 4))},
+                   {SP_KEY_PAGE, jsonNumber(area.startPage + int(from / 4))},
                    {SP_KEY_DATA, jsonString(toHex(bytes))}};
     if (tag.isPasswordProtected())
         jsonInsert(&cmd, SP_KEY_PWD, jsonString(toHex(slice(target.ntagPassword, 0, 4))));
@@ -334,7 +327,7 @@ void planType5(const Source &source, const Report &target, Plan *p)
     const type5::Memory &memory = target.type5;
     const type5::Memory &wanted = source.memory;
     if (!memory.isRead()) {
-        p->blockers.push_back(OSC_TR("writecheck", "The memory of the tag could not be read."));
+        p->blockers.push_back(taganalysis::memoryUnreadText());
         return;
     }
     if (memory.blockSize != wanted.blockSize || memory.blocks.size() < wanted.blocks.size()) {
@@ -487,7 +480,6 @@ FlowNext Flow::sourceRead(bool ok, const Report &report, const std::string &code
 {
     m_result = Result();
     m_source = Source();
-    m_verifying = false;
     if (!ok)
         return fail(code, OSC_TR("TagCloneFlow", "The tag could not be read: %1").arg(error));
     m_source = tagclone::source(report);
@@ -506,9 +498,11 @@ FlowNext Flow::sourceRead(bool ok, const Report &report, const std::string &code
 FlowNext Flow::begin()
 {
     m_result = Result();
-    m_verifying = false;
-    if (m_source.isValid())
-        return succeed({});
+    if (m_source.isValid()) {
+        const FlowNext next = succeed({});
+        m_state = State::Checking;
+        return next;
+    }
     return fail("no_data", OSC_TR("TagCloneFlow", "Read the tag to clone first."));
 }
 
@@ -528,8 +522,12 @@ bool Flow::resetHelps(const Report &target) const
 
 FlowNext Flow::cleared(const Report &target)
 {
+    if (m_state != State::Checking)
+        return {};
     m_result.target = target.identity;
     m_plan = tagclone::plan(m_source, target);
+    if (!m_plan.blockers.empty())
+        return fail("not_possible", joined(m_plan.blockers));
     m_result.method = m_plan.method;
     if (m_plan.isDone()) {
         m_result.verified = true;
@@ -539,6 +537,7 @@ FlowNext Flow::cleared(const Report &target)
                                               "tag you cloned still on the reader?")
                            .arg(target.identity.uid));
     }
+    m_state = State::Asking;
     FlowNext ask;
     ask.kind = FlowNext::Kind::Ask;
     ask.question = question(m_source, m_plan, target);
@@ -547,8 +546,11 @@ FlowNext Flow::cleared(const Report &target)
 
 FlowNext Flow::answered(bool yes)
 {
+    if (m_state != State::Asking)
+        return {};
     if (!yes)
-        return fail("declined", OSC_TR("TagCloneFlow", "Cancelled; nothing written."));
+        return fail(code::Declined, cancelledText());
+    m_state = State::Writing;
     m_result.written = true;
     FlowNext run;
     run.kind = FlowNext::Kind::Run;
@@ -560,28 +562,26 @@ FlowNext Flow::answered(bool yes)
 
 FlowNext Flow::notStarted()
 {
+    if (m_state != State::Writing)
+        return {};
     m_result.written = false;
     return fail(SP_ERR_BUSY, notAcceptedText());
 }
 
 FlowNext Flow::ended(bool ok, const Text &error, const std::string &code, int failedStep)
 {
+    if (m_state != State::Writing)
+        return {};
     if (!ok) {
-        // No or another tag: nothing written yet.
-        // Gen 1: the UID is compared before writing
-        const bool checked = failedStep == 0 || (m_plan.method == Method::Gen1 && code == SP_ERR_TAG_MISMATCH);
-        const bool busy = code == SP_ERR_BUSY;
-        if (checked && (busy || notSentToTag(code))) {
+        if (magicclone::nothingWritten(m_plan.method == Method::Gen1, failedStep, code)) {
             m_result.written = false;
-            return fail(code, busy || code == SP_ERR_SEVERAL_TAGS ? errorText({{SP_KEY_CODE, jsonString(code)}})
-                              : code == SP_ERR_NO_READER          ? error
-                                                                  : gate::tagChanged());
+            return fail(code, gate::nothingWritten(code, error));
         }
-        return fail("write_failed", OSC_TR("TagCloneFlow", "Writing the clone stopped: %1 Place the tag again and "
+        return fail(SP_ERR_WRITE_FAILED, OSC_TR("TagCloneFlow", "Writing the clone stopped: %1 Place the tag again and "
                                                            "repeat writing to continue.")
                                         .arg(error));
     }
-    m_verifying = true;
+    m_state = State::Verifying;
     FlowNext run;
     run.kind = FlowNext::Kind::Run;
     run.description = OSC_TR("TagCloneFlow", "Compare the clone");
@@ -590,7 +590,8 @@ FlowNext Flow::ended(bool ok, const Text &error, const std::string &code, int fa
 
 FlowNext Flow::verified(bool ok, const Report &report, const Text &error)
 {
-    m_verifying = false;
+    if (m_state != State::Verifying)
+        return {};
     const std::string &wanted = m_plan.writesUid() ? m_source.identity.uid : m_result.target.uid;
     if (ok && report.identity.uid == wanted && tagclone::plan(m_source, report, m_plan.writesUid()).isDone()) {
         m_result.verified = true;
@@ -605,7 +606,7 @@ FlowNext Flow::verified(bool ok, const Report &report, const Text &error)
                                 : OSC_TR("TagCloneFlow", "OK: clone written and compared, UID %1.")
                                       .arg(report.identity.uid));
     }
-    return fail("verify_failed",
+    return fail(SP_ERR_VERIFY_FAILED,
                 ok ? OSC_TR("TagCloneFlow", "The clone does not read back as written. Place the tag again and repeat "
                                             "writing; only what differs is written.")
                    : OSC_TR("TagCloneFlow", "The clone was written but could not be read back: %1").arg(error));
@@ -613,6 +614,7 @@ FlowNext Flow::verified(bool ok, const Report &report, const Text &error)
 
 FlowNext Flow::succeed(const Text &message)
 {
+    m_state = State::Idle;
     m_result.message = message;
     FlowNext next;
     next.kind = FlowNext::Kind::Finished;
@@ -622,7 +624,8 @@ FlowNext Flow::succeed(const Text &message)
 
 FlowNext Flow::fail(const std::string &code, const Text &message)
 {
-    m_result.code = code.empty() ? "failed" : code;
+    m_state = State::Idle;
+    m_result.code = code.empty() ? code::Failed : code;
     m_result.message = message;
     FlowNext next;
     next.code = m_result.code;

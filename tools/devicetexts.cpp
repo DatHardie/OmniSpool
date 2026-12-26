@@ -242,8 +242,10 @@ QList<Entry> read(const QString &tsFile, QString *error)
     files.sort();
     for (const QString &name : std::as_const(files)) {
         QFile code(name);
-        if (!code.open(QIODevice::ReadOnly))
-            continue;
+        if (!code.open(QIODevice::ReadOnly)) {
+            *error = u"cannot open %1"_s.arg(QFileInfo(tsFile).dir().relativeFilePath(name));
+            return {};
+        }
         const QList<Use> uses = scan(code.readAll(), error);
         if (!error->isEmpty()) {
             *error = QFileInfo(tsFile).dir().relativeFilePath(name) + u": "_s + *error;

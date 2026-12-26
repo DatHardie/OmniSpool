@@ -101,6 +101,7 @@ private slots:
     void readerTakesUpdate_data();
     void readerTakesUpdate();
     void toolIsEnough();
+    void noTemporaryFolder();
     void oldFirmwareNeedsBoot();
     void toolHasWritten();
     void withoutTool();
@@ -529,6 +530,33 @@ void TestFirmwareUpdate::toolIsEnough()
     QCOMPARE(reader.starts, 0);
 }
 
+// The tool never starts: still connected
+void TestFirmwareUpdate::noTemporaryFolder()
+{
+    NEEDS_PORT;
+    FakeFwReader reader;
+    Run run(&reader);
+    QVERIFY(run.connectReader());
+    const QString file = write(u"fw.bin"_s, fakeImage(fakeApp(3000)));
+    const auto restore = qScopeGuard([before = qgetenv("TMPDIR")] {
+        if (before.isEmpty())
+            qunsetenv("TMPDIR");
+        else
+            qputenv("TMPDIR", before);
+    });
+    qputenv("TMPDIR", "/no/such/folder");
+    QVERIFY(run.update.start(run.request(file)));
+    QCOMPARE(run.finished.count(), 1);
+    QVERIFY(!run.finished.at(0).at(0).toBool());
+    QCOMPARE(run.update.result().code, u"flash_failed"_s);
+    QCOMPARE(run.update.result().message,
+             u"Flashing failed: No files can be written to the temporary folder /no/such/folder."_s);
+    QVERIFY(!run.connection.processes()->isActive());
+    QVERIFY(run.connection.isOpen());
+    QTRY_VERIFY(run.connection.readerInfo().isValid());
+    QCOMPARE(reader.starts, 0);
+}
+
 void TestFirmwareUpdate::oldFirmwareNeedsBoot()
 {
     NEEDS_PORT;
@@ -689,7 +717,7 @@ void TestFirmwareUpdate::cancelWhileSending()
     QCOMPARE(run.log.last(), u"Flashing cancelled. The reader keeps its firmware."_s);
     QCOMPARE(reader.stops, 1);
     QVERIFY(run.connection.isOpen());
-    // While the tool runs, as before
+    // While the tool runs
     qputenv("FAKE_ESPTOOL_MODE", "hang");
     QVERIFY(run.update.start(run.request(file)));
     QTRY_VERIFY(run.update.flasher()->isRunning());

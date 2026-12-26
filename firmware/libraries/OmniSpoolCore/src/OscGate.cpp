@@ -80,6 +80,13 @@ Text tagChanged()
     return OSC_TR("WriteGate", "The tag changed after the check; nothing written.");
 }
 
+Text nothingWritten(const std::string &code, const Text &error)
+{
+    if (code == SP_ERR_BUSY || code == SP_ERR_SEVERAL_TAGS)
+        return errorText({{SP_KEY_CODE, jsonString(code)}});
+    return code == SP_ERR_NO_READER ? error : tagChanged();
+}
+
 // Half a write: nothing changes
 JsonObject block0Probe(const mfcreset::Request &clone)
 {

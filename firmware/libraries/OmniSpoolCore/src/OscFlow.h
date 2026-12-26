@@ -37,7 +37,7 @@ struct FlowNext
     bool uidMayDiffer = false; // Reset: writing may have changed it
     std::string code;
     Text message;             // empty: unknown error
-    bool readerError = false; // message is the reader's text
+    bool readerError = false; // the reader's text, or logged already
 };
 
 } // namespace osc

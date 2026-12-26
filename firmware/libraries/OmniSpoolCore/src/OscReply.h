@@ -25,8 +25,19 @@ struct Reply
     std::string code() const;
 };
 
+// Failures no reader reports
+namespace code {
+inline constexpr char NoAnswer[] = "no_answer";
+inline constexpr char Declined[] = "declined";
+inline constexpr char Failed[] = "failed";
+} // namespace code
+
 // None, several or another: no command sent
 bool notSentToTag(const std::string &code);
+#if OSC_FEATURE_PC_EXTRAS
+// Reader command after which the tag may differ
+bool changesTag(const JsonObject &command);
+#endif
 // Tag codes, for flows that show them
 std::vector<std::string> tagErrors();
 
@@ -38,6 +49,8 @@ Text shownError(const JsonObject &message);
 Text noAnswerText();
 // The command could not be sent
 Text notAcceptedText();
+// Answered with No before the first write
+Text cancelledText();
 
 } // namespace osc
 

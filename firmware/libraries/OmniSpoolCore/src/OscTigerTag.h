@@ -87,6 +87,10 @@ Bytes build(const Data &data);
 Signature signature(const Bytes &uid, const Bytes &area);
 // With another key, for tests
 Signature signature(const Bytes &uid, const Bytes &area, const Bytes &key);
+#if OSC_FEATURE_PC_EXTRAS
+// Only for tests; empty: TigerTag's own key
+void setSignatureKey(const Bytes &key);
+#endif
 #if OSC_FEATURE_TAG_CLONE
 // A valid signature stays valid with these data
 bool keepsSignature(const Bytes &before, const Bytes &after);

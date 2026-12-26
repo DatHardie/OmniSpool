@@ -58,10 +58,10 @@ void CommandSequence::proceed(const osc::JobNext &next)
         return;
     }
     m_failedStep = m_sequence.failedStep();
-    m_errorCode = corebridge::orNull(next.code);
+    m_errorCode = corebridge::fromStd(next.code);
     m_running = false;
     m_connection->processes()->end(m_process);
-    emit finished(next.kind == osc::JobNext::Kind::Finished, corebridge::orNull(next.error));
+    emit finished(next.kind == osc::JobNext::Kind::Finished, corebridge::toQString(next.error));
 }
 
 void CommandSequence::onBusyChanged(bool busy)
@@ -93,8 +93,8 @@ osc::Step toCore(const CommandSequence::Step &step)
 
 CommandSequence::Step fromCore(const osc::Step &step)
 {
-    return {corebridge::toQJsonObject(step.command), corebridge::orNull(step.expect), step.timeoutMs,
-            corebridge::orNull(step.text), corebridge::toQStringList(step.uids), step.back};
+    return {corebridge::toQJsonObject(step.command), corebridge::fromStd(step.expect), step.timeoutMs,
+            corebridge::toQString(step.text), corebridge::toQStringList(step.uids), step.back};
 }
 
 std::vector<osc::Step> toCore(const QList<CommandSequence::Step> &steps)

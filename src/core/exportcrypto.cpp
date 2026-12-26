@@ -64,10 +64,7 @@ QString unavailableText()
 QString passphraseProblem(const QString &passphrase, bool forDevice)
 {
     if (forDevice && !osc::pwexport::isDevicePassphrase(corebridge::toStd(passphrase)))
-        return QCoreApplication::translate("exportcrypto", "For the display device, the export password needs %1 to %2 "
-                                                           "characters: only a–z, A–Z, digits and ASCII symbols.")
-            .arg(MinDevicePassphraseLength)
-            .arg(MaxDevicePassphraseLength);
+        return corebridge::toQString(osc::pwexport::devicePassphraseText());
     if (passphrase.size() < MinPassphraseLength)
         return QCoreApplication::translate("exportcrypto", "The export password needs at least %1 characters.")
             .arg(MinPassphraseLength);

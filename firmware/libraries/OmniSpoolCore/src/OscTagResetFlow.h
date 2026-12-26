@@ -24,6 +24,7 @@ class Job
 public:
     // Fails at once if not possible
     JobNext start(const Plan &plan);
+    // Code of a failure: for Flow::ended()
     JobNext reply(const Reply &reply);
     // The command could not be sent
     JobNext notSent();
@@ -59,7 +60,8 @@ public:
     FlowNext answered(bool yes);
     // Run: the Job did not start
     FlowNext notStarted(const Text &error);
-    FlowNext ended(bool ok, const Text &error);
+    // code: from the job
+    FlowNext ended(bool ok, const Text &error, const std::string &code = {});
     // The probe; NFC-V tags: all without a Job
     FlowNext reply(const Reply &reply);
     FlowNext notSent();

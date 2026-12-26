@@ -15,6 +15,9 @@ namespace {
 
 const char MimeJson[] = "application/json";
 
+// spuder/OpenSpool firmware/conf.d/pn532_rfid-solo.yaml:145-160
+constexpr size_t FirmwareMaxJson = 1024;
+
 // Bambu Studio, PrintConfig.cpp "filament_type" (master, 2026-12-03)
 const char *const BambuTypes[] = {
     "PLA",    "ABS",    "ASA",     "ASA-CF", "PETG",    "PCTG",   "TPU",    "TPU-AMS", "PC",
@@ -211,6 +214,14 @@ std::string normalizeHex(const std::string &text)
     return hex;
 }
 
+Text colorError(const std::string &hex)
+{
+    // Spec: 6 digits; U1 misreads 8
+    if (normalizeHex(hex).size() == 6)
+        return {};
+    return OSC_TR("openspool", "Color code must have 6 hex digits (RRGGBB, e.g. FF8800).");
+}
+
 std::vector<Text> validate(const Data &d)
 {
     std::vector<Text> errors;
@@ -218,11 +229,11 @@ std::vector<Text> validate(const Data &d)
         errors.push_back(OSC_TR("openspool", "Brand is missing."));
     if (trimmed(d.type).empty())
         errors.push_back(OSC_TR("openspool", "Filament type is missing."));
-    // Spec: 6 digits; U1 misreads 8
-    if (normalizeHex(d.colorHex).size() != 6)
-        errors.push_back(OSC_TR("openspool", "Color code must have 6 hex digits (RRGGBB, e.g. FF8800)."));
+    if (const Text error = colorError(d.colorHex); !error.isEmpty())
+        errors.push_back(error);
     if (d.minTemp <= 0 || d.maxTemp <= 0 || d.minTemp > d.maxTemp || d.maxTemp > MaxTemp)
-        errors.push_back(OSC_TR("openspool", "Nozzle temperatures must satisfy 0 < min <= max <= %1 °C.").arg(MaxTemp));
+        errors.push_back(OSC_TR("openspool", "Enter both nozzle temperatures, the lower one first, at most %1 °C.")
+                             .arg(MaxTemp));
     if (!trimmed(d.weight).empty() && !positiveWholeNumber(d.weight))
         errors.push_back(OSC_TR("openspool", "Weight must be a positive whole number (grams)."));
     double diameter = 0;
@@ -283,7 +294,14 @@ Text sizeText(const Bytes &ndefMessage)
     if (small.empty())
         return {};
     //: %1 = list of tag types
-    return OSC_TR("OpenSpoolTab", "Too much data for %1.").arg(small);
+    const Text text = OSC_TR("OpenSpoolTab", "Too much data for %1.").arg(small);
+    bool ok = false;
+    const std::vector<ndef::Record> records = ndef::decodeMessage(ndefMessage, &ok);
+    // The firmware counts more: it indents the JSON
+    if (records.empty() || records.front().payload.size() <= FirmwareMaxJson)
+        return text;
+    return Text("", "%1\n%2").arg(text).arg(
+        OSC_TR("OpenSpoolTab", "Too much data for readers with OpenSpool's own firmware."));
 }
 
 bool fromJson(const JsonObject &json, Data *d, Text *error)

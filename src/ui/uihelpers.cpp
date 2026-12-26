@@ -1,38 +1,30 @@
 #include "uihelpers.h"
 
+#include "core/openspool.h"
 #include "core/readerconnection.h"
 
 #include <QApplication>
+#include <QColor>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QFontDatabase>
+#include <QHBoxLayout>
+#include <QIcon>
+#include <QLabel>
 #include <QLineEdit>
+#include <QPainter>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QStandardItemModel>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QUrlQuery>
 
 using namespace Qt::StringLiterals;
 
 namespace ui {
-
-QString plannedText(const QString &text)
-{
-    //: Suffix for features that are not implemented yet
-    return QCoreApplication::translate("Planned", "%1 (planned)").arg(text);
-}
-
-void addComboItem(QComboBox *combo, const QString &text, const QVariant &data, bool enabled)
-{
-    combo->addItem(enabled ? text : plannedText(text), data);
-    if (enabled)
-        return;
-    auto *model = qobject_cast<QStandardItemModel *>(combo->model());
-    if (model)
-        model->item(combo->count() - 1)->setEnabled(false);
-}
 
 void showStart(QComboBox *editable)
 {
@@ -42,6 +34,66 @@ void showStart(QComboBox *editable)
         if (!edit->isModified())
             edit->setCursorPosition(0);
     });
+}
+
+QHBoxLayout *rangeRow(QWidget *from, QWidget *to)
+{
+    auto *row = new QHBoxLayout;
+    row->addWidget(from, 1);
+    row->addWidget(new QLabel(u"–"_s, from->parentWidget()));
+    row->addWidget(to, 1);
+    return row;
+}
+
+QToolButton *colorButton(QLineEdit *edit, bool alpha)
+{
+    const QString title = QCoreApplication::translate("OpenSpoolTab", "Choose a color");
+    auto *button = new QToolButton(edit->parentWidget());
+    button->setObjectName(edit->objectName() + u"Button"_s);
+    button->setToolTip(title);
+    button->setAccessibleName(title);
+    // Invalid without a complete code
+    const auto current = [edit] {
+        const QString code = openspool::normalizeHex(edit->text());
+        QColor color = code.isEmpty() ? QColor() : QColor::fromString(u'#' + code.left(6));
+        if (code.size() == 8)
+            color.setAlpha(code.mid(6).toInt(nullptr, 16));
+        return color;
+    };
+    const auto show = [button, current] {
+        const QColor color = current();
+        if (!color.isValid()) {
+            button->setIcon({});
+            return;
+        }
+        QPixmap box(button->iconSize());
+        box.fill(color.rgb());
+        QPainter painter(&box);
+        painter.setPen(Qt::gray);
+        painter.drawRect(box.rect().adjusted(0, 0, -1, -1));
+        painter.end();
+        QIcon icon(box);
+        icon.addPixmap(box, QIcon::Disabled); // not grayed
+        button->setIcon(icon);
+    };
+    QObject::connect(edit, &QLineEdit::textChanged, button, show);
+    QObject::connect(button, &QToolButton::clicked, edit, [edit, button, current, alpha, title] {
+        const QColor before = current();
+        const QColor color =
+            QColorDialog::getColor(before.isValid() ? before : QColor(Qt::white), button->window(), title,
+                                   alpha ? QColorDialog::ShowAlphaChannel : QColorDialog::ColorDialogOptions());
+        if (!color.isValid())
+            return;
+        QString code = color.name().mid(1).toUpper();
+        if (alpha && color.alpha() < 255)
+            code += u"%1"_s.arg(color.alpha(), 2, 16, QChar(u'0')).toUpper();
+        edit->setText(code);
+        // Checked like a typed code
+        emit edit->textEdited(code);
+        emit edit->editingFinished();
+    });
+    show();
+    return button;
 }
 
 QPlainTextEdit *outputView(QWidget *parent)
@@ -144,13 +196,21 @@ bool readerFree(const ReaderConnection *connection)
     return connection->isOpen() && !connection->isTaskRunning();
 }
 
-void needsReader(QWidget *widget, ReaderConnection *connection)
+std::function<void()> needsReader(QWidget *widget, ReaderConnection *connection, std::function<bool()> ready,
+                                  const QString &missing)
 {
-    const auto update = [widget, connection] { widget->setEnabled(readerFree(connection)); };
+    const std::function<void()> update = [widget, connection, ready = std::move(ready), missing,
+                                          usual = widget->toolTip()] {
+        const bool free = readerFree(connection);
+        const bool on = free && (!ready || ready());
+        widget->setEnabled(on);
+        widget->setToolTip(on ? usual : free ? missing : connection->inUseMessage(true));
+    };
     QObject::connect(connection, &ReaderConnection::connectionChanged, widget, update);
     QObject::connect(connection, &ReaderConnection::busyChanged, widget, update);
     QObject::connect(connection->processes(), &ProcessTracker::changed, widget, update);
     update();
+    return update;
 }
 
 LogLink analysisHint()

@@ -44,7 +44,7 @@ bool TagCloneFlow::begin(Step step)
     if (isRunning())
         return false;
     m_result = Result();
-    m_result.code = u"busy"_s;
+    m_result.code = proto::str(SP_ERR_BUSY);
     m_result.message = m_connection->inUseMessage();
     if (!m_result.message.isEmpty()) {
         emit logMessage(m_result.message);
@@ -65,7 +65,7 @@ bool TagCloneFlow::readSource()
     if (m_analyzer->start(&error))
         return true;
     m_step = Step::Idle;
-    m_result.code = u"busy"_s;
+    m_result.code = proto::str(SP_ERR_BUSY);
     m_result.message = error;
     emit logMessage(error);
     return false;
@@ -91,7 +91,7 @@ bool TagCloneFlow::writeClone()
     if (m_gate->start(tr("Clone"), check, [this] { onCleared(); }))
         return true;
     m_step = Step::Idle;
-    m_result.code = u"busy"_s; // the gate logged why
+    m_result.code = proto::str(SP_ERR_BUSY); // the gate logged why
     return false;
 }
 
@@ -147,7 +147,7 @@ void TagCloneFlow::onWritten(bool ok, const QString &error)
     if (m_analyzer->start(&startError))
         return;
     takeResult();
-    m_result.code = u"verify_failed"_s;
+    m_result.code = proto::str(SP_ERR_VERIFY_FAILED);
     m_result.message = startError;
     m_step = Step::Idle;
     emit logMessage(startError);

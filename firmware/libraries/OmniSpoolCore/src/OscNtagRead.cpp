@@ -41,12 +41,12 @@ FlowNext ReadFlow::reply(const Reply &reply)
 
 FlowNext ReadFlow::notSent()
 {
-    return m_state == State::Idle ? FlowNext() : fail("busy", {}, true);
+    return m_state == State::Idle ? FlowNext() : fail(SP_ERR_BUSY, {}, true);
 }
 
 FlowNext ReadFlow::noAnswer()
 {
-    return m_state == State::Idle ? FlowNext() : fail("no_answer", {}, true);
+    return m_state == State::Idle ? FlowNext() : fail(code::NoAnswer, noAnswerText(), true);
 }
 
 FlowNext ReadFlow::send(State state, JsonObject command)
@@ -63,7 +63,7 @@ FlowNext ReadFlow::fail(const std::string &code, const Text &error, bool shown)
 {
     m_state = State::Idle;
     FlowNext next;
-    next.code = code.empty() ? "failed" : code;
+    next.code = code.empty() ? code::Failed : code;
     next.message = error;
     next.readerError = shown;
     return next;

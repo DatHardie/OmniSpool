@@ -83,14 +83,15 @@ public:
     using Mfc1k::Mfc1k;
     fake::Reply handle(const Bytes &frame, uint8_t txBits, bool readerCrypto) override
     {
-        const bool first = frame == Bytes{0x40} && txBits == 7;
-        const bool second = frame == Bytes{0x43} && !txBits && open;
+        const bool first = frame == Bytes{0x40} && txBits == 7 && doors > 0;
+        const bool second = frame == Bytes{0x43} && !txBits && open && doors > 1;
         if (state == Off || (!first && !second))
             return Mfc1k::handle(frame, txBits, readerCrypto);
         open = first;
         return fake::ack();
     }
     bool open = false;
+    int doors = 2; // Gen 1b: 40h only
 };
 
 // The frames that find and open magic tags
@@ -134,7 +135,6 @@ public:
             toIdle();
             return fake::nak(0x04);
         }
-        writes += authed && write;
         fake::Reply r = Mfc1k::command(frame, authed);
         if (r && lose > 0 && --lose == 0) {
             isLost = true;
@@ -152,7 +152,6 @@ public:
     int lose = 0;
     int loseRead = 0; // the same for a READ
     int deaf = 0;
-    int writes = 0;
     bool isLost = false;
     bool refuse = false;
     bool hideKeyB = false;
@@ -289,12 +288,10 @@ public:
     fake::Reply command(const Bytes &frame, bool authed) override
     {
         const bool write = frame.size() == 8 && frame[0] == 0xA2;
-        writes += write;
         const fake::Reply r = Ntag::command(frame, authed);
         return write && std::exchange(lose, false) ? std::nullopt : r;
     }
     bool lose = false;
-    int writes = 0;
 };
 
 // A page is written again: the tag listens

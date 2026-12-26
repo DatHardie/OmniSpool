@@ -39,8 +39,8 @@ public:
   bool begin() override { return osrPn532Reset(rst_); }
   bool write(const uint8_t *frame, uint8_t len) override {
     wire_->beginTransmission(ADDR);
-    wire_->write(frame, len);
-    return wire_->endTransmission() == 0;
+    const size_t n = wire_->write(frame, len);
+    return wire_->endTransmission() == 0 && n == len;
   }
   // Every read starts with the status byte
   bool ready() override {

@@ -1,8 +1,9 @@
 # Building
 
 You need CMake 3.16 or newer, a C++ compiler and Qt 6.7 or newer (Core, Gui, Widgets,
-Network, SerialPort, LinguistTools, Test). Newer Qt versions need a newer CMake (Qt 6.12: 3.25). The tests
-need CMake 3.20, on Windows 3.22.
+Network, SerialPort, LinguistTools, Test). Newer Qt versions need a newer CMake (Qt 6.12: 3.25). The `ctest`
+command below needs CMake 3.20, the tests on Windows 3.22 (the `update_*` targets
+3.25); `-DBUILD_TESTING=OFF` builds without them.
 
 ```bash
 cmake -B build -DCMAKE_PREFIX_PATH=<Qt install path>
@@ -10,9 +11,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure -j 8
 ```
 
-With Python 3.12 or newer, `ctest` also runs `tst_release` and `tst_sources`; a part of the latter needs PyYAML
-(`pip install pyyaml`, Arch `python-yaml`, Debian/Ubuntu `python3-yaml`). Without it CMake warns and that part is
-skipped; run the first command again after installing it.
+With Python 3.12 or newer, `ctest` also runs `tst_comments`, `tst_release` and `tst_sources`; a part of the last one
+needs PyYAML (`pip install pyyaml`, Arch `python-yaml`, Debian/Ubuntu `python3-yaml`). Without it CMake warns and that
+part is skipped; run the first command again after installing it.
 
 On Windows the MinGW compiler that comes with Qt is enough; put CMake and the compiler in
 `PATH`. The programs `OmniSpool` and `omnispool-cli` are in the build folder and start
@@ -26,7 +27,7 @@ platform (e.g. avrdude on macOS ARM), OmniSpool uses the one in `PATH`.
 | Optional library | Without it |
 |---------|------------|
 | [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | passwords are kept only until OmniSpool closes |
-| [libsodium](https://libsodium.org) 1.0.13 or newer | passwords cannot be exported or imported |
+| [libsodium](https://libsodium.org) 1.0.13 or newer | passwords cannot be exported or imported; `tst_deviceport` and `tst_devicescript` do not run |
 
 Packages: Arch `qtkeychain-qt6 libsodium`, Debian/Ubuntu
 `qtkeychain-qt6-dev libsodium-dev`, Homebrew `qtkeychain libsodium`. To build QtKeychain
@@ -37,7 +38,7 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
 | Option | Default | What it does |
 |--------|---------|--------------|
 | `OMNISPOOL_WITH_KEYCHAIN`, `OMNISPOOL_WITH_SODIUM` | `ON` | `OFF` builds without QtKeychain or libsodium |
-| `OMNISPOOL_FETCH_LIBRARIES` | `ON` | `OFF` uses only installed QtKeychain and libsodium and leaves out `tst_deviceui`: for it the build downloads [LVGL](https://github.com/lvgl/lvgl) 9.6.1 and the font [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015 (SHA-256 checked) |
+| `OMNISPOOL_FETCH_LIBRARIES` | `ON` | `OFF` uses only installed QtKeychain and libsodium and leaves out `tst_deviceui`, `tst_deviceport` and `tst_devicescript`: for them the build downloads [LVGL](https://github.com/lvgl/lvgl) 9.6.1 and the font [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015 (SHA-256 checked) |
 | `OMNISPOOL_FETCH_ESPTOOL`, `OMNISPOOL_FETCH_ARDUINO_TOOLS` | `ON` | `OFF` downloads no flashing tools; OmniSpool then uses `esptool` (version 5 or newer), `avrdude`, `dfu-util` and `bossac` from `PATH` |
 | `OMNISPOOL_BUILD_FIRMWARE` | `OFF` | `ON` builds the reader firmware instead of using the shipped images; the LCDWIKI ES3C40P needs LVGL and Noto Sans, too |
 
@@ -59,15 +60,19 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
 Without the app, e.g. for a NodeMCU:
 
 ```bash
-arduino-cli core install esp8266:esp8266 --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
+arduino-cli core install esp8266:esp8266@3.1.2 --additional-urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/OmniSpool
 ```
 
-| Board | Package index for `--additional-urls` | `--fqbn` |
-|---|---|---|
-| ESP32-S3, **not** the LCDWIKI ES3C40P (only with `-DOMNISPOOL_BUILD_FIRMWARE=ON`) | `https://espressif.github.io/arduino-esp32/package_esp32_index.json` | `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs` |
-| Raspberry Pi Pico | `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` | `rp2040:rp2040:rpipico`, Pico 2: `rp2040:rp2040:rpipico2` |
-| all others | | [cmake/firmware.cmake](../cmake/firmware.cmake) |
+| Board | Core | Package index for `--additional-urls` | `--fqbn` |
+|---|---|---|---|
+| ESP32-S3, **not** the LCDWIKI ES3C40P (only with `-DOMNISPOOL_BUILD_FIRMWARE=ON`) | `esp32:esp32@4.0.0` | `https://espressif.github.io/arduino-esp32/package_esp32_index.json` | `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs` |
+| Raspberry Pi Pico | `rp2040:rp2040@6.5.0` | `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` | `rp2040:rp2040:rpipico`, Pico 2: `rp2040:rp2040:rpipico2` |
+| all others | `_fw_core_versions` in [cmake/firmware.cmake](../cmake/firmware.cmake) | | `_fw_targets` there |
+
+The shipped images are built with these versions of the cores. `+NAME` at the end of an entry in `_fw_targets` is not part
+of the FQBN: pass `--build-property compiler.cpp.extra_flags=-DNAME` instead. Without it a toolhead board gets the
+firmware of the Pico, with other pins and without the line that keeps its heater off.
 
 On Windows the port is a COM port, e.g. `-p COM3`. For a Pico, use `--output-dir build-pico`
 instead of `--upload` and copy the `.uf2` file to its drive. In the Arduino IDE, copy
@@ -97,11 +102,3 @@ ESP readers, asked by the app or `omnispool-cli`, and the LCDWIKI ES3C40P load `
 GitHub release: attach the `.bin`
 and `.json` files of `firmware/images` to a release. The `.json` tells the version and lets the board refuse a
 file for another board and a damaged download.
-
-## Platforms
-
-| Platform | State |
-|---|---|
-| Linux x86_64 | built and tested, our main platform |
-| Windows 11 x86_64, MinGW | built, all automated tests passed on 2026-12-16, not tested since; with a reader only partly tested ([test status](test-status.md)) |
-| Windows with MSVC, macOS, ARM | not tested |

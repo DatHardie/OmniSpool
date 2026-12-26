@@ -4,7 +4,6 @@
     "ref": "main",
     "commit": "8e391c16be4bfde29dfc184e2f0b9a8d154ab550",
     "date": "2026-11-18",
-    "license": "MIT",
     "parser": "spoolmandb",
     "output": "data/filament_db.json"
   },
@@ -13,7 +12,6 @@
     "ref": "main",
     "commit": "43c0e4b16f6c20d3faa9bb5a38fa8b1202969309",
     "date": "2026-12-02",
-    "license": "GPL-3.0",
     "parser": "bambu",
     "output": "data/bambu_dumps"
   },
@@ -22,7 +20,6 @@
     "ref": "main",
     "commit": "979482192cd38f98066d4e64377c224d47810b14",
     "date": "2026-11-23",
-    "license": "MIT",
     "parser": "openprinttag",
     "output": "data/openprinttag.json",
     "extensions": [
@@ -34,7 +31,6 @@
     "ref": "main",
     "commit": "46b1c64100d477f491ac16d2a6973d32f2558ab0",
     "date": "2026-12-23",
-    "license": "CC0-1.0",
     "parser": "tigertag",
     "output": "data/tigertag"
   }

@@ -58,7 +58,7 @@ public:
     unsigned revision() const { return m_revision; } // changes with the view
     void tick(long long nowMs);
 
-    // Names, last saved first; not Ok: the reason
+    // Names, reverse folder order; not Ok: the reason
     osc::Text list(std::vector<std::string> *names) const;
     void importFile(const std::string &name, const std::string &passphrase);
     void answerKey(bool create);

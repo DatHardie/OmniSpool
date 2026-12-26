@@ -22,13 +22,20 @@ def _grams(value):
     return int(w + 0.5) if w and w > 0 else None
 
 
+def _degrees(value):
+    """Whole degrees, cut like the app's degrees(); 0 if missing."""
+    return int(_number(value) or 0)
+
+
 def _temp(fil, key="extruder_temp"):
     """[min, max] from <key>_range, else <key>; 0 counts as missing."""
     rng = fil.get(f"{key}_range")
-    if isinstance(rng, list) and len(rng) == 2 and all((_number(t) or 0) > 0 for t in rng):
-        return sorted(int(t) for t in rng)
-    t = _number(fil.get(key))
-    return [int(t), int(t)] if t and t > 0 else None
+    if isinstance(rng, list) and len(rng) == 2:
+        low, high = sorted(map(_degrees, rng))
+        if low > 0:
+            return [low, high]
+    t = _degrees(fil.get(key))
+    return [t, t] if t > 0 else None
 
 
 def _extras(fil):
@@ -137,7 +144,8 @@ def parse(src_dir, out_path, source):
                 "name": maker,
                 "materials": sorted(d["materials"], key=lambda x: (-d["materials"][x], x.lower())),
                 "colors": sorted((_clean(f) for f in d["filaments"].values()),
-                                 key=lambda f: (f["material"].lower(), f["name"].lower())),
+                                 key=lambda f: (f["material"].lower(), f["name"].lower(),
+                                                f["hex"], f["material"], f["name"])),
             }
             for maker, d in sorted(makers.items(), key=lambda kv: kv[0].lower())
         ],

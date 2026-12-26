@@ -29,11 +29,26 @@ public:
     static Question question(int count);
     // What to do after start()
     static QString confirmText();
+    // The same as step of the process
+    static QString confirmStep();
+    static constexpr int AskMs = 60000;  // for the tap on the screen
+    static constexpr int SaveMs = 15000; // after it
+    // Codes failure() tells, not the connection
+    static QStringList quietErrors();
+    struct Failure
+    {
+        QString code; // empty: saved
+        QString message;
+        bool logged = false; // the connection logged why
+    };
+    // From the reply of the device
+    static Failure failure(const ReaderConnection &connection, const QJsonObject &reply);
 
     struct Result
     {
         QString code; // empty: saved
         QString message;
+        bool logged = false; // the connection logged why
         int count = 0; // passwords sent
         int added = 0;
         int renamed = 0;
@@ -53,7 +68,7 @@ signals:
 private:
     void sendNext();
     void onReply(const QJsonObject &reply);
-    void finish(const QString &code, const QString &message);
+    void finish(const QString &code, const QString &message, bool logged = false);
 
     ReaderConnection *m_connection;
     PasswordStore *m_store;

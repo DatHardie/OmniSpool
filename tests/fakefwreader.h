@@ -108,6 +108,12 @@ public:
         confirmed = true;
         const QJsonObject request = QJsonDocument::fromJson(line).object();
         const QString cmd = request.value(QStringLiteral("cmd")).toString();
+        if (!identity("ok").value(QStringLiteral("cmds")).toArray().contains(cmd)) {
+            // Lines are not encrypted in the network
+            const bool secret = (cmd == QLatin1String("wifiset") && !screen)
+                || (cmd == QLatin1String("wifipwd") && !name.isEmpty());
+            return fail(request, wifi && wireless && secret ? "not_supported" : "unknown_command");
+        }
         if (wifi && (cmd.startsWith(QLatin1String("wifi")) || cmd == QLatin1String("fwcheck") || cmd == QLatin1String("fwload")))
             return online(request, cmd);
         if (cmd != QLatin1String("fwupdate")) {
@@ -120,8 +126,6 @@ public:
                 reply(request, {{QStringLiteral("status"), QStringLiteral("ok")}});
             return;
         }
-        if (!updates)
-            return fail(request, "unknown_command");
         if (!request.contains(QStringLiteral("data")))
             return start(request);
         longest = qMax(longest, line.size());
@@ -134,12 +138,21 @@ public:
             return fail(request, "invalid_json");
         if (m_size == 0)
             return fail(request, "invalid_argument");
+        for (const QString &key : {QStringLiteral("offset"), QStringLiteral("md5")}) {
+            if (request.value(key).isUndefined() || request.value(key).isNull())
+                return fail(request, "missing_argument");
+        }
+        const int offset = request.value(QStringLiteral("offset")).toInt(-1);
+        if (offset != request.value(QStringLiteral("offset")).toInt(0)) // no integer
+            return fail(request, "invalid_argument");
         QByteArray block = QByteArray::fromHex(request.value(QStringLiteral("data")).toString().toLatin1());
+        if (block.isEmpty() || block.size() > m_size - m_got.size())
+            return fail(request, "invalid_argument");
         if (altered.contains(dataLines))
             block.remove(block.size() / 2, 7); // still a valid line
         if (QCryptographicHash::hash(block, QCryptographicHash::Md5).toHex() != request.value(QStringLiteral("md5")).toString().toLatin1())
             return fail(request, "invalid_argument");
-        if (request.value(QStringLiteral("offset")).toInt(-1) == m_got.size()) {
+        if (offset == m_got.size()) {
             if (wrongChip || dataLines == brokenAt) {
                 m_size = 0;
                 return fail(request, wrongChip ? "not_supported" : "write_failed");
@@ -217,12 +230,12 @@ private:
             return;
         }
         addresses << request.value(QStringLiteral("url")).toString();
-        if (const int wanted = request.value(QStringLiteral("fw")).toInt(webFw); wanted != webFw)
+        const bool install = cmd == QLatin1String("fwload");
+        if (const int wanted = request.value(QStringLiteral("fw")).toInt(webFw); install && wanted != webFw)
             return fail(request, "update_refused", QStringLiteral("The address has another version now. Nothing was changed."));
         if (webFw)
             answer.insert(QStringLiteral("fw"), webFw);
         answer.insert(QStringLiteral("size"), 1000000);
-        const bool install = cmd == QLatin1String("fwload");
         for (int done = 250000; install && done <= 1000000; done += 250000)
             reply(request, {{QStringLiteral("status"), QStringLiteral("event")},
                             {QStringLiteral("event"), QStringLiteral("progress")},
@@ -241,16 +254,20 @@ private:
             m_size = 0;
             return reply(request, {{QStringLiteral("status"), QStringLiteral("ok")}});
         }
+        const QByteArray md5 = request.value(QStringLiteral("md5")).toString().toLatin1();
+        const int speed = request.value(QStringLiteral("baud")).toInt(request.contains(QStringLiteral("baud")) ? -1 : 115200);
+        if (size < 0 || md5.size() != 32 || QByteArray::fromHex(md5).size() != 16 || speed < 115200 || speed > 921600)
+            return fail(request, "invalid_argument");
         ++starts;
         if (size > room)
             return fail(request, "no_storage");
         m_size = size;
-        m_md5 = request.value(QStringLiteral("md5")).toString().toLatin1();
+        m_md5 = md5;
         m_got.clear();
         QJsonObject answer{{QStringLiteral("status"), QStringLiteral("ok")},
                            {QStringLiteral("offset"), 0},
                            {QStringLiteral("maxline"), maxLine}};
-        baud = noFast ? 0 : request.value(QStringLiteral("baud")).toInt();
+        baud = noFast || speed == 115200 ? 0 : speed;
         if (baud)
             answer.insert(QStringLiteral("baud"), baud);
         reply(request, answer);

@@ -1,0 +1,16 @@
+// Classic ESP32 or display board, with Wi-Fi
+#ifndef SDKCONFIG_H
+#define SDKCONFIG_H
+
+#if defined(OMNISPOOL_BOARD_ES3C40P)
+#define CONFIG_IDF_TARGET "esp32s3"
+#define CONFIG_IDF_TARGET_ESP32S3 1
+#define CONFIG_IDF_FIRMWARE_CHIP_ID 9
+#else
+#define CONFIG_IDF_TARGET "esp32"
+#define CONFIG_IDF_TARGET_ESP32 1
+#define CONFIG_IDF_FIRMWARE_CHIP_ID 0
+#endif
+#define CONFIG_SOC_WIFI_SUPPORTED 1
+
+#endif // SDKCONFIG_H

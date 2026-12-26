@@ -62,7 +62,8 @@ osc::Text runningName(int number)
 
 bool SoundSettings::isSilent() const
 {
-    return !running && std::all_of(tones.begin(), tones.end(), [](std::uint8_t tone) { return tone == 0; });
+    return volume == 0
+        || (!running && std::all_of(tones.begin(), tones.end(), [](std::uint8_t tone) { return tone == 0; }));
 }
 
 std::vector<std::uint8_t> SoundSettings::save() const
@@ -75,23 +76,20 @@ std::vector<std::uint8_t> SoundSettings::save() const
 
 bool SoundSettings::load(const std::vector<std::uint8_t> &bytes)
 {
-    constexpr std::size_t Old = 1 + EventCount; // without running
-    if ((bytes.size() != Old && bytes.size() != Old + 1) || bytes[0] < 1 || bytes[0] > MaxVolume
-        || std::any_of(bytes.begin() + 1, bytes.begin() + Old, [](std::uint8_t tone) { return tone > osd::tones().size(); })
-        || (bytes.size() > Old && bytes[Old] > runningSounds().size()))
+    constexpr std::size_t Running = 1 + EventCount; // its place
+    if (bytes.size() != Running + 1 || bytes[0] > MaxVolume
+        || std::any_of(bytes.begin() + 1, bytes.begin() + Running, [](std::uint8_t tone) { return tone > osd::tones().size(); })
+        || bytes[Running] > runningSounds().size())
         return false;
     volume = bytes[0];
-    std::copy(bytes.begin() + 1, bytes.begin() + Old, tones.begin());
-    if (bytes.size() > Old)
-        running = bytes[Old];
-    else // all off stays silent
-        running = tones == decltype(tones){} ? 0 : SoundSettings().running;
+    std::copy(bytes.begin() + 1, bytes.begin() + Running, tones.begin());
+    running = bytes[Running];
     return true;
 }
 
 void Sounds::play(SoundSettings::Event event)
 {
-    if (const int tone = m_settings.tones[event])
+    if (const int tone = m_settings.tones[event]; tone && m_settings.volume)
         m_play(tone, m_settings.volume);
 }
 
@@ -105,7 +103,7 @@ void Sounds::tick(const View &view, long long nowMs, int waitedMs)
         m_fromMs = nowMs + (view.state == View::State::Write ? StartMs : 0);
     m_works = works;
     const bool sounds = works && (m_running ? waitedMs < GapMs : waitedMs == 0 && nowMs >= m_fromMs);
-    const int running = sounds ? m_settings.running : 0;
+    const int running = sounds && m_settings.volume ? m_settings.running : 0;
     if (std::exchange(m_running, running) != running)
         m_run(running, m_settings.volume);
     const unsigned laid = std::exchange(m_laid, view.laid), shown = std::exchange(m_shown, view.shown);

@@ -106,15 +106,14 @@ Reading read(const Spec &spec, const Report &report)
         return fail(SP_ERR_WRONG_TAG, OSC_TR("OpenPrintTagRead", "OpenPrintTag needs an NFC-V tag such as "
                                                                  "ICODE SLIX2."));
     if (!report.type5.isRead())
-        return fail(SP_ERR_READ_FAILED, OSC_TR("OpenPrintTagRead", "The memory of the tag could not be read."));
+        return fail(SP_ERR_READ_FAILED, taganalysis::memoryUnreadText());
     out.protection = protectionOf(report);
     out.record = parseTag(memoryOf(report));
     const Record &r = out.record;
     if (!r.found)
         return fail("no_data", r.error);
     if (r.main.section.corrupt)
-        return fail("invalid_data",
-                    OSC_TR("OpenPrintTagRead", "The OpenPrintTag data on the tag is damaged."));
+        return fail("invalid_data", damagedText());
     for (const Region region : AllRegions) {
         const int i = static_cast<int>(region);
         if (r.area(region).present)
@@ -185,7 +184,7 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
     }
     const type5::Memory &memory = report.type5;
     if (!memory.isRead()) {
-        p.blockers.push_back(OSC_TR("opt", "The memory of the tag could not be read."));
+        p.blockers.push_back(taganalysis::memoryUnreadText());
         return p;
     }
     if (request.erase) {
@@ -208,12 +207,21 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
     const Fields before = usable ? toFields(spec, Region::Main, record.main.section, &unknown) : Fields();
     setProtectionField(request, before, p.wasProtected, usable, &main);
 
-    const std::vector<Entry> auxOld = usable && record.hasAux() ? record.aux.section.entries : std::vector<Entry>();
+    const std::vector<Entry> auxOld = record.hasAux() ? record.aux.section.entries : std::vector<Entry>();
     std::vector<Entry> mainEntries;
     std::vector<Entry> auxEntries;
-    if (usable && !request.clear) {
+    if (usable && !request.clear)
         mainEntries = record.main.section.entries;
+    if (!request.clear)
         auxEntries = auxOld;
+    // Main is damaged: aux moves if it fits
+    if (!usable && !auxEntries.empty()) {
+        std::vector<Entry> kept = auxEntries;
+        std::vector<Text> errors;
+        apply(spec, Region::Aux, aux, request.unknownAux, &kept, &errors);
+        const Layout layout = layoutFor(static_cast<int>(data.size()), memory.blockSize, memory.multiple);
+        if (encodeSection(kept, true).size() > static_cast<std::size_t>(layout.auxSize))
+            auxEntries.clear();
     }
     // A reused tag gets a new instance: 3.2.0.2
     const bool reused = report.content != Content::Empty && (request.clear || !usable);
@@ -250,7 +258,7 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
     Record target = record;
     Text error;
     // Removing protection alone changes no layout
-    bool fits = (request.unprotectOnly && !usable)
+    bool fits = (request.unprotectOnly && (!usable || record.main.size == 0))
                 || (usable && writeArea(&image, record, Region::Main, mainBytes, &error));
     if (fits && usable && auxChanged)
         fits = writeArea(&image, record, Region::Aux, auxBytes, &error);

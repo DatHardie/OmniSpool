@@ -5,7 +5,7 @@ with the reader on one of its connectors.
 
 | Board | Reader bus (connector) | Supply there | USB power |
 |-------|------------------------|--------------|-----------|
-| Mellow Fly SB2040 V3, SB2040 Pro V3 | I²C (JP12) | 3.3 V | yes |
+| Mellow Fly SB2040 V3 (also Max), SB2040 Pro V3 | I²C (JP12) | 3.3 V | yes |
 | Mellow Fly SB2040 V1, V2, Pro | I²C (JP7) | 5 V | yes |
 | Mellow Fly SHT36 V3 (also Plus, Max) | I²C (CN2) | 5 V | yes |
 | LDO Nitehawk-SB V1 | I²C (IO port pads) | 3.3 V | no, needs 24 V |

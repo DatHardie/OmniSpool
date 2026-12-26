@@ -30,6 +30,8 @@ public:
     int status = 200;
     bool silent = false;
     QString cut; // this file breaks off
+    QString mute; // no answer for this file
+    bool endless = false; // an error page without end
 
     FakeSource()
     {
@@ -87,8 +89,12 @@ private:
         const QByteArray path = s->readAll().split(' ').value(1);
         const QString name = QString::fromUtf8(path).section(u"/database/"_s, 1);
         requests << name;
-        if (silent)
+        if (silent || name == mute)
             return;
+        if (endless) {
+            s->write("HTTP/1.1 500 x\r\nContent-Length: 1000000000\r\n\r\n" + QByteArray(2 * 1024 * 1024, 'x'));
+            return;
+        }
         const int code = !files.contains(name) ? 404 : status;
         const QByteArray body = files.value(name);
         s->write("HTTP/1.1 " + QByteArray::number(code) + " x\r\nContent-Length: " + QByteArray::number(body.size())
@@ -130,15 +136,44 @@ private slots:
     void updateWithoutProducts();
     void updateNotSaved();
     void updateCancelled();
+    void updateErrorPage();
+    void updateContinuesShipped();
     void olderOwnData();
     void parseInvalid();
     void colorCounts();
+    void materialValues();
 
 private:
     QString own(const QString &name) const { return m_dir->filePath(name); }
 
     std::unique_ptr<QTemporaryDir> m_dir;
 };
+
+// Its values replace all, other fields stay
+void TestTigerTagDb::materialValues()
+{
+    db::Material m;
+    m.nozzleMin = 190;
+    m.nozzleMax = 0xFFFF;
+    m.dryTemp = 55;
+    m.dryTime = 8;
+    m.bedMin = 50;
+    m.bedMax = 255;
+    osc::tiger::Data d = osc::tiger::ownData();
+    d.measure = 1000;
+    db::fillFromMaterial(&d, m);
+    QCOMPARE(int(d.nozzleMin), 190);
+    QCOMPARE(int(d.nozzleMax), 0xFFFF);
+    QCOMPARE(int(d.dryTemp), 55);
+    QCOMPARE(int(d.dryTime), 8);
+    QCOMPARE(int(d.bedMin), 50);
+    QCOMPARE(int(d.bedMax), 255);
+    QCOMPARE(d.measure, 1000u);
+    // None recommended: not given
+    db::fillFromMaterial(&d, db::Material());
+    QCOMPARE(int(d.nozzleMax), 0);
+    QCOMPARE(int(d.bedMax), 0);
+}
 
 void TestTigerTagDb::init()
 {
@@ -271,7 +306,7 @@ void TestTigerTagDb::updateFails_data()
     QTest::newRow("brand shorter") << replace("brands/id_beta-2.json", "White", "") << u"bad_reply"_s;
 }
 
-// The old data stays, whatever goes wrong
+// Old data stays, except brands already loaded
 void TestTigerTagDb::updateFails()
 {
     QFETCH(std::function<void(FakeSource *)>, change);
@@ -283,18 +318,30 @@ void TestTigerTagDb::updateFails()
     const QByteArray index = contents(own(u"index.tsv"_s)), acme = contents(own(u"1.tsv"_s));
     source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "Half", "Half a kilo");
     source.change(u"2026-02-03T00:00:01Z"_s, u"id_beta-2.json"_s, "2.85", "2.86");
+    const auto files = source.files;
     change(&source);
     const Result r = updated(&data);
     QVERIFY(!r.ok && !r.changed);
     QCOMPARE(r.code, code);
     QVERIFY(!r.message.isEmpty());
     QVERIFY(!data.isUpdating());
-    QCOMPARE(contents(own(u"index.tsv"_s)), index);
-    if (code != u"bad_reply"_s || QByteArray(QTest::currentDataTag()) != "brand shorter")
-        QCOMPARE(contents(own(u"1.tsv"_s)), acme);
+    // The second brand failed: the first one stays
+    const bool part = QByteArray(QTest::currentDataTag()) == "brand shorter";
+    QCOMPARE(contents(own(u"index.tsv"_s)) != index, part);
+    QCOMPARE(contents(own(u"1.tsv"_s)) != acme, part);
     QCOMPARE(data.date(), u"2026-01-02"_s);
     QCOMPARE(data.products(1).size(), 10);
     QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files).size(), 3);
+    if (!part)
+        return;
+    QCOMPARE(QString::fromStdString(data.products(1).at(2).name), u"Half a kilo"_s);
+    // The next update loads only the rest
+    source.files = files;
+    source.requests.clear();
+    QVERIFY(updated(&data).ok);
+    QVERIFY(!source.requests.contains(u"brands/id_acme.json"_s));
+    QCOMPARE(source.requests.last(), u"brands/id_beta-2.json"_s);
+    QCOMPARE(data.date(), u"2026-02-03"_s);
 }
 
 // One unusable row is no reason to stop
@@ -356,6 +403,66 @@ void TestTigerTagDb::updateCancelled()
     QVERIFY(spy.isEmpty());
     source.silent = false;
     QVERIFY(updated(&data).ok);
+    // Between two brands: the first one stays
+    source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "Half", "Half a kilo");
+    source.change(u"2026-02-03T00:00:01Z"_s, u"id_beta-2.json"_s, "2.85", "2.86");
+    source.mute = u"brands/id_beta-2.json"_s;
+    source.requests.clear();
+    data.update();
+    QTRY_VERIFY(source.requests.contains(source.mute));
+    data.cancel();
+    TigerTagDb next;
+    QVERIFY(next.load());
+    for (const TigerTagDb *d : {&data, &next}) {
+        QCOMPARE(d->date(), u"2026-01-02"_s);
+        QCOMPARE(QString::fromStdString(d->products(1).at(2).name), u"Half a kilo"_s);
+    }
+    source.mute.clear();
+    source.requests.clear();
+    QVERIFY(updated(&data).ok);
+    QVERIFY(!source.requests.contains(u"brands/id_acme.json"_s));
+    QCOMPARE(data.date(), u"2026-02-03"_s);
+}
+
+// Ends without waiting for the rest
+void TestTigerTagDb::updateErrorPage()
+{
+    FakeSource source;
+    source.endless = true;
+    TigerTagDb data;
+    data.setSource(source.url(), 60000);
+    const Result r = updated(&data);
+    QVERIFY(!r.ok);
+    QCOMPARE(r.code, u"http"_s);
+}
+
+// The first update stops: its brands count, too
+void TestTigerTagDb::updateContinuesShipped()
+{
+    qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
+    FakeSource source;
+    source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "Half", "Half a kilo");
+    source.change(u"2026-02-03T00:00:01Z"_s, u"id_beta-2.json"_s, "2.85", "2.86");
+    source.mute = u"brands/id_beta-2.json"_s;
+    TigerTagDb data;
+    QVERIFY(data.load());
+    data.setSource(source.url(), 60000);
+    data.update();
+    QTRY_VERIFY(source.requests.contains(source.mute));
+    data.cancel();
+    TigerTagDb next;
+    QVERIFY(next.load());
+    for (const TigerTagDb *d : {&data, &next}) {
+        QCOMPARE(d->date(), u"2026-01-02"_s);
+        QCOMPARE(QString::fromStdString(d->products(1).at(2).name), u"Half a kilo"_s);
+        QCOMPARE(d->products(2).size(), 1); // of the program
+    }
+    source.mute.clear();
+    source.requests.clear();
+    QVERIFY(updated(&data).ok);
+    QVERIFY(!source.requests.contains(u"brands/id_acme.json"_s));
+    QCOMPARE(source.requests.last(), u"brands/id_beta-2.json"_s);
+    QCOMPARE(data.date(), u"2026-02-03"_s);
 }
 
 // A newer program wins over an old update

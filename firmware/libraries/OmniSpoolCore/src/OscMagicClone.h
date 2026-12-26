@@ -24,6 +24,9 @@ std::vector<Step> cuidWrite(const Bytes &blocks, const std::string &targetUid, i
 std::vector<Step> gtuWrite(const Bytes &blocks, const Bytes &password = Bytes(4, '\0'), int firstBlock = 0);
 // Same tag as checked: select, block 0, wupa
 std::vector<Step> boundTo(const std::string &uid, std::vector<Step> steps, const std::string &newUid = {});
+// The clone failed before its first write
+// backdoor: its steps compare the UID before writing
+bool nothingWritten(bool backdoor, int failedStep, const std::string &code);
 
 } // namespace osc::magicclone
 

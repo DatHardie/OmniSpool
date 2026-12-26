@@ -1,5 +1,6 @@
 #include "networkreader.h"
 
+#include <QIODevice>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSettings>
@@ -9,6 +10,7 @@ using namespace Qt::StringLiterals;
 namespace {
 
 const auto Prefix = "wifi:"_L1, Group = "network/readers"_L1;
+constexpr qsizetype MaxFirstLine = 16384;
 
 // ADDRESS or ADDRESS:PORT; false: something else
 bool parseAddress(const QString &text, NetworkReader *reader)
@@ -78,6 +80,14 @@ bool NetworkReader::isName(const QString &name)
     return label.match(name).hasMatch();
 }
 
+bool NetworkReader::readFirstLine(QIODevice *device, QByteArray *line)
+{
+    if (!device->canReadLine() && device->bytesAvailable() < MaxFirstLine)
+        return false;
+    *line = device->readLine(MaxFirstLine).trimmed();
+    return true;
+}
+
 QList<NetworkReader> NetworkReader::known()
 {
     QList<NetworkReader> readers;
@@ -101,4 +111,10 @@ void NetworkReader::remember() const
     QSettings settings;
     if (settings.value(key(name)).toString() != text)
         settings.setValue(key(name), text);
+}
+
+void NetworkReader::forget() const
+{
+    if (isName(name)) // else all of them
+        QSettings().remove(key(name));
 }

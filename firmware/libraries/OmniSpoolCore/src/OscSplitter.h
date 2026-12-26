@@ -16,6 +16,9 @@ namespace osc {
 inline constexpr char CmdBambuRead[] = "bamburead";
 inline constexpr char KeyBlocks[] = "blocks"; // its reply: 64 hex blocks
 
+// Line with the longest id the sender adds
+int lineSize(JsonObject command);
+
 // One caller command as several reader commands
 class Splitter
 {

@@ -71,9 +71,10 @@ TigerUpdate *g_tigerUpdate = nullptr;
 std::atomic<std::uint32_t> g_waitsSince{0}; // for a tag, 0: does not
 Sounds g_sounds(audio::play, [](int sound, int volume) { audio::run(sound, volume); });
 bool g_confirmed = false;   // this firmware works
-// pwdsave: from loop() to the UI task, back
+// pwdsave, spoolsave: loop() to UI task, back
 std::mutex g_transferLock;
 std::unique_ptr<Transfer::Line> g_transferLine;
+std::unique_ptr<Transfer::Server> g_transferServer;
 std::unique_ptr<Transfer::Answer> g_transferAnswer;
 bool g_transferCancelled = false;
 bool g_transferDropped = false; // before the next line
@@ -235,14 +236,16 @@ void exchange()
     }
 }
 
-// Passwords from the PC
+// Passwords or the Spoolman server from the PC
 void takeTransfer()
 {
     std::unique_ptr<Transfer::Line> line;
+    std::unique_ptr<Transfer::Server> server;
     bool cancelled = false, dropped = false;
     {
         const std::lock_guard<std::mutex> lock(g_transferLock);
         line = std::move(g_transferLine);
+        server = std::move(g_transferServer);
         cancelled = std::exchange(g_transferCancelled, false);
         dropped = std::exchange(g_transferDropped, false);
     }
@@ -250,6 +253,8 @@ void takeTransfer()
         g_transfer->drop();
     if (line)
         g_transfer->add(line.get(), now());
+    if (server)
+        g_transfer->add(server.get(), now());
     if (cancelled)
         g_transfer->cancel();
     g_transfer->tick(now());
@@ -357,6 +362,38 @@ void uiTask(void *)
     }
 }
 
+// Waits for the answer of the UI task
+SaveReply awaitTransfer(std::unique_ptr<Transfer::Line> line, std::unique_ptr<Transfer::Server> server,
+                        std::uint32_t waitMs, Stream &port)
+{
+    constexpr std::uint32_t SaveMs = 10000; // card and flash, after the tap
+    {
+        const std::lock_guard<std::mutex> lock(g_transferLock);
+        g_transferLine = std::move(line);
+        g_transferServer = std::move(server);
+        g_transferAnswer.reset();
+        g_transferCancelled = false;
+    }
+    SaveReply reply;
+    bool cancelled = false;
+    for (const std::uint32_t start = millis(); millis() - start < waitMs + SaveMs; delay(5)) {
+        const std::lock_guard<std::mutex> lock(g_transferLock);
+        if (g_transferAnswer) {
+            reply.code = g_transferAnswer->code;
+            reply.message = g_transferAnswer->message.render(); // English
+            reply.saved = g_transferAnswer->saved;
+            reply.added = g_transferAnswer->added;
+            reply.renamed = g_transferAnswer->renamed;
+            return reply;
+        }
+        if (!cancelled && port.available() > 0)
+            cancelled = g_transferCancelled = true;
+    }
+    reply.code = SP_ERR_INTERNAL;
+    reply.message = "The screens do not answer";
+    return reply;
+}
+
 } // namespace
 
 bool begin(int firmware, const char *board)
@@ -396,8 +433,8 @@ bool begin(int firmware, const char *board)
     g_passwords = new Passwords(secrets);
     g_passwordFiles = new PasswordFiles(storage, {backgroundKdf(), vault, json::parseObject, json::parsePasswords},
                                         g_passwords);
-    g_transfer = new Transfer(g_passwords);
     g_spoolman = new Spoolman(httpClient(), secrets, std::move(storage));
+    g_transfer = new Transfer(g_passwords, g_spoolman);
     hooks.dump = [](const std::string &uid) {
         osc::bambu::Dump dump;
         g_dumps->find(uid, &dump);
@@ -422,7 +459,6 @@ bool begin(int firmware, const char *board)
     ui::Settings settings;
     settings.firmware = firmware;
     settings.offSeconds = g_offSeconds;
-    settings.canTurnOff = panel::hasTouch();
     settings.makers = loadMakers();
     settings.hiddenModes = g_hiddenModes;
     settings.firmwareNote = updateNote();
@@ -516,10 +552,9 @@ void waitsForTag(bool waits)
         g_waitsSince = std::max<std::uint32_t>(1, millis());
 }
 
-PasswordReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4],
-                           const std::uint8_t pack[2], const char *uid, std::uint32_t waitMs, Stream &port)
+SaveReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4],
+                       const std::uint8_t pack[2], const char *uid, std::uint32_t waitMs, Stream &port)
 {
-    constexpr std::uint32_t SaveMs = 10000; // card and flash, after the tap
     auto line = std::make_unique<Transfer::Line>();
     line->index = index;
     line->count = count;
@@ -528,30 +563,17 @@ PasswordReply savePassword(int index, int count, const char *name, const std::ui
     line->password.pack.assign(reinterpret_cast<const char *>(pack), 2);
     line->uid = uid;
     line->waitMs = waitMs;
-    {
-        const std::lock_guard<std::mutex> lock(g_transferLock);
-        g_transferLine = std::move(line);
-        g_transferAnswer.reset();
-        g_transferCancelled = false;
-    }
-    PasswordReply reply;
-    bool cancelled = false;
-    for (const std::uint32_t start = millis(); millis() - start < waitMs + SaveMs; delay(5)) {
-        const std::lock_guard<std::mutex> lock(g_transferLock);
-        if (g_transferAnswer) {
-            reply.code = g_transferAnswer->code;
-            reply.message = g_transferAnswer->message.render(); // English
-            reply.saved = g_transferAnswer->saved;
-            reply.added = g_transferAnswer->added;
-            reply.renamed = g_transferAnswer->renamed;
-            return reply;
-        }
-        if (!cancelled && port.available() > 0)
-            cancelled = g_transferCancelled = true;
-    }
-    reply.code = SP_ERR_INTERNAL;
-    reply.message = "The screens do not answer";
-    return reply;
+    return awaitTransfer(std::move(line), nullptr, waitMs, port);
+}
+
+SaveReply saveServer(const char *address, const char *user, const char *password, std::uint32_t waitMs, Stream &port)
+{
+    auto server = std::make_unique<Transfer::Server>();
+    server->address = address;
+    server->user = user;
+    server->password = password;
+    server->waitMs = waitMs;
+    return awaitTransfer(nullptr, std::move(server), waitMs, port);
 }
 
 void dropPasswords()

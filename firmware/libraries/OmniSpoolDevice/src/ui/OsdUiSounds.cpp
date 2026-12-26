@@ -30,7 +30,7 @@ const osc::Text &eventName(int event)
 
 std::string percent(int volume)
 {
-    return std::to_string(volume * 100 / SoundSettings::MaxVolume) + " %";
+    return volume == 0 ? render(toneName(0)) : std::to_string(volume * 100 / SoundSettings::MaxVolume) + " %";
 }
 
 } // namespace
@@ -72,8 +72,8 @@ void Ui::soundScreen()
             tone = static_cast<std::uint8_t>(i);
             soundsChanged();
             if (running)
-                m_hooks.tryRunning(i, m_settings.sounds.volume);
-            else if (i)
+                m_hooks.tryRunning(m_settings.sounds.volume ? i : 0, m_settings.sounds.volume);
+            else if (i && m_settings.sounds.volume)
                 m_hooks.play(i, m_settings.sounds.volume);
         });
     }
@@ -87,13 +87,14 @@ void Ui::volumeScreen()
     statusBar();
     header(render(OSC_TR("OsdUi", "Volume")), [this] { open(Page::Sounds); });
     lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
-    for (int i = 1; i <= SoundSettings::MaxVolume; ++i) {
-        choice(list, i - 1, percent(i), i == m_settings.sounds.volume, [this, i] {
+    for (int i = 0; i <= SoundSettings::MaxVolume; ++i) {
+        choice(list, i, percent(i), i == m_settings.sounds.volume, [this, i] {
             m_settings.sounds.volume = static_cast<std::uint8_t>(i);
             // The one for success, else any
             const int tone = m_settings.sounds.tones[SoundSettings::Done];
             soundsChanged();
-            m_hooks.play(tone ? tone : SoundSettings().tones[SoundSettings::Done], m_settings.sounds.volume);
+            if (i)
+                m_hooks.play(tone ? tone : SoundSettings().tones[SoundSettings::Done], m_settings.sounds.volume);
         });
     }
 }

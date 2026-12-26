@@ -10,11 +10,6 @@
 
 using namespace Qt::StringLiterals;
 
-namespace {
-constexpr int AskMs = 60000;    // for the tap on the screen
-constexpr int SaveMs = 15000;   // after it
-} // namespace
-
 PasswordTransfer::PasswordTransfer(ReaderConnection *connection, PasswordStore *store, QObject *parent)
     : QObject(parent)
     , m_connection(connection)
@@ -25,7 +20,7 @@ PasswordTransfer::PasswordTransfer(ReaderConnection *connection, PasswordStore *
     // While the password store asks the user
     connect(connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
         if (!open && m_collecting)
-            finish(u"no_answer"_s, ReaderConnection::noAnswerText());
+            finish(proto::str(osc::code::NoAnswer), ReaderConnection::noAnswerText(), true);
     });
 }
 
@@ -61,6 +56,28 @@ QString PasswordTransfer::confirmText()
 {
     //: %1 = seconds
     return tr("Confirm it on the screen of the device (%1 seconds).").arg(AskMs / 1000);
+}
+
+QString PasswordTransfer::confirmStep()
+{
+    return tr("Confirm on the screen of the device");
+}
+
+QStringList PasswordTransfer::quietErrors()
+{
+    return {proto::str(SP_ERR_NOT_ACCEPTED), proto::str(SP_ERR_NO_STORAGE), proto::str(SP_ERR_BUSY)};
+}
+
+PasswordTransfer::Failure PasswordTransfer::failure(const ReaderConnection &connection, const QJsonObject &reply)
+{
+    if (reply.isEmpty() && !connection.isOpen()) // close() logs nothing
+        return {proto::str(osc::code::NoAnswer), ReaderConnection::lostText()};
+    if (reply.isEmpty())
+        return {proto::str(osc::code::NoAnswer), ReaderConnection::noAnswerText(), true};
+    if (reply.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_OK))
+        return {};
+    const QString code = ReaderConnection::errorCode(reply);
+    return {code.isEmpty() ? u"failed"_s : code, ReaderConnection::errorText(reply), !quietErrors().contains(code)};
 }
 
 bool PasswordTransfer::isSupported(const ReaderInfo &info)
@@ -127,7 +144,7 @@ bool PasswordTransfer::start(const QStringList &names, QString *error)
                 self->m_lines.append(line);
         }
         if (self->m_lines.size() > osc::pwexport::MaxTransferLines) {
-            self->finish(u"invalid_argument"_s,
+            self->finish(proto::str(SP_ERR_INVALID_ARGUMENT),
                          tr("Too many passwords and tags for one transfer (%1 of %2). Select fewer passwords.")
                              .arg(self->m_lines.size())
                              .arg(osc::pwexport::MaxTransferLines));
@@ -148,21 +165,17 @@ void PasswordTransfer::sendNext()
         line.insert(proto::str(SP_KEY_TIMEOUT), AskMs);
     ProcessTracker *processes = m_connection->processes();
     processes->progress(m_process, int(m_next), int(m_lines.size()));
-    processes->setStep(m_process, last ? tr("Confirm on the screen of the device") : QString());
-    if (!m_action->start(tr("Send passwords"), line, last ? AskMs + SaveMs : 0))
-        finish(u"busy"_s, corebridge::toQString(osc::notAcceptedText()));
+    processes->setStep(m_process, last ? confirmStep() : QString());
+    if (!m_action->start(tr("Send passwords"), line, last ? AskMs + SaveMs : 0, quietErrors()))
+        finish(proto::str(SP_ERR_BUSY), corebridge::toQString(osc::notAcceptedText()), true);
 }
 
 void PasswordTransfer::onReply(const QJsonObject &reply)
 {
     if (!m_running)
         return;
-    if (reply.isEmpty()) {
-        finish(u"no_answer"_s, ReaderConnection::noAnswerText());
-        return;
-    }
-    if (reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK)) {
-        finish(ReaderConnection::errorCode(reply), ReaderConnection::errorText(reply));
+    if (const Failure f = failure(*m_connection, reply); !f.code.isEmpty()) {
+        finish(f.code, f.message, f.logged);
         return;
     }
     if (++m_next < m_lines.size()) {
@@ -174,12 +187,13 @@ void PasswordTransfer::onReply(const QJsonObject &reply)
     finish({}, {});
 }
 
-void PasswordTransfer::finish(const QString &code, const QString &message)
+void PasswordTransfer::finish(const QString &code, const QString &message, bool logged)
 {
     m_running = m_collecting = false;
     m_lines.clear();
     m_result.code = code;
     m_result.message = message;
+    m_result.logged = logged;
     m_connection->processes()->end(m_process);
     emit finished(code.isEmpty());
 }

@@ -136,7 +136,7 @@ private:
     FlowNext writeCuid();
     FlowNext writeUfuid();
     FlowNext writeGtu();
-    FlowNext onVerified(const Reply &reply);
+    FlowNext onVerified(const Reply &reply, bool answer);
     FlowNext onSealChecked(const Reply &reply);
     // Checks block 0, or ends successfully
     FlowNext finishWithAms();
@@ -151,6 +151,7 @@ private:
     FlowNext onAmsProbe(bool keyB, const Reply &reply);
     FlowNext succeed();
     FlowNext fail(const std::string &code, const Text &text, bool resetHint = false);
+    FlowNext failReader(const Reply &reply, bool answer);
 
     Hooks m_hooks;
     PasswordNames *m_names;

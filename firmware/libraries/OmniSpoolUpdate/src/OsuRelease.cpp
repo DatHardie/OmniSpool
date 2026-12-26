@@ -167,7 +167,7 @@ bool resolves(const std::string &url)
 }
 
 // location: where to go on, else empty
-osc::Text once(Download &download, const std::string &url, unsigned long start, int *status, std::string *location)
+osc::Text once(Download &download, const std::string &url, std::uint32_t start, int *status, std::string *location)
 {
     if (!resolves(url))
         return osc::onlineText(osc::Online::HostNotFound);
@@ -205,7 +205,7 @@ osc::Text once(Download &download, const std::string &url, unsigned long start, 
     auto &stream = http.getStream();
     const auto piece = std::make_unique<std::uint8_t[]>(PieceSize);
     std::size_t filled = 0, got = 0;
-    for (unsigned long last = millis();;) {
+    for (std::uint32_t last = millis();;) {
         const bool whole = size >= 0 && got >= static_cast<std::size_t>(size);
         const int ready = whole ? 0 : stream.available();
         if (ready > 0) {
@@ -248,7 +248,7 @@ osc::Text once(Download &download, const std::string &url, unsigned long start, 
 
 osc::Text download(Download *download, int *status)
 {
-    const unsigned long start = millis();
+    const std::uint32_t start = millis();
     std::string url = download->url;
     for (int hop = 0;; ++hop) {
         std::string location;

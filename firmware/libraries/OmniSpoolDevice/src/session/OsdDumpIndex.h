@@ -35,7 +35,6 @@ public:
     const std::vector<Node> &colors() const { return m_colors; }
     const char *name(const Node &node) const { return m_names.c_str() + node.name; }
     std::string uid(std::size_t index) const;
-    std::size_t uidCount() const { return m_uids.size(); }
 
 private:
     enum class State { Value, FirstValue, Key, FirstKey, Colon, Next, Done, Bad };

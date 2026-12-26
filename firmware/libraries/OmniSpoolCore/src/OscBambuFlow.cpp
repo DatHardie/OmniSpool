@@ -66,19 +66,23 @@ FlowNext ReadFlow::reply(const Reply &reply)
 
 FlowNext ReadFlow::notSent()
 {
-    return m_running ? fail("busy", {}) : FlowNext();
+    return m_running ? fail(SP_ERR_BUSY, {}) : FlowNext();
 }
 
 FlowNext ReadFlow::noAnswer()
 {
-    return m_running ? fail("no_answer", {}) : FlowNext();
+    if (!m_running)
+        return {};
+    FlowNext next = fail(code::NoAnswer, noAnswerText());
+    next.readerError = true; // the sender logged it
+    return next;
 }
 
 FlowNext ReadFlow::fail(const std::string &code, const Text &error)
 {
     m_running = false;
     FlowNext next;
-    next.code = code.empty() ? "failed" : code;
+    next.code = code.empty() ? code::Failed : code;
     next.message = error;
     return next;
 }
@@ -115,8 +119,8 @@ bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
     // Many Gen 2 cards answer from block 0
     const Bytes &b = m_dump.data;
     if (!mfc::block0TypeValid(b)) {
-        *error = OSC_TR("BambuClone", "Block 0 of dump %1 does not describe a MIFARE Classic tag with a 4-byte UID "
-                                      "(SAK %2, ATQA %3); writing it would make the card unusable.")
+        *error = OSC_TR("BambuClone", "Block 0 saved for tag %1 does not describe a MIFARE Classic tag with a 4-byte UID "
+                                      "(SAK %2, ATQA %3); writing it would make the tag unusable.")
                      .arg(m_dump.uid)
                      .arg(hexAt(b, 5, 1))
                      .arg(hexAt(b, 7, 1) + (b.size() < 8 ? std::string() : hexAt(b, 6, 1)));
@@ -124,12 +128,12 @@ bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
     }
     if (!m_dump.isValid() || osc::toHex(b.substr(0, 4)) != upperAscii(m_dump.uid)) {
         //: %1 = UID
-        *error = OSC_TR("BambuClone", "Dump %1 is incomplete or belongs to another UID.").arg(m_dump.uid);
+        *error = OSC_TR("BambuClone", "The data saved for tag %1 is incomplete or belongs to another UID.").arg(m_dump.uid);
         return false;
     }
     if (!mfc::block0Valid(b.substr(0, 16))) {
         //: %1 = UID, BCC = check byte of the UID
-        *error = OSC_TR("BambuClone", "Block 0 of dump %1 has a wrong check byte (BCC); writing it would make the card "
+        *error = OSC_TR("BambuClone", "Block 0 saved for tag %1 has a wrong check byte (BCC); writing it would make the tag "
                                       "unusable.").arg(m_dump.uid);
         return false;
     }
@@ -137,8 +141,8 @@ bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
     for (int sector = 0; sector < Dump::BlockCount / 4; ++sector) {
         if (!mfc::accessBytesValid(b.substr(size_t(sector * 4 + 3) * 16 + 6, 3))) {
             //: %1 = UID, %2 = sector number
-            *error = OSC_TR("BambuClone", "Dump %1 has invalid access bits in sector %2; written to a tag, they would "
-                                          "block that sector for good.")
+            *error = OSC_TR("BambuClone", "The data saved for tag %1 has invalid access bits in sector %2; written to a "
+                                          "tag, they would block that sector for good.")
                          .arg(m_dump.uid)
                          .arg(sector);
             return false;
@@ -150,7 +154,8 @@ bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
         if (keys.size() == 16 && b.compare((sector * 4 + 3) * Dump::BlockSize, 6, keys[sector]) == 0)
             continue;
         //: %1 = UID
-        *error = OSC_TR("OsdMode", "The keys in dump %1 do not belong to its UID; a clone of it could not be checked.")
+        *error = OSC_TR("OsdMode", "The keys saved for tag %1 do not belong to its UID; a clone of it could not be "
+                                   "checked.")
                      .arg(m_dump.uid);
         return false;
     }
@@ -175,10 +180,10 @@ FlowNext CloneFlow::checkAms()
 FlowNext CloneFlow::onAmsSelected(const Reply &reply, bool answer)
 {
     if (!reply.isOk())
-        return fail(answer ? reply.code() : "no_answer", {});
+        return failReader(reply, answer);
     const tagid::Identity tag = tagid::fromReply(tagid::selectReply(reply));
     if (tag.classicBlocks() != 64 || tag.uidBytes() != 4)
-        return fail("wrong_tag", OSC_TR("BambuClone", "This is no Bambu Lab tag or clone."));
+        return fail(SP_ERR_WRONG_TAG, OSC_TR("BambuClone", "This is no Bambu Lab tag or clone."));
     Bytes uid;
     fromHex(tag.uid, &uid);
     m_amsUid = tag.uid;
@@ -246,7 +251,7 @@ FlowNext CloneFlow::cleared()
 {
     if (m_state != State::Checked)
         return {};
-    FlowNext out = send(State::Select, OSC_STEP("BambuClone", "Detect card type"),
+    FlowNext out = send(State::Select, OSC_STEP("BambuClone", "Detect tag type"),
                         {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
     return out;
 }
@@ -312,7 +317,7 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
         if (!m_takesBlock0) { // sent a select
             const tagid::Identity card = tagid::fromReply(tagid::selectReply(reply));
             if (!reply.isOk())
-                return fail(answer ? reply.code() : "no_answer", {});
+                return failReader(reply, answer);
             return equalNoCase(card.uid, m_checked.uid) && tagid::clonePath(card, nullptr) == m_path
                        ? empty()
                        : fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
@@ -322,12 +327,12 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
             return empty();
         if (block0 == gate::Block0::Fixed)
             return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
-        return fail(answer ? reply.code() : "no_answer", {});
+        return failReader(reply, answer);
     }
     case State::Empty:
         return emptied(answer ? m_reset.reply(reply) : m_reset.noAnswer());
     case State::Verify:
-        return onVerified(reply);
+        return onVerified(reply, answer);
     case State::SealCheck:
         return onSealChecked(reply);
 #if OSC_FEATURE_AMS_CHECK
@@ -345,7 +350,7 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
 FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
 {
     if (!reply.isOk())
-        return fail(answer ? reply.code() : "no_answer", {});
+        return failReader(reply, answer);
     m_result.card = tagid::fromReply(tagid::selectReply(reply));
     const tagid::Identity &card = m_result.card;
     if (!gate::isCheckedTag(m_checked, card.uid))
@@ -367,7 +372,7 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
         // No probes: the reader lacks their frames
         //: %1 = reader chip, e.g. PN5180
         text = OSC_TR("BambuClone", "The %1 cannot write clones yet.");
-        return fail("not_supported", Text(text).arg(reader.hasChip() ? reader.readers.front().chip : "reader"));
+        return fail(SP_ERR_NOT_SUPPORTED, Text(text).arg(reader.hasChip() ? reader.readers.front().chip : "reader"));
     case tagid::ClonePath::Cuid:
         return ask({"magic-cuid", Question::Kind::Warning, OSC_TR("BambuClone", "Gen 2 tag (CUID)"),
                     withData(OSC_TR("BambuClone", "The AMS can make Gen 2 (CUID) tags unusable. Gen 4, FUID and UFUID "
@@ -384,7 +389,7 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
                     OSC_TR("OsdMode", "I know that the tag keeps this UID for good.")});
     case tagid::ClonePath::Ufuid:
         if (!reader.hasFullRaw())
-            return fail("not_supported",
+            return fail(SP_ERR_NOT_SUPPORTED,
                         OSC_TR("BambuClone", "This reader cannot write UFUID tags."));
         text = OSC_TR("BambuClone", "After writing, the tag is sealed: its content and UID can then never be "
                                     "changed again. The AMS ignores unsealed tags.\n\nWrite and seal?");
@@ -408,7 +413,7 @@ FlowNext CloneFlow::answered(bool yes)
     if (m_state != State::Asking)
         return {};
     if (!yes)
-        return fail("declined", OSC_TR("BambuClone", "Cancelled."));
+        return fail(code::Declined, OSC_TR("BambuClone", "Cancelled."));
     switch (m_result.path) {
     case tagid::ClonePath::Ufuid:
         return writeUfuid();
@@ -461,7 +466,9 @@ FlowNext CloneFlow::emptied(const JobNext &job)
             m_names->clearUid(m_checked.uid);
         return writeCuid();
     }
-    return fail("write_failed", OSC_TR("BambuClone", "Writing the clone failed: %1").arg(job.error), true);
+    const bool nothing = notSentToTag(job.code) || job.code == SP_ERR_BUSY;
+    return fail(nothing ? job.code : SP_ERR_WRITE_FAILED,
+                OSC_TR("BambuClone", "Writing the clone failed: %1").arg(job.error), !nothing);
 }
 
 FlowNext CloneFlow::writeUfuid()
@@ -493,7 +500,7 @@ FlowNext CloneFlow::notSent()
         return noAnswer();
     if (m_state == State::Empty)
         return emptied(m_reset.notSent());
-    return m_state == State::Idle ? FlowNext() : fail("busy", {}); // the sender told why
+    return m_state == State::Idle ? FlowNext() : fail(SP_ERR_BUSY, {}); // the sender told why
 }
 
 FlowNext CloneFlow::notStarted(const Text &error)
@@ -505,7 +512,7 @@ FlowNext CloneFlow::notStarted(const Text &error)
     }
     if (m_state != State::Write)
         return {};
-    return fail(m_isInUse ? "write_failed" : "busy", {}, m_isInUse); // emptied already
+    return fail(m_isInUse ? SP_ERR_WRITE_FAILED : SP_ERR_BUSY, {}, m_isInUse); // emptied already
 }
 
 FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, int failedStep)
@@ -520,32 +527,30 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
     if (m_state != State::Write)
         return {};
     if (!ok) {
-        // UFUID: the UID is compared only before writing
-        const bool checked = failedStep == 0
-                             || (m_result.path == tagid::ClonePath::Ufuid && code == SP_ERR_TAG_MISMATCH);
-        const bool nothing = !m_isInUse && m_rest.empty() && checked && (notSentToTag(code) || code == SP_ERR_BUSY);
-        return fail(nothing ? code : "write_failed", OSC_TR("BambuClone", "Writing the clone failed: %1").arg(error),
-                    !nothing);
+        const bool nothing = !m_isInUse && m_rest.empty()
+                             && magicclone::nothingWritten(m_result.path == tagid::ClonePath::Ufuid, failedStep, code);
+        return fail(nothing ? code : SP_ERR_WRITE_FAILED,
+                    OSC_TR("BambuClone", "Writing the clone failed: %1").arg(error), !nothing);
     }
     FlowNext out = send(State::Verify, OSC_STEP("BambuClone", "Verify Bambu clone"),
                         {{SP_KEY_CMD, jsonString(CmdBambuRead)}});
     return out;
 }
 
-FlowNext CloneFlow::onVerified(const Reply &reply)
+FlowNext CloneFlow::onVerified(const Reply &reply, bool answer)
 {
     if (!reply.isOk()) {
         // Not read: the clone may be right
         //: %1 = reason
         const Text text = OSC_TR("BambuClone", "The clone is written, but could not be checked: %1");
-        return fail("verify_failed", Text(text).arg(errorText(reply.message)), false);
+        return fail(SP_ERR_VERIFY_FAILED, Text(text).arg(answer ? errorText(reply.message) : noAnswerText()), false);
     }
     const Dump read = Dump::fromHexBlocks(stringAt(reply.message, SP_KEY_UID), reply.blocks);
     if (!read.isValid() || !Dump::sameClone(read, m_dump))
-        return fail("verify_failed",
+        return fail(SP_ERR_VERIFY_FAILED,
                     OSC_TR("BambuClone", "The clone was not written correctly."), true);
     if (m_result.path == tagid::ClonePath::Ufuid)
-        return run(State::Seal, OSC_STEP("BambuClone", "Seal UFUID card"),
+        return run(State::Seal, OSC_STEP("BambuClone", "Seal UFUID tag"),
                    magicclone::boundTo(m_dump.uid, magicclone::ufuidSeal()), {});
     m_result.verified = true;
     log(OSC_TR("BambuClone", "Bambu clone written and checked."));
@@ -619,13 +624,12 @@ FlowNext CloneFlow::onAmsProbe(bool keyB, const Reply &reply)
 #if OSC_FEATURE_AMS_CHECK
         // Any other tag: the keys do not fit
         if (m_amsAlone && !keyB && reply.code() == SP_ERR_AUTH_FAILED)
-            return fail("wrong_tag", OSC_TR("BambuClone", "This is no Bambu Lab tag or clone."));
+            return fail(SP_ERR_WRONG_TAG, OSC_TR("BambuClone", "This is no Bambu Lab tag or clone."));
 #endif
         log(OSC_TR("BambuClone", "AMS check without result."));
         return succeed();
     }
-    const JsonValue writable = jsonValue(reply.message, SP_KEY_WRITABLE);
-    if (writable.kind == JsonValue::Kind::Bool && writable.text == "true") {
+    if (taganalysis::probeAnswer(reply) == 1) {
         m_result.ams = Ams::Writable;
         m_result.amsWarning = OSC_TR("BambuClone", "Do not put this tag into the AMS: it overwrites such tags and makes "
                                                    "them unusable.");
@@ -647,6 +651,11 @@ FlowNext CloneFlow::succeed()
     return end;
 }
 
+FlowNext CloneFlow::failReader(const Reply &reply, bool answer)
+{
+    return answer ? fail(reply.code(), {}) : fail(code::NoAnswer, noAnswerText());
+}
+
 FlowNext CloneFlow::fail(const std::string &code, const Text &text, bool resetHint)
 {
     if (!text.isEmpty())
@@ -656,7 +665,7 @@ FlowNext CloneFlow::fail(const std::string &code, const Text &text, bool resetHi
     FlowNext end = next(Kind::Failed);
     end.hint = resetHint ? FlowNext::Hint::Reset : FlowNext::Hint::None;
     end.uidMayDiffer = resetHint; // block 0 may be written
-    end.code = code.empty() ? "failed" : code;
+    end.code = code.empty() ? code::Failed : code;
     end.readerError = text.isEmpty() && !m_readerError.empty();
     end.message = end.readerError ? Text("", "%1").arg(m_readerError) : text;
     return end;

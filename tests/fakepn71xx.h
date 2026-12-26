@@ -355,7 +355,7 @@ private:
         }
     }
 
-    // Tables 64 and 78: inventory response
+    // UM10936 Table 64, UM11495 Table 78: inventory response
     void activate15(const Bytes &inv, uint8_t id)
     {
         m_credit = true;
@@ -572,6 +572,8 @@ public:
             return false; // address NACK
         if (nackWrites > 0) {
             nackWrites--;
+            for (const Bytes &p : std::exchange(afterRefusal, {}))
+                chip.push(p);
             return false;
         }
         chip.receive(Bytes(frame, frame + len), now);
@@ -584,7 +586,7 @@ public:
     void read(uint8_t *data, uint8_t len) override
     {
         const Bytes b = absent ? Bytes(len, 0xFF) : chip.read(len);
-        std::copy(b.begin(), b.end(), data);
+        std::copy_n(b.begin(), std::min<size_t>(b.size(), len), data);
     }
     uint32_t ms() override { return now; }
     void sleep(uint16_t ms) override { now += ms ? ms : 1; }
@@ -594,6 +596,7 @@ public:
     int resets = 0;
     int nackWrites = 0;       // writes the chip does not take
     std::vector<Bytes> afterWrite; // packets after the next data packet
+    std::vector<Bytes> afterRefusal; // packets after the next refused write
     bool ven = true;          // VEN wired
     bool absent = false;      // nothing at the address
     bool floatingIrq = false; // IRQ pin reads high without a chip

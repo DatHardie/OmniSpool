@@ -1,6 +1,8 @@
 #ifndef FILAMENTDB_H
 #define FILAMENTDB_H
 
+#include "replylimit.h"
+
 #include <QList>
 #include <QMap>
 #include <QObject>
@@ -45,7 +47,7 @@ public:
     bool load();
     bool save(QString *error = nullptr); // into the user data folder
     void refreshFromInternet(); // asynchronous, result by refreshed()
-    void setDownload(const QUrl &url, int timeoutMs); // tests
+    void setDownload(const QUrl &url, int timeoutMs, qint64 maxBytes = MaxReplyBytes); // tests
     // SpoolmanDB filaments.json; false: nothing usable, data kept
     bool compileAndApply(const QByteArray &rawSpoolmanJson);
 
@@ -69,6 +71,7 @@ private:
     QNetworkAccessManager *m_network = nullptr;
     QUrl m_url;
     int m_timeoutMs = 30000;
+    qint64 m_maxBytes = MaxReplyBytes;
     QList<Manufacturer> m_manufacturers;
     QString m_updated;
     QString m_source;

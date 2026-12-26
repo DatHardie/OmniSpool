@@ -46,6 +46,8 @@ struct Dump
 
 // UID as file name: no path
 bool isFileName(const std::string &uid);
+// Magic tags take 4-byte UIDs only
+bool isCloneUid(const std::string &uid);
 // What a stored file is worth, best last
 // Broken: half a scan; Kept: unreadable, another tag
 enum class Found { None, Broken, Kept, Dump };

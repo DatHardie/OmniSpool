@@ -125,14 +125,14 @@ void Spoolman::begin()
 
 void Spoolman::setUp(const std::string &server, const std::string &user, const std::optional<std::string> &password)
 {
-    osc::Text error;
-    const osc::spoolman::Server parsed = osc::spoolman::parseServer(server, &error);
-    if (!parsed.isValid()) {
+    static const std::string none; // no copy of the password
+    const osc::Text problem = osc::spoolman::deviceProblem(server, user, password ? *password : none);
+    if (!problem.isEmpty()) {
         m_view.action = Action::Check;
-        return fail("invalid_argument", error);
+        return fail("invalid_argument", problem);
     }
     m_http.abandon();
-    const std::string address = parsed.text();
+    const std::string address = osc::spoolman::parseServer(server, nullptr).text();
     const bool same = address == m_view.server && user == m_view.user;
     m_password.reserve(MaxPassword + 1);
     const bool kept = same && (user.empty() || !password);
@@ -166,15 +166,31 @@ void Spoolman::setUp(const std::string &server, const std::string &user, const s
     start(Action::Check);
 }
 
-void Spoolman::save(bool createKey)
+Secrets::State Spoolman::write(const std::string &server, const std::string &user, const std::string &password,
+                               bool createKey) const
 {
     Secrets::Fields fields; // built in place: no further copy
     fields.reserve(3);
-    fields.emplace_back(ServerField, m_view.server);
-    fields.emplace_back(UserField, m_view.user);
-    fields.emplace_back(PasswordField, m_password);
+    fields.emplace_back(ServerField, server);
+    fields.emplace_back(UserField, user);
+    fields.emplace_back(PasswordField, password);
     const Secrets::State state = m_secrets.write(Record, fields, createKey);
     wipe(&fields);
+    return state;
+}
+
+Secrets::State Spoolman::take(const std::string &server, const std::string &user, const std::string &password,
+                              bool createKey)
+{
+    const Secrets::State state = write(server, user, password, createKey);
+    if (state == Secrets::State::Ok)
+        begin();
+    return state;
+}
+
+void Spoolman::save(bool createKey)
+{
+    const Secrets::State state = write(m_view.server, m_view.user, m_password, createKey);
     m_view.askKey = state == Secrets::State::NoKey && !createKey;
     m_view.secret = state;
     m_view.stored = state == Secrets::State::Ok;
@@ -300,7 +316,6 @@ void Spoolman::start(Action action)
     m_view.action = action;
     m_view.state = State::Working;
     m_view.code.clear();
-    m_view.httpStatus = 0;
     m_view.message = {};
     changed();
     if (m_view.server.empty())
@@ -406,11 +421,10 @@ void Spoolman::finished()
     if (m_view.stored)
         dropPassword();
     m_view.code = o.code;
-    m_view.httpStatus = o.httpStatus;
     m_view.message = o.message;
-    m_view.state = o.ok()                                          ? State::Done
-                   : o.code == "declined" && o.message.isEmpty() ? State::Idle
-                                                                   : State::Failed;
+    m_view.state = o.ok()                                                   ? State::Done
+                   : o.code == osc::code::Declined && o.message.isEmpty() ? State::Idle
+                                                                          : State::Failed;
     changed();
     switch (m_view.action) {
     case Action::None:

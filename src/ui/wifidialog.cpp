@@ -249,8 +249,10 @@ void WifiDialog::updateControls()
     m_password->setEnabled(!isRunning());
     const QString error = ReaderWifi::entryError(m_ssid->text(), m_password->text());
     m_join->setEnabled(free && error.isEmpty());
-    m_join->setToolTip(m_ssid->text().isEmpty() ? QString() : error);
-    m_forget->setEnabled(free && !m_now.ssid.isEmpty());
+    m_join->setToolTip(error);
+    const QString noNetwork = m_now.ssid.isEmpty() ? tr("The reader has no network yet.") : QString();
+    m_forget->setEnabled(free && noNetwork.isEmpty());
+    m_forget->setToolTip(noNetwork);
     const ReaderInfo info = m_connection->readerInfo();
     if (info.isValid()) { // else it restarts
         m_entry->setVisible(ReaderWifi::canJoin(info));
@@ -262,10 +264,13 @@ void WifiDialog::updateControls()
     const QString accessError = NetworkLink::passwordError(m_newAccess->text());
     m_newAccess->setEnabled(!isRunning());
     m_protect->setEnabled(free && accessError.isEmpty());
-    m_protect->setToolTip(m_newAccess->text().isEmpty() ? QString() : accessError);
+    m_protect->setToolTip(accessError);
     m_unprotect->setEnabled(free && m_now.isProtected);
-    m_look->setEnabled(free && !m_now.ssid.isEmpty());
+    m_unprotect->setToolTip(m_now.isProtected ? QString() : tr("No password is set."));
+    m_look->setEnabled(free && noNetwork.isEmpty());
+    m_look->setToolTip(noNetwork);
     m_install->setEnabled(free && m_offered);
+    m_install->setToolTip(m_offered ? QString() : tr("Check for new firmware first."));
     m_install->setText(m_offered.value_or(0) > 0 ? tr("Install v%1").arg(*m_offered) : tr("Install"));
     m_cancel->setVisible(isRunning());
     if (const int running = m_connection->readerInfo().firmware(); running > 0)

@@ -182,7 +182,7 @@ osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments:
 }
 
 osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &table,
-                              const osc::tigerdb::Tables &names)
+                              const osc::tigerdb::Tables &names, std::vector<osc::Text> *errors)
 {
     const osc::openspool::Data &d = filament.data;
     // Number of the entry so named, else 0
@@ -204,21 +204,18 @@ osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &
     const bool colored = osc::fromHex(d.colorHex, &rgb) && rgb.size() >= t.color.size();
     for (std::size_t i = 0; colored && i < t.color.size(); ++i)
         t.color[i] = static_cast<std::uint8_t>(rgb[i]);
+    if (const osc::Text error = osc::openspool::colorError(d.colorHex); errors && !error.isEmpty())
+        errors->push_back(error);
     if (!d.diameter.empty())
         t.diameter = osc::tiger::diameterFor(d.diameter); // others: refused
     t.measure = static_cast<std::uint32_t>(std::max(osc::toInt(d.weight), 0));
     osc::tiger::setFull(&t);
-    t.nozzleMin = static_cast<std::uint16_t>(d.minTemp);
-    t.nozzleMax = static_cast<std::uint16_t>(d.maxTemp);
-    if (const osc::tigerdb::Material *m = names.material(t.material)) {
-        if (filament.typicalTemps && m->nozzleMax > 0) {
-            t.nozzleMin = static_cast<std::uint16_t>(m->nozzleMin);
-            t.nozzleMax = static_cast<std::uint16_t>(m->nozzleMax);
-        }
-        t.bedMin = static_cast<std::uint8_t>(m->bedMin);
-        t.bedMax = static_cast<std::uint8_t>(m->bedMax);
-        t.dryTemp = static_cast<std::uint8_t>(m->dryTemp);
-        t.dryTime = static_cast<std::uint8_t>(m->dryTime);
+    const osc::tigerdb::Material *m = names.material(t.material);
+    if (m)
+        osc::tigerdb::fillFromMaterial(&t, *m);
+    if (!m || !filament.typicalTemps || m->nozzleMax <= 0) {
+        t.nozzleMin = static_cast<std::uint16_t>(d.minTemp);
+        t.nozzleMax = static_cast<std::uint16_t>(d.maxTemp);
     }
     const filaments::Values *v = filaments::values(table, filament.color);
     if (v && !filament.tigerMaterial && v->maxBed > 0 && v->maxBed < 256) {

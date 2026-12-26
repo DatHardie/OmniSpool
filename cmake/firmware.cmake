@@ -133,6 +133,7 @@ if(OMNISPOOL_BUILD_FIRMWARE OR (BUILD_TESTING AND OMNISPOOL_FETCH_LIBRARIES))
     endif()
 endif()
 set(_fw_stamps)
+set(_fw_building)
 set(_fw_skipped)
 set(_fw_ids)
 set(_fw_missing)
@@ -150,6 +151,8 @@ endif()
 file(STRINGS ${_fw_src}/OmniSpool/OmniSpool.ino _fw_version REGEX "FW_VERSION = [0-9]+")
 string(REGEX REPLACE ".*FW_VERSION = ([0-9]+).*" "\\1" _fw_version "${_fw_version}")
 file(STRINGS ${_fw_src}/OmniSpool/OmniSpool.ino _fw_own REGEX "^#define FW_VERSION_[A-Z0-9_]+ +[0-9]+")
+# Else Ninja builds every board at once
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS omnispool_firmware=4)
 list(LENGTH _fw_targets _fw_count)
 math(EXPR _fw_last "${_fw_count} - 1")
 foreach(_i RANGE 0 ${_fw_last} 2)
@@ -201,9 +204,11 @@ foreach(_i RANGE 0 ${_fw_last} 2)
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_firmware.cmake
         DEPENDS ${_inputs} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/build_firmware.cmake
         COMMENT "Building the reader firmware (${_id})"
+        JOB_POOL omnispool_firmware
         VERBATIM
     )
     list(APPEND _fw_stamps ${_stamp})
+    list(APPEND _fw_building ${_id})
     # Own count: renew just this image
     string(TOUPPER "${_id}" _key)
     if(";${_fw_own}" MATCHES ";#define FW_VERSION_${_key} +[0-9]+")
@@ -250,10 +255,13 @@ if(_fw_old)
                     "update_firmware_images (or update_firmware_image_<id>) renews firmware/images.")
 endif()
 
-set(_fw_built)
+set(_fw_shipped ${_fw_skipped})
+if(_fw_missing)
+    list(REMOVE_ITEM _fw_shipped ${_fw_missing})
+endif()
+set(_fw_which)
 if(_fw_stamps)
     add_custom_target(omnispool_firmware ALL DEPENDS ${_fw_stamps})
-    set(_fw_built COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_dir} $<TARGET_FILE_DIR:OmniSpool>/firmware)
     string(REPLACE ";" "," _fw_ids "${_fw_ids}")
     add_custom_target(update_firmware_images
         COMMAND ${CMAKE_COMMAND} -DIDS=${_fw_ids} -DFW_DIR=${_fw_dir} -DIMAGES_DIR=${_fw_images}
@@ -262,25 +270,34 @@ if(_fw_stamps)
         COMMENT "Renewing firmware/images"
         VERBATIM
     )
-    message(STATUS "OmniSpool: reader firmware is built with ${OMNISPOOL_ARDUINO_CLI}")
+    list(JOIN _fw_building ", " _fw_building)
+    message(STATUS "OmniSpool: reader firmware is built with ${OMNISPOOL_ARDUINO_CLI}: ${_fw_building}")
+    list(JOIN _fw_shipped ", " _fw_which)
+    set(_fw_which ": ${_fw_which}")
 elseif(OMNISPOOL_BUILD_FIRMWARE)
     message(WARNING "OmniSpool: OMNISPOOL_BUILD_FIRMWARE is on, but no firmware is built: "
                     "arduino-cli or the Arduino cores are missing")
 endif()
-if(_fw_skipped)
+if(_fw_shipped)
     message(STATUS "OmniSpool: reader firmware v${_fw_version} from firmware/images "
-                   "(board images: own count)")
+                   "(board images: own count)${_fw_which}")
 endif()
 if(_fw_missing)
     message(STATUS "OmniSpool: not in firmware/images, built only with -DOMNISPOOL_BUILD_FIRMWARE=ON "
                    "and the Arduino core: ${_fw_missing}")
 endif()
+set(_copies)
+foreach(_dir ${OMNISPOOL_PROGRAM_DIRS})
+    list(APPEND _copies COMMAND ${CMAKE_COMMAND} -E remove_directory ${_dir}/firmware
+                        COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_images} ${_dir}/firmware)
+    if(_fw_stamps)
+        list(APPEND _copies COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_dir} ${_dir}/firmware)
+    endif()
+endforeach()
 # Every build, not only relinks: no stale firmware
 add_custom_target(omnispool_firmware_copy ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory ${_fw_dir}
-    COMMAND ${CMAKE_COMMAND} -E remove_directory $<TARGET_FILE_DIR:OmniSpool>/firmware
-    COMMAND ${CMAKE_COMMAND} -E copy_directory ${_fw_images} $<TARGET_FILE_DIR:OmniSpool>/firmware
-    ${_fw_built}
+    ${_copies}
     VERBATIM
 )
 add_dependencies(omnispool_firmware_copy OmniSpool)

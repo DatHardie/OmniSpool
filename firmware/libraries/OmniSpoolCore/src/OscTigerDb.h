@@ -91,6 +91,9 @@ struct Tables
 #endif
 };
 
+// Recommended temperatures and drying of the material
+void fillFromMaterial(tiger::Data *data, const Material &material);
+
 // false: broken, *out is unusable
 bool parseTables(std::string_view text, Tables *out);
 std::string tablesText(const Tables &tables);

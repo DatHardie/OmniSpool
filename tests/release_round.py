@@ -32,12 +32,12 @@ class Failed(Exception):
 
 
 class Cli:
-    """omnispool-cli without keychain and scans; on Linux with settings of its own."""
+    """omnispool-cli without keychain and scans, with settings of its own."""
 
     def __init__(self, program, folder):
         self.program = str(program)
         self.env = dict(os.environ, OMNISPOOL_NO_KEYCHAIN="1", QT_QPA_PLATFORM="offscreen", LC_ALL="C",
-                        XDG_CONFIG_HOME=str(folder), OMNISPOOL_BAMBU_SCANS_DIR=str(folder / "scans"),
+                        OMNISPOOL_SETTINGS_DIR=str(folder), OMNISPOOL_BAMBU_SCANS_DIR=str(folder / "scans"),
                         OMNISPOOL_TIGERTAG_DIR=str(folder / "tigertag"))
         for name in ("OMNISPOOL_TEST_PORT", "OMNISPOOL_TEST_KEYCHAIN"):
             self.env.pop(name, None)

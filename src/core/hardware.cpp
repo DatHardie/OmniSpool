@@ -8,7 +8,6 @@ namespace hw {
 namespace {
 
 using corebridge::fromStd;
-using corebridge::orNull;
 using corebridge::toStd;
 
 template <typename Map>
@@ -27,7 +26,7 @@ const QList<Vendor> &vendors()
     static const QList<Vendor> list = [] {
         QList<Vendor> out;
         for (const osc::hw::Vendor &v : osc::hw::vendors())
-            out.append({fromStd(v.id), fromStd(v.name), orNull(v.boards)});
+            out.append({fromStd(v.id), fromStd(v.name), fromStd(v.boards)});
         return out;
     }();
     return list;
@@ -38,8 +37,7 @@ const QList<Mcu> &mcus()
     static const QList<Mcu> list = [] {
         QList<Mcu> out;
         for (const osc::hw::Mcu &m : osc::hw::mcus())
-            out.append({fromStd(m.id), fromStd(m.name), fromStd(m.vendor), m.wifi, m.bluetooth,
-                        m.experimental});
+            out.append({fromStd(m.id), fromStd(m.name), fromStd(m.vendor), m.wifi, m.experimental});
         return out;
     }();
     return list;
@@ -59,7 +57,7 @@ const QList<Reader> &readers()
     static const QList<Reader> list = [] {
         QList<Reader> out;
         for (const osc::hw::Reader &r : osc::hw::readers())
-            out.append({fromStd(r.id), fromStd(r.name), r.supported, r.pcDevice, r.buses,
+            out.append({fromStd(r.id), fromStd(r.name), r.buses,
                         QList<int>(r.i2cAddresses.begin(), r.i2cAddresses.end()), r.experimental, r.preferI2c});
         return out;
     }();
@@ -70,7 +68,7 @@ QList<BoardPin> boardPins(const QString &mcuId)
 {
     QList<BoardPin> out;
     for (const osc::hw::BoardPin &p : osc::hw::boardPins(toStd(mcuId)))
-        out.append({orNull(p.label), p.gpio, p.strap});
+        out.append({fromStd(p.label), p.gpio, p.strap});
     return out;
 }
 
@@ -105,7 +103,7 @@ QJsonObject settingCommand(const QString &value)
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins)
 {
-    return orNull(osc::hw::readerSetting(toStd(mcuId), toStd(readerId), bus, i2cAddress, toCore(pins)));
+    return fromStd(osc::hw::readerSetting(toStd(mcuId), toStd(readerId), bus, i2cAddress, toCore(pins)));
 }
 
 QStringList readersForChip(const QString &chip, int bus)
@@ -121,13 +119,13 @@ QStringList mcuCandidates(const QString &reported, quint16 usbProductId, quint16
 
 QString boardImage(const QString &reported, const QString &board)
 {
-    return orNull(osc::hw::boardImage(toStd(reported), toStd(board)));
+    return fromStd(osc::hw::boardImage(toStd(reported), toStd(board)));
 }
 
 BoardInfo boardInfo(const QString &mcuId)
 {
     const osc::hw::BoardInfo info = osc::hw::boardInfo(toStd(mcuId));
-    return {info.supplyMv, info.flags, orNull(info.usbJumper)};
+    return {info.supplyMv, info.flags, fromStd(info.usbJumper)};
 }
 
 QStringList wiringNotes(const QString &mcuId, const QString &readerId, int bus, const QMap<QString, int> &pins)

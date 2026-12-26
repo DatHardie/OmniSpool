@@ -1,11 +1,13 @@
 """Parsers in tools/parsers: valid and unusable sources."""
 import importlib.util
 import json
+import os
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 PARSERS = Path(__file__).resolve().parent.parent / "tools" / "parsers"
@@ -72,6 +74,18 @@ class Bambu(Base):
         index = json.loads(self.files()["index.json"])
         self.assertEqual(index["meta"]["AABBCCDD"]["name"], "PLA Basic")  # first in sorted order
 
+    def test_blocks_in_lower_case(self):
+        self.dump("11111111")
+        path = next((self.dir / "src").rglob("11111111-dump.json"))
+        for digit, kept in (("a", "A"), ("g", None)):
+            path.write_text(json.dumps({"Card": {"UID": "11111111"}, "blocks": {str(i): digit * 32 for i in range(64)}}))
+            with self.subTest(digit):
+                if kept:
+                    self.parse()
+                    self.assertEqual(json.loads(self.files()["11111111.json"])["blocks"], [kept * 32] * 64)
+                else:
+                    self.assertRaises(ValueError, self.parse)
+
     def test_nothing_found_keeps_collection(self):
         self.dump("11111111")
         self.parse()
@@ -108,6 +122,26 @@ class SpoolmanDb(Base):
                 self.parse()
             self.assertEqual((self.dir / "db.json").read_text(), before)
 
+    def test_invalid_json(self):
+        self.write({})
+        (self.dir / "src" / "filaments" / "acme.json").write_text("{")
+        with self.assertRaisesRegex(ValueError, "acme.json: invalid JSON"):
+            self.parse()
+
+    def test_missing_names(self):
+        self.write({"manufacturer": None, "filaments": [{"name": "{color_name}", "material": "", "colors": [
+            {"name": "Red", "hex": "FF0000"}, {"name": "", "hex": "00FF00"}]}]})
+        self.parse()
+        made = json.loads((self.dir / "db.json").read_text())["manufacturers"]
+        self.assertEqual(made, [{"name": "Unknown", "materials": ["Unknown"],
+                                 "colors": [{"name": "Red", "material": "Unknown", "hex": "FF0000"}]}])
+
+    def test_several_color_codes(self):
+        for color, want in (({"hexes": ["112233", "445566"]}, "112233"), ({"hex": "AABBCC", "hexes": ["112233"]}, "AABBCC"),
+                            ({"hexes": []}, ""), ({}, "")):
+            with self.subTest(color):
+                self.assertEqual(self.colors({"colors": [{"name": "Two"} | color]})[0]["hex"], want)
+
     def colors(self, *blocks):
         base = {"name": "Basic {color_name}", "material": "PLA", "colors": [{"name": "Black", "hex": "000000"}]}
         self.write({"manufacturer": "Acme", "filaments": [base | b for b in blocks]})
@@ -126,6 +160,13 @@ class SpoolmanDb(Base):
         self.parse()
         made = json.loads((self.dir / "db.json").read_text())["manufacturers"][0]
         self.assertEqual(made["materials"], ["PLA", "asa", "PETG", "ABS"])
+
+    # tst_filamentcolors compares the app's refresh with it
+    def test_same_result_as_the_app(self):
+        vectors = Path(__file__).resolve().parent / "spoolmandb"
+        load("spoolmandb").parse(vectors / "source", self.dir / "db.json", SOURCE)
+        made = json.loads((self.dir / "db.json").read_text(encoding="utf-8"))["manufacturers"]
+        self.assertEqual(made, json.loads((vectors / "expected.json").read_text(encoding="utf-8")))
 
     def test_same_color_in_several_blocks(self):
         small = {"weights": [{"weight": 250}], "diameters": [2.85], "extruder_temp": 230}
@@ -255,6 +296,12 @@ def has_yaml():
     return importlib.util.find_spec("yaml") is not None
 
 
+class WithoutYaml(Base):
+    def test_told(self):
+        with mock.patch.dict(sys.modules, {"yaml": None}), self.assertRaisesRegex(ValueError, "PyYAML is missing"):
+            load("openprinttag").parse(self.dir / "src", self.dir / "opt.json", SOURCE)
+
+
 @unittest.skipUnless(has_yaml(), "needs PyYAML")
 class OpenPrintTag(Base):
     """Field tables of the specification, laid out as in prusa3d/OpenPrintTag."""
@@ -296,10 +343,21 @@ class OpenPrintTag(Base):
         self.assertEqual([t["name"] for t in out["enums"]["tags"]], ["glitter", "dual"])
         self.assertEqual(out["enums"]["tags"][1]["implies"], ["glitter"])
 
+    def test_name_field(self):
+        self.valid()
+        self.write("aux_fields.yaml", "- key: 0\n  name: kind\n  type: enum\n  items_file: kind_enum.yaml\n"
+                   "  name_field: short\n")
+        self.write("kind_enum.yaml", "- key: 1\n  name: Long name\n  short: LN\n")
+        self.parse()
+        self.assertEqual(json.loads((self.dir / "opt.json").read_text())["enums"]["kind"], [{"key": 1, "name": "LN"}])
+        self.write("kind_enum.yaml", "- key: 1\n  name: Long name\n")
+        self.assertRaises(ValueError, self.parse)
+
     def test_unusable(self):
         bad = {"config_nfcv.yaml": "root: none\n", "main_fields.yaml": "- key: 8\n  name: x\n  type: blob\n",
                "meta_fields.yaml": "- key: 2\n  name: a\n  type: int\n- key: 2\n  name: b\n  type: int\n",
-               "tags_enum.yaml": "- key: x\n  name: glitter\n", "aux_fields.yaml": "[: kaputt"}
+               "tags_enum.yaml": "- key: x\n  name: glitter\n",
+               "material_class_enum.yaml": "- key: 0\n  name: FFF\n- key: 0\n  name: SLA\n", "aux_fields.yaml": "[: kaputt"}
         for name, text in bad.items():
             self.valid()
             self.write(name, text)
@@ -350,6 +408,53 @@ class UpdateSources(Base):
         label = load("spoolmandb").label({"repo": "x/y", "commit": ""})
         self.assertIn("local copy", label)
         self.assertIn("0000000", load("spoolmandb").label(SOURCE))
+
+    def test_stopped_while_writing(self):
+        """Ctrl+C in a parser: the file or folder is the old one."""
+        self.us.main(["--only", "one"])
+        folder = self.dir / "data"
+        folder.mkdir()
+        (folder / "a.tsv").write_text("old")
+        pinned = json.loads(self.us.SOURCES.read_text())
+        pinned["two"]["output"] = "data"
+        self.us.SOURCES.write_text(json.dumps(pinned))
+        before = (self.dir / "one.json").read_text()
+
+        def parse(src_dir, out, source):
+            if src_dir.name == "one":
+                out.write_text("{")
+            else:
+                (out / "a.tsv").unlink(missing_ok=True)
+                (out / "b.tsv").write_text("half")
+            if stops:
+                raise KeyboardInterrupt
+            return {}
+
+        self.us.load_parser = lambda name: type("P", (), {"parse": staticmethod(parse)})
+        names = sorted(p.name for p in self.dir.iterdir())
+        for stops in (True, False):
+            for name in ("one", "two"):
+                with self.subTest(name, stops=stops):
+                    if stops:
+                        self.assertRaises(KeyboardInterrupt, self.us.main, ["--only", name])
+                    else:
+                        self.us.main(["--only", name])
+                    self.assertEqual(sorted(p.name for p in self.dir.iterdir()), names)
+            self.assertEqual((self.dir / "one.json").read_text(), before if stops else "{")
+            self.assertEqual([p.name for p in folder.iterdir()], ["a.tsv" if stops else "b.tsv"])
+        # Killed between the two renames
+        folder.rename(self.dir / "data.old")
+        stops = True
+        self.assertRaises(KeyboardInterrupt, self.us.main, ["--only", "two"])
+        self.assertEqual([p.name for p in folder.iterdir()], ["b.tsv"])
+
+    def test_token_only_for_the_api(self):
+        for token, url, want in (("secret", self.us.API + "/repos/x/y", "Bearer secret"),
+                                 ("secret", "https://codeload.github.com/x/y", None), ("", self.us.API + "/repos/x/y", None)):
+            with self.subTest(url, token=token), mock.patch.dict(os.environ, GITHUB_TOKEN=token), \
+                    mock.patch.object(self.us.urllib.request, "urlopen") as urlopen:
+                self.us.http_get(url)
+                self.assertEqual(urlopen.call_args.args[0].get_header("Authorization"), want)
 
     def test_wrong_calls(self):
         import contextlib

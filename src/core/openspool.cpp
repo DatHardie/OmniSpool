@@ -53,7 +53,7 @@ QStringList filamentTypes()
 
 QString typeForMaterial(const QString &material)
 {
-    return corebridge::orNull(osc::openspool::typeForMaterial(toStd(material)));
+    return corebridge::fromStd(osc::openspool::typeForMaterial(toStd(material)));
 }
 
 bool typeFitsMaterial(const QString &type, const QString &material)
@@ -85,7 +85,7 @@ bool fillTemperatures(const QString &type, int *minTemp, int *maxTemp)
 
 QString normalizeHex(const QString &text)
 {
-    return corebridge::orNull(osc::openspool::normalizeHex(toStd(text)));
+    return corebridge::fromStd(osc::openspool::normalizeHex(toStd(text)));
 }
 
 QStringList validate(const OpenSpoolData &d)

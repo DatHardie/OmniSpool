@@ -13,8 +13,7 @@ using texts::render;
 using State = SpoolmanView::State;
 using Job = SpoolmanView::Action;
 
-constexpr int ArchivedRow = -1; // last row of the list
-constexpr size_t Type5UidDigits = 16;
+constexpr int ArchivedRow = OwnRow;
 
 osc::Question keyQuestion()
 {
@@ -220,7 +219,7 @@ void Ui::spoolScreen()
 
     // Without a tag the mode that is on
     const bool openPrintTag = view.uid.empty() ? !isOffered(mode::OpenSpool) && m_session.view().nfcV
-                                               : view.uid.size() == Type5UidDigits;
+                                               : isType5Uid(view.uid);
     if (isOffered(openPrintTag ? mode::OpenPrintTag : mode::OpenSpool))
         tapped(button(m_screen, 12, 340, 296, 56,
                       render(modeTitle(openPrintTag ? mode::OpenPrintTag : mode::OpenSpool)),
@@ -246,7 +245,7 @@ void Ui::fillForm(const osc::spoolman::Spool &spool, Format format)
     m_filament.pickSpool(m_table, spool);
     m_product.reset();
     dataChanged();
-    openForm(format);
+    openForm(format, Page::Spool);
 }
 
 // ---- Result of an action
@@ -370,10 +369,7 @@ void Ui::spoolmanSettingsScreen()
     label(m_screen, 16, 276, 288, render(hint), Size::Small, color::Warning);
     if (view.stored || m_hooks.spoolman->hasRecord()) {
         lv_obj_t *forget = button(m_screen, 12, 340, 296, 56, render(OSC_TR("OsdUi", "Forget server")), color::Raised);
-        tapped(forget, [this] {
-            m_hooks.spoolman->forget();
-            openSpoolmanSettings(m_setupFrom);
-        });
+        tapped(forget, [this] { open(Page::SpoolmanForget); });
     }
     if (!m_server.empty())
         actionButton(0, 1, render(OSC_TR("OsdUi", "Connect")), color::Primary, [this] {
@@ -385,6 +381,20 @@ void Ui::spoolmanSettingsScreen()
                 osc::wipe(&*password);
             open(Page::SpoolmanResult);
         });
+}
+
+void Ui::spoolmanForgetScreen()
+{
+    osc::Question q;
+    q.title = OSC_TR("OsdUi", "Forget server?");
+    q.text = OSC_TR("OsdUi", "Address and login are deleted from the device.");
+    q.acceptText = OSC_TR("OsdUi", "Forget server");
+    questionScreen(q, [this](bool yes) {
+        if (!yes)
+            return open(Page::SpoolmanSettings);
+        m_hooks.spoolman->forget();
+        openSpoolmanSettings(m_setupFrom);
+    });
 }
 
 void Ui::spoolmanServerScreen()
@@ -430,6 +440,39 @@ void Ui::spoolmanPasswordScreen()
         osc::wipe(&m_text);
         m_keepPassword = false;
         open(Page::SpoolmanSettings);
+    });
+}
+
+// ---- Server from the PC
+
+void Ui::serverTransferScreen()
+{
+    osc::Question q = withPasswordHint(keyQuestion());
+    if (m_hooks.transfer->asks() == Transfer::Asks::Save) {
+        const Transfer::Server &server = m_hooks.transfer->server();
+        q = {};
+        q.title = OSC_TR("OsdUi", "Spoolman from the PC");
+        q.text = osc::Text("", "%1\n\n%2\n\n%3")
+                     .arg(OSC_TR("OsdUi", "Save this Spoolman server on the device?"))
+                     .arg(server.address + (server.user.empty() ? "" : '\n' + server.user))
+                     .arg(pcHint());
+        q.acceptText = OSC_TR("OsdUi", "Save");
+    }
+    questionScreen(q, [this](bool yes) {
+        const unsigned before = m_hooks.spoolman->revision();
+        const bool check = m_hooks.spoolman->view().action == Job::Check;
+        m_hooks.transfer->answer(yes);
+        if (m_hooks.spoolman->revision() == before) // nothing saved
+            return;
+        m_formFrom = Page::Start; // maybe a spool of the old server
+        const bool setup = m_page == Page::SpoolmanSettings || m_page == Page::SpoolmanServer
+            || m_page == Page::SpoolmanUser || m_page == Page::SpoolmanPassword || m_page == Page::SpoolmanForget
+            || (m_page == Page::SpoolmanResult && check);
+        if (setup)
+            leaveSpoolmanSettings(m_setupFrom);
+        // Spools of the old server are gone
+        if (setup ? m_setupFrom == Page::Start : isSpoolmanPage())
+            openSpools();
     });
 }
 

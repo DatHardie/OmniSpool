@@ -10,8 +10,6 @@ class OsrI2cBus : public OsrArduinoTime {
 public:
   OsrI2cBus(TwoWire &wire, uint8_t addr, int8_t rst) : wire_(&wire), addr_(addr), rst_(rst) {}
   void setPins(TwoWire &wire, uint8_t addr, int8_t rst) { wire_ = &wire; addr_ = addr; rst_ = rst; }
-  uint8_t addr() const { return addr_; }
-  int8_t rst() const { return rst_; }
 
   // The caller begins Wire with the pins
   bool begin() override { return osrHardReset(rst_); }

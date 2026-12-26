@@ -67,7 +67,7 @@ void WriteGate::onFinished(bool ok, const QString &error)
         ok ? osc::gate::decide(mode, taganalysis::toCore(report), m_check(report))
            : osc::gate::failed(mode, corebridge::toStd(error), corebridge::toStd(m_analyzer->errorCode()));
     const QString text = corebridge::toQString(verdict.message);
-    m_code = corebridge::orNull(verdict.code);
+    m_code = corebridge::fromStd(verdict.code);
     if (!text.isEmpty())
         emit logMessage(text);
     if (!ok) {

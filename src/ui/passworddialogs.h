@@ -11,7 +11,7 @@ class QLineEdit;
 class QListWidget;
 class QPushButton;
 
-// New NTAG password: name, digits, remembered on request
+// New tag password: name, digits, remembered on request
 class NewPasswordDialog : public QDialog
 {
     Q_OBJECT

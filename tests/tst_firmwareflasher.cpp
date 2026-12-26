@@ -10,6 +10,9 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QScopeGuard>
@@ -114,6 +117,7 @@ private slots:
     void toolheadBoards();
     void toolheadPinsMatchFirmware();
     void needsDtr();
+    void flasherFitsBoardTable();
     void startToolTouch();
     void startToolRejectsInvalid();
     void usablePort_data();
@@ -420,9 +424,6 @@ void TestFirmwareFlasher::mcuForDevice_data()
     QTest::addColumn<int>("pid");
     QTest::addColumn<QString>("id");
     QTest::addColumn<int>("vid");
-    // Chips without a board: none fits
-    QTest::newRow("samd21") << u"SAMD21"_s << 0x801b << QString() << 0x239a;
-    QTest::newRow("stm32") << u"STM32G0B1"_s << 0x5740 << QString() << 0x0483;
     // Toolhead boards share chip and USB ID
     QTest::newRow("rp2040 toolhead") << u"RP2040"_s << 0xf00a << QString() << 0x2e8a;
     QTest::newRow("pico") << u"RP2040"_s << 0x000a << u"rp2040"_s << 0x2e8a;
@@ -751,12 +752,12 @@ void TestFirmwareFlasher::readersForChip()
     }
     for (const QString &chip : {QString(), u"TRF7970A"_s, u"mfrc522"_s, u"PN53"_s, u"rc522"_s})
         QVERIFY2(hw::readersForChip(chip, hw::BusSpi).isEmpty(), qPrintable(chip));
-    // Every supported reader is found
+    // Every reader is found
     QStringList found = rc522First;
     for (const auto &name : names)
         found << name.second;
     for (const hw::Reader &r : hw::readers())
-        QVERIFY2(!r.supported || found.contains(r.id), qPrintable(r.id));
+        QVERIFY2(found.contains(r.id), qPrintable(r.id));
 }
 
 void TestFirmwareFlasher::readerSetting_data()
@@ -857,8 +858,8 @@ void TestFirmwareFlasher::readerSetting_data()
     QTest::newRow("IRQ of another reader ignored") << u"esp32s3"_s << u"pn532"_s << spi << 0x24
                                                    << QStringList{u"SDA / SS=10"_s, u"IRQ=5"_s}
                                                    << u"pn532,spi,ss=10,rst=-1"_s;
-    QTest::newRow("USB reader") << u"esp32s3"_s << u"acr122u"_s << 0 << 0 << QStringList{}
-                                << QString();
+    QTest::newRow("unknown reader") << u"esp32s3"_s << u"rc523"_s << 0 << 0 << QStringList{}
+                                    << QString();
 }
 
 void TestFirmwareFlasher::readerSetting()
@@ -1213,6 +1214,17 @@ void TestFirmwareFlasher::documentsNameTheVersions()
     QVERIFY(text(u"CHANGELOG.md"_s)
                 .contains(u"Reader firmware %1, protocol %2, command line level %3."_s.arg(firmware, protocol, level)));
     QVERIFY(text(u"README.md"_s).contains(u"firmware for %1 boards"_s.arg(boards)));
+    // The size of the data
+    const qsizetype manufacturers =
+        QJsonDocument::fromJson(text(u"data/filament_db.json"_s).toUtf8()).object().value(u"manufacturers"_s).toArray().size();
+    qsizetype products = 0;
+    for (const QString &name : QDir(root + u"/data/tigertag"_s).entryList({u"[0-9]*.tsv"_s}, QDir::Files))
+        products += text(u"data/tigertag/"_s + name).count(u'\n');
+    const qsizetype dumps =
+        QDir(root + u"/data/bambu_dumps"_s).entryList({u"*.json"_s}, QDir::Files).size() - 1; // index.json
+    QVERIFY(text(u"README.md"_s)
+                .contains(u"%1 manufacturers from SpoolmanDB, %2 TigerTag products, %3 Bambu Lab tag dumps"_s
+                              .arg(manufacturers).arg(products).arg(dumps)));
     QVERIFY(text(u"docs/building.md"_s).contains(u"holds the firmware for %1 of the %2 boards"_s.arg(images).arg(boards)));
     // The oldest firmware the program works with
     const QString oldest = QString::number(ReaderInfo::MinFirmware);
@@ -1658,6 +1670,8 @@ void TestFirmwareFlasher::cancelEndsBothProcesses()
     QTest::qWait(200); // no second try
     QVERIFY(!flasher.isRunning());
     QVERIFY(flasher.wasCancelled());
+#else
+    QSKIP("Needs Unix signals");
 #endif
 }
 
@@ -1676,6 +1690,8 @@ void TestFirmwareFlasher::cancelStubbornTool()
     QVERIFY(flasher.wasCancelled());
     QTest::qWait(100);
     QCOMPARE(finished.count(), 1);
+#else
+    QSKIP("Needs Unix signals");
 #endif
 }
 
@@ -1921,6 +1937,37 @@ void TestFirmwareFlasher::needsDtr()
     QVERIFY(!hw::needsDtr(0, 0));
 }
 
+// Flasher and board table repeat these values
+void TestFirmwareFlasher::flasherFitsBoardTable()
+{
+    // Uno R4 Minima: USB ID of the sketch
+    const QString device = FirmwareFlasher::arguments(u"ra4m1"_s, QString(), u"fw.bin"_s).value(1);
+    static const QRegularExpression usbId(u"^0x([0-9a-f]{4}):0x([0-9a-f]{4}),"_s);
+    const QRegularExpressionMatch m = usbId.match(device);
+    QVERIFY2(m.hasMatch(), qPrintable(device));
+    const quint16 vid = m.captured(1).toUShort(nullptr, 16);
+    const quint16 pid = m.captured(2).toUShort(nullptr, 16);
+    QVERIFY(hw::needsDtr(vid, pid));
+    QCOMPARE(hw::mcuCandidates(u"RA4M1"_s, pid, vid), QStringList{u"ra4m1"_s});
+    FirmwareFlasher::setPortSource([=] {
+        return QList<FirmwareFlasher::Port>{{u"p1"_s, u"/dev/p1"_s, vid, pid, u"S"_s}};
+    });
+    QCOMPARE(FirmwareFlasher::usablePort(u"ra4m1"_s, u"p1"_s), u"p1"_s);
+    // Boards with their own ESP32 image: the chip
+    int boards = 0;
+    for (const hw::Mcu &board : hw::mcus()) {
+        if (!(hw::boardInfo(board.id).flags & hw::BoardImage)
+            || FirmwareFlasher::tool(board.id) != FirmwareFlasher::Tool::Esptool)
+            continue;
+        ++boards;
+        const hw::Mcu *chip = hw::findMcu(FirmwareFlasher::arguments(board.id, u"p1"_s, u"fw.bin"_s).value(1));
+        QVERIFY2(chip, qPrintable(board.id));
+        QCOMPARE(hw::boardImage(chip->name, board.id), board.id);
+        QCOMPARE(hw::boardImage(u"ESP32-X9"_s, board.id), QString());
+    }
+    QVERIFY(boards > 0);
+}
+
 void TestFirmwareFlasher::startToolTouch()
 {
     FirmwareFlasher flasher;
@@ -1965,7 +2012,7 @@ void TestFirmwareFlasher::startToolRejectsInvalid()
     QVERIFY(!flasher.startTool(u"atmega4809"_s, u"COM3"_s, u"fw.hex"_s, QString()));
     QVERIFY(!flasher.startTool(u"bogus"_s, u"COM3"_s, u"fw.bin"_s, program));
     QVERIFY(!flasher.isRunning());
-    // Other boards: arguments and fallback as before
+    // Other boards: own arguments and fallback
     QSignalSpy finished(&flasher, &FirmwareFlasher::finished);
     qputenv("FAKE_ESPTOOL_MODE", "fail-115200");
     QVERIFY(flasher.startTool(u"avr"_s, u"/dev/OMNISPOOL_NO_PORT"_s, u"fw.hex"_s, program));
@@ -2094,6 +2141,8 @@ void TestFirmwareFlasher::flashUf2OnlyOwnDrive()
     QCOMPARE(finished.at(1).at(0).toBool(), true);
     QCOMPARE(flasher.reconnectPort(), reader.name);
     QVERIFY(!QFile::exists(QDir(other).filePath(u"OmniSpool.uf2"_s)));
+#else
+    QSKIP("Needs a pseudo terminal");
 #endif
 }
 
@@ -2115,6 +2164,8 @@ void TestFirmwareFlasher::flashUf2LeavesOtherPort()
     QVERIFY(QFile::exists(QDir(drive).filePath(u"OmniSpool.uf2"_s)));
     QVERIFY(!device.touched());
     QVERIFY(flasher.reconnectPort().isEmpty());
+#else
+    QSKIP("Needs a pseudo terminal");
 #endif
 }
 
@@ -2210,6 +2261,8 @@ void TestFirmwareFlasher::flashUf2MountsDrive()
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 5000);
     QVERIFY(!finished.at(1).at(0).toBool());
     QVERIFY(!QFile::exists(written));
+#else
+    QSKIP("Needs a pseudo terminal");
 #endif
 }
 
@@ -2267,6 +2320,8 @@ void TestFirmwareFlasher::leonardoBootLoaderPort()
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 3, 5000);
     QCOMPARE(writtenArguments(),
              FirmwareFlasher::arguments(u"atmega4809"_s, every.name, u"fw.hex"_s, program));
+#else
+    QSKIP("Needs a pseudo terminal");
 #endif
 }
 
@@ -2362,6 +2417,9 @@ void TestFirmwareFlasher::questionShowsPreparation()
     q = FirmwareUpdate::question(r);
     QVERIFY(q.contains(FirmwareUpdate::driveNote(u"rp2040_mks_thr"_s)));
     QVERIFY(q.contains(FirmwareFlasher::preparation(u"rp2040_mks_thr"_s)));
+    // The connected reader updates itself, this board not
+    r.takesIt = true;
+    QVERIFY(FirmwareUpdate::question(r).contains(FirmwareFlasher::preparation(u"rp2040_mks_thr"_s)));
 }
 
 void TestFirmwareFlasher::resetReminderAfterFlash()
@@ -2479,7 +2537,7 @@ void TestFirmwareFlasher::mcuForReportedBoard()
     QVERIFY(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, sb).isEmpty());
     QVERIFY(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, u"rp2040_mks_thr"_s).isEmpty());
     QCOMPARE(hw::boardImage(u"RP2350"_s, sb), QString());
-    // Without a board: as before
+    // Without a board: by chip and USB IDs
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0, {}), QStringList{u"esp32s3"_s});
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0x1001, 0x303a), QStringList{u"esp32s3"_s});
     QVERIFY(FirmwareFlasher::bundledFirmware(u"../x"_s).path.isEmpty());
@@ -2499,6 +2557,8 @@ void TestFirmwareFlasher::updateOffer_data()
     QTest::newRow("same") << u"34"_s << now << now << false << false << false;
     QTest::newRow("newer reader") << u"35"_s << now << now << false << false << false;
     QTest::newRow("old protocol") << u"33"_s << 15 << now << true << true << false;
+    QTest::newRow("oldest supported protocol") << u"33"_s << 16 << now << true << true << false;
+    QTest::newRow("previous protocol") << u"33"_s << now - 1 << now << true << true << false;
     QTest::newRow("shipped old too") << u"33"_s << 15 << 15 << true << false << false;
     QTest::newRow("old, same version") << u"34"_s << 15 << now << false << false << false;
     QTest::newRow("old, none shipped") << u"33"_s << 15 << 0 << false << false << true;
@@ -2532,6 +2592,10 @@ void TestFirmwareFlasher::updateOffer()
     QTEST(offer.newer, "newer");
     QTEST(offer.required, "required");
     QTEST(offer.missing, "missing");
+    if (offer.required)
+        QCOMPARE(FirmwareUpdate::requiredText(info, offer, u"D1 mini"_s),
+                 u"The reader firmware v33 is %1 this program.\n\nWrite firmware v34 for the D1 mini now?"_s
+                     .arg(proto < 16 ? u"too old for"_s : u"older than"_s));
     if (offer.newer)
         QCOMPARE(FirmwareUpdate::offerText(info, offer),
                  u"Firmware update available: the reader runs v33, this program ships v34."_s);
@@ -2574,12 +2638,6 @@ void TestFirmwareFlasher::updateBoards()
     for (const QByteArray &fields : {QByteArray(R"(,"mcu":"")"), QByteArray(R"(,"mcu":"Z80")"),
                                      QByteArray(R"(,"mcu":"ESP8266","board":"nope")")})
         QVERIFY2(offer(fields, u"esp8266_d1mini"_s).board.isEmpty(), fields.constData());
-    // Not flashable here: nothing is missing
-    const ReaderInfo old = info({});
-    for (const hw::Mcu &m : hw::mcus()) {
-        const FirmwareUpdate::Offer o = FirmwareUpdate::check(old, {m.id});
-        QVERIFY2(!o.missing || FirmwareFlasher::canFlash(m.id), qPrintable(m.id));
-    }
     // Refusals name no write
     QVERIFY(FirmwareUpdate::boardRefusal(head, {}).first.isEmpty());
     const ReaderInfo unknown = info(R"(,"mcu":"ESP8266","board":"nope")");

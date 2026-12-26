@@ -6,6 +6,7 @@
 #include "core/secretbackend.h"
 #include "fakenetreader.h"
 
+#include <QBuffer>
 #include <QRandomGenerator>
 #include <QSettings>
 #include <QSignalSpy>
@@ -35,6 +36,7 @@ private slots:
     void ports_data();
     void ports();
     void remembers();
+    void firstLine();
     void realAnswer();
     void answers_data();
     void answers();
@@ -53,6 +55,7 @@ private slots:
     void readerLeaves();
     void remembersOverUsb();
     void remembersLateAddress();
+    void forgetsWithoutNetwork();
     void unreadablePassword();
     void login();
     void wrongPassword();
@@ -99,6 +102,9 @@ void TestNetwork::password()
     QVERIFY(passwordError("12345678").isEmpty());
     QVERIFY(passwordError(std::string(63, 'x')).isEmpty());
     QVERIFY(!passwordError(std::string(64, 'x')).isEmpty());
+    QVERIFY(passwordError("ääää").isEmpty()); // 8 bytes
+    QCOMPARE(passwordError("äää").render(),
+             std::string("The access password needs 8 to 63 bytes (umlauts count twice)."));
     QVERIFY(isSame("ab", "ab"));
     QVERIFY(!isSame("ab", "aB"));
     QVERIFY(!isSame("ab", "abc"));
@@ -158,6 +164,31 @@ void TestNetwork::remembers()
     QCOMPARE(NetworkReader::known().at(0).port, 8000);
     QSettings().setValue(u"network/readers/other"_s, u"nonsense"_s);
     QCOMPARE(NetworkReader::known().size(), 1);
+    // Without a name nothing is forgotten
+    NetworkReader().forget();
+    QCOMPARE(NetworkReader::known().size(), 1);
+    reader.forget();
+    QVERIFY(NetworkReader::known().isEmpty());
+    QVERIFY(QSettings().contains(u"network/readers/other"_s));
+}
+
+void TestNetwork::firstLine()
+{
+    const auto read = [](const QByteArray &sent, QByteArray *line) {
+        QBuffer device;
+        device.setData(sent);
+        return device.open(QIODevice::ReadOnly) && NetworkReader::readFirstLine(&device, line);
+    };
+    QByteArray line;
+    QVERIFY(!read({}, &line));
+    QVERIFY(!read("{\"status\"", &line)); // the rest follows
+    QVERIFY(!read(QByteArray(16383, 'x'), &line));
+    QVERIFY(line.isEmpty());
+    QVERIFY(read("one\r\ntwo\r\n", &line));
+    QCOMPARE(line, "one"_ba);
+    // Endless: no reader
+    QVERIFY(read(QByteArray(20000, 'x'), &line));
+    QVERIFY(!line.isEmpty() && line.size() <= 16384);
 }
 
 // ESP32, firmware 42, recorded; only the address differs
@@ -297,6 +328,7 @@ void TestNetwork::searchAsksKnown()
     QTRY_COMPARE(search.found().size(), 1);
     QCOMPARE(search.found().at(0).name, u"omnispool-ffffff"_s);
     QVERIFY(search.found().at(0).isProtected);
+    QVERIFY(NetworkReader::known().isEmpty());
 }
 
 void TestNetwork::searchFindsNothing()
@@ -307,6 +339,7 @@ void TestNetwork::searchFindsNothing()
     search.start();
     QVERIFY(finished.wait(ReaderSearch::SearchMs + 1000));
     QVERIFY(search.found().isEmpty());
+    QCOMPARE(NetworkReader::known().size(), 1); // perhaps switched off
 }
 
 void TestNetwork::connects_data()
@@ -370,6 +403,7 @@ void TestNetwork::otherReaderThere()
     QVERIFY(failed.at(0).at(0).toString().startsWith(u"omnispool-1a2b3c was not found in the network."_s));
     QVERIFY(!connection.isOpen());
     QVERIFY(!connection.isOpening());
+    QVERIFY(NetworkReader::known().isEmpty());
 }
 
 void TestNetwork::notReachable()
@@ -477,6 +511,23 @@ void TestNetwork::remembersLateAddress()
     QCOMPARE(NetworkReader::fromPort(Port).address.toString(), u"192.0.2.7"_s);
 }
 
+void TestNetwork::forgetsWithoutNetwork()
+{
+    ReaderConnection connection;
+    const QString key = u"network/readers/omnispool-1a2b3c"_s;
+    const auto told = [&](const QJsonObject &message) {
+        QSettings().setValue(key, u"192.0.2.7"_s);
+        connection.rememberNetwork(message);
+        return QSettings().value(key).toString();
+    };
+    QCOMPARE(told({{u"name"_s, Name}, {u"ssid"_s, QString()}}), QString());
+    QCOMPARE(told({{u"name"_s, Name}, {u"ssid"_s, u"Home"_s}, {u"address"_s, u"192.0.2.8"_s}}), u"192.0.2.8"_s);
+    // Not there now, as "ready" before it joins
+    QCOMPARE(told({{u"name"_s, Name}, {u"ssid"_s, u"Home"_s}}), u"192.0.2.7"_s);
+    QCOMPARE(told({{u"name"_s, Name}}), u"192.0.2.7"_s);
+    QCOMPARE(told({{u"ssid"_s, QString()}}), u"192.0.2.7"_s);
+}
+
 void TestNetwork::unreadablePassword()
 {
     FakeNetReader net;
@@ -534,22 +585,26 @@ namespace {
 struct SharedSecrets : MemorySecretBackend
 {
     static QHash<QString, QByteArray> data;
+    static int writes;
     void read(const QString &key, Done done) override
     {
         QTimer::singleShot(10, qApp, [key, done] { done(data.contains(key), data.value(key), {}); });
     }
     void write(const QString &key, const QByteArray &value, Done done) override
     {
+        ++writes;
         data.insert(key, value);
         done(true, {}, {});
     }
 };
 QHash<QString, QByteArray> SharedSecrets::data;
+int SharedSecrets::writes = 0;
 }
 
 void TestNetwork::keyIsKept()
 {
     SharedSecrets::data.clear();
+    SharedSecrets::writes = 0;
     FakeNetReader net;
     net.setPassword(Password);
     for (int i = 0; i < 2; ++i) {
@@ -565,6 +620,7 @@ void TestNetwork::keyIsKept()
         connection.close();
         QTRY_VERIFY(!net.hasClient());
     }
+    QCOMPARE(SharedSecrets::writes, 1); // not what came from there
     // Salt and key, never the password
     QCOMPARE(SharedSecrets::data.keys(), QStringList{u"reader-access/omnispool-1a2b3c"_s});
     const QByteArray kept = SharedSecrets::data.value(u"reader-access/omnispool-1a2b3c"_s);

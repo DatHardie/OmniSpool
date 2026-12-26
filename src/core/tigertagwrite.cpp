@@ -40,7 +40,7 @@ bool TigerTagWrite::start(tigertag::Data data)
     m_result.data = data;
     osc::Text error;
     if (!m_flow.start(data, &error)) {
-        m_result.code = u"invalid_argument"_s;
+        m_result.code = proto::str(SP_ERR_INVALID_ARGUMENT);
         emit logMessage(corebridge::toQString(error));
         return false;
     }
@@ -53,7 +53,7 @@ bool TigerTagWrite::start(tigertag::Data data)
             if (m_running)
                 proceed(m_flow.cleared());
         })) {
-        m_result.code = u"busy"_s; // the gate logged why
+        m_result.code = proto::str(SP_ERR_BUSY); // the gate logged why
         stop();
         return false;
     }
@@ -82,10 +82,10 @@ void TigerTagWrite::proceed(const osc::FlowNext &next)
     }
     const bool ok = next.kind == Kind::Finished;
     m_result.identity = tagid::fromCore(m_flow.result().identity);
-    m_result.code = corebridge::orNull(next.code);
+    m_result.code = corebridge::fromStd(next.code);
     if (!next.message.isEmpty()) {
         const QString text = corebridge::toQString(next.message);
-        if (ok || next.code == "declined")
+        if (ok || next.code == osc::code::Declined)
             emit logMessage(text);
         m_result.message = text;
     }

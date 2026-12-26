@@ -1,0 +1,120 @@
+[
+ {
+  "name": "Acme",
+  "materials": [
+   "PLA",
+   "PETG"
+  ],
+  "colors": [
+   {
+    "name": "Duo",
+    "material": "PETG",
+    "hex": "00FF00",
+    "temp": [
+     200,
+     220
+    ],
+    "weights": [
+     500
+    ],
+    "diameters": [
+     1.75
+    ]
+   },
+   {
+    "name": "Matte Red",
+    "material": "PLA",
+    "hex": "FF0000",
+    "weights": [
+     251,
+     1000
+    ],
+    "diameters": [
+     1.75,
+     2.85
+    ],
+    "spool_weights": {
+     "251": 90.5
+    }
+   },
+   {
+    "name": "Matte White",
+    "material": "PLA",
+    "hex": "F0F0F0",
+    "temp": [
+     210,
+     210
+    ],
+    "bed_temp": [
+     55,
+     65
+    ],
+    "density": 1.24,
+    "weights": [
+     251,
+     1000
+    ],
+    "diameters": [
+     1.75,
+     2.85
+    ],
+    "spool_weights": {
+     "1000": 230,
+     "251": 90.5
+    }
+   },
+   {
+    "name": "Matte white",
+    "material": "PLA",
+    "hex": "F8F8F8",
+    "temp": [
+     210,
+     210
+    ],
+    "bed_temp": [
+     55,
+     65
+    ],
+    "density": 1.24,
+    "weights": [
+     251,
+     1000
+    ],
+    "diameters": [
+     1.75,
+     2.85
+    ],
+    "spool_weights": {
+     "1000": 230,
+     "251": 90.5
+    }
+   },
+   {
+    "name": "Matte White",
+    "material": "PLA",
+    "hex": "FFFFFF",
+    "temp": [
+     210,
+     210
+    ],
+    "bed_temp": [
+     55,
+     65
+    ],
+    "density": 1.24,
+    "weights": [
+     251,
+     1000
+    ],
+    "diameters": [
+     1.75,
+     2.85
+    ],
+    "spool_weights": {
+     "1000": 230,
+     "251": 90.5
+    }
+   }
+  ]
+ }
+]

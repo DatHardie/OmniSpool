@@ -38,8 +38,7 @@ bool TagAnalyzer::start(QString *error)
         *error = tr("Another tag analysis is still running.");
         return false;
     }
-    if (const QString reason = m_connection->notReadyMessage();
-        m_connection->isOpen() && !reason.isEmpty()) {
+    if (const QString reason = m_connection->blockedMessage(); !reason.isEmpty()) {
         *error = reason;
         return false;
     }
@@ -99,9 +98,9 @@ void TagAnalyzer::proceed(const osc::Analyzer::Next &next)
     }
     m_state = State::Idle;
     m_report = taganalysis::fromCore(m_analyzer.report());
-    m_errorCode = corebridge::orNull(next.code);
+    m_errorCode = corebridge::fromStd(next.code);
     m_connection->processes()->end(m_process);
-    emit finished(next.kind == Kind::Finished, corebridge::orNull(next.error));
+    emit finished(next.kind == Kind::Finished, corebridge::toQString(next.error));
 }
 
 void TagAnalyzer::onBusyChanged(bool busy)

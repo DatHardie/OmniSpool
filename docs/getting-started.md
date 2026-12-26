@@ -35,20 +35,19 @@ with everything special about a board, e.g. level shifters for 5 V boards.
 
 On Linux your user needs access to the serial port first: [Serial port on Linux](#serial-port-on-linux).
 
-Plug the board in, click **Refresh**, pick its serial port in the sidebar and click
+Plug the board in, pick its serial port in the sidebar and click
 **Flash firmware**. OmniSpool closes the connection, writes the firmware, connects
 again and checks that the reader reports the new version.
 
-- **Update firmware**: after every connection OmniSpool compares the reader's
-  firmware with the one it ships for that board. If the shipped one is newer, the sidebar shows the update; if the
-  reader's firmware is too old for this program, a dialog offers it right away.
+- If OmniSpool ships a newer firmware for the board, the button reads **Update firmware** with both
+  versions; click it. If the reader's firmware lacks functions of this program, a dialog offers the
+  update right away.
 - **Other file...** writes your own file instead, e.g. from arduino-cli; its
   version is not checked.
 - If no firmware for the board is shipped, the log and a message name the
   missing files, and you can choose a file. Boards without a shipped image:
   [Building](building.md#reader-firmware).
-- If a board does not enter its boot loader by itself (no auto-reset
-  circuit, or DTR/RTS not passed on), the error message describes the buttons to press.
+- If a board does not enter its boot loader by itself, the error message describes the buttons to press.
   If the reader has not reported about 5 s after flashing, the app reminds you to press EN/RST.
   More on ESP boards: [Flashing](hardware/esp.md#flashing).
 - **Cancel flashing** appears while flashing and ends a flash tool that hangs
@@ -61,8 +60,8 @@ yourself, see [Building](building.md#build-the-firmware-with-arduino-cli).
 
 ## 4. Connect
 
-Pick the serial port and click **Connect**. A moment later OmniSpool
-logs *Reader ready*, and the sidebar shows the firmware version and the chip
+After flashing OmniSpool is already connected. At later starts pick the serial port and click
+**Connect**. A moment later OmniSpool logs *Reader ready*, and the sidebar shows the firmware version and the chip
 the reader reports.
 
 Then lay one tag on the reader and open **Diagnostics → Tag info**: it shows
@@ -98,18 +97,19 @@ board.
 - **Access password**: everyone in your network can use the reader and change its firmware. With a password set
   under **Wi-Fi...**, programs have to log in. The data itself is not encrypted, so use the reader only in a
   network you trust. Forgotten: remove it over USB.
-- **Wi-Fi... → Check for new firmware** lets the reader load the latest release from GitHub. An ESP8266 cannot
+- **Wi-Fi... → Check for new firmware** lets the reader load the latest release from GitHub, once a release exists. An ESP8266 cannot
   check that the file really comes from there.
 - The reader keeps the network and its password in its flash memory, readable for anyone who has the board:
   **Forget network** before you give it away.
-- One program at a time can use the reader. Network, access password and saved tag passwords for the
-  LCDWIKI ES3C40P can only be sent over USB.
+- One program at a time can use the reader. Network, access password and, for the LCDWIKI ES3C40P, saved tag
+  passwords and the Spoolman server can only be sent over USB.
 
 ## If it does not work
 
 | What you see | What to check |
 |---|---|
 | No *Reader ready* | Right port? Other program on the port? Flash the firmware, press EN/RST. |
+| *Could not open ...* on Linux | Your user may lack access to the port: [Serial port on Linux](#serial-port-on-linux). |
 | *The board does not start* | Unplug USB, remove the wires of the reader, plug in again. On an ESP32 no wire may be on CMD, CLK or SD0 to SD3. |
 | Firmware too old | Tag functions are refused below firmware 32; click **Update firmware**. |
 | Reader buttons are disabled | No reader connected, or another action is running (status bar). |

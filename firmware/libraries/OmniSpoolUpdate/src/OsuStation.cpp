@@ -22,12 +22,12 @@ namespace {
 using Kind = Result::Kind;
 using osc::Online;
 
-constexpr unsigned long JoinMs = 30000;
+constexpr std::uint32_t JoinMs = 30000;
 // Between two tries; the first needs an address
-constexpr unsigned long FirstPauseMs = 15000, LastPauseMs = 60000;
+constexpr std::uint32_t FirstPauseMs = 15000, LastPauseMs = 60000;
 
 bool g_wanted = false; // a network is stored
-unsigned long g_triedMs = 0, g_pauseMs = FirstPauseMs;
+std::uint32_t g_triedMs = 0, g_pauseMs = FirstPauseMs;
 
 bool start()
 {
@@ -109,7 +109,7 @@ Result join(const std::string &ssid, const std::string &password, const Stop &st
     const Losses losses;
     connect(ssid, password);
     bool again = false;
-    for (const unsigned long begun = millis(); !WiFi.isConnected(); delay(50)) {
+    for (const std::uint32_t begun = millis(); !WiFi.isConnected(); delay(50)) {
         if (stopped(stop))
             return {Kind::Stopped, {}};
         const bool late = millis() - begun >= JoinMs;

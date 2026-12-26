@@ -23,6 +23,7 @@ struct FakePort
         osd::TigerPort p;
         p.start = [this](const osc::tigerdb::Tables &current) {
             ++starts;
+            reply.reset();
             date = current.date;
         };
         p.next = [this](osd::TigerReply *r) {
@@ -35,7 +36,10 @@ struct FakePort
             *of = all;
             return loaded;
         };
-        p.abandon = [this] { ++abandoned; };
+        p.abandon = [this] {
+            ++abandoned;
+            reply.reset();
+        };
         p.busy = [this] { return ends; };
         return p;
     }

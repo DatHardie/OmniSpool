@@ -36,6 +36,8 @@ Verdict decide(const std::string &mode, const taganalysis::Report &report, const
 // uid: tag about to be written
 bool isCheckedTag(const tagid::Identity &checked, const std::string &uid);
 Text tagChanged();
+// Before the first write; code: notSentToTag() or busy
+Text nothingWritten(const std::string &code, const Text &error);
 // Block 0 of an original takes no write
 enum class Block0 { Writable, Fixed, Unknown };
 JsonObject block0Probe(const mfcreset::Request &clone);

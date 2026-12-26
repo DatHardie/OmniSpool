@@ -15,6 +15,8 @@
 #include <QSaveFile>
 #include <QSettings>
 
+#include <utility>
+
 using namespace Qt::StringLiterals;
 
 namespace {
@@ -22,6 +24,7 @@ namespace {
 const auto NamesKey = "ntag/passwordNames"_L1;
 const auto UidGroup = "ntag/uidPassword"_L1;
 const auto PendingGroup = "ntag/uidPending"_L1;
+const auto KeychainFailed = "password"_L1;
 
 QString secretKey(const QString &name)
 {
@@ -97,6 +100,17 @@ bool PasswordStore::contains(const QString &name) const
     return names().contains(name);
 }
 
+void PasswordStore::addUnsaved(const NtagPassword &password)
+{
+    m_unsaved.insert(password.name, password);
+    emit changed();
+}
+
+QStringList PasswordStore::takenNames() const
+{
+    return names() + unsavedNames();
+}
+
 void PasswordStore::setNames(const QStringList &names)
 {
     if (isPersistent())
@@ -106,28 +120,73 @@ void PasswordStore::setNames(const QStringList &names)
     emit changed();
 }
 
+QStringList PasswordStore::linked(const QString &key) const
+{
+    return isPersistent() ? QSettings().value(key).toStringList() : m_sessionLinks.value(key);
+}
+
+bool PasswordStore::setLinked(const QString &key, const QStringList &names)
+{
+    if (!isPersistent()) {
+        if (names.isEmpty())
+            m_sessionLinks.remove(key);
+        else
+            m_sessionLinks.insert(key, names);
+        return true;
+    }
+    QSettings settings;
+    if (names.isEmpty())
+        settings.remove(key);
+    else
+        settings.setValue(key, names);
+    settings.sync();
+    return settings.status() == QSettings::NoError;
+}
+
+QStringList PasswordStore::linkedUids(QLatin1StringView group) const
+{
+    if (isPersistent()) {
+        QSettings settings;
+        settings.beginGroup(group);
+        return settings.childKeys();
+    }
+    QStringList uids;
+    const QString prefix = group + u'/';
+    for (const QString &key : m_sessionLinks.keys()) {
+        if (key.startsWith(prefix))
+            uids << key.mid(prefix.size());
+    }
+    return uids;
+}
+
 QString PasswordStore::nothingToExportText()
 {
     return tr("No saved passwords to export.");
 }
 
+QString PasswordStore::noMatchText()
+{
+    return tr("The passwords do not match.");
+}
+
 QString PasswordStore::exportedText(const QString &path)
 {
     //: %1 = file
-    return tr("NTAG passwords exported (encrypted): %1").arg(path);
+    return tr("Tag passwords exported (encrypted): %1").arg(path);
 }
 
 QString PasswordStore::importedText(int added, int renamed)
 {
     if (renamed == 0)
         //: %1 = new entries
-        return tr("NTAG passwords imported: %1 new.").arg(added);
+        return tr("Tag passwords imported: %1 new.").arg(added);
     //: %1 = new entries, %2 = of them renamed
-    return tr("NTAG passwords imported: %1 new, %2 of them renamed (name already used).").arg(added).arg(renamed);
+    return tr("Tag passwords imported: %1 new, %2 of them renamed (name already used).").arg(added).arg(renamed);
 }
 
 void PasswordStore::add(const NtagPassword &password, Done done)
 {
+    m_errorCode.clear();
     if (!password.isValid()) {
         done(false, tr("Invalid password entry."));
         return;
@@ -144,6 +203,7 @@ void PasswordStore::add(const NtagPassword &password, Done done)
             return;
         if (!found && error != SecretBackend::notFoundText()) {
             // Unreadable store: never write blindly
+            self->m_errorCode = KeychainFailed;
             done(false, tr("Saving in the password store failed: %1").arg(error));
             return;
         }
@@ -164,6 +224,8 @@ void PasswordStore::write(const NtagPassword &password, Done done)
     m_backend->write(secretKey(password.name), password.pwd + password.pack,
                      [self, password, done](bool ok, const QByteArray &, const QString &error) {
                          if (!ok || !self) {
+                             if (self)
+                                 self->m_errorCode = KeychainFailed;
                              done(false, tr("Saving in the password store failed: %1").arg(error));
                              return;
                          }
@@ -174,13 +236,17 @@ void PasswordStore::write(const NtagPassword &password, Done done)
 
 void PasswordStore::fetch(const QString &name, Fetched done)
 {
+    m_errorCode.clear();
     if (!contains(name)) {
         done(false, {}, tr("No saved password named \"%1\".").arg(name));
         return;
     }
-    m_backend->read(secretKey(name), [name, done](bool ok, const QByteArray &data,
-                                                  const QString &error) {
+    QPointer<PasswordStore> self(this);
+    m_backend->read(secretKey(name), [self, name, done](bool ok, const QByteArray &data,
+                                                        const QString &error) {
         if (!ok || data.size() != 6) {
+            if (self)
+                self->m_errorCode = KeychainFailed;
             done(false, {}, tr("Reading \"%1\" from the password store failed: %2")
                                 .arg(name, ok ? tr("invalid entry") : error));
             return;
@@ -191,28 +257,25 @@ void PasswordStore::fetch(const QString &name, Fetched done)
 
 void PasswordStore::remove(const QString &name, Done done)
 {
+    m_errorCode.clear();
     QPointer<PasswordStore> self(this);
     m_backend->remove(secretKey(name), [self, name, done](bool ok, const QByteArray &,
                                                          const QString &error) {
         if (!ok || !self) {
+            if (self)
+                self->m_errorCode = KeychainFailed;
             done(false, tr("Deleting from the password store failed: %1").arg(error));
             return;
         }
         QStringList list = self->names();
         list.removeAll(name);
-        QSettings settings;
         for (const auto group : {UidGroup, PendingGroup}) {
-            settings.beginGroup(group);
-            for (const QString &uid : settings.childKeys()) {
-                QStringList left = settings.value(uid).toStringList();
-                if (!left.removeAll(name))
-                    continue;
-                if (left.isEmpty())
-                    settings.remove(uid);
-                else
-                    settings.setValue(uid, left);
+            for (const QString &uid : self->linkedUids(group)) {
+                const QString key = group + u'/' + uid;
+                QStringList left = self->linked(key);
+                if (left.removeAll(name))
+                    self->setLinked(key, left);
             }
-            settings.endGroup();
         }
         self->setNames(list);
         done(true, {});
@@ -221,39 +284,35 @@ void PasswordStore::remove(const QString &name, Done done)
 
 QString PasswordStore::passwordForUid(const QString &uid) const
 {
-    const QString name = QSettings().value(uidKey(uid)).toString();
+    const QString name = linked(uidKey(uid)).value(0);
     return contains(name) ? name : QString();
 }
 
 void PasswordStore::setPasswordForUid(const QString &uid, const QString &name)
 {
-    QSettings settings;
-    settings.setValue(uidKey(uid), name);
-    settings.remove(pendingKey(uid));
+    setLinked(uidKey(uid), {name});
+    setLinked(pendingKey(uid), {});
 }
 
 void PasswordStore::clearUid(const QString &uid)
 {
-    QSettings settings;
-    settings.remove(uidKey(uid));
-    settings.remove(pendingKey(uid));
+    setLinked(uidKey(uid), {});
+    setLinked(pendingKey(uid), {});
 }
 
 QStringList PasswordStore::pendingPasswordsForUid(const QString &uid) const
 {
-    QStringList known = QSettings().value(pendingKey(uid)).toStringList();
+    QStringList known = linked(pendingKey(uid));
     known.removeIf([this](const QString &name) { return !contains(name); });
     return known;
 }
 
 bool PasswordStore::addPendingPasswordForUid(const QString &uid, const QString &name)
 {
-    QSettings settings;
-    QStringList all = settings.value(pendingKey(uid)).toStringList();
+    QStringList all = linked(pendingKey(uid));
     if (!all.contains(name))
-        settings.setValue(pendingKey(uid), all << name);
-    settings.sync();
-    return settings.status() == QSettings::NoError;
+        all << name;
+    return setLinked(pendingKey(uid), all);
 }
 
 struct PasswordStore::CollectState
@@ -280,8 +339,10 @@ struct PasswordStore::ImportState
     Imported done;
 };
 
-void PasswordStore::exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice)
+void PasswordStore::exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice,
+                             bool overwrite)
 {
+    m_errorCode.clear();
     if (!exportcrypto::available()) {
         done(false, exportcrypto::unavailableText());
         return;
@@ -294,7 +355,7 @@ void PasswordStore::exportTo(const QString &path, const QString &passphrase, Don
             }
         }
     }
-    collect(names(), [path, passphrase, done = std::move(done), forDevice](
+    collect(names(), [path, passphrase, done = std::move(done), forDevice, overwrite](
                          bool ok, const osc::pwexport::Content &content, const QString &problem) {
         if (!ok) {
             done(false, problem);
@@ -305,6 +366,20 @@ void PasswordStore::exportTo(const QString &path, const QString &passphrase, Don
                                                       passphrase, &error, forDevice);
         if (file.isEmpty()) {
             done(false, error);
+            return;
+        }
+        if (!overwrite) {
+            // Fails if the file appeared meanwhile
+            QFile created(path);
+            const bool open = created.open(QIODevice::WriteOnly | QIODevice::NewOnly);
+            if (!open || created.write(file) != file.size() || !created.flush()) {
+                const QString reason = created.errorString();
+                if (open)
+                    created.remove();
+                done(false, tr("Writing %1 failed: %2").arg(path, reason));
+                return;
+            }
+            done(true, {});
             return;
         }
         QSaveFile out(path);
@@ -321,10 +396,16 @@ QString PasswordStore::deviceNameProblem(const QString &name)
     return corebridge::toQString(osc::pwexport::deviceNameProblem(corebridge::toStd(name)));
 }
 
+QString PasswordStore::typedName()
+{
+    return u"--password-stdin"_s;
+}
+
 QString PasswordStore::nameProblem(const QString &name, const QStringList &taken)
 {
+    const QStringList all = taken + QStringList{typedName()};
     return corebridge::toQString(
-        osc::tagkeys::nameProblem(corebridge::toStd(name.trimmed()), corebridge::toStrings(taken)));
+        osc::tagkeys::nameProblem(corebridge::toStd(name.trimmed()), corebridge::toStrings(all)));
 }
 
 QString PasswordStore::digitsProblem(const QString &digits)
@@ -375,25 +456,21 @@ void PasswordStore::collectNext(std::shared_ptr<CollectState> state)
 // Tags of these passwords
 void PasswordStore::addLinks(const QStringList &names, osc::pwexport::Content *content) const
 {
-    QSettings settings;
-    settings.beginGroup(UidGroup);
-    for (const QString &uid : settings.childKeys()) {
-        if (const QString name = settings.value(uid).toString(); names.contains(name))
+    for (const QString &uid : linkedUids(UidGroup)) {
+        if (const QString name = linked(uidKey(uid)).value(0); names.contains(name))
             content->linked.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
     }
-    settings.endGroup();
-    settings.beginGroup(PendingGroup);
-    for (const QString &uid : settings.childKeys()) {
+    for (const QString &uid : linkedUids(PendingGroup)) {
         for (const QString &name : pendingPasswordsForUid(uid)) {
             if (names.contains(name))
                 content->pending.emplace_back(corebridge::toStd(uid), corebridge::toStd(name));
         }
     }
-    settings.endGroup();
 }
 
 void PasswordStore::importFrom(const QString &path, const QString &passphrase, Imported done)
 {
+    m_errorCode.clear();
     QFile in(path);
     if (!in.open(QIODevice::ReadOnly)) {
         done(false, 0, 0, tr("Reading %1 failed: %2").arg(path, in.errorString()));
@@ -424,6 +501,8 @@ void PasswordStore::readSaved(std::shared_ptr<ImportState> state)
     osc::pwexport::Content &saved = state->saved;
     if (saved.passwords.size() == size_t(state->names.size())) {
         addLinks(state->names, &saved);
+        for (const QString &name : unsavedNames())
+            saved.passwords.push_back({corebridge::toStd(name), {}, {}});
         state->merge = osc::pwexport::merge(saved, state->file);
         osc::pwexport::wipe(&saved);
         importNext(state);
@@ -435,6 +514,7 @@ void PasswordStore::readSaved(std::shared_ptr<ImportState> state)
         if (!self)
             return;
         if (!found && error != SecretBackend::notFoundText()) {
+            self->m_errorCode = KeychainFailed;
             state->done(false, 0, 0, tr("Reading \"%1\" from the password store failed: %2").arg(name, error));
             return;
         }

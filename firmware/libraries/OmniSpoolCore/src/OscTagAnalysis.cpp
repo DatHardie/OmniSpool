@@ -25,10 +25,7 @@ Bytes classicNdef(const Report &report, bool *found)
 {
     *found = false;
     const std::vector<Sector> &s = report.sectors;
-    if (s.empty() || s[0].blocks.size() < 48)
-        return {};
-    const Bytes sector16 = s.size() > 16 && s[16].blocks.size() >= 48 ? s[16].blocks.substr(0, 48) : Bytes();
-    const mfc::Mad mad = mfc::parseMad(slice(s[0].blocks, 16, 32), sector16);
+    const mfc::Mad mad = directoryOf(report);
     if (!mad.ok || mad.ndefSectors.empty())
         return {};
     Bytes area;
@@ -137,18 +134,15 @@ void evaluateType5(Report *report, const JsonParser &parseJson, const opt::Spec 
     if (!report->type5.isRead())
         return;
     const Bytes data = report->type5.data(tagid::cleanUid(report->identity.uid));
+    // Damaged data counts, too
+    if (opt::parseTag(data).payloadStart > 0) {
+        report->content = Content::OpenPrintTag;
+        const std::string detail = spec ? opt::summary(*spec, data) : std::string();
+        report->contentDetail = detail.empty() ? Text() : Text("", "%1").arg(detail);
+        return;
+    }
     bool found = false;
     const Bytes message = type5::ndefMessage(data, &found);
-    bool ok = false;
-    for (const ndef::Record &r : ndef::decodeMessage(message, &ok)) {
-        // OpenPrintTag docs_src/nfc_data_format.md, section 2
-        if (r.tnf == ndef::TnfMimeMedia && r.type == opt::MimeType) {
-            report->content = Content::OpenPrintTag;
-            const std::string detail = spec ? opt::summary(*spec, data) : std::string();
-            report->contentDetail = detail.empty() ? Text() : Text("", "%1").arg(detail);
-            return;
-        }
-    }
     report->content = ndefContent(message, found, parseJson, &report->contentDetail);
     if (!found && !data.empty() && allZero(data) && report->type5.unreadableBlocks().empty())
         report->content = Content::Empty;
@@ -175,6 +169,15 @@ SectorKind classify(const Sector &s)
     if (s.keyA.key == mfc::ndefKeyA())
         return SectorKind::Ndef;
     return SectorKind::Other;
+}
+
+mfc::Mad directoryOf(const Report &report)
+{
+    const std::vector<Sector> &s = report.sectors;
+    if (s.empty() || s[0].blocks.size() < 48)
+        return {};
+    const Bytes sector16 = s.size() > 16 && s[16].blocks.size() >= 48 ? s[16].blocks.substr(0, 48) : Bytes();
+    return mfc::parseMad(slice(s[0].blocks, 16, 32), sector16);
 }
 
 Bytes ndefMessage(const Report &report, bool *found)
@@ -322,9 +325,29 @@ Text lockedForGoodText()
     return OSC_TR("writecheck", "The tag is locked for good.");
 }
 
+Text notReadText()
+{
+    return OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.");
+}
+
+Text memoryUnreadText()
+{
+    return OSC_TR("writecheck", "The memory of the tag could not be read.");
+}
+
 Text noKeyFitsText()
 {
     return OSC_TR("writecheck", "no known key fits.");
+}
+
+Text accessUnreadText()
+{
+    return OSC_TR("tagreset", "the protection could not be read.");
+}
+
+Text keyBNeededText()
+{
+    return OSC_TR("tagreset", "the key for changing the protection is not known.");
 }
 
 Text sectorText(const std::vector<int> &sectors, const Text &reason)

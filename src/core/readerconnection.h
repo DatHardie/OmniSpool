@@ -93,6 +93,8 @@ public:
                      const QJsonObject &command, int timeoutMs = 0,
                      const QStringList &quietErrors = {});
     bool sendRaw(const QByteArray &line);
+    // The running command ends, no further one follows
+    void stop() { m_stopped = true; }
     // Ends wifiset, fwcheck and fwload; their reply follows
     void interrupt();
     // The next select must find it; empty: any
@@ -153,6 +155,7 @@ private:
     QTcpSocket *m_socket = nullptr;
     QByteArray m_buffer;
     bool m_discardLine = false;
+    bool m_stopped = false;
     bool m_bootFailed = false; // told once, until the reader answers
     QTimer m_timer;
     QTimer m_greetingTimer;

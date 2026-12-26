@@ -3,6 +3,7 @@
 #include "core/secretbackend.h"
 #include "core/spoolmanclient.h"
 #include "core/spoolmanlink.h"
+#include "core/spoolmantransfer.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
 #include "ui/spoolmantab.h"
@@ -12,8 +13,8 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QQueue>
@@ -25,6 +26,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -194,10 +197,12 @@ private slots:
     void serverUrlHidesPassword();
     void deviceServer_data();
     void deviceServer();
+    void deviceProblem();
     void serverOrigin();
     void flowOrder();
     void flowUnlink();
     void loginStep();
+    void noCredentials();
     void flowAgain();
     void normalizeUid_data();
     void normalizeUid();
@@ -243,40 +248,48 @@ private slots:
     void redirectNotFollowed();
     void connectionRefused();
     void timeout();
+    void answerTooLong();
     void noServer();
 
-    void tabReadUidWithoutReader();
-    void tabReadUidNeedsFirmware();
-    void tabReadUid();
+    void tabButtonsNeedReader();
+    void tabNeedsFirmware();
     void tabReadUidInvalid();
+    void tabServerVersion();
     void tabLinkNeedsNewServer();
     void tabUnlinkNeedsNewServer();
     void tabLinkAndRefresh();
     void tabMoveAfterConflict();
     void tabMoveDeclined();
     void tabUnlink();
+    void tabUnlinkNotLinked();
+    void tabUnlinkFilament();
     void tabUnlinkDeclined();
     void tabUnlinkUnreachable();
+    void tabUnlinkWithoutReader();
+    void tabChecksAddressFirst();
     void tabFindWhileBusy();
     void tabFindSpool();
     void tabFindFilament();
     void tabFindNothing();
     void tabPlainHttpWarning();
     void tabPasswordStaysWithServer();
-    void tabPasswordOfEarlierVersion();
     void passwordServer_data();
     void passwordServer();
     void tabHttpsWithoutWarning();
     void tabRejectsUrlWithPassword();
+    void tabSendButton();
+    void tabSend();
+    void tabSendFails();
+    void sendUnreadablePassword();
 
 private:
     static bool logContains(const QSignalSpy &spy, const QString &text);
     static void answerNextDialog(QMessageBox::StandardButton button, const QString &text = {});
     SpoolmanJobs::Result linkAndWait(int spoolId, const QString &uid, const QString &format = {});
     void attachReader(const QByteArray &readyLine);
-    void readUidInTab(SpoolmanTab *tab);
+    // Clicks button; the reader answers with uid
+    void readInTab(SpoolmanTab *tab, const QString &button, const QByteArray &uid = "04A1B2C3D4E5F6");
     void loadListInTab(SpoolmanTab *tab);
-    void findInTab(SpoolmanTab *tab);
 
     QTemporaryDir m_settingsDir;
     FakeSpoolman *m_fake = nullptr;
@@ -323,11 +336,13 @@ public:
             if (!box || !box->isVisible())
                 return;
             ++count;
+            text = box->text();
             box->button(button)->click();
         });
         m_timer.start();
     }
     int count = 0;
+    QString text; // of the last one
 
 private:
     QTimer m_timer;
@@ -540,6 +555,23 @@ void TestSpoolman::deviceServer()
     QCOMPARE(osc::spoolman::parseServer(text.toStdString(), nullptr).text(), server.text());
 }
 
+void TestSpoolman::deviceProblem()
+{
+    using namespace osc::spoolman;
+    struct Case { std::string server, user, password; };
+    const std::string good = "http://spoolman.local:7912";
+    const std::string path = '/' + std::string(MaxServer - good.size() - 1, 'a');
+    const Case valid[] = {{good, "", ""}, {"https://192.0.2.7", "", ""},
+                          {good + path, std::string(MaxUser, 'u'), std::string(MaxPassword, 'p')}};
+    for (const Case &c : valid)
+        QVERIFY2(osc::spoolman::deviceProblem(c.server, c.user, c.password).isEmpty(), c.server.c_str());
+    const Case invalid[] = {{"", "", ""}, {"spoolman.local", "", ""}, {"http://a:b@h", "", ""}, {"http://[::1]", "", ""},
+                            {"http://LOCALHOST:7912", "", ""}, {"http://127.0.0.1:7912", "", ""}, {good + path + 'a', "", ""},
+                            {good, std::string(MaxUser + 1, 'u'), ""}, {good, "u", std::string(MaxPassword + 1, 'p')}};
+    for (const Case &c : invalid)
+        QVERIFY2(!osc::spoolman::deviceProblem(c.server, c.user, c.password).isEmpty(), c.server.c_str());
+}
+
 void TestSpoolman::serverOrigin()
 {
     using namespace osc::spoolman;
@@ -704,6 +736,27 @@ void TestSpoolman::loginStep()
         secrets.fails = true;
         go(&link);
         QCOMPARE(next, 8); // goes on without
+        QVERIFY(link.client()->password().isEmpty());
+        QCOMPARE(link.loginError(), u"Reading the saved Spoolman password failed: locked"_s);
+        // Unlocked meanwhile
+        secrets.fails = false;
+        go(&link);
+        QCOMPARE(link.client()->password(), u"saved"_s);
+        QVERIFY(link.loginError().isEmpty());
+        const int reads = secrets.reads;
+        go(&link);
+        QCOMPARE(secrets.reads, reads);
+        QCOMPARE(next, 10);
+    }
+    {
+        // Nothing saved is no failure
+        SpoolmanLink link(nullptr);
+        link.setServer(u"https://a.example"_s);
+        link.setUser(u"alice"_s);
+        MemorySecretBackend empty;
+        link.login(&empty, {}, {}, [&next] { ++next; });
+        QCOMPARE(next, 11);
+        QVERIFY(link.loginError().isEmpty());
     }
     {
         auto link = std::make_unique<SpoolmanLink>(nullptr);
@@ -713,8 +766,24 @@ void TestSpoolman::loginStep()
         go(link.get());
         link.reset();
         secrets.waiting(true, "late", {});
-        QCOMPARE(next, 8);
+        QCOMPARE(next, 11);
     }
+}
+
+// Address and user alone are never sent
+void TestSpoolman::noCredentials()
+{
+    QSettings().setValue(SpoolmanLink::passwordServerKey(), m_fake->url());
+    SpoolmanLink link(nullptr); // would crash on a question
+    link.setServer(m_fake->url());
+    link.setUser(u"alice"_s);
+    link.client()->setUser(u"alice"_s);
+    link.client()->setPassword(u"s3cret"_s);
+    m_fake->reply(200, "[]"_ba);
+    bool ok = false;
+    link.spools(false, [&ok](const SpoolmanLink::Result &r) { ok = r.ok(); });
+    QTRY_VERIFY(ok);
+    QVERIFY(!m_fake->requests.last().headers.contains("authorization"_ba));
 }
 
 void TestSpoolman::flowAgain()
@@ -1560,6 +1629,23 @@ void TestSpoolman::timeout()
     QCOMPARE(result.message, u"The Spoolman server did not answer within 0.3 s."_s);
 }
 
+void TestSpoolman::answerTooLong()
+{
+    const QByteArray body = "[" + QByteArray(5000, ' ') + "]";
+    for (const qint64 limit : {qint64(body.size()), qint64(body.size() - 1)}) {
+        m_client->setMaxReply(limit);
+        m_fake->reply(200, body);
+        SpoolmanJobs::Result result;
+        bool done = false;
+        m_client->fetchSpools(false, [&](const SpoolmanJobs::Result &r, const QList<SpoolmanSpool> &) {
+            result = r;
+            done = true;
+        });
+        QTRY_VERIFY(done);
+        QCOMPARE(result.error, limit < body.size() ? SpoolmanJobs::Error::BadReply : SpoolmanJobs::Error::None);
+    }
+}
+
 void TestSpoolman::noServer()
 {
     // Refused before any question or request
@@ -1596,21 +1682,20 @@ void TestSpoolman::attachReader(const QByteArray &readyLine)
     m_device->takeWritten();
 }
 
-void TestSpoolman::readUidInTab(SpoolmanTab *tab)
+void TestSpoolman::readInTab(SpoolmanTab *tab, const QString &button, const QByteArray &uid)
 {
-    tab->findChild<QPushButton *>(u"spoolmanReadUid"_s)->click();
+    tab->findChild<QPushButton *>(button)->click();
     const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
     QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s);
-    const QByteArray reply = R"({"status":"ok","cmd":"select","id":)"
-        + QByteArray::number(cmd.value(u"id"_s).toInt())
-        + R"(,"uid":"04A1B2C3D4E5F6","type":"NTAG215"})" + '\n';
-    m_device->feed(reply);
-    QCOMPARE(tab->findChild<QLabel *>(u"spoolmanUid"_s)->text(), QString(Uid));
+    m_device->feed(R"({"status":"ok","cmd":"select","id":)"
+                   + QByteArray::number(cmd.value(u"id"_s).toInt())
+                   + R"(,"type":"NTAG215","uid":")" + uid + "\"}\n");
 }
 
 void TestSpoolman::loadListInTab(SpoolmanTab *tab)
 {
     tab->findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(m_fake->url());
+    m_fake->reply(200, Info027); // first request to this server
     m_fake->reply(200, SpoolList);
     tab->findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
     auto *table = tab->findChild<QTableWidget *>(u"spoolTable"_s);
@@ -1621,33 +1706,40 @@ void TestSpoolman::loadListInTab(SpoolmanTab *tab)
     QTRY_VERIFY(tab->findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
 }
 
-void TestSpoolman::findInTab(SpoolmanTab *tab)
-{
-    tab->findChild<QPushButton *>(u"spoolmanFind"_s)->click();
-    const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
-    QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s);
-    m_device->feed(R"({"status":"ok","cmd":"select","id":)"
-                   + QByteArray::number(cmd.value(u"id"_s).toInt())
-                   + R"(,"uid":"04A1B2C3D4E5F6"})" + '\n');
-}
-
-void TestSpoolman::tabReadUidWithoutReader()
+void TestSpoolman::tabButtonsNeedReader()
 {
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
-    auto *readUid = tab.findChild<QPushButton *>(u"spoolmanReadUid"_s);
-    QVERIFY(!readUid->isEnabled());
-    QVERIFY(!tab.findChild<QPushButton *>(u"spoolmanFind"_s)->isEnabled());
-    readUid->click(); // disabled: nothing happens
+    loadListInTab(&tab);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *link = tab.findChild<QPushButton *>(u"spoolmanLink"_s);
+    table->selectRow(0);
+    log.clear();
+    for (const QString &name : {u"spoolmanLink"_s, u"spoolmanUnlink"_s, u"spoolmanFind"_s}) {
+        QVERIFY2(!tab.findChild<QPushButton *>(name)->isEnabled(), qPrintable(name));
+        QCOMPARE(tab.findChild<QPushButton *>(name)->toolTip(), ReaderConnection::notConnectedMessage());
+        tab.findChild<QPushButton *>(name)->click(); // disabled: nothing happens
+    }
     QCOMPARE(log.count(), 0);
+    attachReader(ReadyWithSelect);
+    for (const QString &name : {u"spoolmanLink"_s, u"spoolmanUnlink"_s, u"spoolmanFind"_s})
+        QVERIFY2(tab.findChild<QPushButton *>(name)->isEnabled(), qPrintable(name));
+    // Only linking needs a chosen spool
+    table->clearSelection();
+    QVERIFY(!link->isEnabled());
+    QCOMPARE(link->toolTip(), u"Select a spool in the list first."_s);
+    QVERIFY(tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->isEnabled());
+    table->selectRow(1);
+    QVERIFY(link->isEnabled());
+    QVERIFY(link->toolTip().isEmpty());
 }
 
-void TestSpoolman::tabReadUidNeedsFirmware()
+void TestSpoolman::tabNeedsFirmware()
 {
     attachReader(R"({"status":"ready","device":"T","fw":31,"proto":15,"cmds":["ping","scan","select"]})"_ba);
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
-    tab.findChild<QPushButton *>(u"spoolmanReadUid"_s)->click();
+    tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->click();
     tab.findChild<QPushButton *>(u"spoolmanFind"_s)->click();
     QCOMPARE(m_device->takeWritten(), QByteArray());
     QCOMPARE(log.size(), 2);
@@ -1655,29 +1747,55 @@ void TestSpoolman::tabReadUidNeedsFirmware()
     QVERIFY(!m_reader->isBusy());
 }
 
-void TestSpoolman::tabReadUid()
-{
-    attachReader(ReadyWithSelect);
-    SpoolmanTab tab(m_reader);
-    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
-    readUidInTab(&tab);
-    QCOMPARE(tab.findChild<QLabel *>(u"spoolmanUid"_s)->text(), u"04A1B2C3D4E5F6"_s);
-    QVERIFY(m_fake->requests.isEmpty());
-}
-
 void TestSpoolman::tabReadUidInvalid()
 {
     attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
-    auto *label = tab.findChild<QLabel *>(u"spoolmanUid"_s);
-    const QString before = label->text();
-    tab.findChild<QPushButton *>(u"spoolmanReadUid"_s)->click();
-    const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
-    m_device->feed(R"({"status":"ok","cmd":"select","id":)"
-                   + QByteArray::number(cmd.value(u"id"_s).toInt()) + R"(,"uid":"XYZ"})" + '\n');
-    QCOMPARE(label->text(), before);
-    QVERIFY(logContains(log, u"Unexpected answer from the reader (UID)."_s));
+    loadListInTab(&tab);
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(1);
+    const qsizetype before = m_fake->requests.size();
+    for (const QString &name : {u"spoolmanLink"_s, u"spoolmanUnlink"_s, u"spoolmanFind"_s}) {
+        log.clear();
+        readInTab(&tab, name, "XYZ");
+        QVERIFY(logContains(log, u"Unexpected answer from the reader (UID)."_s));
+    }
+    QTest::qWait(50);
+    QCOMPARE(m_fake->requests.size(), before);
+}
+
+// Told once per server
+void TestSpoolman::tabServerVersion()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    auto *refresh = tab.findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    loadListInTab(&tab);
+    QVERIFY(logContains(log, u"Connected to Spoolman 0.27.1."_s));
+    log.clear();
+    m_fake->reply(200, SpoolList);
+    refresh->click();
+    QTRY_COMPARE(m_fake->requests.size(), 3);
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(log.size(), 0);
+    // Too old for tags: the list still loads
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(m_fake->url(u"/old"_s));
+    m_fake->reply(200, R"({"version":"0.26.1"})"_ba);
+    m_fake->reply(200, "[]"_ba);
+    refresh->click();
+    QTRY_COMPARE(tab.findChild<QTableWidget *>(u"spoolTable"_s)->rowCount(), 0);
+    QVERIFY(logContains(log, u"Connected to Spoolman 0.26.1. Linking tags needs Spoolman 0.27.0 or newer."_s));
+    // No Spoolman there: one message, asked again
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(m_fake->url(u"/none"_s));
+    for (int i = 0; i < 2; ++i) {
+        const qsizetype before = m_fake->requests.size();
+        log.clear();
+        m_fake->reply(404, "{}"_ba);
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(m_fake->requests.size(), before + 1);
+        QCOMPARE(log.size(), 1);
+    }
 }
 
 void TestSpoolman::tabLinkNeedsNewServer()
@@ -1687,11 +1805,10 @@ void TestSpoolman::tabLinkNeedsNewServer()
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     loadListInTab(&tab);
     tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
-    readUidInTab(&tab);
     m_fake->reply(200, R"({"version":"0.26.1"})"_ba);
-    tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
+    readInTab(&tab, u"spoolmanLink"_s);
     QTRY_VERIFY(logContains(log, u"Spoolman 0.27.0 or newer is needed (this server: 0.26.1)."_s));
-    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba}));
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba}));
 }
 
 void TestSpoolman::tabLinkAndRefresh()
@@ -1699,9 +1816,6 @@ void TestSpoolman::tabLinkAndRefresh()
     attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
-    tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
-    QVERIFY(logContains(log, u"Select a spool in the list first."_s));
-
     loadListInTab(&tab);
     auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
     QCOMPARE(table->item(0, 1)->text(), u"Vendor A - Test PLA"_s);
@@ -1709,17 +1823,20 @@ void TestSpoolman::tabLinkAndRefresh()
     QVERIFY(table->item(0, 4)->text().endsWith(u" g"_s));
     QVERIFY(table->item(1, 4)->text().isEmpty());
     table->selectRow(1);
-    tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
-    QVERIFY(logContains(log, u"Read the tag UID first."_s));
 
-    readUidInTab(&tab);
     m_fake->reply(200, Info027);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     m_fake->reply(200, SpoolList);
     tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
-    QTRY_COMPARE(m_fake->requests.size(), 4);
+    table->selectRow(0); // the spool of the click counts
+    const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
+    QCOMPARE(cmd.value(u"cmd"_s).toString(), u"select"_s);
+    m_device->feed(R"({"status":"ok","cmd":"select","id":)" + QByteArray::number(cmd.value(u"id"_s).toInt())
+                   + R"(,"uid":"04A1B2C3D4E5F6"})" + '\n');
+    QVERIFY(logContains(log, u"Tag UID read: 04A1B2C3D4E5F6"_s));
+    QTRY_COMPARE(m_fake->requests.size(), 5);
     QTRY_VERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 linked to spool 6."_s));
-    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
                                               "POST /api/v1/spool/6/tag"_ba,
                                               "GET /api/v1/spool"_ba}));
     QTRY_COMPARE(table->selectionModel()->selectedRows().value(0).row(), 1);
@@ -1732,7 +1849,6 @@ void TestSpoolman::tabMoveAfterConflict()
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     loadListInTab(&tab);
     tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(1);
-    readUidInTab(&tab);
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"m","spool_id":5,"filament_id":null})"_ba);
     m_fake->reply(200, Info027);
@@ -1740,9 +1856,9 @@ void TestSpoolman::tabMoveAfterConflict()
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     m_fake->reply(200, SpoolList);
     answerNextDialog(QMessageBox::Yes, u"Tag 04A1B2C3D4E5F6 is linked to spool 5."_s);
-    tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
-    QTRY_COMPARE(m_fake->requests.size(), 7);
-    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
+    readInTab(&tab, u"spoolmanLink"_s);
+    QTRY_COMPARE(m_fake->requests.size(), 8);
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
                                               "POST /api/v1/spool/6/tag"_ba, "GET /api/v1/info"_ba,
                                               "DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
                                               "POST /api/v1/spool/6/tag"_ba,
@@ -1757,74 +1873,122 @@ void TestSpoolman::tabMoveDeclined()
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     loadListInTab(&tab);
     tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(1);
-    readUidInTab(&tab);
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"m","spool_id":null,"filament_id":7})"_ba);
-    answerNextDialog(QMessageBox::No, u"Tag 04A1B2C3D4E5F6 is linked to filament 7."_s);
-    tab.findChild<QPushButton *>(u"spoolmanLink"_s)->click();
-    QTRY_COMPARE(m_fake->requests.size(), 3);
+    DialogGuard no(QMessageBox::No);
+    readInTab(&tab, u"spoolmanLink"_s);
+    QTRY_COMPARE(no.count, 1);
+    QVERIFY2(no.text.startsWith(u"Tag 04A1B2C3D4E5F6 is linked to filament 7."_s), qPrintable(no.text));
+    QTRY_COMPARE(m_fake->requests.size(), 4);
     // Give a wrong DELETE time to show up
     QTest::qWait(300);
-    QCOMPARE(m_fake->requests.size(), 3);
+    QCOMPARE(m_fake->requests.size(), 4);
     QVERIFY(!QApplication::activeModalWidget());
 }
 
 void TestSpoolman::tabUnlinkNeedsNewServer()
 {
+    attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     loadListInTab(&tab);
-    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
     m_fake->reply(200, R"({"version":"0.26.1"})"_ba);
-    answerNextDialog(QMessageBox::Yes);
-    tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->click();
+    readInTab(&tab, u"spoolmanUnlink"_s);
     QTRY_VERIFY(logContains(log, u"Spoolman 0.27.0 or newer is needed (this server: 0.26.1)."_s));
     // Nothing changed: the list stays
     QTest::qWait(50);
-    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba}));
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba}));
 }
 
 void TestSpoolman::tabUnlink()
 {
+    attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     loadListInTab(&tab);
     auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
-    table->selectRow(1);
-    tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->click();
-    QVERIFY(logContains(log, u"Spool 6 has no linked tag."_s));
-
-    table->selectRow(0);
+    table->selectRow(1); // the tag tells the spool
+    // Another tag of the spool stays
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, R"([{"id":5,"filament":{"id":2},"tags":[{"uid":"AABBCCDD"},{"uid":"04A1B2C3D4E5F6"}]}])"_ba);
     m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(200, "[]"_ba);
-    answerNextDialog(QMessageBox::Yes);
-    tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->click();
-    QTRY_COMPARE(m_fake->requests.size(), 4);
-    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
+    answerNextDialog(QMessageBox::Yes, u"Unlink tag 04A1B2C3D4E5F6 from spool 5 in Spoolman?"_s);
+    readInTab(&tab, u"spoolmanUnlink"_s);
+    QTRY_COMPARE(m_fake->requests.size(), 7);
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
+                                              "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba,
+                                              "GET /api/v1/info"_ba,
                                               "DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
                                               "GET /api/v1/spool"_ba}));
     QVERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 unlinked from spool 5."_s));
     QTRY_COMPARE(table->rowCount(), 0);
 }
 
-void TestSpoolman::tabUnlinkDeclined()
+void TestSpoolman::tabUnlinkNotLinked()
 {
+    attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     loadListInTab(&tab);
-    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
-    answerNextDialog(QMessageBox::No);
-    tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->click();
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, "[]"_ba);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, "[]"_ba);
+    readInTab(&tab, u"spoolmanUnlink"_s);
+    QTRY_VERIFY(logContains(log, u"No spool or filament is linked to tag 04A1B2C3D4E5F6."_s));
+    QVERIFY(!logContains(log, u"this link stays"_s));
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->isEnabled());
+    QCOMPARE(m_fake->requests.size(), 6);
+    QVERIFY(!QApplication::activeModalWidget());
+}
+
+void TestSpoolman::tabUnlinkFilament()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, "[]"_ba);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, FilamentList);
+    readInTab(&tab, u"spoolmanUnlink"_s);
+    QTRY_VERIFY(logContains(log, u"Only links to spools can be removed here; this link stays."_s));
+    QVERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 belongs to filament 7 (Vendor A - Test Silk)."_s));
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->isEnabled());
+    // Give a wrong DELETE or reload time
+    QTest::qWait(300);
+    QCOMPARE(m_fake->requests.size(), 6);
+    QCOMPARE(m_fake->lines().last(), "GET /api/v1/filament?tag=04A1B2C3D4E5F6"_ba);
+    QVERIFY(!QApplication::activeModalWidget());
+}
+
+void TestSpoolman::tabUnlinkDeclined()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, SpoolList);
+    DialogGuard no(QMessageBox::No);
+    readInTab(&tab, u"spoolmanUnlink"_s);
+    QTRY_COMPARE(no.count, 1);
+    QVERIFY2(no.text.startsWith(u"Unlink tag 04A1B2C3D4E5F6 from spool 5 in Spoolman?"_s), qPrintable(no.text));
     // Give a wrong DELETE time to show up
     QTest::qWait(300);
-    QCOMPARE(m_fake->lines(), QByteArrayList{"GET /api/v1/spool"_ba});
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
+                                              "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba}));
     QVERIFY(!QApplication::activeModalWidget());
+    QVERIFY(tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->isEnabled());
 }
 
 // Nothing reached the server: no reload
 void TestSpoolman::tabUnlinkUnreachable()
 {
+    attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
     QSignalSpy log(&tab, &SpoolmanTab::logMessage);
     loadListInTab(&tab);
@@ -1833,18 +1997,97 @@ void TestSpoolman::tabUnlinkUnreachable()
     const quint16 port = probe.serverPort();
     probe.close();
     tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(u"http://127.0.0.1:%1"_s.arg(port));
-    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
-    answerNextDialog(QMessageBox::Yes);
-    auto *unlink = tab.findChild<QPushButton *>(u"spoolmanUnlink"_s);
-    unlink->click();
+    readInTab(&tab, u"spoolmanUnlink"_s);
     QTRY_VERIFY(logContains(log, u"The Spoolman server cannot be reached"_s));
-    QTRY_VERIFY(unlink->isEnabled());
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanUnlink"_s)->isEnabled());
     QTest::qWait(300); // time for a wrong reload
     int unreachable = 0;
     for (const QList<QVariant> &args : log)
         unreachable += args.at(0).toString().contains(u"cannot be reached"_s);
     QCOMPARE(unreachable, 1);
-    QCOMPARE(m_fake->requests.size(), 1); // the first list only
+    QCOMPARE(m_fake->requests.size(), 2); // the first list only
+}
+
+// Lost tag: from the menu of its spool
+void TestSpoolman::tabUnlinkWithoutReader()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    auto *refresh = tab.findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    m_fake->reply(200, SpoolList); // shown: loads the list again
+    tab.show();
+    QTRY_VERIFY(refresh->isEnabled());
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    QCOMPARE(table->rowCount(), 2);
+    const auto action = [&](int row) -> QAction * {
+        // Right click: the row counts, not the selection
+        emit table->customContextMenuRequested(table->visualItemRect(table->item(row, 0)).center());
+        const QList<QMenu *> menus = tab.findChildren<QMenu *>(u"spoolMenu"_s);
+        return menus.isEmpty() ? nullptr : menus.last()->actions().value(0);
+    };
+    const auto close = [&] {
+        for (QMenu *menu : tab.findChildren<QMenu *>(u"spoolMenu"_s))
+            menu->close();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    };
+    emit table->customContextMenuRequested(QPoint(5, table->viewport()->height() + 1000)); // below the rows
+    QVERIFY(!tab.findChild<QMenu *>(u"spoolMenu"_s));
+    // No tag, nothing to unlink
+    QAction *unlink = action(1);
+    QVERIFY(unlink);
+    QCOMPARE(unlink->text(), u"Unlink the tags of this spool..."_s);
+    QVERIFY(!unlink->isEnabled());
+    QCOMPARE(unlink->toolTip(), u"No tag is linked to this spool."_s);
+    close();
+
+    table->selectRow(1);
+    const qsizetype before = m_fake->requests.size();
+    unlink = action(0);
+    QVERIFY(unlink && unlink->isEnabled());
+    answerNextDialog(QMessageBox::No, u"Unlink tag 04A1B2C3D4E5F6 from spool 5 in Spoolman?"_s);
+    unlink->trigger();
+    close();
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(m_fake->requests.size(), before);
+
+    m_fake->reply(200, Info027);
+    m_fake->reply(204);
+    m_fake->reply(200, "[]"_ba);
+    unlink = action(0);
+    QVERIFY(unlink && unlink->isEnabled());
+    answerNextDialog(QMessageBox::Yes, u"Unlink tag 04A1B2C3D4E5F6 from spool 5 in Spoolman?"_s);
+    unlink->trigger();
+    close();
+    QTRY_COMPARE(table->rowCount(), 0);
+    QCOMPARE(m_fake->lines().mid(before), (QByteArrayList{"GET /api/v1/info"_ba,
+                                                          "DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
+                                                          "GET /api/v1/spool"_ba}));
+    QVERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 unlinked from spool 5."_s));
+}
+
+// Without a usable address no tag is read
+void TestSpoolman::tabChecksAddressFirst()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(1);
+    auto *url = tab.findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    for (const QString &address : {QString(), u"spoolman.local"_s}) {
+        url->setText(address);
+        QString problem;
+        QVERIFY(!SpoolmanClient::serverUrl(address, &problem).isValid());
+        for (const QString &name : {u"spoolmanLink"_s, u"spoolmanUnlink"_s, u"spoolmanFind"_s}) {
+            log.clear();
+            tab.findChild<QPushButton *>(name)->click();
+            QCOMPARE(m_device->takeWritten(), QByteArray());
+            QCOMPARE(log.size(), 1);
+            QCOMPARE(log.at(0).at(0).toString(), problem);
+        }
+    }
+    QVERIFY(!m_reader->isBusy());
 }
 
 // Request running: the read tag is reported
@@ -1860,13 +2103,13 @@ void TestSpoolman::tabFindWhileBusy()
     // Tab switch reloads while the reader reads
     m_fake->hang();
     tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
-    QTRY_COMPARE(m_fake->requests.size(), 2);
+    QTRY_COMPARE(m_fake->requests.size(), 3);
     m_device->feed(R"({"status":"ok","cmd":"select","id":)"
                    + QByteArray::number(cmd.value(u"id"_s).toInt())
                    + R"(,"uid":"04A1B2C3D4E5F6"})" + '\n');
-    QTRY_COMPARE(tab.findChild<QLabel *>(u"spoolmanUid"_s)->text(), u"04A1B2C3D4E5F6"_s);
+    QVERIFY(logContains(log, u"Tag UID read: 04A1B2C3D4E5F6"_s));
     QVERIFY(logContains(log, u"Another Spoolman request is still running"_s));
-    QCOMPARE(m_fake->requests.size(), 2);
+    QCOMPARE(m_fake->requests.size(), 3);
 }
 
 void TestSpoolman::tabFindSpool()
@@ -1901,11 +2144,11 @@ void TestSpoolman::tabFindFilament()
     m_fake->reply(200, "[]"_ba);
     m_fake->reply(200, Info027);
     m_fake->reply(200, FilamentList);
-    findInTab(&tab);
+    readInTab(&tab, u"spoolmanFind"_s);
     QTRY_VERIFY(logContains(
         log, u"Tag 04A1B2C3D4E5F6 belongs to filament 7 (Vendor A - Test Silk)."_s));
     QCOMPARE(m_fake->lines(),
-             (QByteArrayList{"GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
+             (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
                              "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba,
                              "GET /api/v1/info"_ba,
                              "GET /api/v1/filament?tag=04A1B2C3D4E5F6"_ba}));
@@ -1916,7 +2159,7 @@ void TestSpoolman::tabFindFilament()
     m_fake->reply(200, "[]"_ba);
     m_fake->reply(200, Info027);
     m_fake->reply(200, R"([{"id":9,"tags":[{"uid":"04A1B2C3D4E5F6"}]}])"_ba);
-    findInTab(&tab);
+    readInTab(&tab, u"spoolmanFind"_s);
     QTRY_VERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 belongs to filament 9."_s));
 }
 
@@ -1930,9 +2173,9 @@ void TestSpoolman::tabFindNothing()
     m_fake->reply(200, "[]"_ba);
     m_fake->reply(200, Info027);
     m_fake->reply(200, R"([{"id":8,"tags":[{"uid":"AABB"}]}])"_ba);
-    findInTab(&tab);
+    readInTab(&tab, u"spoolmanFind"_s);
     QTRY_VERIFY(logContains(log, u"No spool or filament is linked to tag 04A1B2C3D4E5F6."_s));
-    QCOMPARE(m_fake->requests.size(), 5);
+    QCOMPARE(m_fake->requests.size(), 6);
     QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanFind"_s)->isEnabled());
 
     // Failing filament lookup is reported
@@ -1940,7 +2183,7 @@ void TestSpoolman::tabFindNothing()
     m_fake->reply(200, "[]"_ba);
     m_fake->reply(200, Info027);
     m_fake->reply(500, R"({"message":"boom"})"_ba);
-    findInTab(&tab);
+    readInTab(&tab, u"spoolmanFind"_s);
     QTRY_VERIFY(logContains(log, u"The Spoolman server answered with HTTP 500: boom"_s));
     QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanFind"_s)->isEnabled());
 }
@@ -1965,11 +2208,12 @@ void TestSpoolman::tabPlainHttpWarning()
     QVERIFY(refresh->isEnabled());
 
     // Asked again, confirmed
+    m_fake->reply(200, Info027);
     m_fake->reply(200, "[]"_ba);
     {
         DialogGuard yes(QMessageBox::Yes);
         refresh->click();
-        QTRY_COMPARE(m_fake->requests.size(), 1);
+        QTRY_COMPARE(m_fake->requests.size(), 2);
         QCOMPARE(yes.count, 1);
     }
     QCOMPARE(m_fake->requests.first().headers.value("authorization"_ba),
@@ -1981,7 +2225,7 @@ void TestSpoolman::tabPlainHttpWarning()
     {
         DialogGuard no(QMessageBox::No);
         refresh->click();
-        QTRY_COMPARE(m_fake->requests.size(), 2);
+        QTRY_COMPARE(m_fake->requests.size(), 3);
         QTRY_VERIFY(refresh->isEnabled());
         QCOMPARE(no.count, 0);
     }
@@ -1994,15 +2238,16 @@ void TestSpoolman::tabPlainHttpWarning()
         QTRY_COMPARE(no.count, 1);
         QTRY_VERIFY(refresh->isEnabled());
     }
-    QCOMPARE(m_fake->requests.size(), 2);
+    QCOMPARE(m_fake->requests.size(), 3);
 
     // Without user name no password, no question
     tab.findChild<QLineEdit *>(u"spoolmanUser"_s)->setText(u"  "_s);
+    m_fake->reply(200, Info027);
     m_fake->reply(200, "[]"_ba);
     {
         DialogGuard no(QMessageBox::No);
         refresh->click();
-        QTRY_COMPARE(m_fake->requests.size(), 3);
+        QTRY_COMPARE(m_fake->requests.size(), 5);
         QTRY_VERIFY(refresh->isEnabled());
         QCOMPARE(no.count, 0);
     }
@@ -2025,8 +2270,11 @@ void TestSpoolman::tabPasswordStaysWithServer()
         url->setText(address);
         emit url->editingFinished();
     };
+    QString checked;
     const auto sentTo = [&](FakeSpoolman &server) {
         const qsizetype before = server.requests.size();
+        if (std::exchange(checked, url->text()) != url->text())
+            server.reply(200, Info027); // first request to this address
         server.reply(200, "[]"_ba);
         refresh->click();
         if (!QTest::qWaitFor([&] { return server.requests.size() > before && refresh->isEnabled(); }))
@@ -2038,6 +2286,7 @@ void TestSpoolman::tabPasswordStaysWithServer()
     password->setText(u"s3cret"_s);
     emit password->editingFinished();
     QCOMPARE(sentTo(*m_fake), first);
+    QCOMPARE(yes.count, 1);
 
     // Other address: neither password nor user name
     use(other.url());
@@ -2046,6 +2295,7 @@ void TestSpoolman::tabPasswordStaysWithServer()
     const qsizetype hints = log.size();
     QCOMPARE(sentTo(other), QByteArray());
     QCOMPARE(log.size(), hints); // said once
+    QCOMPARE(yes.count, 1); // nothing secret, no question
     for (const QList<QVariant> &entry : log)
         QVERIFY(!entry.at(0).toString().contains(u"s3cret"_s));
     // Back without typing again, also with another path
@@ -2056,8 +2306,10 @@ void TestSpoolman::tabPasswordStaysWithServer()
 
     // New password belongs to the new server
     use(other.url());
+    const int asked = yes.count;
     password->setText(u"other"_s);
     QCOMPARE(sentTo(other), second);
+    QCOMPARE(yes.count, asked + 1);
     QCOMPARE(QSettings().value(u"spoolman/passwordServer"_s).toString(), other.url());
     use(m_fake->url());
     QCOMPARE(sentTo(*m_fake), QByteArray());
@@ -2075,16 +2327,7 @@ void TestSpoolman::tabPasswordStaysWithServer()
     emit user->editingFinished();
     user->clear();
     emit user->editingFinished();
-    QVERIFY(QSettings().value(u"spoolman/passwordServer"_s).toString().isEmpty());
-}
-
-// Earlier version: belongs to the saved address
-void TestSpoolman::tabPasswordOfEarlierVersion()
-{
-    QSettings().setValue(u"spoolman/url"_s, u"https://spool.example:443/base"_s);
-    QSettings().setValue(u"spoolman/user"_s, u"alice"_s);
-    SpoolmanTab tab(m_reader);
-    QCOMPARE(QSettings().value(u"spoolman/passwordServer"_s).toString(), u"https://spool.example"_s);
+    QVERIFY(!QSettings().contains(u"spoolman/passwordServer"_s));
 }
 
 void TestSpoolman::passwordServer_data()
@@ -2152,6 +2395,192 @@ void TestSpoolman::tabRejectsUrlWithPassword()
     QVERIFY(!log.at(0).at(0).toString().contains(u"topsecret"_s));
     tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
     QVERIFY(m_fake->requests.isEmpty());
+}
+
+namespace {
+
+const auto Lan = "http://spoolman.local:7912"_L1;
+const QByteArray ReadyWithSave =
+    R"({"status":"ready","device":"T","fw":1042,"proto":23,"maxline":300,"cmds":["ping","select","spoolsave"]})"_ba;
+
+} // namespace
+
+void TestSpoolman::tabSendButton()
+{
+    SpoolmanTab tab(m_reader);
+    auto *send = tab.findChild<QPushButton *>(u"spoolmanSend"_s);
+    auto *url = tab.findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    url->setText(Lan);
+    QVERIFY(!send->isEnabled()); // no reader
+    attachReader(ReadyWithSelect);
+    QVERIFY(!send->isEnabled());
+    QCOMPARE(send->toolTip(), SpoolmanTransfer::notSupportedMessage());
+    m_reader->close();
+    attachReader(ReadyWithSave);
+    QTRY_VERIFY(send->isEnabled());
+    QVERIFY(send->toolTip().isEmpty());
+    url->setText(u" "_s);
+    QVERIFY(!send->isEnabled());
+    QCOMPARE(send->toolTip(), u"Enter the address of the Spoolman server."_s);
+    url->setText(Lan);
+    QVERIFY(send->isEnabled());
+    const int token = m_reader->processes()->begin(u"Other"_s);
+    QVERIFY(!send->isEnabled());
+    m_reader->processes()->end(token);
+    QVERIFY(send->isEnabled());
+    m_reader->close();
+    QVERIFY(!send->isEnabled());
+}
+
+void TestSpoolman::tabSend()
+{
+    attachReader(ReadyWithSave);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    auto *send = tab.findChild<QPushButton *>(u"spoolmanSend"_s);
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(Lan);
+    const auto line = [this] {
+        QByteArray written;
+        if (!QTest::qWaitFor([&] { return !(written += m_device->takeWritten()).isEmpty(); }))
+            return QJsonObject();
+        QJsonObject o = QJsonDocument::fromJson(written).object();
+        o.remove(u"id"_s);
+        return o;
+    };
+    // Without a login: no word about a password
+    {
+        DialogGuard guard(QMessageBox::No);
+        send->click();
+        QTRY_COMPARE(guard.count, 1);
+        QTRY_VERIFY(send->isEnabled());
+        QVERIFY(m_device->takeWritten().isEmpty());
+        QCOMPARE(log.size(), 0);
+        QVERIFY2(guard.text.contains(Lan) && guard.text.endsWith(u"No login is sent."_s), qPrintable(guard.text));
+        QVERIFY(!guard.text.contains(SpoolmanTransfer::warningText()));
+    }
+    tab.findChild<QLineEdit *>(u"spoolmanUser"_s)->setText(u"alice"_s);
+    tab.findChild<QLineEdit *>(u"spoolmanPassword"_s)->setText(u"correct horse"_s);
+    QString question;
+    QTimer timer;
+    connect(&timer, &QTimer::timeout, this, [&] {
+        auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box)
+            return;
+        timer.stop();
+        question = box->text();
+        box->button(QMessageBox::Yes)->click();
+    });
+    timer.start(20);
+    send->click();
+    QCOMPARE(line(), (QJsonObject{{u"cmd"_s, u"spoolsave"_s}, {u"url"_s, QString(Lan)}, {u"user"_s, u"alice"_s},
+                                  {u"password"_s, u"correct horse"_s}, {u"timeout"_s, 60000}}));
+    QVERIFY2(question.contains(Lan) && question.contains(SpoolmanTransfer::warningText()), qPrintable(question));
+    QVERIFY(!question.contains(u"No login is sent."_s));
+    QVERIFY(logContains(log, u"Confirm it on the screen of the device"_s));
+    QVERIFY(!send->isEnabled());
+    QVERIFY(m_reader->isTaskRunning());
+    m_device->feedReply(R"({"status":"ok","cmd":"spoolsave"})");
+    QVERIFY(logContains(log, SpoolmanTransfer::savedText()));
+    QVERIFY(!m_reader->isTaskRunning());
+    QVERIFY(send->isEnabled());
+    QVERIFY(!logContains(log, u"correct horse"_s));
+}
+
+void TestSpoolman::tabSendFails()
+{
+    attachReader(ReadyWithSave);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), readerLog(m_reader, &ReaderConnection::logMessage);
+    auto *send = tab.findChild<QPushButton *>(u"spoolmanSend"_s);
+    auto *url = tab.findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    // QTRY_VERIFY would take the line twice
+    const auto sent = [this] { return QTest::qWaitFor([this] { return m_device->takeWritten().contains("spoolsave"); }); };
+    DialogGuard guard(QMessageBox::Yes);
+    // Refused before the question
+    url->setText(u"http://localhost:7912"_s);
+    send->click();
+    QVERIFY(logContains(log, u"localhost only works on the computer itself."_s));
+    url->setText(QString(Lan) + u'/' + QString(170, u'a')); // over 300 with the login
+    tab.findChild<QLineEdit *>(u"spoolmanUser"_s)->setText(u"alice"_s);
+    tab.findChild<QLineEdit *>(u"spoolmanPassword"_s)->setText(QString(60, u'p'));
+    send->click();
+    QVERIFY(logContains(log, u"user name or password is too long for the device"_s));
+    QVERIFY(send->isEnabled());
+    QCOMPARE(guard.count, 0);
+    QVERIFY(m_device->takeWritten().isEmpty());
+    // Refused by the device: told once
+    url->setText(Lan);
+    for (const auto &[code, text] : {std::pair{"not_accepted", u"Not confirmed on the screen of the device; nothing was saved."_s},
+                                     {"no_storage", u"The device could not save it: x"_s},
+                                     {"busy", u"The reader is in use on its own screen or by another program."_s}}) {
+        send->click();
+        QVERIFY(sent());
+        m_device->feedReply(R"({"status":"error","cmd":"spoolsave","message":"x","code":")" + QByteArray(code) + "\"}");
+        QVERIFY2(logContains(log, text), code);
+        QCOMPARE(readerLog.size(), 0);
+        QVERIFY(!logContains(log, SpoolmanTransfer::savedText()));
+        QVERIFY(send->isEnabled());
+    }
+    // Unplugged while the device asks
+    send->click();
+    QVERIFY(sent());
+    QVERIFY(!logContains(log, ReaderConnection::lostText()));
+    m_reader->close();
+    QTRY_VERIFY(logContains(log, ReaderConnection::lostText()));
+    QTRY_VERIFY(!m_reader->isTaskRunning());
+    QVERIFY(!send->isEnabled());
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
+}
+
+// The login on the device must stay
+void TestSpoolman::sendUnreadablePassword()
+{
+    struct Locked : MemorySecretBackend
+    {
+        bool locked = true;
+        void read(const QString &key, Done done) override
+        {
+            if (locked)
+                done(false, {}, u"locked"_s);
+            else
+                MemorySecretBackend::read(key, std::move(done));
+        }
+    } secrets;
+    secrets.write(SpoolmanLink::passwordKey(), "saved", [](bool, const QByteArray &, const QString &) {});
+    struct No : Asker
+    {
+        QStringList texts;
+        void ask(const Question &question, std::function<void(bool)> answer) override
+        {
+            texts << question.text;
+            answer(false);
+        }
+    } asker;
+    QSettings().setValue(SpoolmanLink::passwordServerKey(), QString(Lan));
+    attachReader(ReadyWithSave);
+    SpoolmanLink link(&asker);
+    link.setServer(Lan);
+    link.setUser(u"alice"_s);
+    link.setCredentials([&](std::function<void()> next) { link.login(&secrets, {}, {}, std::move(next)); });
+    SpoolmanTransfer transfer(m_reader, &link, &asker);
+    QList<SpoolmanTransfer::Result> results;
+    const auto start = [&] { transfer.start([&](const SpoolmanTransfer::Result &r) { results << r; }); };
+    start();
+    QTRY_COMPARE(results.size(), 1);
+    QCOMPARE(results.first().code, u"password"_s);
+    QCOMPARE(results.first().message, u"Reading the saved Spoolman password failed: locked"_s);
+    QVERIFY(!results.first().logged);
+    QVERIFY(asker.texts.isEmpty());
+    QVERIFY(m_device->takeWritten().isEmpty());
+    // Unlocked: asks, with the password
+    secrets.locked = false;
+    start();
+    QTRY_COMPARE(results.size(), 2);
+    QCOMPARE(results.last().code, u"declined"_s);
+    QVERIFY(results.last().withPassword);
+    QCOMPARE(asker.texts.size(), 1);
+    QVERIFY(asker.texts.first().contains(SpoolmanTransfer::warningText()));
+    QVERIFY(m_device->takeWritten().isEmpty());
 }
 
 QTEST_MAIN(TestSpoolman)

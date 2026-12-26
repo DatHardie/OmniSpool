@@ -49,6 +49,8 @@ public:
     bool start(const tagreset::Plan &plan, QString *error);
     bool isRunning() const { return m_running; }
     static QString processName();
+    // After a failure, may be empty
+    QString errorCode() const { return m_errorCode; }
 
 signals:
     void finished(bool ok, const QString &error);
@@ -61,6 +63,7 @@ private:
     ReaderConnection *m_connection;
     ReaderAction *m_action;
     osc::tagreset::Job m_job;
+    QString m_errorCode;
     int m_process = 0; // status bar token
     bool m_running = false;
 };

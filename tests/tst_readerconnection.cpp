@@ -58,7 +58,6 @@ private slots:
     void openAsksAtOnce_data();
     void openAsksAtOnce();
     void errorTexts();
-    void unknownLineHasNoControlCharacters();
     void bootFailureIsToldOnce();
     void readyAfterBootOutput();
     void requestIdsIncrease();
@@ -399,7 +398,9 @@ void TestReaderConnection::unknownLineIsNotLogged()
     m_conn->attachDevice(m_device);
     QSignalSpy lines(m_conn, &ReaderConnection::lineReceived);
     m_device->feed("garbage\n\n");
-    QCOMPARE(lines.count(), 1);
+    // ESP8266 boot output at the wrong baud rate
+    m_device->feed(QByteArray("x\x00\x01\x7F\xFF\x1Fy\n", 8));
+    QCOMPARE(lines.count(), 2);
     QVERIFY(m_log->isEmpty()); // only in the raw log
 }
 
@@ -632,17 +633,6 @@ void TestReaderConnection::errorTexts()
         QCOMPARE(shown("write_failed", message), QString::fromLatin1(message));
     QCOMPARE(shown("verify_failed", "Write failed"), u"Write failed"_s); // other code
     QCOMPARE(ReaderConnection::shownError({}), QString());
-}
-
-void TestReaderConnection::unknownLineHasNoControlCharacters()
-{
-    m_conn->attachDevice(m_device);
-    // ESP8266 boot output at the wrong baud rate
-    m_device->feed(QByteArray("x\x00\x01\x7F\xFF\x1Fy\n", 9));
-    for (const QList<QVariant> &entry : std::as_const(*m_log)) {
-        for (const QChar c : entry.at(0).toString())
-            QVERIFY(c.unicode() >= 0x20 && c.unicode() != 0x7F && c != QChar::ReplacementCharacter);
-    }
 }
 
 // Seen on an ESP32, wire at GPIO11
@@ -966,6 +956,8 @@ void TestReaderConnection::shownLine_data()
                                  << R"({"cmd":"ntagprotect","newpwd":"***","pack":"***","pwd":"***"})"_ba;
     QTest::newRow("pwdsave") << R"({"cmd":"pwdsave","name":"Shelf","pack":"AABB","pwd":"11223344"})"_ba
                              << R"({"cmd":"pwdsave","name":"Shelf","pack":"***","pwd":"***"})"_ba;
+    QTest::newRow("spoolsave") << R"({"cmd":"spoolsave","password":"correct horse","url":"http://h","user":"hans"})"_ba
+                               << R"({"cmd":"spoolsave","password":"***","url":"http://h","user":"hans"})"_ba;
     QTest::newRow("number") << R"({"cmd":"ntagread","pwd":11223344})"_ba << R"({"cmd":"ntagread","pwd":"***"})"_ba;
     QTest::newRow("key B") << R"({"cmd":"mfcread","key":"A1B2C3D4E5F6","keyb":true})"_ba
                            << R"({"cmd":"mfcread","key":"***","keyb":true})"_ba;
@@ -977,6 +969,10 @@ void TestReaderConnection::shownLine_data()
     QTest::newRow("4K trailer") << mfc("mfcwrite", 143, trailer) << mfc("mfcwrite", 143, masked);
     QTest::newRow("reply") << mfc("mfcread", 4, data + data + data + trailer)
                            << mfc("mfcread", 4, data + data + data + masked);
+    const auto raw = [](const QByteArray &bytes) { return QByteArray(R"({"cmd":"raw","data":")" + bytes + "\"}"); };
+    QTest::newRow("Gen 1 trailer") << raw(trailer) << raw(masked);
+    QTest::newRow("Gen 4 trailer") << raw("CF00000000CD07" + trailer) << raw("CF00000000CD07" + masked);
+    QTest::newRow("Gen 4, 4K trailer") << raw("CF00000000CD8F" + trailer) << raw("CF00000000CD8F" + masked);
     QTest::newRow("SLIX2 set") << R"({"cmd":"i15xfer","data":"B3040211223344"})"_ba
                                << R"({"cmd":"i15xfer","data":"B30402********"})"_ba;
     QTest::newRow("SLIX2 write") << R"({"cmd":"i15xfer","data":"b4040211223344"})"_ba
@@ -991,6 +987,13 @@ void TestReaderConnection::shownLine_data()
         mfc("mfcwrite", 7, blank),
         mfc("mfcwrite", 7, trailer.left(30)),
         mfc("mfcwrite", 143 - 16 * 2 + 1, trailer), // 112: no trailer
+        raw(data),
+        raw(blank),
+        raw(trailer.left(30)),
+        raw("85000000000000000000000000000008"), // seals a UFUID card
+        raw("CF00000000CD07" + blank),
+        raw("CF00000000CD06" + trailer), // no trailer
+        raw("CF00000000CD07" + trailer.left(30)),
         R"({"cmd":"i15xfer","data":"210411223344"})"_ba,
         R"({"cmd":"i15xfer","data":"B20402"})"_ba,
         "not json"_ba, "[1,2]"_ba, ""_ba};

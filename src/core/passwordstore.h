@@ -6,6 +6,7 @@
 
 #include <OscPasswordExport.h>
 
+#include <QMap>
 #include <QObject>
 #include <QStringList>
 
@@ -38,6 +39,8 @@ public:
     static QString nothingToExportText();
     static QString exportedText(const QString &path);
     static QString importedText(int added, int renamed);
+    // A new password typed twice, not the same
+    static QString noMatchText();
     using Fetched = std::function<void(bool ok, const NtagPassword &password, const QString &error)>;
     // Password by name, also one of this session
     using Fetch = std::function<void(const QString &name, Fetched done)>;
@@ -48,8 +51,17 @@ public:
     ~PasswordStore() override;
 
     bool isPersistent() const;
+    // Last failure; "password": the keychain, empty: another
+    QString errorCode() const { return m_errorCode; }
+    // Name of a password typed for one call
+    static QString typedName();
     QStringList names() const;
     bool contains(const QString &name) const;
+    // For every tab, until OmniSpool closes
+    void addUnsaved(const NtagPassword &password);
+    QStringList unsavedNames() const { return m_unsaved.keys(); }
+    NtagPassword unsaved(const QString &name) const { return m_unsaved.value(name); }
+    QStringList takenNames() const; // saved or not
 
     void add(const NtagPassword &password, Done done);
     void fetch(const QString &name, Fetched done);
@@ -72,7 +84,8 @@ public:
     static QString digitsProblem(const QString &digits);
     static Question removeQuestion(const QString &name);
     // forDevice: a file the display device can open
-    void exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice = false);
+    void exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice = false,
+                  bool overwrite = true);
     void importFrom(const QString &path, const QString &passphrase, Imported done);
 
 signals:
@@ -83,6 +96,10 @@ private:
     struct ImportState;
 
     void setNames(const QStringList &names);
+    // Password names of a tag, by settings key
+    QStringList linked(const QString &key) const;
+    bool setLinked(const QString &key, const QStringList &names); // false: not saved
+    QStringList linkedUids(QLatin1StringView group) const;
     void write(const NtagPassword &password, Done done);
     void collectNext(std::shared_ptr<CollectState> state);
     void addLinks(const QStringList &names, osc::pwexport::Content *content) const;
@@ -92,6 +109,9 @@ private:
 
     std::unique_ptr<SecretBackend> m_backend;
     QStringList m_sessionNames; // without system store
+    QMap<QString, QStringList> m_sessionLinks;
+    QString m_errorCode;
+    QMap<QString, NtagPassword> m_unsaved;
 };
 
 #endif // PASSWORDSTORE_H

@@ -102,6 +102,10 @@ ProcessStatus::ProcessStatus(ReaderConnection *connection, QWidget *parent)
         m_eventTotal = 0;
         refresh();
     });
+    connect(m_connection, &ReaderConnection::connectionChanged, this, [this] {
+        if (m_bar->isHidden())
+            showIdle();
+    });
     connect(m_connection, &ReaderConnection::readerEvent, this, &ProcessStatus::onEvent);
     showIdle();
 }
@@ -172,7 +176,7 @@ void ProcessStatus::refresh()
 
 void ProcessStatus::showIdle()
 {
-    m_label->setText(tr("Ready"));
+    m_label->setText(m_connection->isOpen() ? tr("Ready") : QString());
     m_step->setFullText({});
     m_bar->hide();
 }

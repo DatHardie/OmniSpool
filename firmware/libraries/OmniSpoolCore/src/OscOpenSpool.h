@@ -46,6 +46,8 @@ bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp);
 bool fillTemperatures(const std::string &type, int *minTemp, int *maxTemp);
 std::string normalizeHex(const std::string &text);
 
+// Empty: 6 digits
+Text colorError(const std::string &hex);
 std::vector<Text> validate(const Data &data);
 // Members of the JSON object, in writing order
 std::vector<std::pair<std::string, std::string>> jsonMembers(const Data &data);

@@ -14,8 +14,8 @@ bool hasTouch();
 void wake();
 // Off when untouched for offMs; 0: never
 void turnOffAfter(std::uint32_t offMs);
-bool isOn();
 #if defined(OSD_SCRIPT)
+bool isOn();
 // Instead of a finger, short tap
 void touch(int x, int fromY, int toY, int reads);
 #endif

@@ -310,12 +310,12 @@ void wake()
     digitalWrite(PinBacklight, HIGH); // first time after begin()
 }
 
+#if defined(OSD_SCRIPT)
 bool isOn()
 {
     return g_on;
 }
 
-#if defined(OSD_SCRIPT)
 void touch(int x, int fromY, int toY, int reads)
 {
     g_scriptFrom.x = g_scriptTo.x = x;

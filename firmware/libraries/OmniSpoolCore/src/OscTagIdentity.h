@@ -63,6 +63,7 @@ bool isUid(const std::string &uid);
 #if OSC_FEATURE_PC_EXTRAS
 // Typed with separators or 0x; empty: invalid
 std::string typedUid(const std::string &text);
+Text invalidUidText();
 #endif
 
 enum class Mode { Spoolman, OpenSpool, OpenPrintTag, TigerTag, BambuRead, BambuClone };

@@ -2,6 +2,11 @@
 #include "core/filamentcolors.h"
 
 #include <QCoreApplication>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
@@ -20,6 +25,7 @@ private slots:
     void ownColorsPerBrandAndMaterial();
     void ownColorReplacedByName();
     void ownColorRemoved();
+    void sameResultAsParser();
     void lookup();
     void knownColor();
     void warnings();
@@ -110,6 +116,25 @@ void TestFilamentColors::fill(FilamentDb *db)
         {"manufacturer":"Acme","material":"PLA","name":"Red","color_hex":"FF0000"},
         {"manufacturer":"Acme","material":"PLA","name":"Clear","color_hex":"00FFFFFF"},
         {"manufacturer":"Acme","material":"PETG","name":"Red","color_hex":"00FF00"}])"));
+}
+
+// Same result as tools/parsers/spoolmandb.py
+void TestFilamentColors::sameResultAsParser()
+{
+    const auto read = [](const QString &path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    };
+    const QString vectors = QStringLiteral(SPOOLMANDB_VECTORS), saved = m_dir.filePath(u"db.json"_s);
+    const QByteArray before = qgetenv("OMNISPOOL_FILAMENT_DB");
+    const auto restore = qScopeGuard([before] { qputenv("OMNISPOOL_FILAMENT_DB", before); });
+    qputenv("OMNISPOOL_FILAMENT_DB", saved.toUtf8());
+    FilamentDb db;
+    QVERIFY(db.compileAndApply(read(vectors + u"/filaments.json"_s)));
+    QVERIFY(db.save());
+    const QJsonArray expected = QJsonDocument::fromJson(read(vectors + u"/expected.json"_s)).array();
+    QCOMPARE(expected.size(), 1);
+    QCOMPARE(QJsonDocument::fromJson(read(saved)).object().value(u"manufacturers"_s).toArray(), expected);
 }
 
 void TestFilamentColors::lookup()

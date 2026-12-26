@@ -74,7 +74,7 @@ void MfcNdefJob::proceed(const osc::JobNext &next)
     }
     m_running = false;
     m_connection->processes()->end(m_process);
-    emit finished(next.kind == osc::JobNext::Kind::Finished, corebridge::orNull(next.error),
+    emit finished(next.kind == osc::JobNext::Kind::Finished, corebridge::toQString(next.error),
                   corebridge::toQByteArray(outcome().message));
 }
 

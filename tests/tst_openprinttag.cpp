@@ -235,6 +235,7 @@ private slots:
     void writeEmptyThenRead();
     void updateOnlyChanged();
     void foreignContent();
+    void damagedMain();
     void newSpool();
     void refusedWithoutWriting();
     void passwordProtection();
@@ -525,7 +526,7 @@ void TestOpenPrintTag::resetAfiOnly()
         m_asker.before = [&] { tag->removeAt = request < 0 ? -1 : tag->requests; };
         QCOMPARE(reset(&r), request < 0);
         QCOMPARE(int(tag->afi), request < 0 ? 0 : 0x07);
-        QCOMPARE(r.code, request < 0 ? QString() : u"reset_failed"_s);
+        QCOMPARE(r.code, request < 0 ? QString() : u"no_tag"_s); // nothing written
     }
 }
 
@@ -536,7 +537,7 @@ void TestOpenPrintTag::specLoads()
     QCOMPARE(spec.fields(opt::Region::Meta).size(), 4);
     QCOMPARE(spec.fields(opt::Region::Main).size(), 58);
     QCOMPARE(spec.fields(opt::Region::Aux).size(), 8);
-    QVERIFY(spec.field(opt::Region::Main, u"material_class"_s)->required);
+    QVERIFY(spec.field(opt::Region::Main, u"material_class"_s));
     QCOMPARE(opt::missingRecommended(spec, {}).size(), 18);
     QCOMPARE(spec.items(u"material_type"_s).size(), 43);
     QCOMPARE(spec.core().item("material_type", 0)->name, std::string("PLA"));
@@ -829,12 +830,26 @@ void TestOpenPrintTag::regionLimits()
         return opt::parseTag(b);
     };
     for (const char *meta : {"a1001bffffffffffffffff", "a10020", "a200182001190fff",
-                             "a2001b7fffffffffffff0001190200"}) {
+                             "a2001b7fffffffffffff0001190200", "a10002", "a3001828020a031840"}) {
         const opt::Record r = withMeta(hex(meta));
         QVERIFY2(r.found && r.main.section.corrupt && r.main.size == 0, meta);
         QByteArray image = good;
         QVERIFY2(!opt::writeArea(&image, r, opt::Region::Main, hex("a0"), &error), meta);
     }
+    // Aux over main: neither is written
+    const opt::Record shared = withMeta(hex("a3001828020a031840"));
+    QVERIFY(shared.aux.present && shared.aux.section.corrupt && shared.aux.size == 0);
+    // Aux on the data of main: only main
+    const QByteArray overlaid = hex("a3001001188002100000000000000000a10b6141");
+    const opt::Record over = withMeta(overlaid);
+    QVERIFY(over.found && !over.main.section.corrupt && over.main.section.entries.size() == 1);
+    QVERIFY(over.aux.section.corrupt && over.main.size == 0 && over.aux.size == 0);
+    QByteArray unchanged = good;
+    QVERIFY(!opt::writeArea(&unchanged, over, opt::Region::Main, hex("a0"), &error));
+    // Aux inside meta: main stays usable
+    const opt::Record inMeta = withMeta(hex("a202010303a0"));
+    QVERIFY(inMeta.main.size > 0 && !inMeta.main.section.corrupt);
+    QVERIFY(inMeta.aux.section.corrupt && inMeta.aux.size == 0);
     // At most 512 bytes per section
     const QByteArray big = opt::initialize(opt::Layout{1024, 4, 32, true, {}}, &error);
     const opt::Record wide = opt::parseTag(big);
@@ -1148,6 +1163,41 @@ void TestOpenPrintTag::foreignContent()
     expected.insert(u"material_name"_s, QString(63, u'n'));
     QCOMPARE(read().data.value(u"main"_s).toObject(), expected);
     QCOMPARE(opt::parseTag(memory(*small, 79)).capacity, 312);
+}
+
+// Printer notes stay, except for a new spool
+void TestOpenPrintTag::damagedMain()
+{
+    OpenPrintTagWrite::Result r;
+    opt::Request first = pla();
+    first.aux = {{u"consumed_weight"_s, 12.5}, {u"workgroup"_s, u"home"_s}};
+    for (const bool clear : {false, true}) {
+        auto tag = fake::slix2();
+        connectReader({tag});
+        QVERIFY(write(first, &r));
+        const opt::Record record = opt::parseTag(memory(*tag, 79));
+        const int at = record.payloadStart + record.main.offset;
+        tag->blocks[size_t(at / 4)][size_t(at % 4)] = 0xFF;
+        QCOMPARE(read().code, u"invalid_data"_s);
+        opt::Request again = pla();
+        again.clear = clear;
+        QVERIFY2(write(again, &r), qPrintable(r.message));
+        QVERIFY(r.initialized);
+        QCOMPARE(read().data.value(u"aux"_s).toObject(), clear ? QJsonObject() : first.aux);
+    }
+    // Too long for the new layout: left out
+    auto tag = fake::slix2();
+    connectReader({tag});
+    QString error;
+    QByteArray image = opt::initialize(opt::Layout{312, 4, 64, true, {}}, &error);
+    const opt::Record record = opt::parseTag(image);
+    QVERIFY(opt::writeArea(&image, record, opt::Region::Aux,
+                           hex("bf182a7828") + QByteArray(40, 'x') + hex("ff"), &error));
+    image[record.payloadStart + record.main.offset] = char(0xFF);
+    for (int i = 0; i < image.size(); i++)
+        tag->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(image.at(i));
+    QVERIFY2(write(pla(), &r), qPrintable(r.message));
+    QVERIFY(opt::parseTag(memory(*tag, 79)).aux.section.entries.isEmpty());
 }
 
 void TestOpenPrintTag::newSpool()

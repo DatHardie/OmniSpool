@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QObject>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 
 #include <functional>
@@ -82,6 +83,7 @@ private:
     bool m_loggedIn = false; // a proof is on its way
     bool m_secretsRead = false;
     QHash<QString, osc::access::Access> m_keys; // by name
+    QSet<QString> m_unsaved; // names; typed, not proven yet
 };
 
 #endif // NETWORKLINK_H

@@ -1,4 +1,5 @@
 #include "fakedevice.h"
+#include "fakehttp.h"
 #include "fakepasswords.h"
 #include "fakewifi.h"
 
@@ -139,7 +140,9 @@ private:
 
 struct TransferSetup : Setup
 {
-    Transfer transfer{&passwords};
+    fakehttp::FakeServer server;
+    osd::Spoolman spoolman{server.http(), secrets(), card.storage()};
+    Transfer transfer{&passwords, &spoolman};
     Transfer::Answer answer;
 
     static Transfer::Line line(int index, int count, const std::string &name = "Shelf",
@@ -160,6 +163,16 @@ struct TransferSetup : Setup
                 return "not wiped";
         }
         return result();
+    }
+    std::string send(Transfer::Server s, long long now = 0)
+    {
+        transfer.add(&s, now);
+        return s.password.empty() ? result() : "not wiped";
+    }
+    static Transfer::Server serverOf(const std::string &address = "http://spoolman.local:7912",
+                                     const std::string &user = "hans", const std::string &password = "correct horse")
+    {
+        return {address, user, password, 60000};
     }
     std::string result()
     {
@@ -257,6 +270,15 @@ private slots:
     void transferNoStorage();
     void transferBusy();
     void transferNotSaved();
+    void server();
+    void serverNewKey();
+    void serverDeclined();
+    void serverRefused_data();
+    void serverRefused();
+    void serverNoStorage_data();
+    void serverNoStorage();
+    void serverBusy();
+    void serverNotSaved();
 };
 
 void TestDevicePasswords::nothingStored()
@@ -853,6 +875,7 @@ void TestDevicePasswords::exportFails()
     QVERIFY(s.view().exporting);
     QVERIFY(!s.message().empty());
     QVERIFY(s.message() != Passwords::text(State::NotStored).source());
+    QCOMPARE(s.view().message.render().find("12 to 128 characters") != std::string::npos, fault == 5);
     QVERIFY(!s.passwords.isOpen());
     QCOMPARE(s.card.files.size(), size_t(1)); // only the key file
 }
@@ -1516,6 +1539,184 @@ void TestDevicePasswords::transferNotSaved()
         QVERIFY(!s.answer.saved);
         QCOMPARE(s.vault.records["tags"], record);
         QVERIFY(!s.passwords.isOpen());
+    }
+}
+
+void TestDevicePasswords::server()
+{
+    TransferSetup s;
+    s.filled(); // the card has a key
+    s.passwords.close();
+    const unsigned revision = s.transfer.revision();
+    QCOMPARE(s.send(s.serverOf(" http://Spoolman.local:7912/ ", " hans ")), std::string("asks"));
+    QCOMPARE(s.transfer.asks(), Transfer::Asks::Save);
+    QVERIFY(s.transfer.revision() != revision);
+    QVERIFY(s.transfer.isServer());
+    QCOMPARE(s.transfer.server().address, std::string("http://spoolman.local:7912"));
+    QCOMPARE(s.transfer.server().user, std::string("hans"));
+    QVERIFY(!s.spoolman.hasRecord()); // nothing before the tap
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("ok"));
+    QVERIFY(s.answer.saved);
+    QVERIFY(!s.transfer.isServer());
+    QCOMPARE(s.transfer.asks(), Transfer::Asks::Nothing);
+    const auto check = [](const osd::Spoolman &spoolman, const std::string &server, const std::string &user, bool password) {
+        QVERIFY(spoolman.view().stored);
+        QCOMPARE(spoolman.view().server, server);
+        QCOMPARE(spoolman.view().user, user);
+        QCOMPARE(spoolman.view().hasPassword, password);
+    };
+    check(s.spoolman, "http://spoolman.local:7912", "hans", true);
+    {
+        osd::Spoolman again(s.server.http(), s.secrets(), s.card.storage()); // after a restart
+        again.begin();
+        check(again, "http://spoolman.local:7912", "hans", true);
+    }
+    // Replaces all of it, also the login
+    QCOMPARE(s.send(s.serverOf("https://other", "", "unused")), std::string("asks"));
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("ok"));
+    check(s.spoolman, "https://other", "", false);
+    // Passwords still work afterwards
+    QCOMPARE(s.send(s.line(0, 1, "New")), std::string("asks"));
+    QVERIFY(!s.transfer.isServer());
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("ok"));
+    QCOMPARE(s.answer.added, 1);
+}
+
+void TestDevicePasswords::serverNewKey()
+{
+    TransferSetup s;
+    QCOMPARE(s.send(s.serverOf()), std::string("asks"));
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("asks"));
+    QCOMPARE(s.transfer.asks(), Transfer::Asks::Key);
+    QVERIFY(s.transfer.isServer());
+    QVERIFY(!s.card.files.count(Key) && !s.spoolman.hasRecord());
+    s.transfer.answer(true);
+    QCOMPARE(s.result(), std::string("ok"));
+    QVERIFY(s.card.files.count(Key));
+    QCOMPARE(s.spoolman.view().user, std::string("hans"));
+}
+
+// By a tap, too late, by the PC
+void TestDevicePasswords::serverDeclined()
+{
+    TransferSetup s;
+    for (const bool atKey : {false, true}) {
+        const auto ask = [&] {
+            QCOMPARE(s.send(s.serverOf(), 5000), std::string("asks"));
+            if (atKey)
+                s.transfer.answer(true);
+            QCOMPARE(s.transfer.asks(), atKey ? Transfer::Asks::Key : Transfer::Asks::Save);
+        };
+        ask();
+        s.transfer.answer(false);
+        QCOMPARE(s.result(), std::string(SP_ERR_NOT_ACCEPTED));
+        ask();
+        s.transfer.tick(5000 + 59999);
+        QCOMPARE(s.result(), std::string("asks"));
+        s.transfer.tick(5000 + 60000);
+        QCOMPARE(s.result(), std::string(SP_ERR_NOT_ACCEPTED));
+        ask();
+        s.transfer.cancel();
+        QCOMPARE(s.result(), std::string(SP_ERR_CANCELLED));
+        s.transfer.answer(true); // too late
+        QCOMPARE(s.result(), std::string("nothing"));
+        QVERIFY(!s.transfer.isServer());
+        QVERIFY(!s.spoolman.hasRecord() && s.card.files.empty());
+    }
+}
+
+void TestDevicePasswords::serverRefused_data()
+{
+    QTest::addColumn<QString>("address");
+    QTest::addColumn<QString>("user");
+    QTest::addColumn<QString>("password");
+    const QString good = u"http://spoolman.local:7912"_s;
+    QTest::newRow("no address") << QString() << QString() << QString();
+    QTest::newRow("no scheme") << u"spoolman.local:7912"_s << QString() << QString();
+    QTest::newRow("other scheme") << u"ftp://spoolman.local"_s << QString() << QString();
+    QTest::newRow("bad port") << u"http://spoolman.local:70000"_s << QString() << QString();
+    QTest::newRow("login in the address") << u"http://a:b@spoolman.local"_s << QString() << QString();
+    QTest::newRow("this computer") << u"http://localhost:7912"_s << QString() << QString();
+    QTest::newRow("address too long") << good + u'/' + QString(200, u'a') << QString() << QString();
+    QTest::newRow("user too long") << good << QString(65, u'a') << QString();
+    QTest::newRow("password too long") << good << u"hans"_s << QString(129, u'a');
+}
+
+void TestDevicePasswords::serverRefused()
+{
+    QFETCH(QString, address);
+    QFETCH(QString, user);
+    QFETCH(QString, password);
+    TransferSetup s;
+    QCOMPARE(s.send(s.serverOf(address.toStdString(), user.toStdString(), password.toStdString())),
+             std::string(SP_ERR_INVALID_ARGUMENT));
+    QVERIFY(!s.answer.message.render().empty());
+    QCOMPARE(s.transfer.asks(), Transfer::Asks::Nothing);
+    QVERIFY(!s.transfer.isServer());
+    QCOMPARE(s.send(s.serverOf()), std::string("asks"));
+}
+
+// Told before the question
+void TestDevicePasswords::serverNoStorage_data()
+{
+    QTest::addColumn<QString>("fault");
+    QTest::newRow("no card") << u"card"_s;
+    QTest::newRow("not formatted") << u"format"_s;
+    QTest::newRow("damaged key file") << u"damaged"_s;
+}
+
+void TestDevicePasswords::serverNoStorage()
+{
+    QFETCH(QString, fault);
+    TransferSetup s;
+    if (fault == u"card"_s)
+        s.card.state = osd::Storage::State::NoCard;
+    else if (fault == u"format"_s)
+        s.card.state = osd::Storage::State::NoFileSystem;
+    else
+        s.card.files[Key] = "x";
+    QCOMPARE(s.send(s.serverOf()), std::string(SP_ERR_NO_STORAGE));
+    QVERIFY(!s.answer.message.render().empty());
+    QCOMPARE(s.transfer.asks(), Transfer::Asks::Nothing);
+    QVERIFY(!s.spoolman.hasRecord());
+}
+
+// Not while the device changes a link
+void TestDevicePasswords::serverBusy()
+{
+    TransferSetup s;
+    QCOMPARE(s.spoolman.take("http://old", "", "", true), State::Ok);
+    s.spoolman.tick(true, 0);
+    s.spoolman.setTag(UidA);
+    s.spoolman.link(5);
+    QVERIFY(s.spoolman.isWriting());
+    QCOMPARE(s.send(s.serverOf()), std::string(SP_ERR_BUSY));
+    QCOMPARE(s.spoolman.view().server, std::string("http://old"));
+}
+
+// The old server stays
+void TestDevicePasswords::serverNotSaved()
+{
+    for (const bool card : {false, true}) {
+        TransferSetup s;
+        QCOMPARE(s.spoolman.take("http://old", "", "", true), State::Ok);
+        const osc::Bytes record = s.vault.records["spoolman"];
+        QCOMPARE(s.send(s.serverOf()), std::string("asks"));
+        if (card)
+            s.card.state = osd::Storage::State::NoCard;
+        else
+            s.vault.full = true;
+        const unsigned revision = s.spoolman.revision();
+        s.transfer.answer(true);
+        QCOMPARE(s.result(), std::string(SP_ERR_NO_STORAGE));
+        QVERIFY(!s.answer.saved);
+        QCOMPARE(s.vault.records["spoolman"], record);
+        QCOMPARE(s.spoolman.view().server, std::string("http://old"));
+        QCOMPARE(s.spoolman.revision(), revision);
     }
 }
 

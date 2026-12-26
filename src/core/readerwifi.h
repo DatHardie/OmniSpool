@@ -27,7 +27,7 @@ public:
     explicit ReaderWifi(ReaderConnection *connection, QObject *parent = nullptr);
 
     static bool isSupported(const ReaderInfo &info);
-    // The others only over USB or its screen
+    // false: only over USB or on its screen
     static bool canJoin(const ReaderInfo &info);
     static bool canProtect(const ReaderInfo &info);
     static bool canLoadFirmware(const ReaderInfo &info);

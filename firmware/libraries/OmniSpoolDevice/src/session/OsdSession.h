@@ -69,6 +69,12 @@ struct View
     bool repeats = false; // Done: retry() takes the next tag
 };
 
+// Only ISO 15693 has 8 bytes
+inline bool isType5Uid(const std::string &uid)
+{
+    return uid.size() == 16;
+}
+
 // Watches the reader and runs the modes
 // No input, output or clock of its own
 class Session

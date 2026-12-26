@@ -228,6 +228,17 @@ Mad parseMad(const Bytes &sector0, const Bytes &sector16)
     return mad;
 }
 
+Text madBlocker(const Mad &mad, int tagBlocks)
+{
+    if (!mad.ok)
+        return mad.error;
+    if (mad.otherApplications)
+        return OSC_TR("MfcNdefJob", "Another application uses this tag; OmniSpool does not overwrite it.");
+    if (mad.ndefSectors != ndefLayout(tagBlocks).sectors)
+        return OSC_TR("MfcNdefJob", "The tag is formatted differently; OmniSpool cannot write it.");
+    return {};
+}
+
 Bytes tlv(const Bytes &message, int capacity, Text *error)
 {
     Bytes out = ndef::tlv(message);
@@ -323,7 +334,6 @@ Text dataAccessText(std::uint8_t condition)
     }
     return {};
 }
-#endif // OSC_FEATURE_TAG_REPORT
 
 Text trailerAccessText(std::uint8_t condition)
 {
@@ -346,6 +356,7 @@ Text trailerAccessText(std::uint8_t condition)
     }
     return {};
 }
+#endif // OSC_FEATURE_TAG_REPORT
 
 bool dataWritable(std::uint8_t condition, bool withKeyB)
 {
@@ -398,10 +409,10 @@ std::vector<Write> planNdef(int tagBlocks, const Bytes &message, Protection prot
         const Bytes sectorBytes =
             area.substr(pos, dataBytes) + trailer(ndefKeyA(), ndefAccess(protection), gpb, b);
         pos += dataBytes;
-        // Join contiguous sectors, at most 64 blocks
+        // Join contiguous sectors, at most MaxBlocks
         if (!writes.empty()
             && writes.back().block + int(writes.back().data.size() / 16) == firstBlock(s)
-            && int(writes.back().data.size() / 16) + blocksInSector(s) <= 64) {
+            && int(writes.back().data.size() / 16) + blocksInSector(s) <= MaxBlocks) {
             writes.back().data += sectorBytes;
         } else {
             writes.push_back({firstBlock(s), sectorBytes});

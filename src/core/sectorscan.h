@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QObject>
 
+class Asker;
 class ReaderAction;
 class ReaderConnection;
 class WriteGate;
@@ -25,7 +26,8 @@ public:
         QString message; // reader's error text
     };
 
-    explicit SectorScan(ReaderConnection *connection, QObject *parent = nullptr);
+    // asker: asked before the scan
+    SectorScan(ReaderConnection *connection, Asker *asker, QObject *parent = nullptr);
     // false: not started, the gate logged why
     bool start();
     bool isRunning() const { return m_running; }
@@ -37,10 +39,12 @@ signals:
 
 private:
     void onCleared();
+    void scan();
     void onScanned(const QJsonObject &response);
     void fail(const QJsonObject &response);
 
     ReaderConnection *m_connection;
+    Asker *m_asker;
     WriteGate *m_gate;
     ReaderAction *m_scan;
     Result m_result;

@@ -35,7 +35,7 @@ void NtagRead::proceed(const osc::FlowNext &next)
     }
     m_result.identity = tagid::fromCore(m_flow.identity());
     m_result.ntag = ntag::fromCore(m_flow.tag());
-    m_result.code = corebridge::orNull(next.code);
-    m_result.message = corebridge::orNull(next.message);
+    m_result.code = corebridge::fromStd(next.code);
+    m_result.message = corebridge::toQString(next.message);
     emit finished(next.kind == osc::FlowNext::Kind::Finished, next.readerError ? QString() : m_result.message);
 }

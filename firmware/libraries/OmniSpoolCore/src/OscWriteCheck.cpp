@@ -84,12 +84,17 @@ std::vector<Text> classicNdef(const Report &report, const Bytes &message, TagPro
             reasons.add(s.index, OSC_TR("writecheck", "neither blank nor NDEF formatted."));
         } else if (!resumes && s.kind == SectorKind::Ndef && mfc::decodeAccess(s.access, &c)
                    && !mfc::dataWritable(c[0], true)) {
-            reasons.add(s.index, OSC_TR("writecheck", "locked for good (access bits %1).").arg(toHex(s.access)));
+            reasons.add(s.index, OSC_TR("writecheck", "locked for good."));
         }
     }
     std::vector<Text> out = reasons.list();
     if (const Text partly = partlyFormatted(report); !partly.isEmpty())
         out.push_back(partly);
+    if (out.empty() && !report.sectors.empty() && report.sectors[0].kind == SectorKind::Mad) {
+        const Text blocker = mfc::madBlocker(taganalysis::directoryOf(report), blocks);
+        if (!blocker.isEmpty())
+            out.push_back(blocker);
+    }
     Text error;
     mfc::planNdef(blocks, message, mfc::Protection::None, {}, &error);
     if (!error.isEmpty())
@@ -141,7 +146,9 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
     switch (report.family) {
     case Family::Ntag: {
         if (!report.ntag.isValid())
-            return {OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.")};
+            return {taganalysis::notReadText()};
+        if (protection == TagProtection::Lock && ntag::lockStopped(report.ntag, ndefMessage))
+            return {};
         const Text error = ntag::planWrite(report.ntag, ndefMessage).error;
         if (!error.isEmpty())
             return {error};
@@ -169,7 +176,7 @@ std::vector<Text> tigerTag(const Report &report)
     if (report.family != Family::Ntag)
         return {OSC_TR("writecheck", "TigerTag needs an NTAG213, NTAG215 or NTAG216.")};
     if (!report.ntag.isValid())
-        return {OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.")};
+        return {taganalysis::notReadText()};
     if (report.ntag.isReadOnly())
         return {taganalysis::lockedForGoodText()};
     if (!report.ntag.isPasswordProtected())
@@ -225,7 +232,7 @@ std::vector<Text> openSpoolUnprotect(const Report &report)
 {
     if (report.family == Family::Ntag) {
         if (!report.ntag.isValid())
-            return {OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords.")};
+            return {taganalysis::notReadText()};
         if (!report.ntag.isPasswordProtected())
             return {noPassword()};
         if (report.ntag.configLocked())
@@ -369,14 +376,13 @@ std::vector<Text> type5Block(const Report &report, int block, const Bytes &data)
         return {OSC_TR("writecheck", "This needs an NFC-V tag (ISO 15693).").as(Text::Meaning::Stays)};
     const type5::Memory &memory = report.type5;
     if (!memory.isRead())
-        return {OSC_TR("writecheck", "The memory of the tag could not be read.")};
+        return {taganalysis::memoryUnreadText()};
     if (block < 0 || size_t(block) >= memory.blocks.size())
         //: %1 = block, %2 = last block of the tag
         return {OSC_TR("writecheck", "The tag has no block %1 (last block: %2).")
                     .arg(block)
                     .arg(static_cast<long long>(memory.blocks.size()) - 1)};
-    // WRITE SINGLE BLOCK: one byte block number
-    if (block > 0xFF)
+    if (block > type5::MaxWriteBlock)
         return {OSC_TR("writecheck", "Only blocks 0 to 255 can be written.")};
     if (data.size() != size_t(memory.blockSize))
         //: %1 = bytes given, %2 = bytes of a block

@@ -36,8 +36,8 @@ void BambuRead::proceed(const osc::FlowNext &next)
     for (const osc::Text &text : next.log)
         emit logMessage(corebridge::toQString(text));
     m_result.identity = tagid::fromCore(m_flow.identity());
-    m_result.code = corebridge::orNull(next.code);
-    m_result.message = corebridge::orNull(next.message);
+    m_result.code = corebridge::fromStd(next.code);
+    m_result.message = corebridge::toQString(next.message);
     const bool ok = next.kind == osc::FlowNext::Kind::Finished;
     if (ok) {
         const osc::bambu::Dump &dump = m_flow.dump();

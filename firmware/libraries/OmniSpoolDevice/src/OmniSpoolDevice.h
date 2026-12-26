@@ -38,8 +38,8 @@ void prepareRestart();
 // The reader seeks a tag or has one
 void waitsForTag(bool waits);
 
-// Reply to pwdsave
-struct PasswordReply
+// Reply to pwdsave and spoolsave
+struct SaveReply
 {
     std::string code; // SP_ERR_*, empty: ok
     std::string message;
@@ -48,10 +48,12 @@ struct PasswordReply
 };
 // A pwdsave line; the last awaits the user
 // More bytes from port withdraw the question
-PasswordReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4],
-                           const std::uint8_t pack[2], const char *uid, std::uint32_t waitMs, Stream &port);
+SaveReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4],
+                       const std::uint8_t pack[2], const char *uid, std::uint32_t waitMs, Stream &port);
 // After an invalid line: forgets the ones before
 void dropPasswords();
+// Spoolman server; awaits the user as above
+SaveReply saveServer(const char *address, const char *user, const char *password, std::uint32_t waitMs, Stream &port);
 
 #if defined(OSD_SCRIPT)
 // Test build, never shipped: controlled by script

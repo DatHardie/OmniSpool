@@ -6,7 +6,6 @@
 #include <OscProtocol.h>
 
 #include <algorithm>
-#include <cstring>
 #include <utility>
 
 namespace osd {
@@ -77,7 +76,7 @@ public:
     osc::JobNext jobNoAnswer() override { return m_job.noAnswer(); }
     osc::FlowNext jobEnded(const osc::JobNext &end) override
     {
-        return closed(m_flow.ended(end.kind == osc::JobNext::Kind::Finished, end.error));
+        return closed(m_flow.ended(end.kind == osc::JobNext::Kind::Finished, end.error, end.code));
     }
 
 private:
@@ -188,7 +187,7 @@ private:
     osc::FlowNext noted(osc::FlowNext next)
     {
         for (const osc::Text &line : next.log) {
-            if (std::strcmp(line.context(), "OpenSpoolWrite") == 0 && !saysWritten(line))
+            if (!saysWritten(line))
                 note(line);
         }
         if (!hasEnded(next))
@@ -427,7 +426,7 @@ public:
     osc::FlowNext cleared() override
     {
         if (!m_unread.empty())
-            return ended(OSC_TR("OsdMode", "Sectors %1 could not be read; the dump was not saved.")
+            return ended(OSC_TR("OsdMode", "Sectors %1 could not be read; the scan was not saved.")
                              .arg(osc::taganalysis::sectorList(m_unread)),
                          SP_ERR_READ_FAILED);
         if (m_keep == Keep::Stored)
@@ -441,7 +440,7 @@ public:
         case Storage::Written::Ok:
             return ended(OSC_TR("OsdMode", "Saved under \"Own scans\"."), {});
         case Storage::Written::Full:
-            return ended(OSC_TR("OsdMode", "The microSD card is full; the dump was not saved."), "save_failed");
+            return ended(OSC_TR("OsdMode", "The microSD card is full; the scan was not saved."), "save_failed");
         case Storage::Written::Failed:
             break;
         }

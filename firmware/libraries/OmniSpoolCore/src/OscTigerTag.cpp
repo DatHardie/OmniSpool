@@ -18,6 +18,14 @@ constexpr std::uint8_t UnitMilligram = 10;
 const char *const PublicKey = "C2D5FC25160CA005D36E453B117258297EE0E0C7F4677594BAE1B395FCA21224"
                               "B952C7974FA975B7565B320CEC8392150344C1EFEFF0E9EC939609F3FC75CE37";
 
+#if OSC_FEATURE_PC_EXTRAS
+Bytes &testKey()
+{
+    static Bytes key;
+    return key;
+}
+#endif
+
 std::uint32_t number(const Bytes &b, std::size_t at, std::size_t size)
 {
     std::uint32_t v = 0;
@@ -165,8 +173,19 @@ Signature signature(const Bytes &uid, const Bytes &area)
         return Signature::None;
     Bytes key;
     fromHex(PublicKey, &key);
+#if OSC_FEATURE_PC_EXTRAS
+    if (!testKey().empty())
+        key = testKey();
+#endif
     return signature(uid, area, key);
 }
+
+#if OSC_FEATURE_PC_EXTRAS
+void setSignatureKey(const Bytes &key)
+{
+    testKey() = key;
+}
+#endif
 
 std::string fitMessage(const std::string &text)
 {

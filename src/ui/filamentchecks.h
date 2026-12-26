@@ -39,7 +39,8 @@ public:
     FilamentChecks(FilamentDb *db, const Fields &fields, QWidget *dialogParent);
 
     // SpoolmanDB and own colors of brand and material
-    void fillColors();
+    // shown: text of the field afterwards
+    void fillColors(const QString &shown = {});
     // Before writing; false: a dialog changed the form
     bool checkAll();
     // Current values count as checked

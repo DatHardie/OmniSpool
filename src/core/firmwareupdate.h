@@ -48,8 +48,8 @@ public:
         bool unsure = false; // other boards report the same chip
         FirmwareFlasher::Firmware shipped;
         bool newer = false;
-        bool required = false; // reader's protocol is too old
-        bool missing = false;  // too old, nothing shipped
+        bool required = false; // reader's protocol is older: ask now
+        bool missing = false;  // older protocol, nothing shipped
     };
 
     // asker may be null for confirmed requests
@@ -63,6 +63,8 @@ public:
     // preferred: used if several or none are reported
     static Offer check(const ReaderInfo &info, const QStringList &boards, const QString &preferred = {});
     static QString offerText(const ReaderInfo &info, const Offer &offer);
+    // Question of a required offer
+    static QString requiredText(const ReaderInfo &info, const Offer &offer, const QString &mcuName);
     // Code, text: the reader's board forbids mcu
     static QPair<QString, QString> boardRefusal(const ReaderInfo &info, const QString &mcu);
     static QString question(const Request &request);
@@ -102,6 +104,7 @@ private:
     // Update by the running firmware
     enum class Taking { No, Asking, Sending, Loading, Restarting, Confirming };
 
+    static QString noEsptoolText();
     void run();
     void setRunning(bool running);
     void askReader(const QString &error);

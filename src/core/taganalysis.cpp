@@ -48,27 +48,27 @@ osc::taganalysis::Report toCore(const Report &r)
 
 Report fromCore(const osc::taganalysis::Report &c)
 {
-    using corebridge::orNullBytes;
+    using corebridge::toQByteArray;
     Report r;
     r.identity = tagid::fromCore(c.identity);
     r.family = c.family;
     for (const osc::taganalysis::Sector &s : c.sectors)
         r.sectors.append({s.index, tagkeys::fromCore(s.keyA), tagkeys::fromCore(s.keyB), s.keyBReadable,
-                          orNullBytes(s.access), s.gpb, orNullBytes(s.blocks), s.kind});
+                          toQByteArray(s.access), s.gpb, toQByteArray(s.blocks), s.kind});
     r.block0Writable = c.block0Writable;
-    r.wrongTypeBlock0 = orNullBytes(c.wrongTypeBlock0);
-    r.wrongTypeKey = orNullBytes(c.wrongTypeKey);
+    r.wrongTypeBlock0 = toQByteArray(c.wrongTypeBlock0);
+    r.wrongTypeKey = toQByteArray(c.wrongTypeKey);
     r.wrongTypeKeyB = c.wrongTypeKeyB;
     r.ntag = ntag::fromCore(c.ntag);
-    r.ntagPassword = orNullBytes(c.ntagPassword);
+    r.ntagPassword = toQByteArray(c.ntagPassword);
     for (const osc::Bytes &password : c.ntagRefused)
         r.ntagRefused.append(corebridge::toQByteArray(password));
-    r.type2 = orNullBytes(c.type2);
+    r.type2 = toQByteArray(c.type2);
     r.type5 = type5::fromCore(c.type5);
     r.content = c.content;
     r.tiger = c.tiger;
     r.tigerSignature = c.tigerSignature;
-    r.contentDetail = corebridge::orNull(c.contentDetail);
+    r.contentDetail = corebridge::toQString(c.contentDetail);
     return r;
 }
 

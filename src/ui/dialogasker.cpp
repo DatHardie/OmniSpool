@@ -1,6 +1,7 @@
 #include "dialogasker.h"
 
 #include <QCheckBox>
+#include <QCoreApplication>
 #include <QMessageBox>
 #include <QPushButton>
 
@@ -21,8 +22,13 @@ void DialogAsker::ask(const Question &question, std::function<void(bool)> answer
         if (!question.checkText.isEmpty()) {
             auto *check = new QCheckBox(question.checkText, &box);
             box.setCheckBox(check);
-            accept->setEnabled(false);
-            QObject::connect(check, &QCheckBox::toggled, accept, &QPushButton::setEnabled);
+            const auto offer = [accept](bool on) {
+                accept->setEnabled(on);
+                accept->setToolTip(on ? QString()
+                                      : QCoreApplication::translate("DialogAsker", "Tick the box above first."));
+            };
+            offer(false);
+            QObject::connect(check, &QCheckBox::toggled, accept, offer);
         }
         box.exec();
         yes = box.clickedButton() == accept;

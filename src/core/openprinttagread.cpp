@@ -33,7 +33,7 @@ bool OpenPrintTagRead::start()
         return false;
     }
     if (!m_analyzer->start(&m_result.message)) {
-        m_result.code = u"busy"_s;
+        m_result.code = proto::str(SP_ERR_BUSY);
         return false;
     }
     emit logMessage(tr("Reading the tag ... (place the tag on the reader)"));
@@ -48,7 +48,7 @@ bool OpenPrintTagRead::isRunning() const
 void OpenPrintTagRead::onAnalysed(bool ok, const QString &error)
 {
     if (!ok) {
-        end(m_analyzer->errorCode().isEmpty() ? u"failed"_s : m_analyzer->errorCode(), error);
+        end(m_analyzer->errorCode().isEmpty() ? QString(proto::str(osc::code::Failed)) : m_analyzer->errorCode(), error);
         return;
     }
     m_result.report = m_analyzer->report();
@@ -66,7 +66,7 @@ void OpenPrintTagRead::onAnalysed(bool ok, const QString &error)
             m_result.unknown.insert(opt::regionName(region), opt::fromCore(unknown));
     }
     m_result.invalid = corebridge::toQStringList(reading.invalid);
-    end(corebridge::orNull(reading.code), corebridge::orNull(reading.message));
+    end(corebridge::fromStd(reading.code), corebridge::toQString(reading.message));
 }
 
 void OpenPrintTagRead::end(const QString &code, const QString &text)

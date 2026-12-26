@@ -19,6 +19,7 @@ class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
+class QToolButton;
 
 // TigerTag (own values) and TigerTag+ (a product)
 class TigerTagTab : public QWidget
@@ -38,6 +39,7 @@ signals:
 
 private:
     void fillLists();
+    void refillLists();
     void onBrandChanged();
     void onProductChanged();
     void onMaterialChanged();
@@ -49,6 +51,7 @@ private:
     void onRead(bool ok);
     const osc::tigerdb::Product *product() const; // nullptr: own values
     void showValues(const tigertag::Data &data);
+    void showTemperatures(const tigertag::Data &data);
 
     TigerTagDb *m_db;
     TigerTagRead *m_reader;
@@ -66,6 +69,7 @@ private:
     QComboBox *m_aspect;
     QComboBox *m_aspect2;
     QList<QLineEdit *> m_colors;
+    QList<QToolButton *> m_colorButtons; // one per color
     QSpinBox *m_minTemp;
     QSpinBox *m_maxTemp;
     QSpinBox *m_bedMin;

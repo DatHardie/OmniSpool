@@ -89,7 +89,7 @@ QString FilamentChecks::text(QComboBox *combo) const
     return combo ? combo->currentText().trimmed() : QString();
 }
 
-void FilamentChecks::fillColors()
+void FilamentChecks::fillColors(const QString &shown)
 {
     QComboBox *combo = m_fields.color;
     if (!combo)
@@ -115,6 +115,7 @@ void FilamentChecks::fillColors()
     for (const ColorEntry &c : own)
         add(c, tr("Own color, saved on this computer"));
     combo->setCurrentIndex(-1);
+    combo->setEditText(shown);
     updateDeleteButton();
 }
 
@@ -364,8 +365,11 @@ void FilamentChecks::deleteOwnColor()
 
 void FilamentChecks::updateDeleteButton()
 {
-    if (m_fields.deleteColor)
-        m_fields.deleteColor->setEnabled(ownColor(text(m_fields.color)).has_value());
+    if (!m_fields.deleteColor)
+        return;
+    const bool own = ownColor(text(m_fields.color)).has_value();
+    m_fields.deleteColor->setEnabled(own);
+    m_fields.deleteColor->setToolTip(own ? m_fields.deleteColor->accessibleName() : tr("Only own colors can be deleted."));
 }
 
 std::optional<ColorEntry> FilamentChecks::ownColor(const QString &name) const

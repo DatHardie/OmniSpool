@@ -17,7 +17,8 @@ set(_sketch ${WORK_DIR}/${FW_ID}-sketch/OmniSpool)
 file(REMOVE_RECURSE ${WORK_DIR}/${FW_ID}-sketch)
 file(COPY ${SOURCE_DIR}/OmniSpool/ DESTINATION ${_sketch} PATTERN build EXCLUDE)
 
-set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN} --warnings all
+# Without --jobs each board takes all CPU cores
+set(_cli ${ARDUINO_CLI} compile --fqbn ${FQBN} --warnings all --jobs 4
          --libraries ${SOURCE_DIR}/libraries
          --build-path ${WORK_DIR}/${FW_ID})
 if(EXTRA_LIBRARIES)
@@ -27,20 +28,25 @@ set(_flags)
 if(_define)
     set(_flags "-D${_define}")
 endif()
+# 2026-01-01 00:00 UTC for __DATE__ and __TIME__
+set(ENV{SOURCE_DATE_EPOCH} 1767225600)
 # No local paths in the images
+# ESP32 images also hash paths of debug data
 set(_c_flags)
 if(FQBN MATCHES "^(esp32:|rp2040:)")
     execute_process(COMMAND ${ARDUINO_CLI} config get directories.data
                     OUTPUT_VARIABLE _data ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
     if(_data)
         # The ESP32 core puts a slash in front
-        set(_c_flags "\"-fmacro-prefix-map=${_data}=arduino\" \"-fmacro-prefix-map=/${_data}=arduino\"")
+        set(_c_flags "\"-ffile-prefix-map=${_data}=arduino\" \"-ffile-prefix-map=/${_data}=arduino\"")
     endif()
     if(EXTRA_LIBRARIES)
-        set(_c_flags "${_c_flags} \"-fmacro-prefix-map=${EXTRA_LIBRARIES}=libraries\"")
+        set(_c_flags "${_c_flags} \"-ffile-prefix-map=${EXTRA_LIBRARIES}=libraries\"")
     endif()
+    # GCC tries the last one first
+    set(_c_flags "${_c_flags} \"-ffile-prefix-map=${SOURCE_DIR}=firmware\" \"-ffile-prefix-map=${WORK_DIR}=build\"")
 elseif(FQBN MATCHES "^arduino:renesas_uno:")
-    # This core embeds its build path
+    # Its crash trace names this, else the path
     set(_flags "-UPROJECT_NAME -DPROJECT_NAME=OmniSpool")
 endif()
 if(_c_flags)
@@ -55,8 +61,10 @@ if(FQBN MATCHES "^esp32:.*FlashSize=16M")
     list(APPEND _cli --build-property build.partitions=default_16MB
                      --build-property upload.maximum_size=6553600)
 endif()
+# The compiler notes its working directory
 execute_process(
     COMMAND ${_cli} --output-dir ${WORK_DIR}/${FW_ID}-out ${_sketch}
+    WORKING_DIRECTORY ${WORK_DIR}
     RESULT_VARIABLE _rc
     OUTPUT_VARIABLE _out
     ERROR_VARIABLE _err)

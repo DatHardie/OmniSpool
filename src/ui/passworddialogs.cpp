@@ -24,7 +24,7 @@ NewPasswordDialog::NewPasswordDialog(const QStringList &takenNames, bool storeAv
     : QDialog(parent)
     , m_taken(takenNames)
 {
-    setWindowTitle(tr("New NTAG password"));
+    setWindowTitle(tr("New tag password"));
     auto *root = new QVBoxLayout(this);
     auto *form = new QFormLayout;
     m_name = new QLineEdit(this);
@@ -88,6 +88,7 @@ void NewPasswordDialog::validate()
     if (problem.isEmpty())
         problem = PasswordStore::digitsProblem(m_hex->text());
     m_ok->setEnabled(problem.isEmpty());
+    m_ok->setToolTip(problem);
     if (!problem.isEmpty())
         m_hint->setText(problem);
     else if (remember())
@@ -101,8 +102,8 @@ PassphraseDialog::PassphraseDialog(Purpose purpose, QWidget *parent)
     : QDialog(parent)
     , m_purpose(purpose)
 {
-    setWindowTitle(purpose == Purpose::Export ? tr("Export NTAG passwords")
-                                              : tr("Import NTAG passwords"));
+    setWindowTitle(purpose == Purpose::Export ? tr("Export tag passwords")
+                                              : tr("Import tag passwords"));
     auto *root = new QVBoxLayout(this);
     auto *form = new QFormLayout;
     m_first = new QLineEdit(this);
@@ -152,9 +153,10 @@ void PassphraseDialog::validate()
     if (m_purpose == Purpose::Export) {
         problem = exportcrypto::passphraseProblem(m_first->text(), forDevice());
         if (problem.isEmpty() && m_first->text() != m_second->text())
-            problem = tr("The passwords do not match.");
+            problem = PasswordStore::noMatchText();
     }
     m_ok->setEnabled(problem.isEmpty() && !empty);
+    m_ok->setToolTip(problem.isEmpty() && empty ? tr("Enter the export password.") : problem);
     m_hint->setText(problem.isEmpty() && m_purpose == Purpose::Export
                         ? forDevice()
                             //: %1 = folder on the microSD card
@@ -222,6 +224,7 @@ void SendPasswordsDialog::validate()
         possible += bool(m_list->item(i)->flags() & Qt::ItemIsEnabled);
     const qsizetype count = selected().size();
     m_ok->setEnabled(count > 0);
+    m_ok->setToolTip(count > 0 ? QString() : tr("Select a password in the list first."));
     m_all->setEnabled(possible > 0);
     m_all->setChecked(possible > 0 && count == possible);
 }

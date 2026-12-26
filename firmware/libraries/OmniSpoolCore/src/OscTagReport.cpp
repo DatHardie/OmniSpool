@@ -211,9 +211,9 @@ std::vector<Field> summary(const taganalysis::Report &report)
         Text block0 = OSC_TR("taganalysis", "not checked (needs a reader chip that can test it and a "
                                             "known key A of sector 0)");
         if (report.block0Writable == 1) {
-            block0 = OSC_TR("taganalysis", "writable (magic card)");
+            block0 = OSC_TR("taganalysis", "writable (magic tag)");
         } else if (report.block0Writable == 0) {
-            block0 = OSC_TR("taganalysis", "not writable (original chip, sealed or write-once card; a used Gen 2 tag "
+            block0 = OSC_TR("taganalysis", "not writable (original chip, sealed or write-once tag; a used Gen 2 tag "
                                            "only after a reset)");
         }
         out.push_back({OSC_TR("taganalysis", "Block 0:"), {block0}});
@@ -256,23 +256,21 @@ std::vector<Field> summary(const taganalysis::Report &report)
         const type5::NxpInfo &nxp = m.nxp;
         if (nxp.valid) {
             std::vector<Text> pages;
-            const auto page = [&pages](int first, int last, bool read, bool write) {
-                if (first > last || (!read && !write))
-                    return;
-                const std::string range =
-                    first == last ? std::to_string(first) : std::to_string(first) + "–" + std::to_string(last);
-                if (read) {
+            int last = int(m.blocks.size()) - 1;
+            if (type5::isCounterBlock(report.identity.uid, last))
+                --last; // no page protects it
+            for (const type5::NxpInfo::Page &p : nxp.pages(last)) {
+                if (p.first > p.last || (!p.read && !p.write))
+                    continue;
+                const std::string range = p.first == p.last ? std::to_string(p.first)
+                                                            : std::to_string(p.first) + "–" + std::to_string(p.last);
+                if (p.read) {
                     //: %1 = block range
                     pages.push_back(OSC_TR("taganalysis", "blocks %1: read and write need a password").arg(range));
                 } else {
                     pages.push_back(OSC_TR("taganalysis", "blocks %1: writing needs a password").arg(range));
                 }
-            };
-            int last = int(m.blocks.size()) - 1;
-            if (type5::isCounterBlock(report.identity.uid, last))
-                --last; // no page protects it
-            page(0, nxp.pointer - 1, nxp.readProtectedL(), nxp.writeProtectedL());
-            page(nxp.pointer, last, nxp.readProtectedH(), nxp.writeProtectedH());
+            }
             if (pages.empty())
                 pages.push_back(OSC_TR("taganalysis", "none"));
             if (nxp.protectionLocked())

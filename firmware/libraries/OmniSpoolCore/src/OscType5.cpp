@@ -229,9 +229,35 @@ bool isRepeatable(const std::string &uid, const Bytes &data)
     }
 }
 
+bool changesTag(std::uint8_t code)
+{
+    switch (code) {
+    case ReadSingle:
+    case ReadMultiple:
+    case SystemInformation:
+    case ExtReadSingle:
+    case ExtReadMultiple:
+    case ExtSystemInformation:
+    case NxpSystemInformation:
+    case GetRandomNumber:
+    case SetPassword:
+    case ReadSignature:
+        return false;
+    default:
+        return true;
+    }
+}
+
+std::array<NxpInfo::Page, 2> NxpInfo::pages(int last) const
+{
+    return {{{0, pointer - 1, readProtectedL(), writeProtectedL()},
+             {pointer, last, readProtectedH(), writeProtectedH()}}};
+}
+
 bool NxpInfo::writeProtected(int block) const
 {
-    return valid && (block < pointer ? writeProtectedL() : writeProtectedH());
+    const std::array<Page, 2> both = pages(block);
+    return valid && (block <= both[0].last ? both[0] : both[1]).write;
 }
 
 // SL2S2602 Table 71: pointer, conditions, locks

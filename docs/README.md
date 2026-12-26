@@ -15,7 +15,7 @@
 
 **Building and developing**
 
-- [Building](building.md): options, firmware, platforms
+- [Building](building.md): options, firmware
 - [Development](development.md): folders, tests, data
 - [Serial protocol](../firmware/PROTOCOL.md) and
   [adding a board or reader](../firmware/README.md)

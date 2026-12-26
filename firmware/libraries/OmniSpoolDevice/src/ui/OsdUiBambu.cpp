@@ -24,6 +24,12 @@ std::string dateText(std::string date)
     return date;
 }
 
+osc::Text incomplete()
+{
+    return OSC_TR("OsdUi", "The collection on the microSD card is incomplete. Copy the folder data/bambu_dumps of OmniSpool "
+                           "again.");
+}
+
 } // namespace
 
 bool Ui::canClone() const
@@ -49,11 +55,10 @@ void Ui::loadCollection()
         return;
     const Storage::Read read = m_hooks.dumps->readIndex(&m_dumps);
     if (read == Storage::Read::Missing)
-        m_dumpsError = OSC_TR("OsdUi", "The dump collection is missing on the microSD card. Copy the folder "
+        m_dumpsError = OSC_TR("OsdUi", "The collection is missing on the microSD card. Copy the folder "
                                        "data/bambu_dumps of OmniSpool into the folder OmniSpool of the card.");
     else if (read == Storage::Read::Failed || m_dumps.materials().empty())
-        m_dumpsError = OSC_TR("OsdUi", "The file index.json of the dump collection cannot be read. Copy the folder "
-                                       "data/bambu_dumps of OmniSpool again.");
+        m_dumpsError = incomplete();
 }
 
 void Ui::collectionList(const std::string &title, const std::string &subtitle, Action back, int count, List::Fill fill,
@@ -154,7 +159,7 @@ void Ui::openScans()
     m_scansError = cardError(m_hooks.dumps->state());
     m_noScans = m_scansError.isEmpty() && (read == Storage::Read::Missing || (read == Storage::Read::Ok && uids.empty()));
     if (m_noScans)
-        m_scansError = OSC_TR("OsdUi", "Place an original tag on the reader, tap it on the start screen and save a copy.");
+        m_scansError = OSC_TR("OsdUi", "Place an original tag on the reader, tap it on the start screen and save the scan.");
     else if (m_scansError.isEmpty() && read == Storage::Read::Failed)
         m_scansError = OSC_TR("OsdUi", "The own scans on the microSD card cannot be read.");
     m_scans.reserve(uids.size());
@@ -227,10 +232,12 @@ bool Ui::loadSource(const std::string &uid)
     m_source.error = cardError(m_hooks.dumps->state());
     if (!m_source.error.isEmpty())
         return false;
-    if (found == Dumps::Found::None)
-        m_source.error = OSC_TR("OsdUi", "Dump %1 is missing on the microSD card.").arg(uid);
+    if (found != Dumps::Found::Dump && m_source.from == Source::From::Collection)
+        m_source.error = incomplete();
+    else if (found == Dumps::Found::None)
+        m_source.error = OSC_TR("OsdUi", "This scan is missing on the microSD card.");
     else if (found != Dumps::Found::Dump)
-        m_source.error = OSC_TR("OsdUi", "Dump %1 on the microSD card cannot be read.").arg(uid);
+        m_source.error = OSC_TR("OsdUi", "This scan on the microSD card cannot be read.");
     else if (osc::Text error; !m_hooks.cloneBambu(m_source.dump, false, {})->start(&error))
         m_source.error = error;
     return m_source.error.isEmpty();

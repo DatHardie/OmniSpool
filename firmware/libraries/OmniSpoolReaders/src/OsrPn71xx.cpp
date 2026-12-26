@@ -383,15 +383,16 @@ OsrStatus OsrPn71xx::exchange(const uint8_t *tx, uint8_t txLen, uint8_t *rx, uin
   p[1] = 0x00;
   p[2] = txLen;
   memcpy(p + 3, tx, txLen);
-  credit_ = false;
-  ifErr_ = 0;
-  used_ = true;
-  if (!bus_->write(p, (uint8_t)(txLen + 3))) {
+  bool taken = bus_->write(p, (uint8_t)(txLen + 3));
+  if (!taken) {
     bus_->sleep(5);
     pump(); // the chip held a packet
-    credit_ = false;
-    if (st_ != Active || !bus_->write(p, (uint8_t)(txLen + 3))) return OSR_ERROR;
+    taken = st_ == Active && bus_->write(p, (uint8_t)(txLen + 3));
   }
+  if (taken || i15_) credit_ = false; // without it i15Frame() searches again
+  if (!taken) return OSR_ERROR;
+  ifErr_ = 0;
+  used_ = true;
   // No answer: chip stays mute (NCI 8.2.3.4)
   const uint32_t limit = (uint32_t)timeoutMs + NciMs;
   const uint32_t start = bus_->ms();

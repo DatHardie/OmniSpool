@@ -1,6 +1,7 @@
 #include "OscOpenPrintTagFlow.h"
 #include "OscFeatures.h"
 
+#include "OscGate.h"
 #include "OscProtocol.h"
 #include "OscType5.h"
 #include "OscWriteCheck.h"
@@ -46,9 +47,6 @@ Bytes factoryPrivacy()
     return Bytes(4, '\x0F');
 }
 
-// Bytes per read, as in the analysis
-constexpr int MaxReadBytes = 160;
-
 std::uint8_t codeOf(const Bytes &request)
 {
     return request.empty() ? 0 : static_cast<std::uint8_t>(request[0]);
@@ -63,26 +61,6 @@ Text notProtected(const Text &reason)
 {
     return OSC_TR("OpenPrintTagWrite", "The data is written, the protection is not: %1 Write the tag again.")
         .arg(reason);
-}
-
-bool changesTag(std::uint8_t code)
-{
-    using namespace type5;
-    switch (code) {
-    case WriteSingle:
-    case LockBlock:
-    case WriteAfi:
-    case LockAfi:
-    case WriteDsfid:
-    case LockDsfid:
-    case ResetEas:
-    case LockEas:
-    case WritePassword:
-    case ProtectPage:
-        return true;
-    default:
-        return false;
-    }
 }
 
 bool isReadWrite(std::uint8_t id)
@@ -155,7 +133,7 @@ FlowNext WriteFlow::refused(const std::string &code, const Text &message)
     FlowNext end;
     end.code = code;
     end.message = message;
-    if (code == "refused" && m_hasNoPassword) {
+    if (code == gate::Refused && m_hasNoPassword) {
         end.code = "not_protected";
         end.message = writecheck::noPassword();
     }
@@ -221,7 +199,7 @@ FlowNext WriteFlow::answered(bool yes)
     if (m_state != State::AskFirst && m_state != State::AskLock)
         return {};
     if (!yes)
-        return fail("declined", OSC_TR("OpenPrintTagWrite", "Cancelled; nothing written."));
+        return fail(code::Declined, cancelledText());
     return m_state == State::AskFirst ? askLock() : fetchPasswords();
 }
 
@@ -351,7 +329,7 @@ void WriteFlow::addVerify()
     for (std::size_t i = 0; i < blocks.size();) {
         std::size_t k = i;
         while (memory.multiple && k + 1 < blocks.size() && blocks[k + 1] == blocks[k] + 1
-               && static_cast<int>(k + 2 - i) * memory.blockSize <= MaxReadBytes)
+               && static_cast<int>(k + 2 - i) * memory.blockSize <= type5::MaxReadBytes)
             ++k;
         const int count = static_cast<int>(k - i) + 1;
         addStep(OSC_TR("OpenPrintTagWrite", "Read back"), type5::readRequest(blocks[i], count, k > i, false),
@@ -509,7 +487,7 @@ FlowNext WriteFlow::reply(const Reply &reply)
 
 FlowNext WriteFlow::noAnswer()
 {
-    return handle(Reply(), "no_answer");
+    return handle(Reply(), code::NoAnswer);
 }
 
 FlowNext WriteFlow::notSent()
@@ -518,7 +496,7 @@ FlowNext WriteFlow::notSent()
         return {};
     if (m_written) // the tag is changed already
         return handle(Reply(), SP_ERR_BUSY);
-    FlowNext end = fail("busy", {}); // the sender told why
+    FlowNext end = fail(SP_ERR_BUSY, {}); // the sender told why
     end.message = m_endText;
     return end;
 }
@@ -545,7 +523,7 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
     if (code == type5::WritePassword) // now the new one
         m_authed.erase(std::remove(m_authed.begin(), m_authed.end(), static_cast<std::uint8_t>(s.data[2])),
                        m_authed.end());
-    m_written = m_written || changesTag(code);
+    m_written = m_written || type5::changesTag(code);
     if (code == type5::WriteSingle)
         ++m_result.blocksWritten;
     if (code == type5::LockBlock)
@@ -569,7 +547,7 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
                                                           "written; write the tag again.");
             //: %1 = first block
             const Text kept = OSC_TR("OpenPrintTagWrite", "Block %1 and the following are not erased.");
-            return fail("verify_failed", Text(m_request.erase ? kept : text).arg(s.verifyFirst), true);
+            return fail(SP_ERR_VERIFY_FAILED, Text(m_request.erase ? kept : text).arg(s.verifyFirst), true);
         }
     }
     if (s.checkPages) {
@@ -701,7 +679,7 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
     }
     if (code == SP_ERR_BUSY)
         reason = notAcceptedText();
-    if (code == "no_answer")
+    if (code == code::NoAnswer)
         reason = noAnswerText();
     const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
     // Wrong password: error 0Fh, then mute (measured)
@@ -721,7 +699,7 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         m_endText = OSC_TR("OpenPrintTagWrite", "The password does not fit this tag.");
         if (step.afterWrite) {
             const bool prepare = step.stage == Stage::Prepare;
-            m_endCode = prepare ? "write_failed" : "protect_failed";
+            m_endCode = prepare ? SP_ERR_WRITE_FAILED : "protect_failed";
             m_endText = m_request.erase ? reason : prepare ? stoppedHalfWay(reason) : notProtected(reason);
             m_endAnalyse = prepare;
         }
@@ -732,7 +710,7 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         const bool skips = code == SP_ERR_TAG_ERROR ? step.stage == Stage::Optional || step.stage == Stage::Last
                                                     : step.stage == Stage::Last && m_written;
         if (!skips)
-            return fail("write_failed", reason);
+            return fail(!m_written && notSent ? code : SP_ERR_WRITE_FAILED, reason);
     }
     switch (step.stage) {
     case Stage::Optional:
@@ -746,15 +724,15 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
     }
     case Stage::Prepare:
         if (m_written)
-            return fail("write_failed", stoppedHalfWay(reason), true);
+            return fail(SP_ERR_WRITE_FAILED, stoppedHalfWay(reason), true);
         if (notSent)
             return fail(code, reason);
-        return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Preparing the tag failed; no data written. %1")
+        return fail(SP_ERR_WRITE_FAILED, OSC_TR("OpenPrintTagWrite", "Preparing the tag failed; no data written. %1")
                                         .arg(reason));
     case Stage::Data:
         if (!m_written && notSent)
             return fail(code, reason);
-        return fail("write_failed", OSC_TR("OpenPrintTagWrite", "Writing failed; the tag may be partly written, "
+        return fail(SP_ERR_WRITE_FAILED, OSC_TR("OpenPrintTagWrite", "Writing failed; the tag may be partly written, "
                                                                 "write it again. %1").arg(reason), true);
     case Stage::Protect:
         break;
@@ -820,7 +798,7 @@ FlowNext WriteFlow::fail(const std::string &code, const Text &text, bool analyse
     if (!text.isEmpty())
         log(text);
     FlowNext end = next(Kind::Failed);
-    end.code = code.empty() ? "failed" : code;
+    end.code = code.empty() ? code::Failed : code;
     end.message = text;
     if (analyse)
         end.hint = FlowNext::Hint::Analyse;

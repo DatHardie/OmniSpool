@@ -43,8 +43,6 @@ class OsrSpiBus : public OsrArduinoTime {
 public:
   OsrSpiBus(uint8_t ss, int8_t rst) : ss_(ss), rst_(rst) {}
   void setPins(uint8_t ss, int8_t rst) { ss_ = ss; rst_ = rst; }
-  uint8_t ss() const { return ss_; }
-  int8_t rst() const { return rst_; }
 
   bool begin() override {
     pinMode(ss_, OUTPUT);

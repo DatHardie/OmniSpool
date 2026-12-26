@@ -226,7 +226,7 @@ private:
 template <typename Go, typename Read>
 std::int64_t patiently(Go go, std::int64_t last, Read read)
 {
-    const std::int64_t end = std::min(esp_timer_get_time() + LimitS * 1000000LL, last);
+    const std::int64_t end = std::min<std::int64_t>(esp_timer_get_time() + LimitS * 1000000LL, last);
     std::int64_t got = 0;
     do {
         got = read();

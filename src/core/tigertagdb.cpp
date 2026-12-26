@@ -12,6 +12,8 @@
 using namespace Qt::StringLiterals;
 namespace db = osc::tigerdb;
 
+static constexpr qint64 MaxErrorPage = 1024 * 1024;
+
 TigerTagDb::TigerTagDb(QObject *parent)
     : QObject(parent)
 {
@@ -51,7 +53,7 @@ bool TigerTagDb::load()
 {
     db::Tables shipped, own;
     const bool hasShipped = readTables(shippedDir(), &shipped);
-    m_own = readTables(userDir(), &own) && (!hasShipped || own.date > shipped.date);
+    m_own = readTables(userDir(), &own) && (!hasShipped || own.date >= shipped.date);
     m_tables = m_own ? own : shipped;
     return m_own || hasShipped;
 }
@@ -158,13 +160,12 @@ void TigerTagDb::cancel()
 {
     if (!m_update)
         return;
-    m_update.reset();
-    m_file.reset(); // drops the new file
     if (m_reply) {
         m_reply->disconnect(this);
         m_reply->abort();
         m_reply->deleteLater();
     }
+    breakOff();
 }
 
 void TigerTagDb::run(const db::Update::Next &next)
@@ -205,8 +206,12 @@ void TigerTagDb::run(const db::Update::Next &next)
         return true;
     };
     connect(reply, &QNetworkReply::readyRead, this, [this, reply, take] {
-        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
+        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
+            // Never shown, only its status
+            if (reply->bytesAvailable() > MaxErrorPage)
+                reply->abort();
             return;
+        }
         if (!take()) {
             reply->disconnect(this);
             reply->abort();
@@ -232,8 +237,19 @@ void TigerTagDb::run(const db::Update::Next &next)
     });
 }
 
+// Loaded brand files stay, with their index
+void TigerTagDb::breakOff()
+{
+    m_update->keep();
+    m_update.reset();
+    m_file.reset(); // drops the new file
+    load();
+}
+
 void TigerTagDb::finish(bool ok, bool changed, const QString &code, const QString &message)
 {
+    if (!ok)
+        breakOff();
     m_update.reset();
     m_file.reset();
     emit updated(ok, changed, code, message);

@@ -13,11 +13,12 @@
 #include <memory>
 
 class QCheckBox;
-class QLabel;
 class QLineEdit;
+class QPoint;
 class QPushButton;
 class QTableWidget;
 class ReaderConnection;
+class SpoolmanTransfer;
 
 // Link tag UIDs to Spoolman spools (native tags)
 class SpoolmanTab : public QWidget
@@ -42,33 +43,36 @@ private:
     void withCredentials(std::function<void()> next);
     void setNetBusy(bool busy);
     void updateButtons();
-    void testConnection();
     void loadSpools(std::function<void()> then = {});
     void showSpools(const QList<SpoolmanSpool> &spools);
     int selectedRow() const;
     bool selectSpool(int id);
     void readUid(const QString &actionId);
-    void linkTag();
-    void unlinkTag();
+    void linkTag(const QString &uid);
+    void unlinkTag(const QString &uid);
+    // Its tags, after beginNet()
+    void unlinkSpool(const SpoolmanSpool &spool);
+    void showSpoolMenu(const QPoint &pos);
     void findSpool(const QString &uid);
+    void sendToDevice();
     void onActionFinished(const QString &actionId, const QJsonObject &response);
 
     ReaderConnection *m_connection;
     DialogAsker m_asker{this};
     SpoolmanLink *m_spoolman;
+    SpoolmanTransfer *m_transfer;
     std::unique_ptr<SecretBackend> m_secrets;
     bool m_netBusy = false;
-    QString m_uid;
+    QString m_checkedServer; // answered, version logged
+    int m_linkSpool = 0; // chosen when the tag was read
     QList<SpoolmanSpool> m_spoolList;
     QLineEdit *m_serverUrl;
     QLineEdit *m_user;
     QLineEdit *m_password;
     QCheckBox *m_showArchived;
     QTableWidget *m_spools;
-    QLabel *m_uidLabel;
-    QPushButton *m_test;
+    QPushButton *m_send;
     QPushButton *m_refresh;
-    QPushButton *m_readUid;
     QPushButton *m_link;
     QPushButton *m_unlink;
     QPushButton *m_find;

@@ -364,7 +364,7 @@ void TestDevice::lyingTagOnlyRead()
     QCOMPARE(d.commands.count(u"raw"_s), d.commands.size());
     QVERIFY(d.lines.first().value(u"wupa"_s).toBool() && d.lines.first().value(u"crc"_s).toBool());
     QCOMPARE(d.lines.first().value(u"data"_s).toString(), u"3000"_s);
-    // No answer to it: "select" as before
+    // No answer to it: "select"
     d.tag = [&](const QJsonObject &o) { return o.value(u"cmd"_s) == "raw"_L1 ? error("read_failed") : a.handle(o); };
     d.run(5000);
     QCOMPARE(d.session.view().tag, Tag::Present);
@@ -1241,7 +1241,10 @@ void TestDevice::writeNewCc()
             QVERIFY(!q.checkText.isEmpty());
             d.session.answer(yes, d.now);
             QVERIFY(d.until(yes ? State::Done : State::None));
-            QCOMPARE(a.cc == ntag::defaultCc(u"NTAG215"_s), yes);
+            QByteArray cc = ntag::defaultCc(u"NTAG215"_s);
+            if (protection == osc::TagProtection::Lock)
+                cc[3] = 0x0F;
+            QCOMPARE(a.cc, yes ? cc : QByteArray(4, '\0'));
             QCOMPARE(writes(d) > 0, yes);
             QCOMPARE(d.releases, 1);
         }
@@ -2862,7 +2865,7 @@ void TestDevice::bambuReadErrors()
         QVERIFY(d.until([&] { return ended(d); }));
         QCOMPARE(d.session.view().state, State::Failed);
         QCOMPARE(d.session.view().code, "read_failed");
-        QCOMPARE(d.session.view().message.render(), "Sectors 3\u20134 could not be read; the dump was not saved.");
+        QCOMPARE(d.session.view().message.render(), "Sectors 3\u20134 could not be read; the scan was not saved.");
         d.place(&a);
         d.session.retry(d.now);
         QVERIFY(d.until([&] { return ended(d); }));
@@ -3521,6 +3524,14 @@ QJsonObject materialsOf(const osd::DumpIndex &index)
     return materials;
 }
 
+size_t uidCount(const osd::DumpIndex &index)
+{
+    size_t sum = 0;
+    for (const auto &color : index.colors())
+        sum += color.count;
+    return sum;
+}
+
 // size 0: at once; true: read to end
 bool readIndex(osd::DumpIndex *index, const QByteArray &json, qsizetype size = 0)
 {
@@ -3552,10 +3563,6 @@ void TestDevice::dumpIndexShipped()
         QVERIFY(readIndex(&index, json, size));
         QCOMPARE(materialsOf(index), expected);
     }
-    size_t sum = 0;
-    for (const auto &color : index.colors())
-        sum += color.count;
-    QCOMPARE(sum, index.uidCount());
     // Stops where the metadata begins
     FakeCard card;
     card.files["/OmniSpool/bambu_dumps/index.json"] = corebridge::toBytes(json);
@@ -3578,7 +3585,7 @@ void TestDevice::dumpIndexPieces()
     QCOMPARE(int(index.materials()[0].count), 2);
     QCOMPARE(int(index.types()[0].count), 2);
     QCOMPARE(int(index.colors()[0].count), 2);
-    QCOMPARE(index.uidCount(), size_t(5));
+    QCOMPARE(uidCount(index), size_t(5));
     QCOMPARE(index.uid(4), "4330941C");
 }
 
@@ -3603,10 +3610,10 @@ void TestDevice::dumpIndexUnusual()
     QCOMPARE(QString::fromUtf8(index.name(index.colors()[0])), u"Gr\u00fcn"_s);
     // Nothing on offer
     QVERIFY(readIndex(&index, R"({"materials":{}})"));
-    QVERIFY(index.materials().empty() && index.uidCount() == 0);
+    QVERIFY(index.materials().empty() && uidCount(index) == 0);
     // Long texts elsewhere are no matter
     QVERIFY(readIndex(&index, "{\"x\":\"" + QByteArray(1000, 'a') + "\",\"materials\":{\"A\":{\"B / C\":[\"00000001\"]}}}"));
-    QCOMPARE(index.uidCount(), size_t(1));
+    QCOMPARE(uidCount(index), size_t(1));
 }
 
 void TestDevice::dumpIndexBad_data()
@@ -3642,7 +3649,7 @@ void TestDevice::dumpIndexBad()
     for (const qsizetype size : {0, 1}) {
         QVERIFY(readIndex(&index, smallIndex));
         QVERIFY(!readIndex(&index, json, size));
-        QVERIFY(index.materials().empty() && index.uidCount() == 0);
+        QVERIFY(index.materials().empty() && uidCount(index) == 0);
         // Bad stays bad until cleared
         QVERIFY(json.isEmpty() || json.startsWith("{\"meta") || !index.feed(smallIndex.constData(), 1)
                 || !index.isRead());
@@ -3659,10 +3666,10 @@ void TestDevice::dumpIndexCard()
     QCOMPARE(dumps->readIndex(&index), Read::Missing);
     card.files[path] = corebridge::toBytes(smallIndex);
     QCOMPARE(dumps->readIndex(&index), Read::Ok);
-    QCOMPARE(index.uidCount(), size_t(5));
+    QCOMPARE(uidCount(index), size_t(5));
     card.files[path] = "{}";
     QCOMPARE(dumps->readIndex(&index), Read::Failed);
-    QCOMPARE(index.uidCount(), size_t(0));
+    QCOMPARE(uidCount(index), size_t(0));
     // Pulled out on the way
     QByteArray large = smallIndex;
     large.insert(1, "\"x\":\"" + QByteArray(10000, 'a') + "\",");
@@ -3674,7 +3681,7 @@ void TestDevice::dumpIndexCard()
     QCOMPARE(dumps->readIndex(&index), Read::Ok);
     card.state = osd::Storage::State::NoCard;
     QCOMPARE(dumps->readIndex(&index), Read::Failed);
-    QCOMPARE(index.uidCount(), size_t(0));
+    QCOMPARE(uidCount(index), size_t(0));
 }
 
 void TestDevice::dumpScans()
@@ -3686,10 +3693,10 @@ void TestDevice::dumpScans()
     QCOMPARE(dumps->scans(&uids), Read::Missing);
     QVERIFY(uids.empty());
     for (const char *name : {"3A1C6DAE.json", "5a2b3c4d.JSON", "index.json", "04A1B2C3D4E5F6.json", "3A1C6D/E.json",
-                             "3A1C6DAE.txt", ".json", "aufraeum.json", "0B1C6DAE.jso"})
+                             "3A1C6DAE.txt", ".json", "aufraeum.json", "0B1C6DAE.jso", "3A1C6DAG.json"})
         card.files[std::string("/OmniSpool/bambu_scans/") + name] = "{}";
     QCOMPARE(dumps->scans(&uids), Read::Ok);
-    QCOMPARE(uids, (std::vector<std::string>{"5a2b3c4d", "3A1C6DAE"})); // last one first
+    QCOMPARE(uids, (std::vector<std::string>{"5a2b3c4d", "3A1C6DAE"})); // reverse folder order
     // Only the own scan, whatever the collection holds
     const std::string scan = dumpOf("3A1C6DAE").toJson();
     osc::bambu::Dump dump;
@@ -3745,6 +3752,18 @@ void TestDevice::tigerTagData()
     QVERIFY(d.diameter == osc::tiger::Diameter175);
     QCOMPARE(d.timestamp, 0u);
     QVERIFY(osc::tigertag::inputErrors(d).empty());
+    // Without a usable color code
+    std::vector<osc::Text> errors;
+    osd::tigerTagData(f, t, names, &errors);
+    QVERIFY(errors.empty());
+    for (const char *hex : {"", "00FF0", "00FF0080", "GG0000"}) {
+        osd::Filament bad = f;
+        bad.data.colorHex = hex;
+        errors.clear();
+        osd::tigerTagData(bad, t, names, &errors);
+        QCOMPARE(errors.size(), size_t(1));
+        QCOMPARE(errors[0].render(), osc::openspool::colorError(hex).render());
+    }
     // Limits of the tag, valid and not
     osc::tiger::Data limits = d;
     limits.message = std::string(osc::tiger::MessageBytes, 'm');
@@ -4532,7 +4551,8 @@ void TestDevice::openPrintTagUnusual()
     QVERIFY(d.until(Tag::None));
     d.place(&reader);
     QVERIFY(d.until(Tag::Present));
-    QVERIFY(d.session.view().card.content != Content::OpenPrintTag);
+    // Shown as what reading and writing find
+    QCOMPARE(d.session.view().card.content, Content::OpenPrintTag);
     const int before = tag->writes;
     d.session.begin(osd::openPrintTagMode(pinkRequest(), fakeRandom, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));

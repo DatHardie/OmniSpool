@@ -75,7 +75,7 @@ bool OpenPrintTagWrite::start(const opt::Request &request, const QString &passwo
         r.newInstanceUuid = QUuid::createUuid().toString(QUuid::WithoutBraces);
     osc::Text error;
     if (!m_flow.start(opt::toCore(r), corebridge::toStd(passwordName), &error)) {
-        m_result.code = u"invalid_argument"_s;
+        m_result.code = proto::str(SP_ERR_INVALID_ARGUMENT);
         emit logMessage(corebridge::toQString(error));
         return false;
     }
@@ -94,7 +94,7 @@ bool OpenPrintTagWrite::start(const opt::Request &request, const QString &passwo
             if (m_running)
                 proceed(m_flow.cleared());
         })) {
-        m_result.code = u"busy"_s; // the gate logged why
+        m_result.code = proto::str(SP_ERR_BUSY); // the gate logged why
         stop();
         return false;
     }
@@ -141,7 +141,7 @@ void OpenPrintTagWrite::proceed(const osc::FlowNext &next)
     m_result.main = opt::fromCore(r.main);
     m_result.aux = opt::fromCore(r.aux);
     m_result.warnings = corebridge::toQStringList(r.warnings);
-    m_result.code = corebridge::orNull(next.code);
+    m_result.code = corebridge::fromStd(next.code);
     if (!next.message.isEmpty())
         m_result.message = corebridge::toQString(next.message);
     if (next.hint == osc::FlowNext::Hint::Analyse)

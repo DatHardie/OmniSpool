@@ -100,7 +100,7 @@ void planClassic(const Report &report, Plan *p)
         }
         const int t = s.trailerCondition();
         if (t < 0) {
-            refused.add(s.index, OSC_TR("tagreset", "the access bits could not be read."));
+            refused.add(s.index, taganalysis::accessUnreadText());
             continue;
         }
         std::vector<Bytes> keysA{s.keyA.key};
@@ -116,13 +116,11 @@ void planClassic(const Report &report, Plan *p)
             // Only key B may change them
             const mfc::TrailerRights withB = mfc::trailerRights(std::uint8_t(t), true);
             if (!withB.access) {
-                //: %1 = plain text of the access bits
-                refused.add(s.index, OSC_TR("tagreset", "the access bits can never be changed again (%1).")
-                                         .arg(mfc::trailerAccessText(std::uint8_t(t))));
+                refused.add(s.index, OSC_TR("tagreset", "the protection can never be changed again."));
                 continue;
             }
             if (s.keyB.isEmpty() || s.keyBReadable) {
-                refused.add(s.index, OSC_TR("tagreset", "key B is needed and not known (a tag never returns it)."));
+                refused.add(s.index, taganalysis::keyBNeededText());
                 continue;
             }
             keysB.push_back(s.keyB.key);
@@ -140,7 +138,7 @@ void planClassic(const Report &report, Plan *p)
     if (report.content == taganalysis::Content::Bambu && report.block0Writable != 1) {
         p->strongConfirm = true;
         p->steps.push_back(OSC_TR("tagreset", "If this is an original Bambu Lab tag or a clone on a FUID or UFUID tag, "
-                                              "only its own dump can turn it back into a Bambu tag."));
+                                              "only its own saved data can turn it back into a Bambu tag."));
     }
 }
 
@@ -243,7 +241,7 @@ Plan plan(const Report &report, bool passwordSaved)
         break;
     case taganalysis::Family::Other:
         if (report.wrongType() && !id.magicChecked)
-            p.blockers.push_back(OSC_TR("tagreset", "The reader cannot check for magic cards; OmniSpool repairs "
+            p.blockers.push_back(OSC_TR("tagreset", "The reader cannot check for magic tags; OmniSpool repairs "
                                                     "block 0 only after that check."));
         else if (report.wrongType())
             planWrongType(report, &p);

@@ -85,7 +85,9 @@ void Ui::update()
     if (m_pending) {
         const Action action = std::move(m_pending);
         m_pending = nullptr;
-        if (m_hooks.now() - m_shownAt >= (asksTransfer() ? SuddenMs : GuardMs))
+        // The PC asked after the tap
+        const bool outdated = m_hooks.transfer && m_transferRevision != m_hooks.transfer->revision();
+        if (!outdated && !tooEarly())
             action();
     }
     if (!m_stale && m_hooks.wifi && m_wifiRevision != m_hooks.wifi->revision())
@@ -105,7 +107,7 @@ void Ui::update()
     if (m_page == Page::TigerUpdate && m_tigerRevision != m_hooks.tigerUpdate->revision())
         m_stale = true;
     // The PC took the reader: nothing runs here
-    if (m_page != Page::Firmware && m_hooks.update && m_hooks.update->view().state == UpdateView::State::FromPc)
+    if (m_page != Page::Firmware && m_hooks.update->view().state == UpdateView::State::FromPc)
         open(Page::Firmware);
     if (m_stale || (m_revision != m_session.revision() && !stays())) {
         rebuild();
@@ -142,7 +144,7 @@ void Ui::rebuild()
     m_spoolmanRevision = m_hooks.spoolman ? m_hooks.spoolman->revision() : 0;
     m_filesRevision = m_hooks.passwordFiles ? m_hooks.passwordFiles->revision() : 0;
     m_transferRevision = m_hooks.transfer ? m_hooks.transfer->revision() : 0;
-    m_updateRevision = m_hooks.update ? m_hooks.update->revision() : 0;
+    m_updateRevision = m_hooks.update->revision();
     m_tigerRevision = m_hooks.tigerUpdate ? m_hooks.tigerUpdate->revision() : 0;
     m_loadBar = m_loadText = nullptr;
     m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
@@ -238,6 +240,8 @@ void Ui::pageScreen()
         return ownMakerScreen();
     case Page::Types:
         return typesScreen();
+    case Page::Palette:
+        return paletteScreen();
     case Page::Hex:
         return hexScreen();
     case Page::ColorName:
@@ -274,6 +278,8 @@ void Ui::pageScreen()
         return spoolmanUserScreen();
     case Page::SpoolmanPassword:
         return spoolmanPasswordScreen();
+    case Page::SpoolmanForget:
+        return spoolmanForgetScreen();
     case Page::Modes:
         return modesScreen();
     case Page::CloneMaterials:
@@ -344,6 +350,11 @@ void Ui::updateStep()
 
 // ---- Parts
 
+bool Ui::tooEarly() const
+{
+    return m_hooks.now() - m_shownAt < (asksTransfer() ? SuddenMs : GuardMs);
+}
+
 void Ui::tapped(lv_obj_t *object, Action action)
 {
     // Not inside the event: it rebuilds the screen
@@ -379,7 +390,9 @@ void Ui::fillStatusBar()
         text = render(OSC_TR("OsdUi", "Reader ready"));
     }
     circle(m_status, 12, 9, 10, dot);
-    line(m_status, 28, 4, 254, text, Size::Small, color::Muted);
+    // The card of the start screen says it
+    if (m_page != Page::Start || m_process || asksTransfer())
+        line(m_status, 28, 4, 254, text, Size::Small, color::Muted);
     wifiSymbol();
 }
 
@@ -419,7 +432,7 @@ void Ui::styleBar(lv_obj_t *bar, int y)
     lv_obj_set_style_bg_color(bar, lv_color_hex(color::PrimaryLight), LV_PART_INDICATOR);
 }
 
-// Bar and step text, filled by updateStep()
+// Bar, filled by updateStep()
 void Ui::progress(int y)
 {
     m_bar = lv_bar_create(m_screen);
@@ -467,7 +480,11 @@ void Ui::startScreen()
     label(m_screen, 16, 38, 0, "OmniSpool", Size::Large, color::Text);
     lv_obj_t *gear = box(m_screen, 264, 28, 56, 56, color::Background);
     lv_obj_center(label(gear, 0, 0, 0, LV_SYMBOL_SETTINGS, Size::Large, color::Text));
-    tapped(gear, [this] { open(Page::Settings); });
+    tapped(gear, [this] {
+        if (m_hooks.tiger)
+            m_hooks.tiger->load(); // the card may be another one
+        open(Page::Settings);
+    });
     tagCard();
     const View &view = m_session.view();
     const Card &card = view.card;
@@ -694,7 +711,7 @@ void Ui::tagScreen()
     if (card.content != Content::Bambu) // told by the manufacturer
         field(render(OSC_TR("OsdUi", "Content")), contentTitle(card.content), color::Text);
     field(render(OSC_TR("OsdUi", "Details")), render(card.detail), color::Text);
-    field(render(OSC_TR("OsdUi", "Manufacturer")), card.brand, color::Text);
+    field(render(OSC_TR("OsdUi", "Brand")), card.brand, color::Text);
     field(render(OSC_TR("OsdUi", "Material")), card.material, color::Text);
     std::string shade = card.colorName;
     append(&shade, card.colorHex.empty() ? std::string() : "#" + card.colorHex);
@@ -704,7 +721,7 @@ void Ui::tagScreen()
           color::Text);
     field(render(OSC_TR("OsdUi", "Weight")), card.weight.empty() ? "" : decimal(card.weight) + " g", color::Text);
     if (saves)
-        actionButton(0, 1, render(OSC_TR("OsdUi", "Save a copy")), color::Primary,
+        actionButton(0, 1, render(OSC_TR("OsdUi", "Save scan")), color::Primary,
                      [this] { m_session.begin(m_hooks.readBambu(), m_hooks.now()); });
 }
 
@@ -746,6 +763,11 @@ void Ui::settingsScreen()
             [this] { openTagPasswords(); });
         y += 56;
     }
+    if (m_hooks.tiger) {
+        row(list, y, 56, render(OSC_TR("OsdUi", "TigerTag products")), tigerSetting(), true,
+            [this] { openTigerUpdate(Page::Settings); });
+        y += 56;
+    }
     const std::uint32_t known = knownModes(), shown = known & ~m_settings.hiddenModes;
     const auto count = [](std::uint32_t modes) { return static_cast<int>(std::bitset<32>(modes).count()); };
     row(list, y, 56, render(OSC_TR("OsdUi", "Start screen")),
@@ -753,9 +775,8 @@ void Ui::settingsScreen()
         render(OSC_TR("OsdUi", "%1 of %2").arg(count(shown)).arg(count(known))), true,
         [this] { open(Page::Modes); });
     y += 56;
-    row(list, y, 56, render(OSC_TR("OsdUi", "Display off after")),
-        m_settings.canTurnOff ? timeoutText(m_settings.offSeconds) : render(OSC_TR("OsdUi", "Never")),
-        m_settings.canTurnOff, m_settings.canTurnOff ? Action([this] { open(Page::Timeout); }) : Action());
+    row(list, y, 56, render(OSC_TR("OsdUi", "Display off after")), timeoutText(m_settings.offSeconds), true,
+        [this] { open(Page::Timeout); });
     y += 56;
     if (m_hooks.play) {
         row(list, y, 56, render(OSC_TR("OsdUi", "Tones")), soundSetting(), true, [this] { open(Page::Sounds); });
@@ -764,7 +785,7 @@ void Ui::settingsScreen()
     row(list, y, 56, render(OSC_TR("OsdUi", "Language")),
         texts::language() == texts::Language::German ? "Deutsch" : "English", true,
         [this] { open(Page::Language); });
-    row(list, y + 56, 56, "Firmware", "v" + std::to_string(m_settings.firmware), true, [this] { open(Page::Firmware); });
+    row(list, y + 56, 56, "Firmware", "v" + std::to_string(m_settings.firmware), true, [this] { openFirmware(); });
 }
 
 std::uint32_t Ui::knownModes() const
@@ -1018,7 +1039,9 @@ void Ui::questionScreen(const osc::Question &q, std::function<void(bool)> answer
     lv_obj_set_state(yes, LV_STATE_DISABLED, true);
     lv_obj_set_style_bg_color(yes, lv_color_hex(color::Raised), LV_STATE_DISABLED);
     lv_obj_set_style_opa(yes, LV_OPA_50, LV_STATE_DISABLED);
-    m_actions.push_back([b, mark, yes] {
+    m_actions.push_back([this, b, mark, yes] {
+        if (tooEarly())
+            return;
         const bool on = lv_obj_is_hidden(mark);
         lv_obj_set_hidden(mark, !on);
         lv_obj_set_style_bg_color(b, lv_color_hex(on ? color::Danger : color::Surface), 0);

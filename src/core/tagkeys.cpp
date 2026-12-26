@@ -40,7 +40,7 @@ osc::tagkeys::Key toCore(const Key &key)
 
 Key fromCore(const osc::tagkeys::Key &key)
 {
-    return {corebridge::orNullBytes(key.key), key.source};
+    return {corebridge::toQByteArray(key.key), key.source};
 }
 
 osc::tagkeys::Keys toCore(const Keys &keys)
@@ -59,7 +59,7 @@ Keys fromCore(const osc::tagkeys::Keys &keys)
     out.classicA = sectorsFromCore(keys.classicA);
     out.classicB = sectorsFromCore(keys.classicB);
     for (const osc::Bytes &p : keys.ntagPasswords)
-        out.ntagPasswords.append(corebridge::orNullBytes(p));
+        out.ntagPasswords.append(corebridge::toQByteArray(p));
     return out;
 }
 

@@ -4,15 +4,17 @@
 #include "core/frontend.h"
 
 #include <QString>
-#include <QVariant>
 
 #include <functional>
 
 class QComboBox;
+class QHBoxLayout;
+class QLineEdit;
 class QObject;
 class QPlainTextEdit;
 class ReaderConnection;
 class QPushButton;
+class QToolButton;
 class QWidget;
 
 // Shared parts of the user interface
@@ -32,10 +34,13 @@ inline constexpr char16_t LinkScheme[] = u"omnispool";
 inline constexpr char16_t LinkReset[] = u"reset";
 inline constexpr char16_t LinkAnalyse[] = u"analyse";
 
-QString plannedText(const QString &text);
-void addComboItem(QComboBox *combo, const QString &text, const QVariant &data, bool enabled);
 // Text set by the program shows its start
 void showStart(QComboBox *editable);
+// "from – to", both equally wide
+QHBoxLayout *rangeRow(QWidget *from, QWidget *to);
+// Shows the code of edit, opens a dialog
+// alpha: the code may have 8 digits
+QToolButton *colorButton(QLineEdit *edit, bool alpha = false);
 QPlainTextEdit *outputView(QWidget *parent);
 // Log after every tag that cannot be written
 LogLink resetHint(const QString &uid);
@@ -47,8 +52,11 @@ LogLink linkFor(const Hint &hint);
 void whenInputFree(QObject *context, std::function<void()> run);
 // Connected and no action running
 bool readerFree(const ReaderConnection *connection);
-// Enabled only while readerFree()
-void needsReader(QWidget *widget, ReaderConnection *connection);
+// Enabled only while readerFree() and ready()
+// Disabled: the tooltip tells why; missing: not ready()
+// Returned: to call when ready() changes
+std::function<void()> needsReader(QWidget *widget, ReaderConnection *connection, std::function<bool()> ready = {},
+                                  const QString &missing = {});
 
 } // namespace ui
 

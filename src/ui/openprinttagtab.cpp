@@ -16,6 +16,7 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -25,6 +26,7 @@
 #include <QScrollArea>
 #include <QTableWidget>
 #include <QTimeZone>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <utility>
@@ -49,6 +51,12 @@ const QStringList &formFields()
 QString itemText(const opt::Item &item)
 {
     return item.display.isEmpty() ? item.name : item.name + u" – "_s + item.display;
+}
+
+// Field of a row; "aux." before aux fields
+QString otherField(const QTableWidget *table, int row)
+{
+    return table->item(row, 0)->data(Qt::UserRole).toString();
 }
 
 // A value as text for a line edit
@@ -156,7 +164,6 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
                       "ICODE SLIX2 and a reader with PN5180, CLRC663, PN7150 or PN7160."));
     root->addWidget(intro);
 
-    auto *columns = new QHBoxLayout;
     auto *scroll = new QScrollArea(this);
     scroll->setWidgetResizable(true);
     scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
@@ -184,13 +191,6 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
         m_edits.insert(field, e);
         return e;
     };
-    const auto pair = [dataBox](QWidget *a, QWidget *b) {
-        auto *row = new QHBoxLayout;
-        row->addWidget(a);
-        row->addWidget(new QLabel(u"–"_s, dataBox));
-        row->addWidget(b);
-        return row;
-    };
     m_brand = combo(u"optBrand"_s, true);
     m_dbMaterial = combo(u"optDbMaterial"_s, true);
     m_dbMaterial->setToolTip(tr("Only to pick from the database; OpenPrintTag stores the "
@@ -199,6 +199,9 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_hex = new QLineEdit(dataBox);
     m_hex->setObjectName(u"optColor"_s);
     m_hex->setPlaceholderText(tr("e.g. FF8800 or FF8800CC"));
+    auto *hexRow = new QHBoxLayout;
+    hexRow->addWidget(m_hex, 1);
+    hexRow->addWidget(ui::colorButton(m_hex, true));
     m_class = combo(u"optClass"_s, false);
     for (const opt::Item &i : spec().items(u"material_class"_s))
         m_class->addItem(itemText(i), i.name);
@@ -214,26 +217,27 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
         item->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled);
         item->setCheckState(Qt::Unchecked);
     }
-    m_tags->setFixedHeight(m_tags->fontMetrics().lineSpacing() * 5);
+    // Six and a half: the list goes on
+    m_tags->setFixedHeight(m_tags->sizeHintForRow(0) * 13 / 2 + 2 * m_tags->frameWidth());
 
     form->addRow(tr("Brand:"), m_brand);
     form->addRow(tr("Material in the database:"), m_dbMaterial);
     form->addRow(tr("Material name:"), m_name);
-    form->addRow(tr("Color code:"), m_hex);
+    form->addRow(tr("Color code:"), hexRow);
     form->addRow(tr("Material class:"), m_class);
     form->addRow(tr("Material type:"), m_type);
-    form->addRow(tr("Material tags:"), m_tags);
+    form->addRow(tr("Material properties:"), m_tags);
     form->addRow(tr("Nozzle temperature in °C:"),
-                 pair(edit(u"min_print_temperature"_s, tr("min")), edit(u"max_print_temperature"_s, tr("max"))));
+                 ui::rangeRow(edit(u"min_print_temperature"_s, tr("min")), edit(u"max_print_temperature"_s, tr("max"))));
     form->addRow(tr("Preheat temperature in °C:"), edit(u"preheat_temperature"_s));
     form->addRow(tr("Bed temperature in °C:"),
-                 pair(edit(u"min_bed_temperature"_s, tr("min")), edit(u"max_bed_temperature"_s, tr("max"))));
+                 ui::rangeRow(edit(u"min_bed_temperature"_s, tr("min")), edit(u"max_bed_temperature"_s, tr("max"))));
     form->addRow(tr("Density in g/cm³:"), edit(u"density"_s));
     form->addRow(tr("Diameter in mm:"), edit(u"filament_diameter"_s, tr("not set (1.75)")));
     form->addRow(tr("Net weight in g:"),
-                 pair(edit(u"nominal_netto_full_weight"_s, tr("nominal")),
+                 ui::rangeRow(edit(u"nominal_netto_full_weight"_s, tr("nominal")),
                       edit(u"actual_netto_full_weight"_s, tr("actual"))));
-    form->addRow(tr("Length in mm:"), pair(edit(u"nominal_full_length"_s, tr("nominal")),
+    form->addRow(tr("Length in mm:"), ui::rangeRow(edit(u"nominal_full_length"_s, tr("nominal")),
                                            edit(u"actual_full_length"_s, tr("actual"))));
     form->addRow(tr("Empty spool in g:"), edit(u"empty_container_weight"_s));
     form->addRow(tr("GTIN:"), edit(u"gtin"_s));
@@ -259,10 +263,10 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
             const bool inForm = formFields().contains(f.name) || m_edits.contains(f.name)
                                 || f.name == u"consumed_weight"_s;
             if (!inForm || region == opt::Region::Aux)
-                m_otherField->addItem(region == opt::Region::Aux ? u"aux."_s + f.name : f.name);
+                m_otherField->addItem(opt::fieldLabel(f.name), region == opt::Region::Aux ? u"aux."_s + f.name : f.name);
         }
     }
-    m_otherField->removeItem(m_otherField->findText(u"aux.consumed_weight"_s));
+    m_otherField->removeItem(m_otherField->findData(u"aux.consumed_weight"_s));
     auto *addOther = new QPushButton(tr("Add field"), dataBox);
     addOther->setObjectName(u"optOtherAdd"_s);
     auto *removeOther = new QPushButton(tr("Remove field"), dataBox);
@@ -273,9 +277,14 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     otherRow->addWidget(removeOther);
     form->addRow(tr("Other fields:"), m_other);
     form->addRow(QString(), otherRow);
-    columns->addWidget(scroll, 3);
+    auto *columns = new QHBoxLayout;
+    columns->addWidget(scroll, 1);
 
     auto *side = new QVBoxLayout;
+    m_protection = new NtagProtectionBox(m_store, this, u"opt_"_s);
+    m_protection->setObjectName(u"optProtection"_s);
+    m_protection->setToolTip(tr("Only on ICODE SLIX2 tags. The used amount stays writable."));
+    side->addWidget(m_protection);
     auto *modeBox = new QGroupBox(tr("Writing"), this);
     auto *modeLayout = new QVBoxLayout(modeBox);
     m_change = new QRadioButton(tr("Change these fields, keep the others"), modeBox);
@@ -286,10 +295,6 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     modeLayout->addWidget(m_change);
     modeLayout->addWidget(m_newSpool);
     side->addWidget(modeBox);
-    m_protection = new NtagProtectionBox(m_store, this, u"opt_"_s);
-    m_protection->setObjectName(u"optProtection"_s);
-    m_protection->setToolTip(tr("Only on ICODE SLIX2 tags. The used amount stays writable."));
-    side->addWidget(m_protection);
     auto *actions = new QHBoxLayout;
     m_write = new QPushButton(tr("Write tag"), this);
     m_write->setObjectName(u"optWrite"_s);
@@ -299,13 +304,13 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     actions->addWidget(m_read);
     actions->addStretch(1);
     side->addLayout(actions);
+    side->addStretch(1);
+    columns->addLayout(side);
+    root->addLayout(columns, 1);
     m_status = new QLabel(this);
     m_status->setObjectName(u"optStatus"_s);
     m_status->setWordWrap(true);
-    side->addWidget(m_status);
-    side->addStretch(1);
-    columns->addLayout(side, 2);
-    root->addLayout(columns, 1);
+    root->addWidget(m_status);
 
     m_dbInfo = new QLabel(this);
     m_dbInfo->setObjectName(u"optDbInfo"_s);
@@ -328,6 +333,13 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     connect(m_tags, &QListWidget::itemChanged, this, &OpenPrintTagTab::updateStatus);
     connect(m_other, &QTableWidget::itemChanged, this, &OpenPrintTagTab::updateStatus);
     connect(addOther, &QPushButton::clicked, this, &OpenPrintTagTab::addOtherField);
+    const auto offerRemove = [removeOther](const QModelIndex &row) {
+        removeOther->setEnabled(row.isValid());
+        removeOther->setToolTip(row.isValid() ? QString() : tr("Select a field in the table first."));
+    };
+    offerRemove({});
+    // Not of the table: setFields() blocks its signals
+    connect(m_other->selectionModel(), &QItemSelectionModel::currentRowChanged, removeOther, offerRemove);
     connect(removeOther, &QPushButton::clicked, this, [this] {
         m_other->removeRow(m_other->currentRow());
         updateStatus();
@@ -387,7 +399,7 @@ opt::Request OpenPrintTagTab::request(QStringList *errors) const
                  textValue(*spec().field(opt::Region::Aux, u"consumed_weight"_s), m_used->text(), &out));
     QStringList inTable;
     for (int row = 0; row < m_other->rowCount(); ++row) {
-        const QString name = m_other->item(row, 0)->text();
+        const QString name = otherField(m_other, row);
         const bool aux = name.startsWith(u"aux."_s);
         const QString field = aux ? name.mid(4) : name;
         const opt::Field *f = spec().field(aux ? opt::Region::Aux : opt::Region::Main, field);
@@ -487,11 +499,12 @@ void OpenPrintTagTab::setOther(const QString &name, const QJsonValue &value)
     const bool aux = name.startsWith(u"aux."_s);
     const opt::Field *f = spec().field(aux ? opt::Region::Aux : opt::Region::Main, aux ? name.mid(4) : name);
     int row = 0;
-    while (row < m_other->rowCount() && m_other->item(row, 0)->text() != name)
+    while (row < m_other->rowCount() && otherField(m_other, row) != name)
         ++row;
     if (row == m_other->rowCount())
         m_other->insertRow(row);
-    auto *key = new QTableWidgetItem(name);
+    auto *key = new QTableWidgetItem(opt::fieldLabel(aux ? name.mid(4) : name));
+    key->setData(Qt::UserRole, name);
     key->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     if (f && !f->unit.isEmpty())
         key->setToolTip(f->unit);
@@ -501,12 +514,12 @@ void OpenPrintTagTab::setOther(const QString &name, const QJsonValue &value)
 
 void OpenPrintTagTab::addOtherField()
 {
-    const QString name = m_otherField->currentText();
+    const QString name = m_otherField->currentData().toString();
     if (name.isEmpty())
         return;
     // A field in the table keeps its value
     int row = 0;
-    while (row < m_other->rowCount() && m_other->item(row, 0)->text() != name)
+    while (row < m_other->rowCount() && otherField(m_other, row) != name)
         ++row;
     if (row == m_other->rowCount())
         setOther(name, QJsonValue::Null);
@@ -520,11 +533,18 @@ void OpenPrintTagTab::populateBrands()
     const QSignalBlocker b2(m_dbMaterial);
     const QSignalBlocker b3(m_name);
     const QString brand = m_brand->currentText();
+    const QString material = m_dbMaterial->currentText();
+    const QString name = m_name->currentText();
     m_brand->clear();
     for (const Manufacturer &m : m_db->manufacturers())
         m_brand->addItem(m.name);
     m_brand->setCurrentIndex(-1);
     m_brand->setEditText(brand);
+    m_dbMaterial->clear();
+    m_dbMaterial->addItems(m_db->materialsOf(brand.trimmed()));
+    m_dbMaterial->setCurrentIndex(-1);
+    m_dbMaterial->setEditText(material);
+    m_checks->fillColors(name);
     updateStatus();
 }
 
@@ -632,7 +652,9 @@ void OpenPrintTagTab::updateStatus()
 
 void OpenPrintTagTab::readTag()
 {
-    m_reader->start();
+    // Other reasons are logged by the reader
+    if (!m_reader->start() && m_reader->result().code == u"busy"_s)
+        emit logMessage(m_reader->result().message);
 }
 
 void OpenPrintTagTab::onReadFinished(bool ok)

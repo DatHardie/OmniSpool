@@ -32,7 +32,6 @@ struct Field
     int key = -1;
     QString name;
     Type type = Type::Int;
-    bool required = false;
     QString unit;
 };
 
