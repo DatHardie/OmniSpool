@@ -3,6 +3,7 @@
 
 #include "OscJob.h"
 #include "OscJson.h"
+#include "OscMfc.h"
 #include "OscReply.h"
 #include "OscText.h"
 
@@ -42,7 +43,7 @@ public:
     // Step whose command is out, else -1
     int step() const { return m_index; }
     // The command out is not the step's
-    bool isChecking() const { return m_checking; }
+    bool isChecking() const { return m_checking || m_shortened || m_rewritten >= 0; }
     // After a failure, else -1
     int failedStep() const { return m_failedStep; }
     // After the end: the commands may hold passwords
@@ -52,6 +53,12 @@ private:
     JobNext send() const;
     JobNext fail(const Text &error, const std::string &code = {});
     JobNext again();
+    JobNext nextStep();
+    // mfcwrite: the sector of the failed block again
+    JobNext writeAgain(const Reply &reply);
+    // Reads the trailer with a new key
+    JobNext look(bool keyB);
+    JobNext onTrailer(const Reply &reply);
     // Empty: a tag this step may write to
     Text otherTag(const Step &step, const std::string &uid) const;
 
@@ -60,6 +67,12 @@ private:
     int m_reached = 0; // farthest step
     int m_repeats = 0; // since then
     bool m_checking = false;
+    bool m_looking = false; // mfcwrite: is the trailer stored
+    bool m_lookB = false;   // with key B
+    bool m_shortened = false; // mfcwrite: from a failed sector on
+    mfc::Logins m_logins;     // of its first sector
+    int m_rewritten = -1;   // sector written a second time
+    Reply m_refusal;        // why it was
     int m_failedStep = -1;
 };
 

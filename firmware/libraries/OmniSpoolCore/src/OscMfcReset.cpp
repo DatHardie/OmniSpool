@@ -28,6 +28,15 @@ bool validKeys(const std::vector<std::vector<Bytes>> &keys, int sectors, bool al
     return true;
 }
 
+// The trailer, read with key A
+bool isTransport(const Reply &reply)
+{
+    const Bytes trailer = looseHex(stringAt(reply.message, SP_KEY_DATA));
+    const Bytes ff = mfc::transportKey();
+    return reply.isOk() && trailer.size() >= 16
+           && trailer.compare(6, 10, mfc::transportTrailer(ff, ff), 6, 10) == 0;
+}
+
 } // namespace
 
 JobNext Job::start(Request request)
@@ -41,6 +50,7 @@ JobNext Job::start(Request request)
         return fail(OSC_TR("MfcResetJob", "Invalid reset request (UID or keys)."));
     m_request = std::move(request);
     m_sector = 0;
+    m_logins.restart();
     JobNext next = startSector();
     next.total = sectors;
     return next;
@@ -82,6 +92,7 @@ Text Job::stepText(State state) const
     case State::Data:
         //: %1 = sector
         return OSC_TR("MfcResetJob", "Sector %1: clear the data blocks").arg(m_sector);
+    case State::Look:
     case State::Check:
         //: %1 = sector
         return OSC_TR("MfcResetJob", "Sector %1: check the transport state").arg(m_sector);
@@ -105,7 +116,27 @@ JobNext Job::write(State state, int block, const Bytes &data, const Bytes &key, 
                    {SP_KEY_KEY, jsonString(toHex(key))}};
     if (keyB)
         jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
+    m_repeated = false;
     return send(state, std::move(cmd));
+}
+
+JobNext Job::again(bool repeated)
+{
+    JobNext next = m_state == State::Trailer  ? writeTrailer()
+                   : m_state == State::Bits   ? writeKeyB()
+                   : m_state == State::Unlock ? writeKeys()
+                   : m_state == State::Data   ? writeDataBlocks()
+                                              : readTrailer(m_state);
+    m_repeated = repeated;
+    return next;
+}
+
+JobNext Job::readTrailer(State state)
+{
+    return send(state, {{SP_KEY_CMD, jsonString(SP_CMD_MFC_READ)},
+                        {SP_KEY_BLOCK, jsonNumber(mfc::trailerBlock(m_sector))},
+                        {SP_KEY_COUNT, jsonNumber(1)},
+                        {SP_KEY_KEY, jsonString(toHex(mfc::transportKey()))}});
 }
 
 TrailerWrite Job::trailerWrite() const
@@ -118,6 +149,7 @@ JobNext Job::startSector()
 {
     m_keyA = 0;
     m_keyB = 0;
+    m_unsure = false;
     switch (trailerWrite()) {
     case TrailerWrite::Keep:
         return writeDataBlocks();
@@ -160,6 +192,21 @@ JobNext Job::writeKeyB()
     return write(State::Bits, mfc::trailerBlock(m_sector), data, keyB, true);
 }
 
+// After writeKeyB() set the bits
+JobNext Job::writeKeys()
+{
+    const Bytes ff = mfc::transportKey();
+    return write(State::Unlock, mfc::trailerBlock(m_sector), mfc::transportTrailer(ff, ff),
+                 m_request.keysA[size_t(m_sector)][m_keyA]);
+}
+
+JobNext Job::nextKeyB(const Reply &last)
+{
+    m_unsure = false;
+    ++m_keyB;
+    return tryKeyB(last);
+}
+
 // Key B may change access bits (Bambu 878787)
 JobNext Job::tryKeyB(const Reply &last)
 {
@@ -180,11 +227,19 @@ JobNext Job::reply(const Reply &reply)
     const std::string code = reply.code();
     const bool authFailed = code == SP_ERR_AUTH_FAILED;
     const bool writeFailed = code == SP_ERR_WRITE_FAILED;
-    const Bytes ff = mfc::transportKey();
     if (m_state != State::Idle && m_state != State::Present) {
         m_code = code;
         // Refused keys and a missing tag change nothing
         m_written = m_written || !(authFailed || notSentToTag(code) || code == SP_ERR_BUSY);
+    }
+    if (authFailed && m_state != State::Idle && m_state != State::Present && m_logins.refused())
+        return again(m_repeated);
+    m_logins.restart();
+    // A lost answer is no refusal
+    if (writeFailed && m_state != State::Idle && m_state != State::Present) {
+        m_refusal = reply;
+        if (!m_repeated)
+            return again(true);
     }
 
     switch (m_state) {
@@ -200,6 +255,8 @@ JobNext Job::reply(const Reply &reply)
             const Text error = OSC_TR("MfcResetJob", "Sector %1 opens with none of the known keys A.");
             return failChecked(Text(error).arg(m_sector));
         }
+        if (writeFailed && m_request.keysB[size_t(m_sector)].empty())
+            return readTrailer(State::Look);
         if (writeFailed) {
             m_keyB = 0;
             return tryKeyB(reply);
@@ -209,27 +266,30 @@ JobNext Job::reply(const Reply &reply)
         if (ok && trailerWrite() == TrailerWrite::KeyB)
             return writeDataBlocks();
         if (ok)
-            return write(State::Unlock, mfc::trailerBlock(m_sector), mfc::transportTrailer(ff, ff),
-                         m_request.keysA[size_t(m_sector)][m_keyA]);
-        if (authFailed || writeFailed) {
-            ++m_keyB;
-            return tryKeyB(reply);
+            return writeKeys();
+        if ((authFailed || writeFailed) && m_repeated) {
+            m_unsure = true; // the next write shows it
+            return trailerWrite() == TrailerWrite::KeyB ? writeDataBlocks() : writeKeys();
         }
-        return failChecked(errorText(reply.message));
+        return authFailed ? nextKeyB(reply) : failChecked(errorText(reply.message));
     case State::Unlock:
-        return ok ? writeDataBlocks() : failChecked(errorText(reply.message));
+        if (ok || (authFailed && m_repeated)) // stored: key A is new
+            return writeDataBlocks();
+        if (m_unsure && (authFailed || writeFailed))
+            return nextKeyB(m_refusal);
+        return writeFailed ? readTrailer(State::Look) : failChecked(errorText(reply.message));
+    case State::Look: // the second write may be stored
+        return isTransport(reply) ? writeDataBlocks() : failChecked(errorText(m_refusal.message));
     case State::Data:
+        if (m_unsure && authFailed)
+            return nextKeyB(m_refusal);
         if (!ok)
             return failChecked(errorText(reply.message));
-        return send(State::Check, {{SP_KEY_CMD, jsonString(SP_CMD_MFC_READ)},
-                                   {SP_KEY_BLOCK, jsonNumber(mfc::trailerBlock(m_sector))},
-                                   {SP_KEY_COUNT, jsonNumber(1)},
-                                   {SP_KEY_KEY, jsonString(toHex(ff))}});
+        return readTrailer(State::Check);
     case State::Check: {
         if (!ok)
             return fail(errorText(reply.message));
-        const Bytes trailer = looseHex(stringAt(reply.message, SP_KEY_DATA));
-        if (trailer.size() < 16 || trailer.compare(6, 10, mfc::transportTrailer(ff, ff), 6, 10) != 0) {
+        if (!isTransport(reply)) {
             //: %1 = sector number
             const Text error = OSC_TR("MfcResetJob", "Sector %1 does not read back in the transport state.");
             return fail(Text(error).arg(m_sector));

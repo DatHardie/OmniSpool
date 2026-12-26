@@ -3,6 +3,7 @@
 
 #include "OscBytes.h"
 #include "OscJob.h"
+#include "OscMfc.h"
 #include "OscReply.h"
 #include "OscText.h"
 
@@ -48,7 +49,7 @@ public:
     void wipeKeys() { m_request.wipeKeys(); }
 
 private:
-    enum class State { Idle, Trailer, Bits, Unlock, Data, Check, Present };
+    enum class State { Idle, Trailer, Bits, Unlock, Look, Data, Check, Present };
 
     JobNext send(State state, JsonObject command);
     Text stepText(State state) const;
@@ -57,8 +58,13 @@ private:
     JobNext startSector();
     JobNext writeTrailer();
     JobNext writeKeyB();
+    JobNext writeKeys();
+    // The command that is out
+    JobNext again(bool repeated);
+    JobNext readTrailer(State state);
     JobNext writeDataBlocks();
     JobNext tryKeyB(const Reply &last);
+    JobNext nextKeyB(const Reply &last);
     // Asks whether the tag is still there
     JobNext failChecked(const Text &error);
     JobNext fail(const Text &error);
@@ -68,6 +74,10 @@ private:
     int m_sector = 0;
     size_t m_keyA = 0;
     size_t m_keyB = 0;
+    mfc::Logins m_logins;    // of the command that is out
+    bool m_repeated = false; // the write that is out
+    bool m_unsure = false;   // key B write failed, perhaps stored
+    Reply m_refusal;         // last write_failed
     bool m_written = false; // or it may be
     std::string m_code;     // failure while nothing is written
     Text m_pendingError; // shown if the tag is still there

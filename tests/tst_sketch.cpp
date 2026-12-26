@@ -165,12 +165,17 @@ public:
             return std::nullopt;
         const auto it = authed ? answers.end() : answers.find(frame);
         const fake::Reply r = it == answers.end() ? Tag::command(frame, authed) : fake::Frame{it->second, 0};
+        if (!lostOnce.isEmpty() && isAt(lostOnce.first())) {
+            lostOnce.removeFirst();
+            return std::nullopt;
+        }
         return isAt(lostAt) ? std::nullopt : r;
     }
     bool auth(const Bytes &data) override { return !gone && Tag::auth(data); }
 
     Bytes goneAt, muteAt; // does not hear this frame
     Bytes lostAt;         // hears it, the answer is lost
+    QList<Bytes> lostOnce; // the same, one after another
     bool gone = false;
     std::map<Bytes, Bytes> answers, unselected; // as on the air
 };
@@ -1433,6 +1438,33 @@ private slots:
         const QJsonObject r = request(cmd, args);
         QCOMPARE(code(r), expected);
         QCOMPARE(r[onNtag ? "page"_L1 : "block"_L1].toInt(-1), at);
+    }
+
+    // First the command, then the repeated data
+    void twoAnswersLost_data() { wirings(); }
+    void twoAnswersLost()
+    {
+        startRow();
+        if (QTest::currentTestFailed())
+            return;
+        const QString plain = u"00112233445566778899AABBCCDDEEFF"_s, trailer = u"A1B2C3D4E5F6FF078069010203040506"_s;
+        const QJsonObject args{{u"uid"_s, MfcUid}, {u"block"_s, 4}, {u"key"_s, QString(12, u'F')},
+                               {u"data"_s, plain.repeated(3) + trailer}};
+        for (const bool atTrailer : {false, true}) {
+            for (const bool stored : {false, true}) {
+                const auto tag = std::make_shared<OddTag<fake::Mfc1k>>(bytes(MfcUid));
+                const int block = atTrailer ? 7 : 5;
+                const Bytes command = bytes(atTrailer ? u"A007"_s : u"A005"_s), before = tag->blocks;
+                const QString data = atTrailer ? trailer : plain;
+                tag->lostOnce = {command, stored ? bytes(data) : command};
+                m_module.put(tag);
+                const QJsonObject r = request(u"mfcwrite"_s, args);
+                QCOMPARE(code(r), stored ? u"ok"_s : u"write_failed"_s);
+                QCOMPARE(r["block"_L1].toInt(-1), stored ? -1 : block);
+                QVERIFY(tag->lostOnce.isEmpty());
+                QCOMPARE(hex(tag->blocks, size_t(block) * 16, 16), stored ? data : hex(before, size_t(block) * 16, 16));
+            }
+        }
     }
 
     void nfcVTagFails_data()

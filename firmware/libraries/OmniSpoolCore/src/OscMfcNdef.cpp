@@ -71,6 +71,8 @@ JobNext Job::send(State state, JsonObject command)
     next.command = std::move(command);
     // Every state reports auth_failed itself
     next.quiet = {SP_ERR_AUTH_FAILED};
+    if (state == State::Write && !m_locking && !m_repeated)
+        next.quiet.push_back(SP_ERR_WRITE_FAILED);
     return next;
 }
 
@@ -239,8 +241,15 @@ JobNext Job::reply(const Reply &reply)
             ++m_write;
             m_key = 0;
             m_tried = 0;
+            m_logins.restart();
+            m_repeated = false;
             return writeNext();
         }
+        if (block >= 0 && (authFailed || m_replyCode == SP_ERR_WRITE_FAILED) && !isWriting(block))
+            return writeFailed(OSC_TR("MfcNdefJob", "The reader reported an unexpected block."));
+        // A lost answer is no refusal
+        if (m_replyCode == SP_ERR_WRITE_FAILED && !m_locking && !m_repeated)
+            return writeAgain(block);
         return authFailed && block >= 0 ? onWriteAuthFailed(block) : writeFailed(errorText(reply.message));
     }
     return {};
@@ -457,7 +466,7 @@ JobNext Job::tryNextKeyB()
 JobNext Job::onKeyB(bool accepted, const Bytes &trailer)
 {
     const int sector = m_keySectors[m_keySector];
-    if (!accepted && ++m_tried < m_candidates.size()) {
+    if (!accepted && m_logins.refused(m_candidates.size())) {
         m_candidate = (m_candidate + 1) % m_candidates.size();
         return tryNextKeyB();
     }
@@ -477,7 +486,7 @@ JobNext Job::onKeyB(bool accepted, const Bytes &trailer)
                                          "password."),
                     "password_needed");
     }
-    m_tried = 0;
+    m_logins.restart();
     return ++m_keySector < m_keySectors.size() ? tryNextKeyB() : keysFound();
 }
 
@@ -539,6 +548,8 @@ JobNext Job::startWrites(const std::vector<Key> &keys)
     }
     m_key = 0;
     m_tried = 0;
+    m_logins.restart();
+    m_repeated = false;
     m_write = 0;
     return writeNext();
 }
@@ -618,19 +629,51 @@ JobNext Job::failSectorKey(int sector)
     return fail(Text(error).arg(sector));
 }
 
+bool Job::isWriting(int block) const
+{
+    const mfc::Write &w = m_writes[m_write];
+    return block >= w.block && size_t(block - w.block) < w.data.size() / 16;
+}
+
 JobNext Job::onWriteAuthFailed(int block)
 {
     // Sectors before the failed one are written
     mfc::Write &w = m_writes[m_write];
-    const int done = block - w.block;
-    if (done < 0 || size_t(done) * 16 > w.data.size())
-        return fail(OSC_TR("MfcNdefJob", "The reader reported an unexpected block."));
-    w.data.erase(0, size_t(done) * 16);
-    w.block = block;
+    if (block > w.block) {
+        m_tried = 0;
+        m_logins.restart();
+    }
+    mfc::startAt(&w, block);
+    // Another key may log in without writing
+    if (!m_locking && m_logins.refused())
+        return writeNext();
+    m_logins.restart();
     // Every sector tries all keys, sectors may differ
-    m_tried = done > 0 ? 1 : m_tried + 1;
     m_key = (m_key + 1) % m_keys.size();
-    return m_tried < m_keys.size() ? writeNext() : failSectorKey(mfc::sectorOf(block));
+    return ++m_tried < m_keys.size() ? writeNext() : failSectorKey(mfc::sectorOf(block));
+}
+
+JobNext Job::writeAgain(int block)
+{
+    m_repeated = true;
+    m_tried = 0;
+    m_logins.restart();
+    mfc::Write w = m_writes[m_write];
+    const int sector = mfc::sectorOf(std::max(block, 0));
+    if (block >= 0 && mfc::startAt(&w, std::max(w.block, mfc::firstBlock(sector)))) {
+        // The sectors behind it keep their old key
+        mfc::Write rest = w;
+        if (mfc::startAt(&rest, mfc::trailerBlock(sector) + 1) && !rest.data.empty()) {
+            w.data.resize(w.data.size() - rest.data.size());
+            m_writes.insert(m_writes.begin() + std::ptrdiff_t(m_write) + 1, std::move(rest));
+        }
+        m_writes[m_write] = w;
+    }
+    // Stored after all: its new key B fits
+    const Key stored{w.data.substr(w.data.size() - 6), true};
+    if (mfc::isTrailer(w.block + int(w.data.size() / 16) - 1) && !contains(m_keys, stored))
+        m_keys.push_back(stored);
+    return writeNext();
 }
 
 JobNext Job::fail(const Text &error, const std::string &code)

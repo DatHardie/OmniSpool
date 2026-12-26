@@ -103,9 +103,13 @@ bool OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t k
 
 // A saving tag disturbs its own answer
 bool OsrReader::mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
-                              const OsrTag &tag) {
-  return mfcStored(block, data, key, keyB, tag)
-         || (mfcOpen(block, key, keyB, tag) && mfcWrite(block, data));
+                              const OsrTag &tag, void (*wait)(uint16_t ms)) {
+  wait(OSR_FRAME_MS); // until the tag is done
+  if (mfcStored(block, data, key, keyB, tag)
+      || (mfcOpen(block, key, keyB, tag) && mfcWrite(block, data)))
+    return true;
+  wait(OSR_FRAME_MS);
+  return mfcStored(block, data, key, keyB, tag);
 }
 
 bool OsrReader::ulWriteSure(uint8_t page, const uint8_t data[4], void (*wait)(uint16_t ms)) {

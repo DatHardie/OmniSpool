@@ -346,6 +346,7 @@ Analyzer::Next Analyzer::passwords(const std::vector<Bytes> &saved, bool tryLimi
         m_report.sectors.push_back(sector);
     }
     m_sector = 0;
+    m_again = false;
     progress(0, sectors);
     firstCandidate(m_keys.classicA[0], m_preferA);
     return readSector();
@@ -397,10 +398,8 @@ Analyzer::Next Analyzer::takeTrailer(const Bytes &trailer)
 
 Analyzer::Next Analyzer::checkKeyB()
 {
-    if (m_candidate >= int(m_candidates.size())) {
-        m_report.ntagRefused = m_keys.ntagPasswords;
+    if (m_candidate >= int(m_candidates.size()))
         return nextSector();
-    }
     JsonObject command = readCommand(mfc::trailerBlock(m_sector), 1);
     jsonInsert(&command, SP_KEY_KEYB, jsonBool(true));
     return send(State::CheckKeyB, std::move(command));
@@ -408,12 +407,33 @@ Analyzer::Next Analyzer::checkKeyB()
 
 Analyzer::Next Analyzer::nextSector()
 {
-    progress(m_sector + 1, int(m_report.sectors.size()));
-    if (++m_sector < int(m_report.sectors.size())) {
-        firstCandidate(m_keys.classicA[size_t(m_sector)], m_preferA);
-        return readSector();
+    const std::vector<Sector> &sectors = m_report.sectors;
+    if (!m_again)
+        progress(m_sector + 1, int(sectors.size()));
+    const bool opened = std::any_of(sectors.begin(), sectors.end(), [](const Sector &s) { return s.opened(); });
+    const bool keyBFits = std::any_of(sectors.begin(), sectors.end(),
+                                      [](const Sector &s) { return !s.keyB.isEmpty() && !s.keyBReadable; });
+    while (++m_sector < int(sectors.size())) {
+        const Sector &s = sectors[size_t(m_sector)];
+        if (!m_again || (opened && s.access.empty())) {
+            firstCandidate(m_keys.classicA[size_t(m_sector)], m_preferA);
+            return readSector();
+        }
+        if (keyBFits && !s.access.empty() && s.keyB.isEmpty()) {
+            firstCandidate(m_keys.classicB[size_t(m_sector)], m_preferB);
+            return checkKeyB();
+        }
     }
-    const Sector &first = m_report.sectors[0];
+    // One failed login is no wrong key
+    if (!m_again) {
+        m_again = true;
+        m_sector = -1;
+        return nextSector();
+    }
+    if (std::any_of(sectors.begin(), sectors.end(),
+                    [](const Sector &s) { return !s.access.empty() && s.keyB.isEmpty(); }))
+        m_report.ntagRefused = m_keys.ntagPasswords;
+    const Sector &first = sectors[0];
     return first.opened() ? probeBlock0(first.keyA.key) : finish();
 }
 

@@ -5204,7 +5204,7 @@ void TestCoreLib::sequenceRuns()
     n = s.reply(reply(R"({"status":"ok","data":"0a"})"));
     QCOMPARE(line(n), std::string("ping"));
     QCOMPARE(n.timeoutMs, 0);
-    QVERIFY(n.step.isEmpty() && n.quiet == std::vector<std::string>{"read_failed"});
+    QVERIFY(n.step.isEmpty() && n.quiet == list({"read_failed", "write_failed", "auth_failed"}));
     QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(1, 2));
     QCOMPARE(s.step(), 1);
     n = s.reply(reply(R"({"status":"ok","uid":"04cd","data":"FF"})"));
@@ -5247,6 +5247,85 @@ void TestCoreLib::sequenceStops()
     // Neither ok nor error
     QVERIFY(second());
     QCOMPARE(line(s.reply(reply(R"({"uid":"04AB","data":"0A"})"))), std::string("failed: "));
+    // mfcwrite again from the failed sector on
+    const std::string two = std::string(96, '1') + TransportTrailer;
+    const osc::JsonObject sectors{{"cmd", osc::jsonString("mfcwrite")}, {"block", osc::jsonNumber(4)},
+                                  {"key", osc::jsonString("FFFFFFFFFFFF")}, {"data", osc::jsonString(two + two)}};
+    const auto failsAt = [](const char *code, int block) {
+        return reply((R"({"status":"error","code":")" + QByteArray(code) + R"(","block":)" + QByteArray::number(block) + "}").constData());
+    };
+    for (const char *code : {"no_tag", "tag_mismatch", "busy", "write_failed"}) {
+        s.start({{sectors, {}, 0, {}, {}}});
+        n = s.reply(failsAt("write_failed", 9));
+        QCOMPARE(line(n), "mfcwrite 8 FFFFFFFFFFFF " + two);
+        QVERIFY(s.isChecking());
+        n = s.reply(failsAt(code, 9));
+        QVERIFY(n.kind == JobKind::Failed);
+        QCOMPARE(n.code, std::string("write_failed"));
+        QCOMPARE(s.failedStep(), 0);
+        QVERIFY(!s.isChecking());
+    }
+    // A failed login: once more, per sector
+    s.start({{sectors, {}, 0, {}, {}}});
+    QCOMPARE(line(s.reply(failsAt("auth_failed", 4))), "mfcwrite 4 FFFFFFFFFFFF " + two + two);
+    QCOMPARE(line(s.reply(failsAt("auth_failed", 8))), "mfcwrite 8 FFFFFFFFFFFF " + two);
+    QVERIFY(s.isChecking());
+    n = s.reply(failsAt("auth_failed", 8));
+    QCOMPARE(std::make_pair(n.kind, n.code), std::make_pair(JobKind::Failed, std::string("auth_failed")));
+    QVERIFY(!s.isChecking());
+    // Never block 0, nor blocks not sent
+    s.start({{{{"cmd", osc::jsonString("mfcwrite")}, {"block", osc::jsonNumber(0)}, {"data", osc::jsonString(two)}}, {}, 0, {}, {}}});
+    QCOMPARE(s.reply(failsAt("auth_failed", 0)).code, std::string("auth_failed"));
+    for (const char *code : {"auth_failed", "write_failed"}) {
+        s.start({{sectors, {}, 0, {}, {}}});
+        QCOMPARE(s.reply(failsAt(code, 12)).kind, JobKind::Failed);
+        QCOMPARE(s.step(), -1);
+    }
+    // Refused twice at the trailer: is it stored
+    const std::string hiddenB = "D3F7D3F7D3F77F078840010203040506";
+    const auto look = [&](const std::string &trailer, int block) {
+        const std::string data = std::string(96, '1') + trailer;
+        osc::JsonObject command = sectors;
+        osc::jsonInsert(&command, "data", osc::jsonString(data + data));
+        s.start({{command, {}, 0, {}, {}}});
+        s.reply(failsAt("write_failed", block));
+        return s.reply(failsAt("write_failed", block));
+    };
+    const std::string readA = "mfcread 11 D3F7D3F7D3F7", readB = "mfcread 11 010203040506b";
+    const osc::Reply readable = dataReply(hex("000000000000FF078069FFFFFFFFFFFF"));
+    const osc::Reply hidden = dataReply(hex("0000000000007F078840000000000000"));
+    QCOMPARE(line(look(TransportTrailer, 11)), std::string("mfcread 11 FFFFFFFFFFFF"));
+    QCOMPARE(line(s.reply(readable)), std::string("finished"));
+    look(TransportTrailer, 7);
+    QCOMPARE(line(s.reply(readable)), "mfcwrite 8 FFFFFFFFFFFF " + two);
+    for (const char *other : {"", "000000000000FF078069FFFFFFFFFF", "0000000000007F078869FFFFFFFFFFFF",
+                              "000000000000FF078040FFFFFFFFFFFF", "000000000000FF078069FFFFFFFFFFFE",
+                              "000000000000FF078069000000000000"}) {
+        look(TransportTrailer, 11);
+        n = s.reply(dataReply(hex(other)));
+        QVERIFY2(n.kind == JobKind::Failed, other);
+        QCOMPARE(n.code, std::string("write_failed"));
+    }
+    // A hidden key B has to log in
+    QCOMPARE(line(look(hiddenB, 11)), readA);
+    QCOMPARE(line(s.reply(failsAt("auth_failed", 11))), readA);
+    QCOMPARE(line(s.reply(hidden)), readB);
+    QCOMPARE(line(s.reply(failsAt("auth_failed", 11))), readB);
+    QCOMPARE(line(s.reply(hidden)), std::string("finished"));
+    look(hiddenB, 11);
+    QCOMPARE(s.reply(readable).kind, JobKind::Failed); // other access bits
+    look(hiddenB, 11);
+    s.reply(failsAt("auth_failed", 11));
+    QCOMPARE(s.reply(failsAt("auth_failed", 11)).code, std::string("write_failed"));
+    for (const char *code : {"auth_failed", "read_failed", "no_tag"}) {
+        look(hiddenB, 11);
+        n = s.reply(hidden);
+        QCOMPARE(line(n), readB);
+        n = s.reply(failsAt(code, 11));
+        if (std::string(code) == "auth_failed")
+            n = s.reply(failsAt(code, 11));
+        QCOMPARE(std::make_pair(n.kind, n.code), std::make_pair(JobKind::Failed, std::string("write_failed")));
+    }
     // Two repeats per block, only where allowed
     s.start({{ping, {}, 0, {}, {}}, {ping, "0A", 0, {}, {}, 0}, {ping, "0A", 0, {}, {}, 1}});
     QVERIFY(s.reply(reply(R"({"status":"ok"})")).kind == JobKind::Send);
@@ -5338,6 +5417,8 @@ void TestCoreLib::mfcResetRuns()
     QCOMPARE(n.quiet, list({"auth_failed", "write_failed"}));
     QCOMPARE(n.step.render(), std::string("Sector 0: reset keys and access bits with key A 1 of 2"));
     n = job.reply(error("auth_failed"));
+    QCOMPARE(line(n), "mfcwrite 3 A0A1A2A3A4A5 " + trailer); // once more
+    n = job.reply(error("auth_failed"));
     QCOMPARE(line(n), "mfcwrite 3 FFFFFFFFFFFF " + trailer);
     QCOMPARE(n.step.render(), std::string("Sector 0: reset keys and access bits with key A 2 of 2"));
     n = job.reply(ok);
@@ -5373,6 +5454,8 @@ void TestCoreLib::mfcResetRuns()
     n = job.reply(good);
     QCOMPARE(line(n), "mfcwrite 19 A0A1A2A3A4A5 " + trailer);
     n = job.reply(error("write_failed"));
+    QCOMPARE(line(n), "mfcwrite 19 A0A1A2A3A4A5 " + trailer); // once more
+    n = job.reply(error("write_failed"));
     QCOMPARE(line(n), std::string("mfcwrite 19 B0B1B2B3B4B5b A0A1A2A3A4A5FF078069B0B1B2B3B4B5"));
     QVERIFY(job.reply(ok).kind == JobKind::Send);
     QVERIFY(job.reply(ok).kind == JobKind::Send);
@@ -5401,33 +5484,33 @@ void TestCoreLib::mfcResetStops_data()
     const int a = int(Write::KeyA), b = int(Write::KeyBThenKeyA), keep = int(Write::Keep);
     const QString noB = u"Sector 0: the key for changing the protection is not known. A tag never returns it; it has "
                         "to come from saved tag data."_s;
-    QTest::newRow("no key A") << a << QStringList{u"auth_failed"_s, u"auth_failed"_s, u"here"_s}
+    QTest::newRow("no key A") << a << QStringList{u"auth_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"here"_s}
                               << u"Sector 0 opens with none of the known keys A."_s;
-    QTest::newRow("no key B") << a << QStringList{u"write_failed"_s, u"auth_failed"_s, u"here"_s} << noB;
-    QTest::newRow("key B, write") << b << QStringList{u"write_failed"_s, u"here"_s} << u"Writing failed."_s;
-    QTest::newRow("key B, login") << b << QStringList{u"auth_failed"_s, u"here"_s} << noB;
+    QTest::newRow("no key B") << a << QStringList{u"write_failed"_s, u"write_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"here"_s} << noB;
+    QTest::newRow("key B, write") << b << QStringList{u"write_failed"_s, u"write_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"here"_s} << u"Writing failed."_s;
+    QTest::newRow("key B, login") << b << QStringList{u"auth_failed"_s, u"auth_failed"_s, u"here"_s} << noB;
     QTest::newRow("trailer") << a << QStringList{u"tag_lost"_s, u"here"_s} << u"The tag was lost during the command."_s;
     QTest::newRow("bits") << b << QStringList{u"tag_lost"_s, u"here"_s} << u"The tag was lost during the command."_s;
-    QTest::newRow("unlock") << b << QStringList{u"ok"_s, u"auth_failed"_s, u"here"_s} << u"Authentication failed."_s;
-    QTest::newRow("data") << keep << QStringList{u"write_failed"_s, u"here"_s} << u"Writing failed."_s;
+    QTest::newRow("unlock") << b << QStringList{u"ok"_s, u"auth_failed"_s, u"auth_failed"_s, u"here"_s} << u"Authentication failed."_s;
+    QTest::newRow("data") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"here"_s} << u"Writing failed."_s;
     QTest::newRow("read back") << keep << QStringList{u"ok"_s, u"read_failed"_s} << u"Reading failed."_s;
     const QString wrong = u"Sector 0 does not read back in the transport state."_s;
     for (const char *data : {"", "000000000000FF078069FFFFFFFFFF", "000000000000FF078068FFFFFFFFFFFF",
                              "000000000000FF068069FFFFFFFFFFFF", "000000000000FF078069FFFFFFFFFFFE"})
         QTest::newRow(QByteArray("state ").append(data)) << keep << QStringList{u"ok"_s, u"="_s + QLatin1StringView(data)} << wrong;
     const QString removed = u"Tag 3A1C6DAE was removed during the reset."_s;
-    QTest::newRow("removed") << keep << QStringList{u"write_failed"_s, u"no_tag"_s} << removed;
-    QTest::newRow("other tag") << keep << QStringList{u"write_failed"_s, u"other"_s} << removed;
+    QTest::newRow("removed") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"no_tag"_s} << removed;
+    QTest::newRow("other tag") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"other"_s} << removed;
     const QString several = u"Several tags on the reader. Leave only one."_s;
     QTest::newRow("several tags") << keep << QStringList{u"several_tags"_s, u"several_tags"_s} << several;
-    QTest::newRow("second tag while writing") << keep << QStringList{u"write_failed"_s, u"several_tags"_s} << several;
+    QTest::newRow("second tag while writing") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"several_tags"_s} << several;
     // The check itself failed: nobody knows
     const QString busy = u"The reader is in use on its own screen or by another program."_s;
     QTest::newRow("reader in use") << keep << QStringList{u"busy"_s, u"busy"_s} << busy;
-    QTest::newRow("in use while writing") << keep << QStringList{u"write_failed"_s, u"busy"_s} << busy;
+    QTest::newRow("in use while writing") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"busy"_s} << busy;
     QTest::newRow("no reader chip") << keep << QStringList{u"no_reader"_s, u"no_reader"_s} << u"text"_s;
-    QTest::newRow("reader chip gone while writing") << keep << QStringList{u"write_failed"_s, u"no_reader"_s} << u"text"_s;
-    QTest::newRow("error with UID") << keep << QStringList{u"write_failed"_s, u"halfhere"_s} << removed;
+    QTest::newRow("reader chip gone while writing") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"no_reader"_s} << u"text"_s;
+    QTest::newRow("error with UID") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"halfhere"_s} << removed;
     QTest::newRow("no answer") << keep << QStringList{u"silent"_s} << u"The reader did not answer."_s;
     QTest::newRow("not sent") << keep << QStringList{u"ok"_s, u"notsent"_s}
                               << u"The reader did not accept the command."_s;
@@ -5477,16 +5560,16 @@ void TestCoreLib::mfcResetCodes()
         {{"auth_failed", "tag_mismatch", "tag_mismatch"}, "tag_mismatch"},
         {{"busy", "busy"}, "busy"},
         {{"no_reader", "no_reader"}, "no_reader"},
-        {{"auth_failed", "auth_failed", "auth_failed"}, "auth_failed"},
+        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "auth_failed"}, "auth_failed"},
         // The select tells the reason
-        {{"auth_failed", "auth_failed", "no_tag"}, "no_tag"},
-        {{"auth_failed", "auth_failed", "several_tags"}, "several_tags"},
-        {{"auth_failed", "auth_failed", "no_reader"}, "no_reader"},
-        {{"auth_failed", "auth_failed", "busy"}, "busy"},
-        {{"auth_failed", "auth_failed", "other tag"}, "tag_mismatch"},
-        {{"auth_failed", "auth_failed", "same tag"}, "auth_failed"},
-        {{"ok", "auth_failed", "no_reader"}, "write_failed"},
-        {{"ok", "auth_failed", "other tag"}, "write_failed"},
+        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "no_tag"}, "no_tag"},
+        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "several_tags"}, "several_tags"},
+        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "no_reader"}, "no_reader"},
+        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "busy"}, "busy"},
+        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "other tag"}, "tag_mismatch"},
+        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "same tag"}, "auth_failed"},
+        {{"ok", "auth_failed", "auth_failed", "no_reader"}, "write_failed"},
+        {{"ok", "auth_failed", "auth_failed", "other tag"}, "write_failed"},
         {{"tag_lost", "no_tag"}, "write_failed"},
         {{"ok", "no_tag", "no_tag"}, "write_failed"},
         {{"ok", "ok", "no_tag"}, "write_failed"}};
@@ -5517,7 +5600,8 @@ void TestCoreLib::mfcResetCodes()
     for (const bool written : {false, true}) {
         osc::JobNext n = job.start(resetRequest(20, std::vector<Write>(5, Write::KeyA)));
         n = job.reply(written ? reply(R"({"status":"ok"})") : error("auth_failed"));
-        n = job.reply(error("auth_failed"));
+        for (int i = written ? 2 : 3; i > 0; --i)
+            n = job.reply(error("auth_failed"));
         QCOMPARE(line(n), std::string("select"));
         QCOMPARE(job.noAnswer().code, std::string(written ? "write_failed" : "no_answer"));
     }

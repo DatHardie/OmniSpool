@@ -105,7 +105,11 @@ private:
     JobNext startWrites(const std::vector<Key> &keys);
     JobNext startLock();
     JobNext writeNext();
+    // Part of the current write
+    bool isWriting(int block) const;
     JobNext onWriteAuthFailed(int block);
+    // Again, from the sector of this block
+    JobNext writeAgain(int block);
     // The current write reached the tag
     void sent();
     JobNext writeFailed(const Text &error);
@@ -140,6 +144,8 @@ private:
     std::vector<Key> m_keys;
     size_t m_key = 0;
     size_t m_tried = 0;           // keys refused by the current sector
+    mfc::Logins m_logins;         // of the current key
+    bool m_repeated = false;      // the current write
     std::vector<int> m_formatted; // no MAD, but these are formatted
     bool m_locking = false;       // second pass: final trailers
     bool m_lockSent = false;      // one of them reached the tag

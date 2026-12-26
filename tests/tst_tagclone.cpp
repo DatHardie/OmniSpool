@@ -223,12 +223,12 @@ private:
         place(tag);
         return run(&TagCloneFlow::writeClone);
     }
-    void savePassword(const QString &uid)
+    void savePassword(const QString &uid, const QString &name = u"Shelf"_s, const QByteArray &password = Password)
     {
         bool added = false;
-        m_store->add({u"Shelf"_s, Password.left(4), Password.mid(4)}, [&](bool ok, const QString &) { added = ok; });
+        m_store->add({name, password.left(4), password.mid(4)}, [&](bool ok, const QString &) { added = ok; });
         QTRY_VERIFY(added);
-        m_store->setPasswordForUid(uid, u"Shelf"_s);
+        m_store->setPasswordForUid(uid, name);
     }
     QString code() const { return m_flow->result().code; }
     QString message() const { return m_flow->result().message; }
@@ -313,6 +313,109 @@ private slots:
         FakeClassic second = card("01020304");
         QVERIFY(write(second));
         QCOMPARE(second.memory.mid(16), original.mid(16));
+    }
+
+    // One write reported as failed, stored or not
+    void writeFailsOnce_data()
+    {
+        QTest::addColumn<bool>("bambu");
+        QTest::newRow("OpenSpool with password") << false;
+        QTest::newRow("Bambu Lab with its UID") << true;
+    }
+    void writeFailsOnce()
+    {
+        QFETCH(bool, bambu);
+        FakeClassic from = card("11223344");
+        if (bambu)
+            writeBambu(from);
+        else
+            writeOpenSpool(from, mfc::Protection::Password);
+        savePassword(from.uid);
+        QVERIFY2(read(from), qPrintable(message()));
+        for (const int block : {1, 3, 4, 7, 39, 63}) {
+            for (const bool stored : {false, true}) {
+                FakeClassic to = card("A1B2C3D4");
+                to.block0Writable = bambu;
+                to.failBlock = block;
+                to.failTimes = 1;
+                to.failStores = stored;
+                QVERIFY2(write(to), qPrintable(u"block %1, stored %2: %3"_s.arg(block).arg(stored).arg(message())));
+                QCOMPARE(to.failTimes, 0);
+                QCOMPARE(to.memory.mid(16), from.memory.mid(16));
+            }
+        }
+        // Refused twice: a failure
+        FakeClassic to = card("A1B2C3D4");
+        to.block0Writable = bambu;
+        to.failBlock = 7;
+        to.failTimes = 2;
+        QVERIFY(!write(to));
+        QCOMPARE(code(), u"write_failed"_s);
+        QCOMPARE(to.failTimes, 0);
+    }
+
+    // The target holds data, its key A stays
+    void writeFailsOnWritten_data()
+    {
+        QTest::addColumn<int>("blocks");
+        QTest::addColumn<int>("before");
+        QTest::addColumn<int>("block"); // trailer that fails
+        for (const auto &[blocks, block] : {std::pair(64, 7), {64, 63}, {256, 7}, {256, 143}, {256, 255}}) {
+            QTest::addRow("%d blocks, block %d: blank", blocks, block) << blocks << 0 << block;
+            QTest::addRow("%d blocks, block %d: other password", blocks, block) << blocks << 1 << block;
+            QTest::addRow("%d blocks, block %d: other access bits", blocks, block) << blocks << 2 << block;
+        }
+    }
+    void writeFailsOnWritten()
+    {
+        QFETCH(int, blocks);
+        QFETCH(int, before);
+        QFETCH(int, block);
+        const QByteArray other = h("0A0B0C0D0E0F");
+        FakeClassic from = card("11223344", blocks), start = card("A1B2C3D4", blocks);
+        writeOpenSpool(from, mfc::Protection::Password);
+        savePassword(from.uid);
+        if (before != 0) {
+            writeOpenSpool(start, mfc::Protection::Password);
+            savePassword(start.uid, u"Other"_s, other);
+        }
+        for (int s = 0; before != 0 && s < mfc::sectorCount(blocks); ++s) {
+            const quint8 gpb = quint8(from.block(mfc::trailerBlock(s)).at(9));
+            start.setTrailer(s, from.keyA(s), before == 1 ? from.access(s) : h("FF0780"), gpb, other);
+        }
+        QVERIFY2(read(from), qPrintable(message()));
+        const int sector = mfc::sectorOf(block);
+        enum Fault { Refused, Stored, StoredSecond, RefusedTwice };
+        for (const Fault fault : {Refused, Stored, StoredSecond, RefusedTwice}) {
+            for (const bool deaf : {false, true}) {
+                FakeClassic to = start;
+                to.failBlock = block;
+                to.failTimes = fault == Refused || fault == Stored ? 1 : 2;
+                to.failStores = fault == Stored;
+                to.failStoresLast = fault == StoredSecond;
+                to.failDeafens = deaf;
+                const bool ok = write(to);
+                const QString where = u"fault %1, login %2: %3"_s.arg(fault).arg(deaf).arg(message());
+                QVERIFY2(to.failTimes == 0, qPrintable(where));
+                QVERIFY2(ok == (fault != RefusedTwice), qPrintable(where));
+                if (ok) {
+                    QCOMPARE(to.memory.mid(16), from.memory.mid(16));
+                    continue;
+                }
+                QCOMPARE(code(), u"write_failed"_s);
+                QCOMPARE(to.keyB(sector), start.keyB(sector));
+                QCOMPARE(to.access(sector), start.access(sector));
+                // The next run finishes it
+                QVERIFY2(write(to), qPrintable(message()));
+                QCOMPARE(to.memory.mid(16), from.memory.mid(16));
+            }
+        }
+        // Only the login fails
+        FakeClassic to = start;
+        to.deafWrite = sector;
+        QVERIFY2(write(to), qPrintable(message()));
+        QCOMPARE(to.deafWrite, -1);
+        QCOMPARE(to.memory.mid(16), from.memory.mid(16));
     }
 
     // Keys of another UID would lock everyone out

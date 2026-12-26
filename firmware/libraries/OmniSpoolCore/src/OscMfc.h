@@ -111,6 +111,20 @@ struct Write
     int block = 0;
     Bytes data;
 };
+// Drops the blocks before; false: not in it
+bool startAt(Write *write, int block);
+
+// One failed login is no wrong key
+class Logins
+{
+public:
+    void restart() { m_refused = 0; }
+    // Counts a refusal; true: ask again
+    bool refused(size_t keys = 1) { return ++m_refused < 2 * keys; }
+
+private:
+    size_t m_refused = 0; // nothing is written then
+};
 
 // Protection written by planNdef, else false
 bool protectionOf(const Bytes &access, Protection *protection);

@@ -381,6 +381,15 @@ bool writableWithKeyA(const Bytes &access)
     return decodeAccess(access, &c) && c == Conditions{0, 0, 0, 1};
 }
 
+bool startAt(Write *write, int block)
+{
+    if (block < write->block || size_t(block - write->block) * 16 > write->data.size())
+        return false;
+    write->data.erase(0, size_t(block - write->block) * 16);
+    write->block = block;
+    return true;
+}
+
 std::vector<Write> planNdef(int tagBlocks, const Bytes &message, Protection protection,
                             const Bytes &keyB, Text *error)
 {

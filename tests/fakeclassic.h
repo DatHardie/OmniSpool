@@ -8,6 +8,8 @@
 #include <QStringList>
 #include <QString>
 
+#include <utility>
+
 // MIFARE Classic test double, MF1S50YYX_V1 Tables 7-8
 class FakeClassic
 {
@@ -143,6 +145,14 @@ public:
             ++writes;
             const QByteArray data = QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1());
             const int count = int(data.size() / 16);
+            const auto fails = [this](int b) {
+                if (b != failBlock || failTimes <= 0)
+                    return false;
+                --failTimes;
+                lostLogins += failDeafens ? 1 : 0;
+                return true;
+            };
+            const auto stores = [this] { return failStores || (failStoresLast && failTimes == 0); };
             // Block 0 alone, valid BCC
             if (first == 0) {
                 if (!cmd.value(QStringLiteral("block0")).toBool() || count != 1
@@ -173,7 +183,7 @@ public:
                 if (sectorsLeft > 0)
                     --sectorsLeft;
                 const int s = mfc::sectorOf(first + i);
-                if (!auth(s, key, useB))
+                if (!auth(s, key, useB) || (s == deafWrite && std::exchange(deafWrite, -1) == s))
                     return error(reply, "auth_failed", first + i);
                 int trailer = -1;
                 for (; i < count && mfc::sectorOf(first + i) == s; ++i) {
@@ -182,14 +192,18 @@ public:
                         trailer = i;
                         continue;
                     }
-                    if (!dataAllowed(b, useB, true))
+                    const bool lost = dataAllowed(b, useB, true) && fails(b);
+                    if (!dataAllowed(b, useB, true) || (lost && !stores()))
                         return error(reply, "write_failed", b);
                     memory.replace(b * 16, 16, data.mid(i * 16, 16));
+                    if (lost)
+                        return error(reply, "write_failed", b);
                 }
                 if (trailer >= 0) {
                     // Only the writable parts change
                     const TrailerAccess t = trailerAccess(s, useB);
-                    if (!t.keyA && !t.bits && !t.keyB)
+                    const bool lost = (t.keyA || t.bits || t.keyB) && fails(first + trailer);
+                    if ((!t.keyA && !t.bits && !t.keyB) || (lost && !stores()))
                         return error(reply, "write_failed", first + trailer);
                     const int at = (first + trailer) * 16;
                     const QByteArray in = data.mid(trailer * 16, 16);
@@ -199,6 +213,8 @@ public:
                         memory.replace(at + 6, 4, in.mid(6, 4));
                     if (t.keyB)
                         memory.replace(at + 10, 6, in.mid(10, 6));
+                    if (lost)
+                        return error(reply, "write_failed", first + trailer);
                 }
             }
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
@@ -226,6 +242,18 @@ public:
     bool probesMagic = true;     // false: reader without magic probes
     int reads = 0;
     int writes = 0;
+    // Writes of this block: write_failed so often
+    int failBlock = -1;
+    int failTimes = 0;
+    bool failStores = false;     // stored all the same
+    bool failStoresLast = false; // only at the last failure
+    bool failDeafens = false;    // then the right key fails once
+    int lostLogins = 0;          // so many right keys fail next
+    int deafWrite = -1;          // sector: once in mfcwrite
+    // The right key fails so often
+    int deafSector = -1;
+    bool deafKeyB = false;
+    int deafTimes = 0;
     int sectorsLeft = -1; // mfcwrite: tag gone after so many sectors
     bool several = false; // another tag beside it
     bool chipGone = false;
@@ -330,9 +358,13 @@ private:
         const quint8 t = conditions(s)[3];
         return t == 0 || t == 1 || t == 2;
     }
-    bool auth(int s, const QByteArray &key, bool useB) const
+    bool auth(int s, const QByteArray &key, bool useB)
     {
-        return key == (useB ? keyB(s) : keyA(s));
+        if (key != (useB ? keyB(s) : keyA(s)))
+            return false;
+        if (lostLogins > 0 && lostLogins-- > 0)
+            return false;
+        return s != deafSector || useB != deafKeyB || deafTimes <= 0 || deafTimes-- <= 0;
     }
     // Readable key B: authenticates, then nothing works
     bool uselessKeyB(int s, bool useB) const { return useB && keyBReadable(s); }

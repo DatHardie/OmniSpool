@@ -138,6 +138,7 @@ public:
         fake::Reply r = Mfc1k::command(frame, authed);
         if (r && lose > 0 && --lose == 0) {
             isLost = true;
+            lose = std::exchange(loseNext, 0);
             return std::nullopt;
         }
         if (r && frame[0] == 0x30 && loseRead > 0 && --loseRead == 0)
@@ -150,6 +151,7 @@ public:
         return r;
     }
     int lose = 0;
+    int loseNext = 0; // lose after that, counted from there
     int loseRead = 0; // the same for a READ
     int deaf = 0;
     bool isLost = false;
@@ -181,6 +183,8 @@ void nextSector(Reader &rc, Chip &chip)
 template<class Reader, class Chip>
 void lostWriteAnswer(Reader &rc, Chip &chip)
 {
+    static int waited;
+    const auto wait = [](uint16_t ms) { waited += ms; };
     const Bytes uid{0xDE, 0xAD, 0xBE, 0xEF};
     Bytes data(16, 0x3C), newKeys(KeyB, KeyB + 6), block0(16, 0x11);
     newKeys.insert(newKeys.end(), {0x78, 0x77, 0x88, 0x69, 1, 2, 3, 4, 5, 6});
@@ -242,7 +246,9 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
         auto other = std::make_shared<LossyClassic>(Bytes{0xCA, 0xFE, 0x00, 0x01}, true);
         if (c.away)
             chip.setTag(other);
-        QVERIFY2(rc.mfcWriteAgain(c.block, c.data.data(), key, c.keyB, t) == c.good, c.name);
+        waited = 0;
+        QVERIFY2(rc.mfcWriteAgain(c.block, c.data.data(), key, c.keyB, t, wait) == c.good, c.name);
+        QCOMPARE(waited, (c.good ? 1 : 2) * OSR_FRAME_MS);
         QCOMPARE(tag->writes, c.writes);
         QCOMPARE(other->writes, 0);
         Bytes want = before;
@@ -264,8 +270,30 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
     tag->lose = 2;
     tag->loseRead = 1;
     QVERIFY(!rc.mfcWrite(5, data.data()));
-    QVERIFY(rc.mfcWriteAgain(5, data.data(), KeyA, false, t));
+    QVERIFY(rc.mfcWriteAgain(5, data.data(), KeyA, false, t, wait));
     QCOMPARE(tag->writes, 1);
+    // Two answers lost, stored at the second
+    for (const auto &[block, bytes] : {std::pair<uint8_t, Bytes>{5, data}, {7, newKeys}}) {
+        tag = std::make_shared<LossyClassic>(uid, true);
+        chip.setTag(tag);
+        QVERIFY(rc.begin());
+        QVERIFY(rc.wakeup(t));
+        QVERIFY(rc.mfcAuth(block, KeyA, false, t));
+        tag->lose = 1;
+        tag->loseNext = block == 5 ? 3 : 2; // READ, or no login to it
+        QVERIFY(!rc.mfcWrite(block, bytes.data()));
+        QVERIFY(rc.mfcWriteAgain(block, bytes.data(), KeyA, false, t, wait));
+        QCOMPARE(tag->writes, 2);
+        QVERIFY(std::equal(bytes.begin(), bytes.end(), tag->blocks.begin() + block * 16));
+        // Neither stored: a failure
+        tag->lose = 1;
+        tag->loseNext = 2;
+        QVERIFY(rc.mfcAuth(5, block == 5 ? KeyA : KeyB, false, t));
+        const Bytes other(16, 0x77), before = tag->blocks;
+        QVERIFY(!rc.mfcWrite(5, other.data()));
+        QVERIFY(!rc.mfcWriteAgain(5, other.data(), block == 5 ? KeyA : KeyB, false, t, wait));
+        QVERIFY(tag->blocks == before);
+    }
 }
 
 // A 4-byte UID may start like a cascade

@@ -15,7 +15,9 @@ JobNext Sequence::start(std::vector<Step> steps)
     m_index = 0;
     m_reached = 0;
     m_repeats = 0;
-    m_checking = false;
+    m_checking = m_looking = m_shortened = false;
+    m_logins.restart();
+    m_rewritten = -1;
     if (m_steps.empty())
         return notSent();
     JobNext next = send();
@@ -31,7 +33,8 @@ JobNext Sequence::send() const
     next.command = step.command;
     next.timeoutMs = step.timeoutMs;
     next.step = step.text;
-    next.quiet = {SP_ERR_READ_FAILED}; // may be repeated, else fail() tells it
+    // May be repeated, else fail() tells it
+    next.quiet = {SP_ERR_READ_FAILED, SP_ERR_WRITE_FAILED, SP_ERR_AUTH_FAILED};
     return next;
 }
 
@@ -56,6 +59,95 @@ JobNext Sequence::again()
     return next;
 }
 
+namespace {
+
+mfc::Write writeOf(const JsonObject &command)
+{
+    return {intAt(command, SP_KEY_BLOCK, -1), looseHex(stringAt(command, SP_KEY_DATA))};
+}
+
+void setWrite(JsonObject *command, const mfc::Write &write)
+{
+    jsonInsert(command, SP_KEY_BLOCK, jsonNumber(write.block));
+    jsonInsert(command, SP_KEY_DATA, jsonString(toHex(write.data)));
+}
+
+} // namespace
+
+JobNext Sequence::writeAgain(const Reply &reply)
+{
+    JsonObject &command = m_steps[size_t(m_index)].command;
+    mfc::Write write = writeOf(command);
+    const int block = intAt(reply.message, SP_KEY_BLOCK, -1);
+    // Some tags take block 0 only once
+    if (stringAt(command, SP_KEY_CMD) != SP_CMD_MFC_WRITE || write.block <= 0 || block < 0)
+        return {};
+    const int sector = mfc::sectorOf(block);
+    const bool failed = reply.code() == SP_ERR_WRITE_FAILED;
+    const int from = std::max(write.block, mfc::firstBlock(sector));
+    if (failed || from > write.block)
+        m_logins.restart();
+    const bool login = !failed && m_logins.refused();
+    if ((!failed && !login && m_rewritten != sector) || !mfc::startAt(&write, from) || write.data.empty())
+        return {};
+    setWrite(&command, write);
+    m_shortened = true;
+    if (login)
+        return send();
+    if (m_rewritten != sector) {
+        m_rewritten = sector;
+        m_refusal = reply;
+        return send();
+    }
+    const int trailer = mfc::trailerBlock(sector);
+    if (intAt(m_refusal.message, SP_KEY_BLOCK, -1) != trailer || !mfc::startAt(&write, trailer))
+        return {}; // not reached: its keys stay
+    m_logins.restart();
+    return look(false);
+}
+
+JobNext Sequence::look(bool keyB)
+{
+    const JsonObject &command = m_steps[size_t(m_index)].command;
+    mfc::Write write = writeOf(command);
+    mfc::startAt(&write, mfc::trailerBlock(m_rewritten));
+    m_looking = true;
+    m_lookB = keyB;
+    JobNext next = send();
+    next.command = {{SP_KEY_CMD, jsonString(SP_CMD_MFC_READ)},
+                    {SP_KEY_BLOCK, jsonNumber(write.block)},
+                    {SP_KEY_COUNT, jsonNumber(1)},
+                    {SP_KEY_KEY, jsonString(toHex(write.data.substr(keyB ? 10 : 0, 6)))},
+                    {SP_KEY_UID, jsonString(stringAt(command, SP_KEY_UID))}};
+    if (keyB)
+        jsonInsert(&next.command, SP_KEY_KEYB, jsonBool(true));
+    return next;
+}
+
+JobNext Sequence::onTrailer(const Reply &reply)
+{
+    if (reply.code() == SP_ERR_AUTH_FAILED && m_logins.refused())
+        return look(m_lookB);
+    JsonObject &command = m_steps[size_t(m_index)].command;
+    mfc::Write write = writeOf(command);
+    mfc::startAt(&write, mfc::trailerBlock(m_rewritten));
+    const Bytes trailer = looseHex(stringAt(reply.message, SP_KEY_DATA));
+    mfc::Conditions c;
+    // A hidden key B shows by its login
+    const bool hidden = mfc::decodeAccess(write.data.substr(6, 3), &c) && !mfc::keyBReadable(c[3]);
+    if (!reply.isOk() || trailer.size() != 16 || trailer.compare(6, 4, write.data, 6, 4) != 0
+        || (!hidden && trailer.compare(10, 6, write.data, 10, 6) != 0))
+        return fail(shownError(m_refusal.message), m_refusal.code());
+    m_logins.restart();
+    if (hidden && !m_lookB)
+        return look(true);
+    mfc::startAt(&write, write.block + 1);
+    if (write.data.empty())
+        return nextStep();
+    setWrite(&command, write);
+    return send();
+}
+
 Text Sequence::otherTag(const Step &step, const std::string &uid) const
 {
     const auto isUid = [&uid](const std::string &allowed) { return equalNoCase(allowed, uid); };
@@ -72,6 +164,8 @@ JobNext Sequence::reply(const Reply &reply)
 {
     if (m_index < 0)
         return {}; // no command is out
+    if (std::exchange(m_looking, false))
+        return onTrailer(reply);
     const Step &step = m_steps[size_t(m_index)];
     if (std::exchange(m_checking, false)) {
         const Text other = reply.isOk() ? otherTag(step, stringAt(reply.message, SP_KEY_UID)) : shownError(reply.message);
@@ -85,6 +179,11 @@ JobNext Sequence::reply(const Reply &reply)
     if (!reply.isOk()) {
         if (reply.code() == SP_ERR_READ_FAILED) {
             const JobNext next = again();
+            if (next.kind == JobNext::Kind::Send)
+                return next;
+        }
+        if (reply.code() == SP_ERR_WRITE_FAILED || reply.code() == SP_ERR_AUTH_FAILED) {
+            const JobNext next = writeAgain(reply);
             if (next.kind == JobNext::Kind::Send)
                 return next;
         }
@@ -105,6 +204,14 @@ JobNext Sequence::reply(const Reply &reply)
             return next;
         return fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
     }
+    return nextStep();
+}
+
+JobNext Sequence::nextStep()
+{
+    m_rewritten = -1;
+    m_shortened = false;
+    m_logins.restart();
     const int total = int(m_steps.size());
     if (++m_index > m_reached) {
         m_reached = m_index;
@@ -147,7 +254,10 @@ JobNext Sequence::fail(const Text &error, const std::string &code)
     m_index = -1;
     JobNext next;
     next.error = error;
-    next.code = code;
+    // The first try may have written
+    next.code = m_rewritten >= 0 ? SP_ERR_WRITE_FAILED : code;
+    m_rewritten = -1;
+    m_shortened = false;
     return next;
 }
 

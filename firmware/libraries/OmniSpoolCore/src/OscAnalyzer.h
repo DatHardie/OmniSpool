@@ -110,6 +110,7 @@ private:
     int m_total = 0;
     int m_sector = 0;
     int m_candidate = 0;
+    bool m_again = false; // second look at unknown keys
     int m_typeProbe = 0; // key of the wrong-type probe
     int m_password = -1; // NTAG: -1 without password
     size_t m_saved = 0;  // NTAG: without the factory password

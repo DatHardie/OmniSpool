@@ -597,6 +597,15 @@ private slots:
     void ndefKeep();
     void ndefLock();
     void ndefLockStops();
+    void ndefWriteFailsOnce_data();
+    void ndefWriteFailsOnce();
+    void ndefWriteRefused();
+    void ndefRepeatStops_data();
+    void ndefRepeatStops();
+    void ndefLoginFailsOnce();
+    void analysisLoginFailsOnce();
+    void analysisAsksOnce();
+    void cloneWriteFailsOnce();
     void ndefPartlyFormatted();
     void ndefRepairs();
     void ndefProtectionMixed();
@@ -781,6 +790,10 @@ void TestCoreFlow::ndefPassword()
         "> mfcread block 7 count 1 uid 3A1C6DAE key FFFFFFFFFFFF keyb",
         "step: Find key B: try key 2 of 2",
         "> mfcread block 7 count 1 uid 3A1C6DAE key 112233445566 keyb",
+        "step: Find key B: try key 1 of 2",
+        "> mfcread block 7 count 1 uid 3A1C6DAE key FFFFFFFFFFFF keyb",
+        "step: Find key B: try key 2 of 2",
+        "> mfcread block 7 count 1 uid 3A1C6DAE key 112233445566 keyb",
         "job password_needed: The tag is protected with a password that is not known. Enter the tag password.",
     });
     // Known: changed to the new one
@@ -913,6 +926,333 @@ void TestCoreFlow::ndefLockStops()
     o = f.run(r);
     QVERIFY(o.lockIncomplete);
     QVERIFY(o.error.render().find(": The sector does not accept the key. Sectors") != std::string::npos);
+}
+
+void TestCoreFlow::ndefWriteFailsOnce_data()
+{
+    QTest::addColumn<int>("blocks");
+    QTest::addColumn<int>("before"); // -1: blank, else its protection
+    QTest::addColumn<bool>("message");
+    QTest::addColumn<int>("protection");
+    const int none = int(osc::mfc::Protection::None), password = int(osc::mfc::Protection::Password),
+              lock = int(osc::mfc::Protection::Lock);
+    for (const int blocks : {64, 256}) {
+        const auto row = [blocks](const char *name) -> QTestData & { return QTest::addRow("%d blocks: %s", blocks, name); };
+        row("format") << blocks << -1 << true << none;
+        row("format, password") << blocks << -1 << true << password;
+        row("format, lock") << blocks << -1 << true << lock;
+        row("write") << blocks << none << true << none;
+        row("write, password") << blocks << none << true << password;
+        row("write over a password") << blocks << password << true << none;
+        row("set the password") << blocks << none << false << password;
+        row("remove the password") << blocks << password << false << none;
+    }
+}
+
+// Every block once reported as failed
+void TestCoreFlow::ndefWriteFailsOnce()
+{
+    QFETCH(int, blocks);
+    QFETCH(int, before);
+    QFETCH(bool, message);
+    QFETCH(int, protection);
+    FakeClassic start(blocks);
+    if (before >= 0) {
+        osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write, blocks);
+        r.protection = osc::mfc::Protection(before);
+        r.newKeyB = hex(KeyOne);
+        QVERIFY(Device(&start).run(r).ok);
+    }
+    osc::mfcndef::Request r = request(message ? osc::mfcndef::Kind::Write : osc::mfcndef::Kind::Protect, blocks);
+    if (message)
+        r.message = ::message("PETG");
+    r.protection = osc::mfc::Protection(protection);
+    r.newKeyB = hex(KeyTwo);
+    r.keyBCandidates = {hex(KeyOne)};
+    const bool locks = r.protection == osc::mfc::Protection::Lock;
+    FakeClassic whole = start;
+    const int writes = start.writes;
+    QVERIFY(Device(&whole).run(r).ok);
+    int most = 0;
+    for (int block = 1; block < blocks; ++block) {
+        if (!message && !mfc::isTrailer(block))
+            continue; // not written
+        for (const auto &[stored, deaf] : {std::pair(false, false), {true, false}, {false, true}, {true, true}}) {
+            FakeClassic tag = start;
+            tag.failBlock = block;
+            tag.failTimes = 1;
+            tag.failStores = stored;
+            tag.failDeafens = deaf;
+            Device d(&tag);
+            const osc::mfcndef::Outcome o = d.run(r);
+            const QByteArray where = "block " + QByteArray::number(block) + (stored ? ", stored" : "")
+                                     + (deaf ? ", login: " : ": ") + QByteArray::fromStdString(d.lines.back());
+            QCOMPARE(tag.failTimes + tag.lostLogins, 0);
+            QVERIFY2(o.ok && o.keptMad.empty(), where.constData());
+            QVERIFY2(tag.memory == whole.memory, where.constData());
+            if (!deaf)
+                most = std::max(most, tag.writes - whole.writes);
+        }
+    }
+    // Only the login fails
+    for (int sector = 0; sector < mfc::sectorCount(blocks); ++sector) {
+        FakeClassic tag = start;
+        tag.deafWrite = sector;
+        Device d(&tag);
+        const osc::mfcndef::Outcome o = d.run(r);
+        QCOMPARE(tag.deafWrite, -1);
+        QVERIFY2(o.ok && o.keptMad.empty(), d.lines.back().c_str());
+        QVERIFY2(tag.memory == whole.memory, qPrintable(QString::number(sector)));
+    }
+    // The sector again, its rest apart, keys twice
+    QVERIFY2(most <= (locks ? 4 : 6), qPrintable(QString::number(most)));
+    QVERIFY(whole.writes > writes);
+}
+
+void TestCoreFlow::ndefWriteRefused()
+{
+    for (const bool stored : {false, true}) {
+        FakeClassic tag(64);
+        Device d(&tag);
+        osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+        r.protection = osc::mfc::Protection::Password;
+        r.newKeyB = hex(KeyOne);
+        QVERIFY(d.run(r).ok);
+        r = request(osc::mfcndef::Kind::Protect);
+        r.keyBCandidates = {hex(KeyOne)};
+        tag.writes = 0;
+        tag.failBlock = 43;
+        tag.failTimes = 2;
+        tag.failStores = stored;
+        d.lines.clear();
+        const osc::mfcndef::Outcome o = d.run(r);
+        QVERIFY(!o.ok);
+        QCOMPARE(d.lines.back(), std::string("job write_failed: Writing failed."));
+        // Stored: the old key fails twice
+        QCOMPARE(tag.writes, 10 + (stored ? 3 : 1));
+        QCOMPARE(tag.keyB(9), mfc::transportKey());
+        QCOMPARE(tag.keyB(11), QByteArray::fromHex(KeyOne));
+        // The next run finishes it
+        QVERIFY(d.run(r).ok);
+        for (int s = 0; s < 16; ++s)
+            QCOMPARE(tag.keyB(s), mfc::transportKey());
+    }
+    // A final trailer is sent once
+    FakeClassic tag(64);
+    Device d(&tag);
+    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+    QVERIFY(d.run(r).ok);
+    r.protection = osc::mfc::Protection::Lock;
+    d.commands = 0;
+    d.failAt = 2 + 16 + 2 + 3; // directory, bits, keys, data
+    d.broken = [](osc::mfcndef::Job *job) {
+        return job->reply(corebridge::toReply({{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s}, {u"block"_s, 19}}));
+    };
+    const osc::mfcndef::Outcome o = d.run(r);
+    QVERIFY(!o.ok && o.lockIncomplete);
+    QCOMPARE(count(d.lines, "> mfcwrite block 19 "), 1);
+}
+
+void TestCoreFlow::ndefRepeatStops_data()
+{
+    QTest::addColumn<QByteArray>("answer"); // error code
+    QTest::addColumn<QString>("text");
+    QTest::newRow("no tag") << "no_tag"_ba << u"No tag on the reader."_s;
+    QTest::newRow("tag lost") << "tag_lost"_ba << u"The tag was lost during the command."_s;
+    QTest::newRow("several tags") << "several_tags"_ba << u"Several tags on the reader. Leave only one."_s;
+    QTest::newRow("in use") << "busy"_ba << u"The reader is in use on its own screen or by another program."_s;
+    QTest::newRow("other error") << "read_failed"_ba << u"Reading failed."_s;
+    QTest::newRow("failed again") << "write_failed"_ba << u"Writing failed."_s;
+    QTest::newRow("no answer") << "silent"_ba << u"The reader did not answer."_s;
+    QTest::newRow("not sent") << "notsent"_ba << u"The reader did not accept the command."_s;
+}
+
+// What follows on the repeated write
+void TestCoreFlow::ndefRepeatStops()
+{
+    QFETCH(QByteArray, answer);
+    QFETCH(QString, text);
+    FakeClassic start(64);
+    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+    r.protection = osc::mfc::Protection::Password;
+    r.newKeyB = hex(KeyOne);
+    QVERIFY(Device(&start).run(r).ok);
+    r = request(osc::mfcndef::Kind::Protect);
+    r.keyBCandidates = {hex(KeyOne)};
+    for (const bool stored : {false, true}) {
+        FakeClassic tag = start;
+        tag.writes = 0;
+        tag.failBlock = 7; // the first write
+        tag.failTimes = 1;
+        tag.failStores = stored;
+        Device d([&](const QJsonObject &o) {
+            const QJsonObject reply = tag.handle(o);
+            if (tag.failTimes == 0 && d.failAt == INT_MAX)
+                d.failAt = d.commands;
+            return reply;
+        });
+        d.failAt = INT_MAX;
+        d.broken = [&](osc::mfcndef::Job *job) {
+            return answer == "silent"    ? job->noAnswer()
+                   : answer == "notsent" ? job->notSent()
+                                         : job->reply(reply("error", answer.constData()));
+        };
+        const osc::mfcndef::Outcome o = d.run(r);
+        QVERIFY(!o.ok);
+        QCOMPARE(o.code, std::string("write_failed"));
+        QCOMPARE(QString::fromStdString(o.error.render()), text);
+        QCOMPARE(tag.writes, 1);
+        // The next run finishes it
+        QVERIFY(Device(&tag).run(r).ok);
+        for (int s = 0; s < 16; ++s)
+            QCOMPARE(tag.keyB(s), mfc::transportKey());
+    }
+}
+
+void TestCoreFlow::ndefLoginFailsOnce()
+{
+    osc::mfcndef::Request open = request(osc::mfcndef::Kind::Protect, 256);
+    open.keyBCandidates = {hex(KeyOne)};
+    for (int sector = 0; sector < 40; ++sector) {
+        FakeClassic tag(256);
+        Device d(&tag);
+        osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write, 256);
+        r.protection = osc::mfc::Protection::Password;
+        r.newKeyB = hex(KeyOne);
+        QVERIFY(d.run(r).ok);
+        tag.deafSector = sector;
+        tag.deafKeyB = true;
+        tag.deafTimes = 1;
+        const osc::mfcndef::Outcome o = d.run(open);
+        QCOMPARE(tag.deafTimes, 0);
+        QVERIFY2(o.ok && o.keptMad.empty(), d.lines.back().c_str());
+        for (int s = 0; s < 40; ++s)
+            QCOMPARE(tag.keyB(s), mfc::transportKey());
+    }
+    // A foreign directory key costs one more round
+    FakeClassic tag(64);
+    Device d(&tag);
+    d.run(request(osc::mfcndef::Kind::Write));
+    tag.setTrailer(0, tag.keyA(0), tag.access(0), 0xC1, QByteArray::fromHex("A5A4A3A2A1A0"));
+    d.lines.clear();
+    QCOMPARE(d.run(open = request(osc::mfcndef::Kind::Write)).keptMad, std::vector<int>{0});
+    QCOMPARE(count(d.lines, "> mfcread block 3 "), 2);
+}
+
+void TestCoreFlow::analysisLoginFailsOnce()
+{
+    FakeClassic protectedTag(64);
+    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+    r.protection = osc::mfc::Protection::Password;
+    r.newKeyB = hex("010203040506");
+    QVERIFY(Device(&protectedTag).run(r).ok);
+    for (int sector = 0; sector < 16; ++sector) {
+        for (const bool keyB : {false, true}) {
+            FakeClassic tag = protectedTag;
+            tag.reads = 0;
+            tag.deafSector = sector;
+            tag.deafKeyB = keyB;
+            tag.deafTimes = 1;
+            Device d(&tag);
+            d.names.secrets["one"] = {hex("01020304"), hex("0506")};
+            const osc::taganalysis::Report report = d.analyze();
+            QCOMPARE(tag.deafTimes, 0);
+            QVERIFY(report.content == osc::taganalysis::Content::OpenSpool);
+            for (const osc::taganalysis::Sector &s : report.sectors) {
+                QVERIFY2(s.opened(), qPrintable(QString::number(s.index)));
+                QCOMPARE(s.keyB.key, hex("010203040506"));
+            }
+            QVERIFY(report.ntagRefused.empty());
+        }
+    }
+}
+
+// Unknown keys: how many commands an analysis takes
+void TestCoreFlow::analysisAsksOnce()
+{
+    const QByteArray foreign = QByteArray::fromHex("A5A4A3A2A1A0");
+    const auto reads = [](FakeClassic *tag, bool password, osc::taganalysis::Report *report) {
+        Device d(tag);
+        d.names.secrets.erase("two");
+        if (!password)
+            d.names.secrets.clear();
+        tag->reads = 0;
+        *report = d.analyze();
+        return tag->reads;
+    };
+    // No key fits: one round of five
+    FakeClassic tag(64);
+    for (int s = 0; s < 16; ++s)
+        tag.setTrailer(s, foreign, tag.access(s), 0x69, foreign);
+    osc::taganalysis::Report report;
+    QCOMPARE(reads(&tag, false, &report), 16 * 5);
+    // One sector opens: the others twice
+    tag.setTrailer(7, mfc::transportKey(), tag.access(7), 0x69, mfc::transportKey());
+    QCOMPARE(reads(&tag, false, &report), 1 + 2 * 15 * 5);
+    QVERIFY(report.sectors[7].opened() && !report.sectors[0].opened() && !report.sectors[15].opened());
+    // Unknown password everywhere: one round of key B
+    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+    r.protection = osc::mfc::Protection::Password;
+    r.newKeyB = hex(KeyTwo);
+    FakeClassic locked(64);
+    QVERIFY(Device(&locked).run(r).ok);
+    const int wrong = reads(&locked, true, &report);
+    QCOMPARE(int(report.ntagRefused.size()), 1);
+    for (const osc::taganalysis::Sector &s : report.sectors)
+        QVERIFY(s.opened() && s.keyB.isEmpty());
+    const int keysA = wrong - 16 * 4; // FF, Bambu, 00, password
+    QVERIFY2(keysA >= 16 && keysA <= 16 + 4, qPrintable(QString::number(wrong)));
+    // One sector with another password
+    r.newKeyB = hex(KeyOne);
+    r.keyBCandidates = {hex(KeyTwo)};
+    QVERIFY(Device(&locked).run(r).ok);
+    locked.setTrailer(9, locked.keyA(9), locked.access(9), 0x40, foreign);
+    reads(&locked, true, &report);
+    QVERIFY(report.sectors[9].keyB.isEmpty() && !report.sectors[8].keyB.isEmpty());
+    QCOMPARE(int(report.ntagRefused.size()), 1);
+}
+
+// Bambu clone: trailers whose keys then write nothing
+void TestCoreFlow::cloneWriteFailsOnce()
+{
+    const osc::bambu::Dump dump = original("11223344");
+    for (int block = 1; block < 64; ++block) {
+        for (const auto &[stored, deaf] : {std::pair(false, false), {true, false}, {false, true}, {true, true}}) {
+            FakeClassic tag(64);
+            tag.block0Writable = true;
+            tag.failBlock = block;
+            tag.failTimes = 1;
+            tag.failStores = stored;
+            tag.failDeafens = deaf;
+            tag.deafWrite = block / 4 + 1; // and the next login
+            Device d = magicDevice(&tag);
+            d.clone(dump);
+            QCOMPARE(tag.failTimes + tag.lostLogins, 0);
+            QCOMPARE(tag.deafWrite, block / 4 < 15 ? -1 : 16);
+            QVERIFY2(d.cloner.result().verified, d.lines.back().c_str());
+            QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+        }
+    }
+    // Refused for good; block 0 is never repeated
+    for (const int block : {0, 5, 7}) {
+        FakeClassic tag(64);
+        tag.block0Writable = true;
+        int sent = 0;
+        const Device::Handler magic = magicTag(&tag);
+        Device d([&](const QJsonObject &o) {
+            const int first = o.value(u"block"_s).toInt();
+            const int blocks = int(o.value(u"data"_s).toString().size() / 32);
+            if (o.value(u"cmd"_s) != u"mfcwrite"_s || block < first || block >= first + blocks)
+                return magic(o);
+            ++sent;
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s}, {u"block"_s, block},
+                               {u"message"_s, u"Write failed"_s}};
+        });
+        d.clone(dump);
+        QCOMPARE(d.end.code, std::string("write_failed"));
+        QCOMPARE(d.end.message.render(), std::string("Writing the clone failed: Writing failed."));
+        QCOMPARE(sent, block == 0 ? 1 : 2);
+    }
 }
 
 void TestCoreFlow::ndefPartlyFormatted()
@@ -1252,16 +1592,31 @@ void TestCoreFlow::ndefOutOfOrder()
         QVERIFY(late.kind == JobDo::Failed && late.code.empty() && late.error.isEmpty());
     QVERIFY(d.job.outcome().ok && d.job.outcome().code.empty() && !d.job.outcome().lockIncomplete);
     // An unexpected block is no written sector
-    job.start(request(osc::mfcndef::Kind::Write));
-    job.reply(reply("error", "auth_failed"));
     FakeClassic tag(64);
-    osc::JobNext n = job.reply(corebridge::toReply(
-        tag.handle({{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 0}, {u"count"_s, 64}, {u"key"_s, u"FFFFFFFFFFFF"_s}})));
-    QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("mfcwrite"));
-    QCOMPARE(n.quiet, std::vector<std::string>{"auth_failed"});
-    n = job.reply(corebridge::toReply({{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}, {u"block"_s, 2}}));
-    QCOMPARE(n.error.render(), std::string("The reader reported an unexpected block."));
-    QCOMPARE(n.code, std::string("write_failed"));
+    const auto firstWrite = [&] {
+        job.start(request(osc::mfcndef::Kind::Write));
+        job.reply(reply("error", "auth_failed"));
+        return job.reply(corebridge::toReply(
+            tag.handle({{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 0}, {u"count"_s, 64}, {u"key"_s, u"FFFFFFFFFFFF"_s}})));
+    };
+    for (const auto &code : {u"auth_failed"_s, u"write_failed"_s}) {
+        osc::JobNext n = firstWrite();
+        QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("mfcwrite"));
+        QCOMPARE(n.quiet, (std::vector<std::string>{"auth_failed", "write_failed"}));
+        const int first = osc::intAt(n.command, "block");
+        const int end = first + int(osc::stringAt(n.command, "data").size() / 32);
+        QVERIFY(first > 2);
+        for (const int block : {2, first - 1, first, end - 1, end, end + 1, 1000}) {
+            firstWrite();
+            n = job.reply(corebridge::toReply({{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"block"_s, block}}));
+            if (block >= first && block < end) {
+                QCOMPARE(n.kind, JobDo::Send);
+                continue;
+            }
+            QCOMPARE(n.error.render(), std::string("The reader reported an unexpected block."));
+            QCOMPARE(n.code, std::string("write_failed"));
+        }
+    }
 }
 
 // The result names what was written

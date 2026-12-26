@@ -89,7 +89,7 @@ public:
   bool ulWriteSure(uint8_t page, const uint8_t data[4], void (*wait)(uint16_t ms));
   // After a failed mfcWrite(): the answer may lack
   bool mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
-                     const OsrTag &tag);
+                     const OsrTag &tag, void (*wait)(uint16_t ms));
   // ISO/IEC 15693: 26 kbit/s, one subcarrier
   virtual bool i15() const { return false; }
   // Field on for ISO 15693; field(true) goes back

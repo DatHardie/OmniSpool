@@ -122,6 +122,9 @@ private slots:
     void blankClassic();
     void openSpoolClassic();
     void resetTrailerWrites();
+    void resetWriteFailsOnce_data();
+    void resetWriteFailsOnce();
+    void resetWriteRefused();
     void resetTagRemoved();
     void wrongTypeRescue();
     void wrongTypeNeedsMagicCheck();
@@ -445,6 +448,114 @@ void TestTagReset::resetTrailerWrites()
     QVERIFY2(reset(tagreset::plan(m_analyzer->report()), count, &error), qPrintable(error));
     QCOMPARE(trailers, 32);
     QVERIFY(isTransport(clone));
+}
+
+void TestTagReset::resetWriteFailsOnce_data()
+{
+    QTest::addColumn<int>("content");
+    QTest::addColumn<int>("blocks");
+    for (const int blocks : {20, 64, 256}) {
+        QTest::addRow("%d blocks: key A writes the trailer", blocks) << 0 << blocks;
+        QTest::addRow("%d blocks: key B writes the trailer", blocks) << 1 << blocks;
+    }
+    QTest::newRow("key B, then key A") << 2 << 64; // Bambu Lab
+}
+
+// Every write once reported as failed
+void TestTagReset::resetWriteFailsOnce()
+{
+    QFETCH(int, content);
+    QFETCH(int, blocks);
+    const int sectors = mfc::sectorCount(blocks);
+    FakeClassic start(blocks);
+    if (content == 0) {
+        for (int s = 0; s < sectors; ++s)
+            start.setTrailer(s, mfc::madKeyA(), h("FF0780"), 0x69, mfc::transportKey());
+    } else if (content == 1 && blocks == 20) { // too small for OpenSpool
+        for (int s = 0; s < sectors; ++s)
+            start.setTrailer(s, mfc::ndefKeyA(), h("7F0788"), 0x40, mfc::transportKey());
+    } else if (content == 1) {
+        writeOpenSpool(start, mfc::Protection::None);
+    } else {
+        makeBambuClone(start);
+        saveDump(start);
+    }
+    QVERIFY(analyze([&](const QJsonObject &c) { return start.handle(c); }));
+    const tagreset::Plan p = tagreset::plan(m_analyzer->report());
+    QVERIFY(p.possible());
+    enum Fault { Refused, Stored, StoredSecond }; // write_failed once, once, twice
+    for (const int sector : {0, 1, sectors / 2, sectors - 1}) {
+        for (int block = qMax(1, mfc::firstBlock(sector)); block <= mfc::trailerBlock(sector); ++block) {
+            const bool trailer = mfc::isTrailer(block);
+            for (int nth = 1; nth <= (content == 2 && trailer ? 2 : 1); ++nth) {
+                for (const auto &[fault, deaf] : {std::pair(Refused, false), {Stored, false}, {StoredSecond, false},
+                                                  {Refused, true}, {Stored, true}}) {
+                    if (fault == StoredSecond && !trailer)
+                        continue;
+                    FakeClassic tag = start;
+                    tag.failBlock = block;
+                    tag.failStores = fault == Stored;
+                    tag.failStoresLast = fault == StoredSecond;
+                    tag.failDeafens = deaf;
+                    int seen = 0;
+                    QString error;
+                    const bool ok = reset(p, [&](const QJsonObject &c) {
+                        const int first = c.value(u"block"_s).toInt();
+                        if (c.value(u"cmd"_s) == u"mfcwrite"_s && block >= first
+                            && block < first + c.value(u"data"_s).toString().size() / 32 && ++seen == nth)
+                            tag.failTimes = fault == StoredSecond ? 2 : 1;
+                        return tag.handle(c);
+                    }, &error);
+                    const QString where = u"block %1, write %2, fault %3, login %4: %5"_s.arg(block).arg(nth).arg(fault).arg(deaf).arg(error);
+                    QVERIFY2(tag.failTimes + tag.lostLogins == 0, qPrintable(where));
+                    QVERIFY2(ok, qPrintable(where));
+                    QVERIFY2(isTransport(tag), qPrintable(where));
+                }
+            }
+        }
+        // Only one login fails, at every command
+        for (int nth = 1, seen = 0; nth == 1 || seen >= nth - 1; ++nth) {
+            FakeClassic tag = start;
+            seen = 0;
+            QString error;
+            const bool ok = reset(p, [&](const QJsonObject &c) {
+                if (c.contains(u"key"_s) && mfc::sectorOf(c.value(u"block"_s).toInt()) == sector && ++seen == nth)
+                    tag.lostLogins = 1;
+                return tag.handle(c);
+            }, &error);
+            QCOMPARE(tag.lostLogins, 0);
+            QVERIFY2(ok, qPrintable(u"sector %1, command %2: %3"_s.arg(sector).arg(nth).arg(error)));
+            QVERIFY(isTransport(tag));
+        }
+    }
+}
+
+// Key A FF opens the old trailer too
+void TestTagReset::resetWriteRefused()
+{
+    for (const QByteArray &keyA : {mfc::transportKey(), mfc::madKeyA()}) {
+        FakeClassic tag(64);
+        const QByteArray keyB = h("C1C2C3C4C5C6");
+        for (int s = 0; s < 16; ++s)
+            tag.setTrailer(s, keyA, h("FF0780"), 0x69, keyB);
+        tag.memory.replace(4 * 16, 16, QByteArray(16, 'x'));
+        const auto serve = [&](const QJsonObject &c) { return tag.handle(c); };
+        QVERIFY(analyze(serve));
+        const tagreset::Plan p = tagreset::plan(m_analyzer->report());
+        QVERIFY(p.possible());
+        tag.failBlock = 7;
+        tag.failTimes = 2;
+        QString error;
+        QVERIFY(!reset(p, serve, &error));
+        QCOMPARE(error, u"Writing failed."_s);
+        QCOMPARE(tag.failTimes, 0);
+        QCOMPARE(tag.block(4), QByteArray(16, 'x'));
+        QCOMPARE(tag.keyB(1), keyB);
+        // The next run finishes it
+        QVERIFY(analyze(serve));
+        QVERIFY(reset(tagreset::plan(m_analyzer->report()), serve, &error));
+        QVERIFY(isTransport(tag));
+    }
 }
 
 void TestTagReset::resetTagRemoved()
