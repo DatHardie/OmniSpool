@@ -1,5 +1,7 @@
 #include "OscTagReport.h"
 
+#if OSC_FEATURE_TAG_REPORT
+
 #include "OscMfc.h"
 #include "OscNdef.h"
 #include "OscProtocol.h"
@@ -434,3 +436,5 @@ std::vector<Text> bambuKeyLines(const std::string &uid, const std::vector<std::s
 }
 
 } // namespace osc::tagreport
+
+#endif // OSC_FEATURE_TAG_REPORT

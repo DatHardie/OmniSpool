@@ -2,6 +2,7 @@
 #define OSC_TAGCLONE_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscFlow.h"
 #include "OscSequence.h"
 #include "OscTagAnalysis.h"
@@ -11,6 +12,8 @@
 
 #include <string>
 #include <vector>
+
+#if OSC_FEATURE_TAG_CLONE
 
 // Clones one tag onto another, content not interpreted
 namespace osc::tagclone {
@@ -102,5 +105,7 @@ private:
 };
 
 } // namespace osc::tagclone
+
+#endif // OSC_FEATURE_TAG_CLONE
 
 #endif // OSC_TAGCLONE_H

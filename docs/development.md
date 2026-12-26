@@ -32,7 +32,9 @@ Every rule exists once. App, command line and display use the same one:
 
 A rule that app and command line share is in `OmniSpoolCore`, also when the display has no use for
 it, such as the tag clone, the sector scan, the text reports of a tag and the tables of boards,
-readers and their pins. `src/core` keeps what needs the PC: refreshing the filament database, running
+readers and their pins. Such a part is wrapped in `#if OSC_FEATURE_...` (`OscFeatures.h`): Arduino
+builds leave it out, and `update_device_texts` puts its texts behind the same condition, so the image
+of a display carries neither. Switch the feature on before a display uses the part. `src/core` keeps what needs the PC: refreshing the filament database, running
 the flashing tools, the system keychain, own colors in the settings and sending passwords to a
 display.
 

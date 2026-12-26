@@ -1,5 +1,7 @@
 #include "OscHardware.h"
 
+#if OSC_FEATURE_BOARD_TABLES
+
 #include "OscProtocol.h"
 
 #include <algorithm>
@@ -746,3 +748,5 @@ bool needsDtr(std::uint16_t usbVendorId, std::uint16_t usbProductId)
 }
 
 } // namespace osc::hw
+
+#endif // OSC_FEATURE_BOARD_TABLES

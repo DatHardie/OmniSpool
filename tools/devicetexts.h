@@ -13,8 +13,19 @@ struct Entry
     QByteArray context;
     QByteArray source;
     QByteArray translation; // UTF-8
+    QByteArray guard;       // #if condition, empty: always built
 };
 
+// One OSC_TR("context", "text") in source code
+struct Use
+{
+    QByteArray context;
+    QByteArray source;
+    QByteArray guard; // OSC_FEATURE_... around it, or empty
+};
+
+// Every OSC_TR with literal texts
+QList<Use> scan(const QByteArray &code, QString *error);
 // Finished texts of OmniSpoolCore and OmniSpoolDevice, sorted
 QList<Entry> read(const QString &tsFile, QString *error);
 // C++ source of the table, empty on error

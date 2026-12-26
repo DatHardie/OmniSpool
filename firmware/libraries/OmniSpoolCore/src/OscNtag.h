@@ -2,6 +2,7 @@
 #define OSC_NTAG_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscReply.h"
 #include "OscTagProtection.h"
 #include "OscText.h"
@@ -49,7 +50,9 @@ Bytes defaultCc(const std::string &type);
 // bytes: the container it still needs
 WritePlan planArea(const TagInfo &tag, int size);
 WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage);
+#if OSC_FEATURE_TAG_REPORT
 Text describe(const TagInfo &tag);
+#endif
 
 } // namespace osc::ntag
 

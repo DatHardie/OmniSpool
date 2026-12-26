@@ -1,6 +1,7 @@
 #ifndef OSC_TAGREPORT_H
 #define OSC_TAGREPORT_H
 
+#include "OscFeatures.h"
 #include "OscJson.h"
 #include "OscTagAnalysis.h"
 #include "OscTagReset.h"
@@ -8,6 +9,8 @@
 
 #include <string>
 #include <vector>
+
+#if OSC_FEATURE_TAG_REPORT
 
 // What a tag holds, as lines of text
 namespace osc::tagreport {
@@ -36,5 +39,7 @@ std::vector<Text> type5Lines(const taganalysis::Report &report);
 std::vector<Text> bambuKeyLines(const std::string &uid, const std::vector<std::string> &keys);
 
 } // namespace osc::tagreport
+
+#endif // OSC_FEATURE_TAG_REPORT
 
 #endif // OSC_TAGREPORT_H

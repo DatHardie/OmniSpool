@@ -2,6 +2,7 @@
 #define OSC_OPENSPOOLFLOW_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscFlow.h"
 #include "OscJson.h"
 #include "OscMfcNdef.h"
@@ -21,6 +22,7 @@
 
 namespace osc::openspool {
 
+#if OSC_FEATURE_READ_FLOWS
 // Reads OpenSpool data from NTAG or MIFARE Classic
 class ReadFlow
 {
@@ -65,6 +67,7 @@ private:
     Result m_result;
     std::vector<Text> m_log;
 };
+#endif // OSC_FEATURE_READ_FLOWS
 
 struct WriteRequest
 {

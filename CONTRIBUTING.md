@@ -53,11 +53,8 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
     one class per tab, panel or dialog in `src/ui/`;
   - asynchronous callbacks guard their objects (`QPointer`).
 - **Every rule once**: what more than one of app, `omnispool-cli` and
-  display needs (tag formats, limits, write checks, flows with their
-  questions, password rules, Spoolman) goes into `OmniSpoolCore`. `src/core/`
-  wraps it for Qt, does input and output and holds what only the PC does.
-  `src/ui/`, `src/cli/` and `OmniSpoolDevice` show, ask and pass on. Do not
-  copy a rule, table or message into another layer; move it
+  display needs goes into `OmniSpoolCore`; never copy a rule, table or
+  message into another layer, move it
   ([layers](docs/development.md#layers)).
 - **Qt-free core**: `firmware/libraries/OmniSpoolCore/` uses only C++17,
   the standard library and the protocol names (through `OscProtocol.h`):

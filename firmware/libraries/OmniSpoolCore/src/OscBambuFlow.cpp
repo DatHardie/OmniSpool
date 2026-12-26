@@ -25,6 +25,7 @@ std::string hexAt(const Bytes &bytes, size_t at, size_t count)
 
 } // namespace
 
+#if OSC_FEATURE_READ_FLOWS
 FlowNext ReadFlow::start()
 {
     m_identity = tagid::Identity();
@@ -81,6 +82,7 @@ FlowNext ReadFlow::fail(const std::string &code, const Text &error)
     next.message = error;
     return next;
 }
+#endif // OSC_FEATURE_READ_FLOWS
 
 bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
 {

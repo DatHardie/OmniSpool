@@ -2,6 +2,7 @@
 #define OSC_WRITECHECK_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscQuestion.h"
 #include "OscTagAnalysis.h"
 #include "OscTagIdentity.h"
@@ -52,8 +53,10 @@ std::vector<Text> reset(const taganalysis::Report &report, bool passwordSaved = 
 std::vector<Text> type5Block(const taganalysis::Report &report, int block, const Bytes &data);
 // ICODE SLIX2 without system information; else empty
 Text protectionUntold(const taganalysis::Report &report);
+#if OSC_FEATURE_BLOCK_WRITE
 // As type5Block, for writes that send no password
 std::vector<Text> type5BlockOpen(const taganalysis::Report &report, int block, const Bytes &data);
+#endif
 // OpenPrintTag data and protection
 std::vector<Text> openPrintTag(const opt::Spec &spec, const taganalysis::Report &report, const opt::Request &request);
 // Raw data without protection: OscTigerTagFlow.h

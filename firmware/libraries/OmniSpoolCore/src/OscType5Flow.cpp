@@ -1,5 +1,7 @@
 #include "OscType5Flow.h"
 
+#if OSC_FEATURE_BLOCK_WRITE
+
 #include "OscProtocol.h"
 #include "OscType5.h"
 #include "OscWriteCheck.h"
@@ -155,3 +157,5 @@ FlowNext WriteFlow::end(Kind kind, const std::string &code, const Text &message)
 }
 
 } // namespace osc::type5
+
+#endif // OSC_FEATURE_BLOCK_WRITE

@@ -2,6 +2,7 @@
 #define OSC_TYPE5FLOW_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscFlow.h"
 #include "OscReply.h"
 #include "OscTagAnalysis.h"
@@ -10,6 +11,8 @@
 
 #include <string>
 #include <vector>
+
+#if OSC_FEATURE_BLOCK_WRITE
 
 namespace osc::type5 {
 
@@ -54,5 +57,7 @@ private:
 };
 
 } // namespace osc::type5
+
+#endif // OSC_FEATURE_BLOCK_WRITE
 
 #endif // OSC_TYPE5FLOW_H

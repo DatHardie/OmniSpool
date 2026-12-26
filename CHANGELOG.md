@@ -6,6 +6,7 @@ Reader firmware 53, protocol 22, command line level 25. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-26**
+- Display: the firmware image leaves out the texts of functions that only the app and the command line offer
 - Before a permanent lock and before writing a FUID or UFUID tag, the app asks with a check box that has to be
   ticked, as the display does
 - **Clone tag**: a Bambu Lab tag is copied only onto a tag that takes its UID; with another UID nothing could open

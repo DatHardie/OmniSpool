@@ -1,5 +1,7 @@
 #include "OscTagClone.h"
 
+#if OSC_FEATURE_TAG_CLONE
+
 #include "OscGate.h"
 #include "OscMagicClone.h"
 #include "OscMfc.h"
@@ -613,3 +615,5 @@ FlowNext Flow::fail(const std::string &code, const Text &message)
 }
 
 } // namespace osc::tagclone
+
+#endif // OSC_FEATURE_TAG_CLONE

@@ -1,12 +1,15 @@
 #ifndef OSC_HARDWARE_H
 #define OSC_HARDWARE_H
 
+#include "OscFeatures.h"
 #include "OscText.h"
 
 #include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
+
+#if OSC_FEATURE_BOARD_TABLES
 
 // Known controllers, readers and board pins
 namespace osc::hw {
@@ -108,5 +111,7 @@ std::vector<Text> wiringNotes(const std::string &mcuId, const std::string &reade
 bool needsDtr(std::uint16_t usbVendorId, std::uint16_t usbProductId);
 
 } // namespace osc::hw
+
+#endif // OSC_FEATURE_BOARD_TABLES
 
 #endif // OSC_HARDWARE_H

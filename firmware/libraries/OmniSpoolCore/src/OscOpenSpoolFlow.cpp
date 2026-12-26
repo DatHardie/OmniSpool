@@ -27,6 +27,7 @@ bool knowsKeyB(const taganalysis::Report &report)
 
 } // namespace
 
+#if OSC_FEATURE_READ_FLOWS
 FlowNext ReadFlow::start()
 {
     m_result = Result();
@@ -174,6 +175,7 @@ FlowNext ReadFlow::failReader(const Reply &reply)
     next.readerError = true;
     return next;
 }
+#endif // OSC_FEATURE_READ_FLOWS
 
 bool WriteFlow::start(WriteRequest request, Text *error)
 {

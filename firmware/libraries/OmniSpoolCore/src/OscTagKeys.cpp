@@ -94,6 +94,7 @@ void addKeys(Keys *keys, const Keys &more)
     }
 }
 
+#if OSC_FEATURE_TAG_REPORT
 Text sourceName(Source source)
 {
     switch (source) {
@@ -116,5 +117,6 @@ Text sourceName(Source source)
     }
     return {};
 }
+#endif // OSC_FEATURE_TAG_REPORT
 
 } // namespace osc::tagkeys

@@ -2,6 +2,7 @@
 
 #include <OsdTexts.h>
 
+#include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QRegularExpression>
@@ -30,6 +31,10 @@ private slots:
     void languageCodes_data();
     void languageCodes();
     void generatorSelects();
+    void scannerReadsGuards();
+    void scannerRefuses_data();
+    void scannerRefuses();
+    void generatorGuards();
     void generatorEscapes();
     void generatorRefuses_data();
     void generatorRefuses();
@@ -48,44 +53,13 @@ const QString TableFile =
 
 using Key = QPair<QByteArray, QByteArray>;
 
-// C string literal content, common escapes only
-QByteArray unescape(const QByteArray &in)
-{
-    QByteArray out;
-    for (qsizetype i = 0; i < in.size(); ++i) {
-        if (in[i] != '\\' || i + 1 == in.size()) {
-            out += in[i];
-            continue;
-        }
-        const char c = in[++i];
-        if (c >= '0' && c <= '7') {
-            int v = 0, n = 0;
-            for (; n < 3 && i < in.size() && in[i] >= '0' && in[i] <= '7'; ++n, ++i)
-                v = v * 8 + (in[i] - '0');
-            --i;
-            out += char(v);
-        } else {
-            out += c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c;
-        }
-    }
-    return out;
-}
-
 // OSC_TR("context", "source" "more") in source code
 QList<Key> oscTexts(const QByteArray &code)
 {
-    static const QRegularExpression call(
-        uR"re(OSC_TR\(\s*"((?:[^"\\]|\\.)*)"\s*,((?:\s*"(?:[^"\\]|\\.)*")+)\s*\))re"_s);
-    static const QRegularExpression piece(uR"re("((?:[^"\\]|\\.)*)")re"_s);
+    QString error;
     QList<Key> keys;
-    const QString text = QString::fromUtf8(code);
-    for (auto m = call.globalMatch(text); m.hasNext();) {
-        const auto match = m.next();
-        QByteArray source;
-        for (auto p = piece.globalMatch(match.captured(2)); p.hasNext();)
-            source += unescape(p.next().captured(1).toUtf8());
-        keys.append({unescape(match.captured(1).toUtf8()), source});
-    }
+    for (const devicetexts::Use &use : devicetexts::scan(code, &error))
+        keys.append({use.context, use.source});
     return keys;
 }
 
@@ -303,6 +277,145 @@ void TestDeviceTexts::generatorSelects()
     QVERIFY(error.isEmpty());
     QVERIFY(table.contains("const Entry Test[] = {\n    {\"Alpha\", \"both\", \"beide\"},\n"));
     QVERIFY(table.contains("const std::size_t TestCount = sizeof Test / sizeof Test[0];"));
+}
+
+void TestDeviceTexts::scannerReadsGuards()
+{
+    QString error;
+    const QList<devicetexts::Use> uses = devicetexts::scan(R"(#ifndef HEADER_H
+#define HEADER_H
+OSC_TR("C", "always");
+#if OSC_FEATURE_ONE // comment
+OSC_TR("C", "one");
+#  if OSC_FEATURE_TWO
+OSC_TR("C",
+       "both");
+#  endif
+#ifdef OTHER
+OSC_TR("C", "one, other");
+#endif
+#else
+OSC_TR("C", "without one");
+#endif
+#if OSC_FEATURE_ONE || OTHER
+OSC_TR("C", "mixed");
+#endif
+#if defined(OSC_FEATURE_ONE)
+OSC_TR("C", "defined");
+#endif
+#ifdef OSC_FEATURE_ONE
+OSC_TR("C", "ifdef");
+#endif
+// #if OSC_FEATURE_ONE
+OSC_TR("C", "comment");
+#if OSC_FEATURE_TWO
+OSC_TR("C", "two"); OSC_TR("C", "two again");
+#endif
+OSC_TR("C", "end");
+#endif
+)"_ba,
+                                                           &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QByteArrayList got;
+    for (const devicetexts::Use &use : uses)
+        got.append(use.source + '=' + use.guard);
+    const QByteArrayList expected = {
+        "always=",   "one=OSC_FEATURE_ONE",   "both=OSC_FEATURE_ONE && OSC_FEATURE_TWO",
+        "one, other=OSC_FEATURE_ONE", "without one=", "mixed=", "defined=", "ifdef=", "comment=",
+        "two=OSC_FEATURE_TWO", "two again=OSC_FEATURE_TWO", "end=",
+    };
+    QCOMPARE(got, expected);
+}
+
+void TestDeviceTexts::scannerRefuses_data()
+{
+    QTest::addColumn<QByteArray>("code");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("endif alone") << "OSC_TR(\"C\", \"a\");\n#endif\n"_ba << u"line 2: #endif without #if"_s;
+    QTest::newRow("open feature") << "#if OSC_FEATURE_ONE\nOSC_TR(\"C\", \"a\");\n"_ba << u"#if without #endif"_s;
+    QTest::newRow("open other") << "#ifndef X\n#if OSC_FEATURE_ONE\n#endif\n"_ba << u"#if without #endif"_s;
+}
+
+void TestDeviceTexts::scannerRefuses()
+{
+    QFETCH(QByteArray, code);
+    QFETCH(QString, expected);
+    QString error;
+    QVERIFY(devicetexts::scan(code, &error).isEmpty());
+    QCOMPARE(error, expected);
+}
+
+void TestDeviceTexts::generatorGuards()
+{
+    // Sources beside the .ts, as lupdate names them
+    QDir dir(m_dir.path());
+    QVERIFY(dir.mkpath(u"firmware/libraries/OmniSpoolCore/src"_s));
+    QVERIFY(dir.mkpath(u"tr"_s));
+    const auto write = [&](const QString &name, const QByteArray &content) {
+        QFile f(dir.filePath(name));
+        return f.open(QIODevice::WriteOnly) && f.write(content) == content.size();
+    };
+    QVERIFY(write(u"firmware/libraries/OmniSpoolCore/src/OscA.cpp"_s, R"(OSC_TR("C", "always");
+#if OSC_FEATURE_ONE
+OSC_TR("C", "one"); OSC_TR("C", "one more"); OSC_TR("C", "always"); OSC_TR("C", "one or two");
+OSC_TR("D", "one");
+#endif
+)"));
+    QVERIFY(write(u"firmware/libraries/OmniSpoolCore/src/OscB.cpp"_s, R"(#if OSC_FEATURE_TWO
+OSC_TR("C", "one or two");
+#if OSC_FEATURE_ONE
+OSC_TR("C", "nested or two");
+#endif
+OSC_TR("C", "nested or two");
+#endif
+)"));
+    const char *a = "../firmware/libraries/OmniSpoolCore/src/OscA.cpp";
+    const char *b = "../firmware/libraries/OmniSpoolCore/src/OscB.cpp";
+    const auto both = [&](const char *source, const QByteArray &translation) {
+        return message(a, source, translation)
+            .replace("</source>", "</source><location filename=\"" + QByteArray(b) + "\" line=\"9\"/>");
+    };
+    const QByteArray body = "<context><name>C</name>" + message(a, "always", "<translation>immer</translation>")
+                            + message(a, "one", "<translation>eins</translation>")
+                            + message(a, "one more", "<translation>noch eins</translation>")
+                            + both("one or two", "<translation>eins oder zwei</translation>")
+                            + message(b, "nested or two", "<translation>beide oder zwei</translation>")
+                            + message(a, "not in the code", "<translation>fehlt</translation>")
+                            + "</context><context><name>D</name>"
+                            + message(a, "one", "<translation>eins</translation>") + "</context>";
+    const QString ts = dir.filePath(u"tr/guards.ts"_s);
+    QVERIFY(write(u"tr/guards.ts"_s,
+                  "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\">" + body + "</TS>\n"));
+    QString error;
+    const QByteArray table = devicetexts::generate(ts, "Test", &error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY2(table.contains(R"(#include <OscFeatures.h>
+
+namespace osd::texts {
+
+const Entry Test[] = {
+    {"C", "always", "immer"},
+#if (OSC_FEATURE_TWO) || (OSC_FEATURE_TWO && OSC_FEATURE_ONE)
+    {"C", "nested or two", "beide oder zwei"},
+#endif
+    {"C", "not in the code", "fehlt"},
+#if OSC_FEATURE_ONE
+    {"C", "one", "eins"},
+    {"C", "one more", "noch eins"},
+#endif
+#if (OSC_FEATURE_ONE) || (OSC_FEATURE_TWO)
+    {"C", "one or two", "eins oder zwei"},
+#endif
+#if OSC_FEATURE_ONE
+    {"D", "one", "eins"},
+#endif
+};
+)"),
+             table.constData());
+    // A broken source stops the table
+    QVERIFY(write(u"firmware/libraries/OmniSpoolCore/src/OscB.cpp"_s, "#if OSC_FEATURE_TWO\n"));
+    QVERIFY(devicetexts::generate(ts, "Test", &error).isEmpty());
+    QCOMPARE(error, u"../firmware/libraries/OmniSpoolCore/src/OscB.cpp: #if without #endif"_s);
 }
 
 void TestDeviceTexts::generatorEscapes()

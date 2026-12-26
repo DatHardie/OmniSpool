@@ -32,6 +32,7 @@ bool stays(const Text &reason)
 
 } // namespace
 
+#if OSC_FEATURE_PC_MESSAGES
 Text checking(const std::string &mode)
 {
     //: %1 = mode, e.g. OpenSpool
@@ -39,6 +40,7 @@ Text checking(const std::string &mode)
                           .arg(mode);
     return text;
 }
+#endif // OSC_FEATURE_PC_MESSAGES
 
 Verdict failed(const std::string &mode, const std::string &error, const std::string &code)
 {

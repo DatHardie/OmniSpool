@@ -300,6 +300,7 @@ bool keyBReadable(std::uint8_t trailerCondition)
     return trailerCondition == 0 || trailerCondition == 1 || trailerCondition == 2;
 }
 
+#if OSC_FEATURE_TAG_REPORT
 Text dataAccessText(std::uint8_t condition)
 {
     switch (condition) {
@@ -322,6 +323,7 @@ Text dataAccessText(std::uint8_t condition)
     }
     return {};
 }
+#endif // OSC_FEATURE_TAG_REPORT
 
 Text trailerAccessText(std::uint8_t condition)
 {

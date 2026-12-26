@@ -2,6 +2,7 @@
 #define OSC_BAMBUFLOW_H
 
 #include "OscBambu.h"
+#include "OscFeatures.h"
 #include "OscFlow.h"
 #include "OscHkdf.h"
 #include "OscMfcReset.h"
@@ -20,6 +21,7 @@
 
 namespace osc::bambu {
 
+#if OSC_FEATURE_READ_FLOWS
 // Reads an original Bambu tag
 class ReadFlow
 {
@@ -45,6 +47,7 @@ private:
     Dump m_dump;
     bool m_running = false;
 };
+#endif // OSC_FEATURE_READ_FLOWS
 
 // Can the AMS overwrite block 0?
 enum class Ams { NotChecked, Safe, Writable, NoResult, Skipped };

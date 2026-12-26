@@ -2,6 +2,7 @@
 #define OSC_MFC_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscTagProtection.h"
 #include "OscText.h"
 
@@ -43,8 +44,10 @@ bool dataWritable(std::uint8_t condition, bool withKeyB);
 // Readable key B cannot authenticate
 bool keyBReadable(std::uint8_t trailerCondition);
 // Plain text, Tables 7 and 8
-Text dataAccessText(std::uint8_t condition);
 Text trailerAccessText(std::uint8_t condition);
+#if OSC_FEATURE_TAG_REPORT
+Text dataAccessText(std::uint8_t condition);
+#endif
 
 int sectorCount(int tagBlocks);
 int firstBlock(int sector);

@@ -1,6 +1,7 @@
 #ifndef OSC_GATE_H
 #define OSC_GATE_H
 
+#include "OscFeatures.h"
 #include "OscReply.h"
 #include "OscTagAnalysis.h"
 #include "OscTagReset.h"
@@ -24,8 +25,10 @@ struct Verdict
     tagreset::Plan reset; // refused: the way back
 };
 
-// mode, error: as shown to the user
+#if OSC_FEATURE_PC_MESSAGES
 Text checking(const std::string &mode);
+#endif
+// mode, error: as shown to the user
 Verdict failed(const std::string &mode, const std::string &error, const std::string &code);
 // reasons: from the mode's writecheck; empty allows writing
 Verdict decide(const std::string &mode, const taganalysis::Report &report, const std::vector<Text> &reasons);

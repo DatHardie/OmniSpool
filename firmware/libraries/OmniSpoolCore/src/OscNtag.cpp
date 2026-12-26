@@ -135,6 +135,7 @@ WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage)
     return plan;
 }
 
+#if OSC_FEATURE_TAG_REPORT
 Text describe(const TagInfo &tag)
 {
     Text protection = OSC_TR("ntag", "none");
@@ -151,5 +152,6 @@ Text describe(const TagInfo &tag)
         .arg(tag.ndefCapacity())
         .arg(protection);
 }
+#endif // OSC_FEATURE_TAG_REPORT
 
 } // namespace osc::ntag

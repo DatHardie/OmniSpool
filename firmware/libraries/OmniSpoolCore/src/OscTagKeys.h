@@ -3,6 +3,7 @@
 
 #include "OscBambu.h"
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscHkdf.h"
 #include "OscText.h"
 
@@ -38,7 +39,9 @@ Bytes factoryPassword();
 bool isFactoryPwd(const Bytes &password); // PWD, or PWD + PACK
 // Keys known from elsewhere, per sector
 void addKeys(Keys *keys, const Keys &more);
+#if OSC_FEATURE_TAG_REPORT
 Text sourceName(Source source);
+#endif
 
 } // namespace osc::tagkeys
 

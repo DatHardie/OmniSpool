@@ -104,6 +104,9 @@ Every rule exists once ([layers](docs/development.md#layers)):
   `firmware/libraries/OmniSpoolCore` (`osc::`, no Qt, no Arduino): tag
   formats, limits, checks before writing, flows with their questions,
   password rules, Spoolman.
+- What only app and `omnispool-cli` share goes there behind a feature of
+  `OscFeatures.h` (`#if OSC_FEATURE_...` around declaration and definition),
+  so the image of a display leaves it out.
 - `src/core` wraps it for Qt, does input and output and holds what only the
   PC does. `src/ui`, `src/cli` and `OmniSpoolDevice` show, ask and pass on;
   they contain no such rules.

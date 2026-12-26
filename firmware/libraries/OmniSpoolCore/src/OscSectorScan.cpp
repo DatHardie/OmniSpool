@@ -1,5 +1,7 @@
 #include "OscSectorScan.h"
 
+#if OSC_FEATURE_SECTOR_SCAN
+
 #include "OscBytes.h"
 #include "OscGate.h"
 #include "OscProtocol.h"
@@ -36,3 +38,5 @@ Start start(const tagid::Identity &identity, const HmacSha256 &hmac)
 }
 
 } // namespace osc::sectorscan
+
+#endif // OSC_FEATURE_SECTOR_SCAN

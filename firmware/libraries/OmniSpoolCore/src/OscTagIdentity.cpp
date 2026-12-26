@@ -195,6 +195,7 @@ Identity fromReply(const SelectReply &reply)
     return id;
 }
 
+#if OSC_FEATURE_TAG_REPORT
 Text describe(const Identity &identity)
 {
     if (identity.isNfcV()) {
@@ -227,11 +228,14 @@ Text notNfcV(const Identity &identity)
     //: %1 = what the tag is
     return OSC_TR("tagid", "This is no NFC-V tag (ISO 15693): %1").arg(describe(identity));
 }
+#endif // OSC_FEATURE_TAG_REPORT
 
+#if OSC_FEATURE_PC_MESSAGES
 Text unexpectedUid()
 {
     return OSC_TR("tagid", "Unexpected answer from the reader (UID).");
 }
+#endif // OSC_FEATURE_PC_MESSAGES
 
 Text originWarning(const Identity &identity)
 {
@@ -240,6 +244,7 @@ Text originWarning(const Identity &identity)
     return OSC_TR("tagid", "Not an NXP original: the tag may behave differently.");
 }
 
+#if OSC_FEATURE_TAG_REPORT
 std::vector<Text> magicDescriptions(const Identity &identity)
 {
     if (identity.isNfcV())
@@ -273,6 +278,7 @@ std::vector<Text> magicDescriptions(const Identity &identity)
     }
     return out;
 }
+#endif // OSC_FEATURE_TAG_REPORT
 
 Text modeName(Mode mode)
 {

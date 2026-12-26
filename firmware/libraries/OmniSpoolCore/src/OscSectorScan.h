@@ -2,11 +2,14 @@
 #define OSC_SECTORSCAN_H
 
 #include "OscBambu.h"
+#include "OscFeatures.h"
 #include "OscJson.h"
 #include "OscTagAnalysis.h"
 #include "OscText.h"
 
 #include <vector>
+
+#if OSC_FEATURE_SECTOR_SCAN
 
 // Tries keys on every MIFARE Classic sector
 namespace osc::sectorscan {
@@ -24,5 +27,7 @@ struct Start
 Start start(const tagid::Identity &identity, const HmacSha256 &hmac);
 
 } // namespace osc::sectorscan
+
+#endif // OSC_FEATURE_SECTOR_SCAN
 
 #endif // OSC_SECTORSCAN_H

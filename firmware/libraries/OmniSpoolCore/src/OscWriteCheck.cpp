@@ -406,6 +406,7 @@ Text protectionUntold(const Report &report)
     return OSC_TR("writecheck", "The tag does not tell whether a password protects it.");
 }
 
+#if OSC_FEATURE_BLOCK_WRITE
 std::vector<Text> type5BlockOpen(const Report &report, int block, const Bytes &data)
 {
     std::vector<Text> reasons = type5Block(report, block, data);
@@ -417,6 +418,7 @@ std::vector<Text> type5BlockOpen(const Report &report, int block, const Bytes &d
         return {OSC_TR("writecheck", "Block %1 is protected by a password.").arg(block)};
     return {};
 }
+#endif // OSC_FEATURE_BLOCK_WRITE
 
 std::vector<Text> openPrintTag(const opt::Spec &spec, const Report &report, const opt::Request &request)
 {

@@ -1,0 +1,40 @@
+#ifndef OSC_FEATURES_H
+#define OSC_FEATURES_H
+
+// Parts a build can leave out
+#ifdef ARDUINO
+#define OSC_FEATURE_DEFAULT 0 // boards: only what their screens use
+#else
+#define OSC_FEATURE_DEFAULT 1
+#endif
+
+// Boards, readers, pins and wiring notes
+#ifndef OSC_FEATURE_BOARD_TABLES
+#define OSC_FEATURE_BOARD_TABLES OSC_FEATURE_DEFAULT
+#endif
+// What a tag holds, as text
+#ifndef OSC_FEATURE_TAG_REPORT
+#define OSC_FEATURE_TAG_REPORT OSC_FEATURE_DEFAULT
+#endif
+// Copy any tag onto another
+#ifndef OSC_FEATURE_TAG_CLONE
+#define OSC_FEATURE_TAG_CLONE OSC_FEATURE_DEFAULT
+#endif
+// Key search on MIFARE Classic
+#ifndef OSC_FEATURE_SECTOR_SCAN
+#define OSC_FEATURE_SECTOR_SCAN OSC_FEATURE_DEFAULT
+#endif
+// Write single NFC-V blocks
+#ifndef OSC_FEATURE_BLOCK_WRITE
+#define OSC_FEATURE_BLOCK_WRITE OSC_FEATURE_DEFAULT
+#endif
+// Read flows that write a log
+#ifndef OSC_FEATURE_READ_FLOWS
+#define OSC_FEATURE_READ_FLOWS OSC_FEATURE_DEFAULT
+#endif
+// Single messages of app and command line
+#ifndef OSC_FEATURE_PC_MESSAGES
+#define OSC_FEATURE_PC_MESSAGES OSC_FEATURE_DEFAULT
+#endif
+
+#endif // OSC_FEATURES_H
