@@ -46,11 +46,6 @@ Plan fromCore(const osc::tagclone::Plan &c)
     return {c.method, ::fromCore(c.steps), corebridge::toQStringList(c.blockers)};
 }
 
-Source source(const taganalysis::Report &report)
-{
-    return fromCore(osc::tagclone::source(taganalysis::toCore(report)));
-}
-
 Plan plan(const Source &source, const taganalysis::Report &target, bool withUid)
 {
     return fromCore(osc::tagclone::plan(toCore(source), taganalysis::toCore(target), withUid));

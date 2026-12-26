@@ -59,14 +59,6 @@ const taganalysis::Report &WriteGate::report() const
     return m_analyzer->report();
 }
 
-bool WriteGate::isCheckedTag(const QString &uid)
-{
-    if (osc::gate::isCheckedTag(tagid::toCore(m_analyzer->report().identity), corebridge::toStd(uid)))
-        return true;
-    emit logMessage(corebridge::toQString(osc::gate::tagChanged()));
-    return false;
-}
-
 void WriteGate::onFinished(bool ok, const QString &error)
 {
     const taganalysis::Report &report = m_analyzer->report();
@@ -95,7 +87,3 @@ void WriteGate::onFinished(bool ok, const QString &error)
     m_cleared();
 }
 
-QString WriteGate::keepTagHint()
-{
-    return corebridge::toQString(osc::gate::keepTagHint());
-}

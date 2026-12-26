@@ -48,14 +48,12 @@ public:
     const Field *field(Region region, const QString &name) const;
     const QList<Item> &items(const QString &enumName) const;
     QString source() const { return m_source; }
-    QString updated() const { return m_updated; }
     const osc::opt::Spec &core() const { return m_core; }
 
 private:
     QList<Field> m_fields[3];
     QMap<QString, QList<Item>> m_items;
     QString m_source;
-    QString m_updated;
     osc::opt::Spec m_core; // the same tables
 };
 

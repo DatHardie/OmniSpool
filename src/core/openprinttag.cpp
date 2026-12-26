@@ -217,7 +217,6 @@ bool Spec::load(const QByteArray &json, QString *error)
         }
     }
     m_source = root.value(u"source"_s).toString();
-    m_updated = root.value(u"updated"_s).toString();
     if (!isValid()) {
         *error = u"no main fields"_s;
         return false;

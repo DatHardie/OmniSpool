@@ -29,7 +29,6 @@ struct Source
 
     bool isValid() const { return identity.isValid() && blockers.isEmpty(); }
 };
-Source source(const taganalysis::Report &report);
 
 using Method = osc::tagclone::Method;
 

@@ -42,7 +42,6 @@ public:
 
     static QString defaultDir();
     static QString defaultScanDir();
-    QString dir() const;
     QString scanDir() const;
     bool load();
 

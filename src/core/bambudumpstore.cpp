@@ -189,11 +189,6 @@ QString BambuDumpStore::defaultScanDir()
     return base.isEmpty() ? QString() : base + u"/bambu_dumps"_s;
 }
 
-QString BambuDumpStore::dir() const
-{
-    return m_dir;
-}
-
 QString BambuDumpStore::scanDir() const
 {
     return m_scanDir;

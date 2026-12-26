@@ -58,7 +58,6 @@ public:
     void setVerbose(bool verbose) { m_verbose = verbose; }
 
     FirmwareFlasher *flasher() const { return m_flasher; }
-    FirmwareSender *sender() const { return m_sender; }
     // Boards that fit the reader on this port
     static QStringList boards(const ReaderInfo &info, const QString &port);
     // preferred: used if several or none are reported

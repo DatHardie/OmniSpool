@@ -1179,7 +1179,7 @@ void TestCli::ntagProtectFails()
     if (protect == u"password"_s)
         args << u"--password-stdin"_s;
     const Run r = run(args, true, u"5A6B7C8DE1F2\n"_s);
-    // No answer to the lock: it may be done
+    // Lock unanswered: it may be done
     verifyError(r, cli::Failed, protect == u"lock"_s && code.isEmpty() ? u"lock_incomplete"_s : u"protect_failed"_s);
     QVERIFY(r.json.value(u"message"_s).toString().startsWith(u"The data is written, but"_s));
     QVERIFY(tag.data != before);

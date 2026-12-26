@@ -37,10 +37,6 @@ public:
     const taganalysis::Report &report() const;
     // After refused(): "refused", or why the analysis failed
     const QString &code() const { return m_code; }
-    // Shown when writing starts
-    static QString keepTagHint();
-    // false, with a log line: another tag
-    bool isCheckedTag(const QString &uid);
 
 signals:
     void logMessage(const QString &text);

@@ -24,7 +24,6 @@ public:
     };
 
     // Older firmware: only recognized and updated
-    static constexpr int MinProtocol = osc::ReaderInfo::MinProtocol;
     static constexpr int MinFirmware = osc::ReaderInfo::MinFirmware;
     // Both limits if the reader names none
     static constexpr int DefaultLimit = osc::ReaderInfo::DefaultLimit;
