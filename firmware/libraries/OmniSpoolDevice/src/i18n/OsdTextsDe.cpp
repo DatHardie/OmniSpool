@@ -61,14 +61,18 @@ const Entry German[] = {
     {"CommandSequence", "Tag %1 is on the reader instead of tag %2; nothing written.", "Auf dem Reader liegt Tag %1 statt Tag %2; nichts geschrieben."},
     {"CommandSequence", "Tag %1 is on the reader instead of tag %2; stopped.", "Auf dem Reader liegt Tag %1 statt Tag %2; abgebrochen."},
     {"CommandSequence", "The tag gave an unexpected answer.", "Das Tag hat unerwartet geantwortet."},
+#if OSC_FEATURE_STEP_TEXTS
     {"MfcNdefJob", "%1: check the format", "%1: Format pr\303\274fen"},
     {"MfcNdefJob", "%1: check whether the tag is blank", "%1: pr\303\274fen, ob das Tag leer ist"},
     {"MfcNdefJob", "%1: lock", "%1: sperren"},
     {"MfcNdefJob", "%1: read the NDEF data", "%1: NDEF-Daten lesen"},
     {"MfcNdefJob", "%1: write", "%1: schreiben"},
+#endif
     {"MfcNdefJob", "An NDEF sector does not accept the NDEF key.", "Ein NDEF-Sektor nimmt den NDEF-Schl\303\274ssel nicht an."},
     {"MfcNdefJob", "Another application uses this tag; OmniSpool does not overwrite it.", "Eine andere Anwendung benutzt dieses Tag; OmniSpool \303\274berschreibt es nicht."},
+#if OSC_FEATURE_STEP_TEXTS
     {"MfcNdefJob", "Find key B: try key %1 of %2", "Schl\303\274ssel B suchen: Schl\303\274ssel %1 von %2 probieren"},
+#endif
     {"MfcNdefJob", "Key B must have 6 bytes.", "Schl\303\274ssel B muss 6 Bytes haben."},
     {"MfcNdefJob", "MAD2 (sector 16) does not accept the MAD key.", "MAD2 (Sektor 16) nimmt den MAD-Schl\303\274ssel nicht an."},
     {"MfcNdefJob", "NDEF needs a MIFARE Classic 1K or 4K tag.", "NDEF braucht ein MIFARE-Classic-1K- oder -4K-Tag."},
@@ -77,13 +81,17 @@ const Entry German[] = {
     {"MfcNdefJob", "OmniSpool cannot format this tag: sector %1 is in use.", "OmniSpool kann dieses Tag nicht formatieren: Sektor %1 ist belegt."},
     {"MfcNdefJob", "OmniSpool cannot read this tag: it uses other keys.", "OmniSpool kann dieses Tag nicht lesen: Es benutzt andere Schl\303\274ssel."},
     {"MfcNdefJob", "OmniSpool cannot write this tag: a key of sector %1 is not known.", "OmniSpool kann dieses Tag nicht beschreiben: Ein Schl\303\274ssel von Sektor %1 ist unbekannt."},
+#if OSC_FEATURE_STEP_TEXTS
     {"MfcNdefJob", "Read the access bits", "Zugriffsbits lesen"},
     {"MfcNdefJob", "Read the application directory (MAD)", "Anwendungsverzeichnis (MAD) lesen"},
     {"MfcNdefJob", "Read the second application directory (MAD2)", "Zweites Anwendungsverzeichnis (MAD2) lesen"},
     {"MfcNdefJob", "Sector %1", "Sektor %1"},
+#endif
     {"MfcNdefJob", "Sector %1 does not accept the NDEF key.", "Sektor %1 nimmt den NDEF-Schl\303\274ssel nicht an."},
     {"MfcNdefJob", "Sector %1 does not accept the key. The tag may be partly written; write it again.", "Sektor %1 nimmt den Schl\303\274ssel nicht an. Das Tag ist eventuell teilweise beschrieben; bitte erneut schreiben."},
+#if OSC_FEATURE_STEP_TEXTS
     {"MfcNdefJob", "Sectors %1\342\200\223%2", "Sektoren %1\342\200\223%2"},
+#endif
     {"MfcNdefJob", "The data is written completely, but locking stopped at sector %1: %2 Sectors locked before it stay locked for good, the others are still writable. The tag stays readable. Write the same data with the permanent lock again to finish it.", "Die Daten sind vollst\303\244ndig geschrieben, aber das Sperren brach bei Sektor %1 ab: %2 Davor gesperrte Sektoren bleiben dauerhaft gesperrt, die \303\274brigen sind noch beschreibbar. Das Tag bleibt lesbar. Dieselben Daten noch einmal mit dauerhafter Sperre schreiben, um sie abzuschlie\303\237en."},
     {"MfcNdefJob", "The reader reported an unexpected block.", "Der Reader hat einen unerwarteten Block gemeldet."},
     {"MfcNdefJob", "The sector does not accept the key.", "Der Sektor nimmt den Schl\303\274ssel nicht an."},
@@ -92,16 +100,22 @@ const Entry German[] = {
     {"MfcNdefJob", "The tag is locked (read-only) for good.", "Das Tag ist dauerhaft gesperrt (nur lesbar)."},
     {"MfcNdefJob", "The tag is protected with a password that is not known. Enter the tag password.", "Das Tag ist mit einem unbekannten Passwort gesch\303\274tzt. Bitte das Tag-Passwort angeben."},
     {"MfcNdefJob", "This tag is write-protected and cannot be written.", "Dieses Tag ist schreibgesch\303\274tzt und l\303\244sst sich nicht beschreiben."},
+#if OSC_FEATURE_STEP_TEXTS
     {"MfcResetJob", "Check whether the tag is still on the reader", "Pr\303\274fen, ob das Tag noch auf dem Reader liegt"},
+#endif
     {"MfcResetJob", "Invalid reset request (UID or keys).", "Ung\303\274ltiger Auftrag zum Zur\303\274cksetzen (UID oder Schl\303\274ssel)."},
     {"MfcResetJob", "Sector %1 does not read back in the transport state.", "Sektor %1 liest sich nicht im Transportzustand zur\303\274ck."},
     {"MfcResetJob", "Sector %1 opens with none of the known keys A.", "Sektor %1 \303\266ffnet sich mit keinem der bekannten Schl\303\274ssel A."},
+#if OSC_FEATURE_STEP_TEXTS
     {"MfcResetJob", "Sector %1: check the transport state", "Sektor %1: Transportzustand pr\303\274fen"},
     {"MfcResetJob", "Sector %1: clear the data blocks", "Sektor %1: Datenbl\303\266cke l\303\266schen"},
+#endif
     {"MfcResetJob", "Sector %1: no known key B may change the access bits. A tag never returns key B; it has to come from a dump.", "Sektor %1: Kein bekannter Schl\303\274ssel B darf die Zugriffsbits \303\244ndern. Ein Tag gibt Schl\303\274ssel B nie heraus; er muss aus einem Dump kommen."},
+#if OSC_FEATURE_STEP_TEXTS
     {"MfcResetJob", "Sector %1: reset keys and access bits with key A %2 of %3", "Sektor %1: Schl\303\274ssel und Zugriffsbits mit Schl\303\274ssel A %2 von %3 zur\303\274cksetzen"},
     {"MfcResetJob", "Sector %1: reset the access bits with key B %2 of %3", "Sektor %1: Zugriffsbits mit Schl\303\274ssel B %2 von %3 zur\303\274cksetzen"},
     {"MfcResetJob", "Sector %1: reset the keys", "Sektor %1: Schl\303\274ssel zur\303\274cksetzen"},
+#endif
     {"MfcResetJob", "Tag %1 was removed during the reset. Put it back on the reader and reset again.", "Tag %1 wurde w\303\244hrend des Zur\303\274cksetzens entfernt. Wieder auf den Reader legen und erneut zur\303\274cksetzen."},
     {"NtagProtectionBox", "Lock permanently (can never be changed again)", "Dauerhaft sperren (nie wieder \303\244nderbar)"},
     {"NtagProtectionBox", "None", "Keiner"},
@@ -122,12 +136,18 @@ const Entry German[] = {
     {"OpenPrintTagWrite", "Block %1 and the following are not erased.", "Block %1 und die folgenden sind nicht gel\303\266scht."},
     {"OpenPrintTagWrite", "Block %1 and the following read back other data than written; write the tag again.", "Block %1 und die folgenden lesen sich anders zur\303\274ck als geschrieben; das Tag erneut beschreiben."},
     {"OpenPrintTagWrite", "Cancelled; nothing written.", "Abgebrochen; nichts geschrieben."},
+#if OSC_FEATURE_STEP_TEXTS
     {"OpenPrintTagWrite", "Changing the protection", "Schutz \303\244ndern"},
+#endif
     {"OpenPrintTagWrite", "Check the page protection", "Seitenschutz pr\303\274fen"},
+#if OSC_FEATURE_STEP_TEXTS
     {"OpenPrintTagWrite", "Checking the data", "Daten pr\303\274fen"},
     {"OpenPrintTagWrite", "Checking the password", "Passwort pr\303\274fen"},
+#endif
     {"OpenPrintTagWrite", "Choose or create a password first.", "Erst ein Passwort ausw\303\244hlen oder anlegen."},
+#if OSC_FEATURE_STEP_TEXTS
     {"OpenPrintTagWrite", "Erasing the data", "L\303\266schen der Daten"},
+#endif
     {"OpenPrintTagWrite", "Get a random number", "Zufallszahl holen"},
     {"OpenPrintTagWrite", "It could not be saved which password the tag gets; nothing written.", "Es lie\303\237 sich nicht speichern, welches Passwort das Tag bekommt; nichts geschrieben."},
     {"OpenPrintTagWrite", "Keep the tag on the reader until writing is done.", "Das Tag liegen lassen, bis das Schreiben fertig ist."},
@@ -136,7 +156,9 @@ const Entry German[] = {
     {"OpenPrintTagWrite", "Lock EAS", "EAS sperren"},
     {"OpenPrintTagWrite", "Lock block %1", "Block %1 sperren"},
     {"OpenPrintTagWrite", "Lock tag permanently", "Tag dauerhaft sperren"},
+#if OSC_FEATURE_STEP_TEXTS
     {"OpenPrintTagWrite", "Locking the tag", "Tag sperren"},
+#endif
     {"OpenPrintTagWrite", "OpenPrintTag data written.", "OpenPrintTag-Daten geschrieben."},
     {"OpenPrintTagWrite", "Overwrite", "\303\234berschreiben"},
     {"OpenPrintTagWrite", "Overwrite tag", "Tag \303\274berschreiben"},
@@ -168,7 +190,9 @@ const Entry German[] = {
     {"OpenPrintTagWrite", "Write block %1", "Block %1 schreiben"},
     {"OpenPrintTagWrite", "Writing failed; the tag may be partly written, write it again. %1", "Schreiben fehlgeschlagen; das Tag kann teilweise beschrieben sein, es erneut beschreiben. %1"},
     {"OpenPrintTagWrite", "Writing replaces all OpenPrintTag data on the tag. What the new data does not contain is lost.", "Beim Schreiben werden alle OpenPrintTag-Daten auf dem Tag ersetzt. Was in den neuen Daten fehlt, geht verloren."},
+#if OSC_FEATURE_STEP_TEXTS
     {"OpenPrintTagWrite", "Writing the data", "Daten schreiben"},
+#endif
 #if OSC_FEATURE_READ_FLOWS
     {"OpenSpoolRead", "Checking the tag ... (place the tag on the reader)", "Pr\303\274fe das Tag \342\200\246 (Tag auf den Reader legen)"},
     {"OpenSpoolRead", "Identify tag", "Tag erkennen"},
@@ -672,6 +696,7 @@ const Entry German[] = {
     {"SpoolmanLink", "Unlink these tags from spool %1 in Spoolman? The data on the tags stays.\n\n%2", "Diese Tags in Spoolman von Spule %1 l\303\266sen? Die Daten auf den Tags bleiben.\n\n%2"},
     {"SpoolmanLink", "filament %1", "Filament %1"},
     {"SpoolmanLink", "spool %1", "Spule %1"},
+#if OSC_FEATURE_STEP_TEXTS
     {"TagAnalyzer", "Check for a MIFARE Classic magic tag with a wrong SAK (nothing is written)", "Auf ein MIFARE-Classic-Magic-Tag mit falschem SAK pr\303\274fen (es wird nichts geschrieben)"},
     {"TagAnalyzer", "Check whether block 0 is writable (nothing is written)", "Pr\303\274fen, ob Block 0 beschreibbar ist (schreibt nichts)"},
     {"TagAnalyzer", "Identify the tag", "Tag erkennen"},
@@ -683,6 +708,7 @@ const Entry German[] = {
     {"TagAnalyzer", "Read the tag memory", "Speicher des Tags lesen"},
     {"TagAnalyzer", "Sector %1: read the access bits", "Sektor %1: Zugriffsbits lesen"},
     {"TagAnalyzer", "Sector %1: try key %4 %2 of %3", "Sektor %1: Schl\303\274ssel %4 %2 von %3 probieren"},
+#endif
     {"TagAnalyzer", "The tag reports %1 blocks; this device reads at most %2.", "Das Tag meldet %1 Bl\303\266cke; dieses Ger\303\244t liest h\303\266chstens %2."},
 #if OSC_FEATURE_TAG_CLONE
     {"TagCloneFlow", "%1 cannot be cloned: %2", "%1 l\303\244sst sich nicht klonen: %2"},
@@ -956,73 +982,71 @@ const Entry German[] = {
     {"tagid", ", %1 blocks of %2 bytes", ", %1 Bl\303\266cke mit je %2 Bytes"},
     {"tagid", ", AFI %1", ", AFI %1"},
     {"tagid", ", ATS %1", ", ATS %1"},
-#endif
     {"tagid", "; magic NTAG: whether it behaves like a genuine NTAG is not tested", "; Magic-NTAG: ob es sich wie ein echtes NTAG verh\303\244lt, ist nicht getestet"},
     {"tagid", "; not an NXP original, may behave differently", "; kein NXP-Original, verh\303\244lt sich wom\303\266glich anders"},
     {"tagid", "; with a 7-byte UID only if built with ESPHome 2026.10.0 or newer", "; mit 7-Byte-UID nur, wenn mit ESPHome 2026.10.0 oder neuer gebaut"},
+#endif
     {"tagid", "A Bambu Lab clone needs a MIFARE Classic 1K card.", "Ein Bambu-Lab-Klon braucht eine MIFARE-Classic-1K-Karte."},
     {"tagid", "A Bambu Lab clone needs a card with a 4-byte UID.", "Ein Bambu-Lab-Klon braucht eine Karte mit 4-Byte-UID."},
     {"tagid", "Bambu Lab tags are MIFARE Classic 1K", "Bambu-Lab-Tags sind MIFARE Classic 1K"},
+#if OSC_FEATURE_TAG_REPORT
     {"tagid", "Bambu Lab: clone target", "Bambu Lab: Klon-Ziel"},
     {"tagid", "Bambu Lab: read original", "Bambu Lab: Original lesen"},
-#if OSC_FEATURE_TAG_REPORT
     {"tagid", "FUID: UID can be written once and is not written yet (AA55C396).", "FUID: UID einmal beschreibbar und noch nicht beschrieben (AA55C396)."},
-#endif
     {"tagid", "FUID: the UID can be written only once", "FUID: Die UID l\303\244sst sich nur einmal schreiben"},
-#if OSC_FEATURE_TAG_REPORT
     {"tagid", "GDM: magic authentication (command 80).", "GDM: Magic-Authentifizierung (Befehl 80)."},
     {"tagid", "Gen 1a: UID changeable through the backdoor commands 40/43.", "Gen 1a: UID \303\274ber die Hintert\303\274r-Befehle 40/43 \303\244nderbar."},
     {"tagid", "Gen 1b: backdoor command 40 without 43.", "Gen 1b: Hintert\303\274r-Befehl 40 ohne 43."},
     {"tagid", "Gen 2 (CUID): block 0 writable with normal write commands.", "Gen 2 (CUID): Block 0 mit normalen Schreibbefehlen beschreibbar."},
-#endif
     {"tagid", "Gen 2 (CUID): the AMS can make the tag unusable", "Gen 2 (CUID): das AMS kann das Tag unbrauchbar machen"},
-#if OSC_FEATURE_TAG_REPORT
     {"tagid", "Gen 3: block 0 readable without authentication (APDU commands).", "Gen 3: Block 0 ohne Authentifizierung lesbar (APDU-Befehle)."},
     {"tagid", "Gen 4 GTU (Ultimate): CF commands with the default password.", "Gen 4 GTU (Ultimate): CF-Befehle mit dem Standardpasswort."},
-#endif
     {"tagid", "Gen 4 GTU: written through the backdoor with the default password", "Gen 4 GTU: \303\274ber die Hintert\303\274r mit dem Standardpasswort geschrieben"},
+#endif
     {"tagid", "MIFARE Ultralight, Ultralight C or NTAG203", "MIFARE Ultralight, Ultralight C oder NTAG203"},
 #if OSC_FEATURE_TAG_REPORT
     {"tagid", "Magic NTAG21x: hidden configuration pages (F0h).", "Magic-NTAG21x: versteckte Konfigurationsseiten (F0h)."},
     {"tagid", "Magic card features not checked (the reader cannot probe).", "Magic-Eigenschaften nicht gepr\303\274ft (der Reader kann nicht pr\303\274fen)."},
-#endif
     {"tagid", "NDEF on %1", "NDEF auf %1"},
     {"tagid", "NDEF on ICODE SLIX2, with password protection or lock if wanted", "NDEF auf ICODE SLIX2, auf Wunsch mit Passwortschutz oder Sperre"},
     {"tagid", "NDEF on MIFARE Classic (NXP AN1304); of the known readers only OpenSpool's ESPHome firmware reads it", "NDEF auf MIFARE Classic (NXP AN1304); von den bekannten Readern liest das nur die ESPHome-Firmware von OpenSpool"},
     {"tagid", "NDEF on NFC-V; protection only on ICODE SLIX2", "NDEF auf NFC-V; Schutz nur auf ICODE SLIX2"},
     {"tagid", "NDEF on NTAG213, only if the data fits (144 bytes)", "NDEF auf NTAG213, nur wenn die Daten passen (144 Bytes)"},
+#endif
     {"tagid", "NTAG (unknown size)", "NTAG (unbekannte Gr\303\266\303\237e)"},
 #if OSC_FEATURE_TAG_REPORT
     {"tagid", "No magic card features found.", "Keine Magic-Eigenschaften gefunden."},
-#endif
     {"tagid", "No magic tag found. A used Gen 2 tag (CUID) is only recognized when a clone is written.", "Kein Magic-Tag erkannt. Ein benutztes Gen-2-Tag (CUID) wird erst beim Schreiben eines Klons erkannt."},
+#endif
     {"tagid", "Not an NXP original: the tag may behave differently.", "Kein NXP-Original: Das Tag kann sich anders verhalten."},
     {"tagid", "OmniSpool cannot write GDM tags.", "OmniSpool kann GDM-Tags nicht beschreiben."},
     {"tagid", "OmniSpool cannot write Gen 3 tags.", "OmniSpool kann Gen-3-Tags nicht beschreiben."},
+#if OSC_FEATURE_TAG_REPORT
     {"tagid", "OpenSpool needs a MIFARE Classic tag with 1K or 4K", "OpenSpool braucht ein MIFARE-Classic-Tag mit 1K oder 4K"},
+#endif
     {"tagid", "The AMS rejects Gen 1 tags.", "Das AMS lehnt Gen-1-Tags ab."},
     {"tagid", "The UID of this tag cannot be changed at the moment. If it is a Gen 2 tag (CUID), reset it first.", "Die UID dieses Tags l\303\244sst sich im Moment nicht \303\244ndern. Wenn es ein Gen-2-Tag (CUID) ist, setze es zuerst zur\303\274ck."},
     {"tagid", "The UID of this tag cannot be changed.", "Die UID dieses Tags l\303\244sst sich nicht \303\244ndern."},
 #if OSC_FEATURE_TAG_REPORT
     {"tagid", "This is no NFC-V tag (ISO 15693): %1", "Das ist kein NFC-V-Tag (ISO 15693): %1"},
-#endif
     {"tagid", "UFUID/USCUID: written through the backdoor, then sealed for good", "UFUID/USCUID: \303\274ber die Hintert\303\274r geschrieben, dann dauerhaft versiegelt"},
-#if OSC_FEATURE_TAG_REPORT
     {"tagid", "USCUID/UFUID: configuration readable through the backdoor (sealable).", "USCUID/UFUID: Konfiguration \303\274ber die Hintert\303\274r lesbar (versiegelbar)."},
 #endif
 #if OSC_FEATURE_PC_MESSAGES
     {"tagid", "Unexpected answer from the reader (UID).", "Unerwartete Antwort vom Reader (UID)."},
 #endif
     {"tagid", "Unknown tag (SAK %1)", "Unbekanntes Tag (SAK %1)"},
+#if OSC_FEATURE_TAG_REPORT
     {"tagid", "links the UID only, nothing is written onto the tag", "verkn\303\274pft nur die UID, auf das Tag wird nichts geschrieben"},
     {"tagid", "needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2", "braucht ein ISO-15693-Tag (NFC-V) wie ICODE SLIX2"},
     {"tagid", "needs an NTAG213, NTAG215 or NTAG216", "braucht ein NTAG213, NTAG215 oder NTAG216"},
     {"tagid", "needs an NTAG21x or a MIFARE Classic 1K/4K tag", "braucht ein NTAG21x- oder MIFARE-Classic-1K/4K-Tag"},
+#endif
     {"tagid", "only genuine Bambu Lab tags (keys derived from the UID)", "nur echte Bambu-Lab-Tags (Schl\303\274ssel aus der UID abgeleitet)"},
+#if OSC_FEATURE_TAG_REPORT
     {"tagid", "other NFC Forum Type 2 tags are planned (ROADMAP)", "andere NFC-Forum-Type-2-Tags sind geplant (ROADMAP)"},
     {"tagid", "this reader cannot write clones yet", "dieser Reader kann noch keine Klone schreiben"},
     {"tagid", "unknown chip", "unbekannter Chip"},
-#if OSC_FEATURE_TAG_REPORT
     {"tagkeys", "Bambu", "Bambu"},
     {"tagkeys", "MAD", "MAD"},
     {"tagkeys", "NDEF", "NDEF"},

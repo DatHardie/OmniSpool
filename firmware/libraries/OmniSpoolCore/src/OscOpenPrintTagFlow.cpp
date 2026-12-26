@@ -1,4 +1,5 @@
 #include "OscOpenPrintTagFlow.h"
+#include "OscFeatures.h"
 
 #include "OscProtocol.h"
 #include "OscType5.h"
@@ -453,6 +454,7 @@ FlowNext WriteFlow::buildSteps()
 
 Text WriteFlow::stageText(const Step &step) const
 {
+#if OSC_FEATURE_STEP_TEXTS
     if (step.passwordId || step.stage == Stage::Prepare)
         return OSC_TR("OpenPrintTagWrite", "Checking the password");
     if (step.stage == Stage::Protect || step.stage == Stage::Last)
@@ -461,6 +463,10 @@ Text WriteFlow::stageText(const Step &step) const
     if (step.verifyCount > 0)
         return OSC_TR("OpenPrintTagWrite", "Checking the data");
     return m_request.erase ? OSC_TR("OpenPrintTagWrite", "Erasing the data") : OSC_TR("OpenPrintTagWrite", "Writing the data");
+#else
+    (void)step;
+    return {};
+#endif
 }
 
 FlowNext WriteFlow::nextStep()

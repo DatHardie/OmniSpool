@@ -17,9 +17,10 @@ bool fitsAfterReset(const std::string &mode, const taganalysis::Report &report)
         identity.type = "MIFARE_1K"; // the reset repairs it
     if (mode == "Bambu Lab") // clone target
         return identity.classicBlocks() == 64 && identity.uidBytes() == 4;
-    for (const tagid::ModeFit &fit : tagid::modes(identity)) {
-        if (tagid::modeName(fit.mode).render() == mode)
-            return fit.possible;
+    using tagid::Mode;
+    for (const Mode m : {Mode::Spoolman, Mode::OpenSpool, Mode::OpenPrintTag, Mode::TigerTag}) {
+        if (identity.isValid() && mode == tagid::gateName(m))
+            return tagid::modePossible(identity, m);
     }
     return true; // no rule for this mode
 }

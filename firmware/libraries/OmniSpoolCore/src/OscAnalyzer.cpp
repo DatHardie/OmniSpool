@@ -1,4 +1,5 @@
 #include "OscAnalyzer.h"
+#include "OscFeatures.h"
 
 #include "OscGate.h"
 #include "OscMfc.h"
@@ -110,6 +111,7 @@ Analyzer::Next Analyzer::send(State state, JsonObject command)
 
 Text Analyzer::stepText(State state) const
 {
+#if OSC_FEATURE_STEP_TEXTS
     switch (state) {
     case State::Select:
         return OSC_TR("TagAnalyzer", "Identify the tag");
@@ -156,6 +158,10 @@ Text Analyzer::stepText(State state) const
         break;
     }
     return {};
+#else
+    (void)state;
+    return {};
+#endif
 }
 
 Analyzer::Next Analyzer::notSent()

@@ -96,8 +96,14 @@ Text unexpectedUid();
 #endif
 // Empty unless NTAG or SLIX2 fails the check
 Text originWarning(const Identity &identity);
+// Name of a write gate mode, else null
+const char *gateName(Mode mode);
+// May the mode handle this tag at all?
+bool modePossible(const Identity &identity, Mode mode);
+#if OSC_FEATURE_TAG_REPORT
 Text modeName(Mode mode);
 std::vector<ModeFit> modes(const Identity &identity);
+#endif
 // The BambuRead entry of modes()
 ModeFit bambuReadFit(const Identity &identity);
 ClonePath clonePath(const Identity &identity, Text *reason);

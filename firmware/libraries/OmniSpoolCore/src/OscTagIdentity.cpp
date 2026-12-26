@@ -280,24 +280,33 @@ std::vector<Text> magicDescriptions(const Identity &identity)
 }
 #endif // OSC_FEATURE_TAG_REPORT
 
-Text modeName(Mode mode)
+const char *gateName(Mode mode)
 {
     switch (mode) {
     case Mode::Spoolman:
-        return literal("Spoolman");
+        return "Spoolman";
     case Mode::OpenSpool:
-        return literal("OpenSpool");
+        return "OpenSpool";
     case Mode::OpenPrintTag:
-        return literal("OpenPrintTag");
+        return "OpenPrintTag";
     case Mode::TigerTag:
-        return literal("TigerTag");
+        return "TigerTag";
     case Mode::BambuRead:
-        return OSC_TR("tagid", "Bambu Lab: read original");
     case Mode::BambuClone:
-        return OSC_TR("tagid", "Bambu Lab: clone target");
+        break;
     }
-    return {};
+    return nullptr;
 }
+
+#if OSC_FEATURE_TAG_REPORT
+Text modeName(Mode mode)
+{
+    if (const char *key = gateName(mode))
+        return literal(key);
+    return mode == Mode::BambuRead ? OSC_TR("tagid", "Bambu Lab: read original")
+                                   : OSC_TR("tagid", "Bambu Lab: clone target");
+}
+#endif // OSC_FEATURE_TAG_REPORT
 
 ClonePath directPath(const Identity &identity, int probe)
 {
@@ -348,6 +357,31 @@ ModeFit bambuReadFit(const Identity &identity)
     return {Mode::BambuRead, false, OSC_TR("tagid", "Bambu Lab tags are MIFARE Classic 1K")};
 }
 
+bool modePossible(const Identity &identity, Mode mode)
+{
+    if (!identity.isValid())
+        return false;
+    switch (mode) {
+    case Mode::Spoolman:
+        return true;
+    case Mode::OpenSpool:
+        return !identity.ntagModel().empty() || identity.classicBlocks() == 64 || identity.classicBlocks() == 256;
+    case Mode::OpenPrintTag:
+        return identity.isNfcV();
+    case Mode::TigerTag:
+        return !identity.ntagModel().empty();
+    case Mode::BambuRead:
+        return bambuReadFit(identity).possible;
+    case Mode::BambuClone: {
+        Text reason;
+        const ClonePath path = clonePath(identity, &reason);
+        return path != ClonePath::None && path != ClonePath::Unknown;
+    }
+    }
+    return false;
+}
+
+#if OSC_FEATURE_TAG_REPORT
 std::vector<ModeFit> modes(const Identity &identity)
 {
     std::vector<ModeFit> out;
@@ -356,10 +390,9 @@ std::vector<ModeFit> modes(const Identity &identity)
 
     out.push_back({Mode::Spoolman, true, OSC_TR("tagid", "links the UID only, nothing is written onto the tag")});
 
-    ModeFit openSpool{Mode::OpenSpool, false, Text()};
+    ModeFit openSpool{Mode::OpenSpool, modePossible(identity, Mode::OpenSpool), Text()};
     const std::string model = identity.ntagModel();
     if (!model.empty()) {
-        openSpool.possible = true;
         const Text base = model == "NTAG213" ? OSC_TR("tagid", "NDEF on NTAG213, only if the data fits (144 bytes)")
                                              : OSC_TR("tagid", "NDEF on %1").arg(model);
         const Text magic = identity.hasMagic(SP_MAGIC_NTAG21X)
@@ -370,7 +403,6 @@ std::vector<ModeFit> modes(const Identity &identity)
                                : Text();
         openSpool.note = Text("", "%1%2%3").arg(base).arg(magic).arg(clone);
     } else if (identity.classicBlocks() == 64 || identity.classicBlocks() == 256) {
-        openSpool.possible = true;
         const Text base = OSC_TR("tagid", "NDEF on MIFARE Classic (NXP AN1304); of the known readers only "
                                           "OpenSpool's ESPHome firmware reads it");
         const Text uid7 = identity.uidBytes() == 7
@@ -388,7 +420,8 @@ std::vector<ModeFit> modes(const Identity &identity)
     }
     out.push_back(openSpool);
 
-    if (!identity.isNfcV())
+    const bool openPrintTag = modePossible(identity, Mode::OpenPrintTag);
+    if (!openPrintTag)
         out.push_back({Mode::OpenPrintTag, false,
                        OSC_TR("tagid", "needs an ISO 15693 (NFC-V) tag such as ICODE SLIX2")});
     else if (type5::isSlix2(cleanUid(identity.uid)))
@@ -397,7 +430,7 @@ std::vector<ModeFit> modes(const Identity &identity)
     else
         out.push_back({Mode::OpenPrintTag, true, OSC_TR("tagid", "NDEF on NFC-V; protection only on ICODE SLIX2")});
 
-    if (!model.empty())
+    if (modePossible(identity, Mode::TigerTag))
         out.push_back({Mode::TigerTag, true, Text()});
     else
         out.push_back({Mode::TigerTag, false, OSC_TR("tagid", "needs an NTAG213, NTAG215 or NTAG216")});
@@ -433,6 +466,7 @@ std::vector<ModeFit> modes(const Identity &identity)
     }
     return out;
 }
+#endif // OSC_FEATURE_TAG_REPORT
 
 bool isUid(const std::string &uid)
 {

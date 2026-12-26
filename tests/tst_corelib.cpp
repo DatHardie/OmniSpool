@@ -280,6 +280,7 @@ private slots:
     void bambuKeep();
     void bambuReadCheck();
     void directClonePath();
+    void modeRule();
     void bambuDraw();
     void openSpoolSizeText();
     void openPrintTagSizeText();
@@ -2193,6 +2194,42 @@ void TestCoreLib::bambuReadCheck()
     QCOMPARE(reasons({}, &unread), list({not1K}));
     QCOMPARE(osc::bambu::notSavedText("/x").render(), std::string("Dump could not be saved in /x."));
     QCOMPARE(std::string(osc::bambu::notSavedText("/x").context()), std::string("BambuRead"));
+}
+
+void TestCoreLib::modeRule()
+{
+    namespace t = osc::tagid;
+    using Mode = t::Mode;
+    const auto tag = [](const char *type, const char *uid, std::vector<std::string> magic = {}) {
+        t::Identity id;
+        id.uid = uid;
+        id.type = type;
+        id.magicChecked = true;
+        id.magic = std::move(magic);
+        return id;
+    };
+    // The list with notes follows the one rule
+    for (const t::Identity &id : {tag("MIFARE_1K", "3A1C6DAE"), tag("MIFARE_1K", "3A1C6DAE", {"gen2"}),
+                                  tag("MIFARE_4K", "3A1C6DAE"), tag("MIFARE_MINI", "3A1C6DAE"),
+                                  tag("ULTRALIGHT_NTAG", "04B1C2D3E4F506"), tag("ISO15693", "E004010812345678"),
+                                  tag("UNKNOWN", "3A1C6DAE")}) {
+        const std::vector<t::ModeFit> fits = t::modes(id);
+        QCOMPARE(fits.size(), size_t(6));
+        for (const t::ModeFit &fit : fits)
+            QVERIFY2(fit.possible == t::modePossible(id, fit.mode), (id.type + " " + t::modeName(fit.mode).render()).c_str());
+    }
+    QVERIFY(t::modePossible(tag("MIFARE_1K", "3A1C6DAE"), Mode::OpenSpool));
+    QVERIFY(!t::modePossible(tag("MIFARE_MINI", "3A1C6DAE"), Mode::OpenSpool));
+    QVERIFY(!t::modePossible(tag("MIFARE_1K", "3A1C6DAE"), Mode::OpenPrintTag));
+    QVERIFY(t::modePossible(tag("ISO15693", "E004010812345678"), Mode::OpenPrintTag));
+    QVERIFY(!t::modePossible(tag("MIFARE_1K", "3A1C6DAE"), Mode::BambuClone));
+    QVERIFY(t::modePossible(tag("MIFARE_1K", "3A1C6DAE", {"gen2"}), Mode::BambuClone));
+    // No tag: nothing fits
+    for (const Mode m : {Mode::Spoolman, Mode::OpenSpool, Mode::OpenPrintTag, Mode::TigerTag, Mode::BambuRead, Mode::BambuClone})
+        QVERIFY(!t::modePossible({}, m));
+    QCOMPARE(std::string(t::gateName(Mode::OpenSpool)), std::string("OpenSpool"));
+    QCOMPARE(std::string(t::gateName(Mode::TigerTag)), std::string("TigerTag"));
+    QVERIFY(!t::gateName(Mode::BambuRead) && !t::gateName(Mode::BambuClone));
 }
 
 void TestCoreLib::directClonePath()

@@ -39,6 +39,10 @@
 #define OSC_FEATURE_PC_MESSAGES OSC_FEATURE_DEFAULT
 #endif
 // Not access::passwordError: its guard grows proof()
+// Names of steps, for a status line
+#ifndef OSC_FEATURE_STEP_TEXTS
+#define OSC_FEATURE_STEP_TEXTS OSC_FEATURE_DEFAULT
+#endif
 
 // The tag clone uses parts of both
 #if OSC_FEATURE_TAG_CLONE && !(OSC_FEATURE_TAG_REPORT && OSC_FEATURE_BLOCK_WRITE)

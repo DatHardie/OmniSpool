@@ -1,4 +1,5 @@
 #include "OscMfcNdef.h"
+#include "OscFeatures.h"
 
 #include "OscNdef.h"
 #include "OscProtocol.h"
@@ -77,6 +78,7 @@ JobNext Job::send(State state, JsonObject command)
 
 Text Job::stepText(State state, const JsonObject &command) const
 {
+#if OSC_FEATURE_STEP_TEXTS
     const int block = intAt(command, SP_KEY_BLOCK);
     const int count = state == State::Write ? int(stringAt(command, SP_KEY_DATA).size() / 32)
                                             : intAt(command, SP_KEY_COUNT);
@@ -115,6 +117,11 @@ Text Job::stepText(State state, const JsonObject &command) const
         break;
     }
     return {};
+#else
+    (void)state;
+    (void)command;
+    return {};
+#endif
 }
 
 JobNext Job::read(State state, int block, int count, const Bytes &key, bool keyB)

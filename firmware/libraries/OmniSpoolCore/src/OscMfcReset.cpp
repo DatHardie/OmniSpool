@@ -1,4 +1,5 @@
 #include "OscMfcReset.h"
+#include "OscFeatures.h"
 
 #include "OscMfc.h"
 #include "OscProtocol.h"
@@ -61,6 +62,7 @@ JobNext Job::send(State state, JsonObject command)
 
 Text Job::stepText(State state) const
 {
+#if OSC_FEATURE_STEP_TEXTS
     switch (state) {
     case State::Trailer: {
         //: %1 = sector, %2 = key number, %3 = number of keys
@@ -87,6 +89,10 @@ Text Job::stepText(State state) const
         break;
     }
     return {};
+#else
+    (void)state;
+    return {};
+#endif
 }
 
 JobNext Job::write(State state, int block, const Bytes &data, const Bytes &key, bool keyB)
