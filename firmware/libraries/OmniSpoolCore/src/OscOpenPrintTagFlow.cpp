@@ -204,7 +204,8 @@ FlowNext WriteFlow::askLock()
                {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenPrintTagWrite", "Lock tag permanently"),
                 withOthers(m_plan, OSC_TR("OsdMode", "In front of the OpenPrintTag data the tag holds other data; it "
                                                      "stays and is locked too."), text),
-                {}, {}});
+                OSC_TR("OsdMode", "Write and lock"),
+                OSC_TR("OsdMode", "I know that this data can never be changed again.")});
 }
 
 FlowNext WriteFlow::answered(bool yes)

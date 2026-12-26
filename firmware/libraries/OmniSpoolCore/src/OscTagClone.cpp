@@ -120,6 +120,7 @@ void readType5(const Report &report, Source *s)
     }
     if (!s->memory.lockedBlocks().empty())
         s->notes.push_back(OSC_TR("tagclone", "Blocks are locked for good; the clone stays writable."));
+    s->notes.push_back(OSC_TR("tagclone", "Only the blocks are copied, not AFI, DSFID or passwords."));
 }
 
 Step step(JsonObject command, const Text &text)
@@ -223,6 +224,13 @@ void planClassic(const Source &source, const Report &target, bool uidWanted, Pla
         p->method = Method::Cuid;
 
     const bool withUid = p->writesUid();
+    // Keys of another UID: nothing opens it later
+    if (source.bambu && !withUid && id.uid != source.identity.uid) {
+        p->blockers.push_back(OSC_TR("tagclone", "A Bambu Lab tag needs a tag that takes its UID: with another UID "
+                                                 "neither the AMS nor OmniSpool could open the clone.")
+                                  .as(Text::Meaning::Stays));
+        return;
+    }
     taganalysis::SectorReasons refused;
     // Sector 0 last: directory and UID
     for (size_t i = 1; i <= target.sectors.size(); ++i) {
@@ -390,6 +398,11 @@ Source source(const Report &report)
 Plan plan(const Source &source, const Report &target, bool withUid)
 {
     Plan p;
+    // An incomplete source is no source
+    if (!source.blockers.empty()) {
+        p.blockers = source.blockers;
+        return p;
+    }
     if (target.family == Family::None) {
         p.blockers.push_back(OSC_TR("tagclone", "No tag identified."));
         return p;
@@ -436,9 +449,6 @@ Question question(const Source &source, const Plan &plan, const Report &target)
     if (source.bambu && plan.method == Method::Cuid)
         text.push_back(OSC_TR("TagCloneFlow", "The AMS writes to block 0 of Gen 2 (CUID) tags and can make them "
                                               "unusable (Bambu Research Group RFID Tag Guide, issue #41)."));
-    else if (source.bambu && !plan.writesUid() && target.identity.uid != source.identity.uid)
-        text.push_back(
-            OSC_TR("TagCloneFlow", "The AMS derives the keys from the UID, so it cannot read this clone."));
     Question q;
     // A tag with it is no MIFARE Classic
     if (target.tigerSignature == tiger::Signature::Valid && !tiger::keepsSignature(target.ntag.data, source.data)) {
@@ -447,11 +457,20 @@ Question question(const Source &source, const Plan &plan, const Report &target)
         q.text = joined(text, "%1\n\n%2");
         return q;
     }
+    // The capability container takes one write only
+    for (const Step &s : plan.steps) {
+        if (stringAt(s.command, SP_KEY_CMD) == SP_CMD_NTAG_WRITE && intAt(s.command, SP_KEY_PAGE, -1) == 3) {
+            text.push_back(formatsForGood());
+            return asksFormat(joined(text, "%1\n\n%2"));
+        }
+    }
     q.id = plan.method == Method::Fuid ? "magic-fuid" : "tag-clone";
     q.kind = Question::Kind::Warning;
     q.title = OSC_TR("TagCloneFlow", "Clone tag");
     q.text = joined(text, "%1\n\n%2");
     q.acceptText = OSC_TR("TagCloneFlow", "Write");
+    if (plan.method == Method::Fuid)
+        q.checkText = OSC_TR("OsdMode", "I know that the tag keeps this UID for good.");
     return q;
 }
 
@@ -558,13 +577,15 @@ FlowNext Flow::verified(bool ok, const Report &report, const Text &error)
     if (ok && report.identity.uid == wanted && tagclone::plan(m_source, report, m_plan.writesUid()).isDone()) {
         m_result.verified = true;
         m_result.sameUid = report.identity.uid == m_source.identity.uid;
+        // Only the Bambu clone seals
+        const bool unsealed = m_plan.method == Method::Gen1 && m_source.bambu
+                              && report.identity.hasMagic(SP_MAGIC_USCUID);
         //: %1 = UID
-        return succeed(m_plan.method == Method::Gen1
-                           ? OSC_TR("TagCloneFlow", "OK: clone written and compared, UID %1. A UFUID tag is not "
-                                                    "sealed by this; the Bambu Lab tab does that.")
-                                 .arg(report.identity.uid)
-                           : OSC_TR("TagCloneFlow", "OK: clone written and compared, UID %1.")
-                                 .arg(report.identity.uid));
+        return succeed(unsealed ? OSC_TR("TagCloneFlow", "OK: clone written and compared, UID %1. The tag is not "
+                                                         "sealed, and the AMS ignores unsealed UFUID tags.")
+                                      .arg(report.identity.uid)
+                                : OSC_TR("TagCloneFlow", "OK: clone written and compared, UID %1.")
+                                      .arg(report.identity.uid));
     }
     return fail("verify_failed",
                 ok ? OSC_TR("TagCloneFlow", "The clone does not read back as written. Place the tag again and repeat "

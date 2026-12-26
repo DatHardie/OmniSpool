@@ -49,6 +49,7 @@ bool lockStopped(const Report &report, const Bytes &message)
         return false;
     bool locked = false;
     bool open = false;
+    bool first = true;
     for (const Sector &s : report.sectors) {
         mfc::Protection p = mfc::Protection::None;
         if (s.kind == SectorKind::Mad) {
@@ -56,6 +57,10 @@ bool lockStopped(const Report &report, const Bytes &message)
         } else if (s.kind == SectorKind::Ndef) {
             if (!mfc::protectionOf(s.access, &p) || p == mfc::Protection::Password)
                 return false;
+            // Locking starts there, the job looks there
+            if (first && p != mfc::Protection::Lock)
+                return false;
+            first = false;
             (p == mfc::Protection::Lock ? locked : open) = true;
         }
     }
@@ -303,12 +308,7 @@ std::vector<Text> bambuClone(const Report &report)
     case tagid::ClonePath::Gen4Gtu:
         return {}; // backdoor writes need no keys
     case tagid::ClonePath::Unknown:
-        // Emptying it may be all that works
-        for (const Sector &s : report.sectors) {
-            if (s.kind != SectorKind::Transport)
-                return {notEmpty()};
-        }
-        return {};
+        return {}; // the flow refuses; no reset helps
     case tagid::ClonePath::Cuid:
     case tagid::ClonePath::Fuid:
         break;

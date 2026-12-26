@@ -27,7 +27,6 @@ struct Mcu
     std::string id;
     std::string name;
     std::string vendor;  // Vendor::id
-    bool supported;  // firmware available
     bool wifi;       // of the chip, or of one beside it
     bool bluetooth;
     bool experimental = false; // not tested on hardware

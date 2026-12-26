@@ -7,8 +7,8 @@ JSON object, terminated by `\n` (CR optional). ESP boards take the same lines
 The single source of truth for all names is
 [`libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h`](libraries/OmniSpoolProtocol/src/OmniSpoolProtocol.h)
 (`SP_CMD_*`, `SP_ST_*`, `SP_KEY_*`, `SP_ERR_*`, `SP_EV_*`, `SP_RF_*`,
-`SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes these
-names as string literals.
+`SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes the
+names of commands, keys or status values as string literals.
 
 This document describes **protocol 22** (firmware 53). Parts marked
 *planned* are reserved and specified as drafts; no reader implements them

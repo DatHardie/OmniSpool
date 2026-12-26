@@ -270,8 +270,7 @@ Question WriteFlow::question(const std::vector<std::string> &names) const
     const auto both = [](const Text &first, const Text &second) {
         return Text("", "%1\n\n%2").arg(first).arg(second);
     };
-    const Text cc = OSC_TR("OsdMode", "This tag is not formatted yet. Writing formats it; this cannot be "
-                                      "undone.");
+    const Text cc = formatsForGood();
     if (m_request.protection == TagProtection::Lock) {
         Text text = OSC_TR("OpenSpoolWrite", "After writing, the tag is locked permanently and can never be changed "
                                              "again. Continue?");
@@ -285,8 +284,10 @@ Question WriteFlow::question(const std::vector<std::string> &names) const
             text = both(tigertag::losesSignature().text, text);
         else if (m_other != taganalysis::Content::Empty)
             text = both(writecheck::overwrites("", m_other, m_otherDetail).text, text);
-        return {"lock-permanent", Question::Kind::Warning, OSC_TR("OpenSpoolWrite", "Lock tag permanently"), text,
-                {}, {}};
+        Question lock{"lock-permanent", Question::Kind::Warning, OSC_TR("OpenSpoolWrite", "Lock tag permanently"),
+                      text, {}, {}};
+        asksLock(&lock);
+        return lock;
     }
     Question q;
     if (m_removes && !names.empty()) {
@@ -302,9 +303,7 @@ Question WriteFlow::question(const std::vector<std::string> &names) const
             q.text = both(password, q.text);
     }
     if (m_newCc)
-        q = {"ntag-cc", Question::Kind::Warning, OSC_TR("OsdMode", "Format tag"),
-             q.id.empty() ? cc : both(q.text, cc), OSC_TR("OpenSpoolTab", "Write tag"),
-             OSC_TR("OsdMode", "I know that this cannot be undone.")};
+        q = asksFormat(q.id.empty() ? cc : both(q.text, cc));
     return q;
 }
 
@@ -442,6 +441,15 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
             const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but locking stopped half way: %1 The "
                                                        "tag is read-only from now on and OmniSpool cannot change "
                                                        "it any more; its lock is not complete.");
+            return fail("lock_incomplete", Text(text).arg(error));
+        }
+        // No page named: any step may be done
+        if (!ok && m_state == State::Lock && !notSent && (!answer || code == SP_ERR_TAG_LOST)
+            && jsonValue(reply.message, SP_KEY_PAGE).kind == JsonValue::Kind::Missing) {
+            //: %1 = reason
+            const Text text = OSC_TR("OpenSpoolWrite", "The data is written, but the tag left while it was locked: "
+                                                       "%1 It may be locked partly or completely; analyse the tag "
+                                                       "to see.");
             return fail("lock_incomplete", Text(text).arg(error));
         }
         if (!ok && !m_request.removeOnly) // maybe locked for good

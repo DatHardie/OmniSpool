@@ -28,7 +28,7 @@ Every rule exists once. App, command line and display use the same one:
 | `src/ui/`, `src/cli/` | Forms, dialogs, output | Tag rules, commands that write |
 | `OmniSpoolDevice` (`osd::`) | Screens, sounds, storage of the board; `osd::Session` and the modes in `OsdMode.h` drive the flows | Tag rules |
 | `OmniSpoolUpdate` (`osu::`) | Second firmware in the flash memory, download of firmware files, the TCP server with DNS-SD and login; the same code for all ESP boards. Wi-Fi of boards without a screen | Rules and texts, they are in `osc::release`, `OscOnline.h` and `OscAccess.h` |
-| `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` for reader commands (8-bit boards cannot build it) |
+| `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` for tag commands (8-bit boards cannot build it) |
 
 A rule that app and command line share is in `OmniSpoolCore`, also when the display has no use for
 it, such as the tag clone, the sector scan, the text reports of a tag and the tables of boards,

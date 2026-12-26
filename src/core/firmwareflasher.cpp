@@ -166,11 +166,8 @@ bool isRp2040(const QString &mcuId)
         return true;
     if (!mcuId.startsWith("rp2040_"_L1))
         return false;
-    for (const hw::Mcu &m : hw::mcus()) {
-        if (m.id == mcuId)
-            return m.supported;
-    }
-    return false;
+    const QList<hw::Mcu> &all = hw::mcus();
+    return std::any_of(all.cbegin(), all.cend(), [&mcuId](const hw::Mcu &m) { return m.id == mcuId; });
 }
 
 bool isPico(const QString &mcuId)
@@ -248,9 +245,9 @@ QString chipName(const QString &mcuId)
 }
 
 // INFO_UF2.TXT of the boot ROMs
-QStringList boardIds(const QString &mcuId)
+QString boardId(const QString &mcuId)
 {
-    return {isRp2040(mcuId) ? u"RPI-RP2"_s : u"RP2350"_s};
+    return isRp2040(mcuId) ? u"RPI-RP2"_s : u"RP2350"_s;
 }
 
 bool uf2FamilyFits(const QString &mcuId, quint32 family)
@@ -620,7 +617,7 @@ QStringList FirmwareFlasher::findUf2Drives(const QString &mcuId)
             continue;
         const QStringList lines = QString::fromLatin1(info.read(4096)).split(u'\n');
         for (const QString &line : lines) {
-            if (line.startsWith(u"Board-ID:"_s) && boardIds(mcuId).contains(line.mid(9).trimmed())) {
+            if (line.startsWith(u"Board-ID:"_s) && line.mid(9).trimmed() == boardId(mcuId)) {
                 found << root;
                 break;
             }
@@ -643,7 +640,7 @@ QStringList FirmwareFlasher::unmountedUf2Drives(const QString &mcuId)
     for (const QString &line : lines) {
         const QStringList columns = line.split(u' ');
         // The boot ROMs use the Board-ID as label
-        if (boardIds(mcuId).contains(columns.value(1)) && columns.value(2).isEmpty())
+        if (columns.value(1) == boardId(mcuId) && columns.value(2).isEmpty())
             devices << columns.at(0);
     }
 #endif
@@ -892,7 +889,7 @@ bool FirmwareFlasher::startTool(const QString &mcuId, const QString &port, const
     m_portMcu = mcuId;
     m_portFile = file;
     m_portProgram = program;
-    m_portOriginal = usablePort(mcuId, port);
+    m_portOriginal = port;
     m_portsInBootLoader = portKeys();
     m_bootKey.clear();
     m_reconnectPort.clear();

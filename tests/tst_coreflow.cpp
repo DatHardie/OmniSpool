@@ -408,6 +408,9 @@ private:
             case Do::Ask:
                 asked = n.question;
                 lines.push_back("ask " + n.question.id);
+                // A yes is not enough for final steps
+                if (osc::isFinal(n.question.id) && (n.question.checkText.isEmpty() || n.question.acceptText.isEmpty()))
+                    lines.push_back("no tick: " + n.question.id);
                 n = answered(flow, yes);
                 break;
             case Do::Fetch: {
@@ -620,6 +623,9 @@ private slots:
     void writeNtagLock();
     void writeNtagFails_data();
     void writeNtagFails();
+    void writeNtagLockSilent();
+    void writeClassicLockRefused();
+    void writeClassicLockResumeStops();
     void typedPasswordNoReset();
     void resetHintHolds();
     void removeNtagPassword();
@@ -2186,6 +2192,12 @@ void TestCoreFlow::writeNtagFails_data()
         << u"lock_incomplete"_s << half.arg(u"The tag was lost during the command."_s) << false;
     QTest::newRow("lock, not verified") << u"ntaglock"_s << error("verify_failed", "No lock bits") << lock
                                         << u"lock_incomplete"_s << half.arg(u"Reading back after writing failed."_s) << false;
+    // No page named: every step may be done
+    QTest::newRow("lock, lost somewhere")
+        << u"ntaglock"_s << error("tag_lost", "gone") << lock << u"lock_incomplete"_s
+        << u"The data is written, but the tag left while it was locked: The tag was lost during the command. It may "
+           "be locked partly or completely; analyse the tag to see."_s
+        << false;
 }
 
 void TestCoreFlow::writeNtagFails()
@@ -2208,6 +2220,17 @@ void TestCoreFlow::writeNtagFails()
     QCOMPARE(QString::fromStdString(d.end.message.render()), text);
     QCOMPARE(resetHint(d.end), hint);
     QVERIFY(d.names.saved.empty());
+}
+
+// No answer to the lock: its state is open
+void TestCoreFlow::writeNtagLockSilent()
+{
+    FakeNtag tag(u"NTAG215"_s);
+    Device d(&tag);
+    d.silent = "ntaglock";
+    QVERIFY(d.write({data(), Protection::Lock, "one", false}));
+    QCOMPARE(d.end.code, std::string("lock_incomplete"));
+    QVERIFY(d.end.message.render().find("It may be locked partly or completely") != std::string::npos);
 }
 
 // The reset tries saved passwords only
@@ -2494,6 +2517,50 @@ void TestCoreFlow::writeClassicLock()
     QVERIFY(!contains(f.lines, "step: Sector 1: write"));
     for (int s = 0; s < 16; ++s)
         QCOMPARE(third.access(s), QByteArray::fromHex("078F0F"));
+}
+
+// The first lock command is refused: nothing is locked
+void TestCoreFlow::writeClassicLockRefused()
+{
+    FakeClassic tag(64);
+    int refused = 0;
+    Device d([&](const QJsonObject &o) {
+        const QString written = o.value(u"data"_s).toString();
+        if (o.value(u"cmd"_s).toString() == u"mfcwrite"_s && written.size() == 32
+            && written.mid(12, 6).compare(u"078F0F"_s, Qt::CaseInsensitive) == 0) {
+            ++refused;
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
+                               {u"error"_s, u"Authentication failed"_s}, {u"block"_s, o.value(u"block"_s).toInt()}};
+        }
+        return tag.handle(o);
+    });
+    QVERIFY(d.write({data(), Protection::Lock, {}, false}));
+    QCOMPARE(refused, 1);
+    QCOMPARE(d.end.code, std::string("protect_failed"));
+    for (int s = 0; s < 16; ++s)
+        QVERIFY(tag.access(s) != QByteArray::fromHex("078F0F"));
+}
+
+// Resumed, and no lock command arrives: still half locked
+void TestCoreFlow::writeClassicLockResumeStops()
+{
+    FakeClassic tag(64);
+    bool gone = false;
+    Device d([&](const QJsonObject &o) {
+        if (gone && o.value(u"cmd"_s).toString() == u"mfcwrite"_s)
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"error"_s, u"No tag"_s}};
+        return tag.handle(o);
+    });
+    d.afterCheck = [&tag] { tag.sectorsLeft = 16 + 3; };
+    QVERIFY(d.write({data(), Protection::Lock, {}, false}));
+    QCOMPARE(d.end.code, std::string("lock_incomplete"));
+    tag.sectorsLeft = -1;
+    d.afterCheck = nullptr;
+    gone = true;
+    const QByteArray before = tag.memory;
+    QVERIFY(d.write({data(), Protection::Lock, {}, false}));
+    QCOMPARE(d.end.code, std::string("lock_incomplete"));
+    QCOMPARE(tag.memory, before);
 }
 
 void TestCoreFlow::writeClassicFails()
@@ -2857,7 +2924,8 @@ void TestCoreFlow::cloneFuid()
     QVERIFY(e.cloner.check(e.analyze()).empty());
     e.cloner.cleared();
     const osc::FlowNext n = e.cloner.reply(corebridge::toReply(other.handle({{u"cmd"_s, u"select"_s}})));
-    QVERIFY(n.kind == Do::Ask && n.question.kind == osc::Question::Kind::Question);
+    QVERIFY(n.kind == Do::Ask && n.question.kind == osc::Question::Kind::Warning);
+    QVERIFY(!n.question.checkText.isEmpty() && !n.question.acceptText.isEmpty());
     QCOMPARE(n.question.text.render(), std::string("A FUID tag takes a UID only once. After this write it "
                                                    "keeps UID 11223344 for good.\n\nWrite the clone?"));
 }
@@ -3457,6 +3525,11 @@ void TestCoreFlow::cloneUnknown()
     d.reader.readers[0].chip = "PN532";
     d.clone(dump);
     QCOMPARE(d.lines.back(), std::string("failed not_supported: The PN532 cannot write clones yet."));
+    // In use: no reset is offered for nothing
+    tag.memory.replace(4 * 16, 16, QByteArray(16, 'x'));
+    d.clone(dump);
+    QCOMPARE(d.lines.back(), std::string("failed not_supported: The PN532 cannot write clones yet."));
+    QVERIFY(!resetHint(d.end));
     d.reader.readers.clear();
     d.clone(dump);
     QCOMPARE(d.lines.back(), std::string("failed not_supported: The reader cannot write clones yet."));

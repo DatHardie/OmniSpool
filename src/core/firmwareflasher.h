@@ -56,7 +56,7 @@ public:
     static QString usablePort(const QString &mcuId, const QString &port);
     // Tests: another port list; null: the system's
     static void setPortSource(std::function<QList<Port>()> source);
-    // File dialog patterns, e.g. "*.uf2 *.bin *.hex"
+    // File dialog pattern, e.g. "*.bin"
     static QString filePatterns(const QString &mcuId);
     // What the user does before flashing; empty: nothing
     static QString preparation(const QString &mcuId, bool failed = false);

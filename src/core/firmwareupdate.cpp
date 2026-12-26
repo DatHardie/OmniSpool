@@ -510,7 +510,7 @@ void FirmwareUpdate::flashFailed(const QString &error)
     emit status(tr("Flashing failed."));
     for (const QString &line : std::exchange(m_toolLines, {}))
         emit logMessage(line);
-    // Boot buttons, Programming Port
+    // Boot buttons
     const QString prepare = FirmwareFlasher::preparation(m_request.mcu, true);
     const QString text = tr("Flashing failed: %1").arg(error);
     fail(u"flash_failed"_s, prepare.isEmpty() ? text : text + u'\n' + prepare);

@@ -273,7 +273,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         const hw::Mcu *current = findMcu(selectedMcu());
         for (int i = 0; i < m_mcu->count() && (!current || current->vendor != vendor); ++i) {
             const hw::Mcu *m = findMcu(m_mcu->itemData(i).toString());
-            if (m && m->vendor == vendor && m->supported) {
+            if (m && m->vendor == vendor) {
                 m_mcu->setCurrentIndex(i);
                 break;
             }
@@ -431,26 +431,11 @@ QString ReaderPanel::pinNote() const
 
 void ReaderPanel::fillVendors()
 {
-    for (const hw::Vendor &v : hw::vendors()) {
-        QStringList chips;
-        bool supported = false;
-        for (const hw::Mcu &m : hw::mcus()) {
-            if (m.vendor != v.id)
-                continue;
-            chips << m.name;
-            supported = supported || m.supported;
-        }
-        const QString name = v.boards.isEmpty() ? v.name : u"%1 (%2)"_s.arg(v.name, v.boards);
-        ui::addComboItem(m_vendor, name, v.id, supported);
-        if (!supported && !chips.isEmpty()) {
-            //: %1 = list of microcontrollers
-            m_vendor->setItemData(m_vendor->count() - 1, tr("Planned: %1").arg(chips.join(u", "_s)),
-                                  Qt::ToolTipRole);
-        }
-    }
+    for (const hw::Vendor &v : hw::vendors())
+        m_vendor->addItem(v.boards.isEmpty() ? v.name : u"%1 (%2)"_s.arg(v.name, v.boards), v.id);
 }
 
-// Every chip with its maker, planned ones greyed
+// Every chip with its maker
 void ReaderPanel::fillSearch()
 {
     auto *model = new QStandardItemModel(m_search);
@@ -461,9 +446,8 @@ void ReaderPanel::fillSearch()
                 maker = v.name;
         }
         const QString text = u"%1 \u00b7 %2"_s.arg(m.name, maker);
-        auto *item = new QStandardItem(m.supported ? text : ui::plannedText(text));
+        auto *item = new QStandardItem(text);
         item->setData(m.id, Qt::UserRole);
-        item->setEnabled(m.supported);
         model->appendRow(item);
     }
     auto *completer = new QCompleter(model, m_search);
@@ -477,7 +461,7 @@ void ReaderPanel::fillSearch()
 void ReaderPanel::chooseFound(const QModelIndex &index)
 {
     const hw::Mcu *m = findMcu(index.data(Qt::UserRole).toString());
-    if (m && m->supported && m_mcu->isEnabled())
+    if (m && m_mcu->isEnabled())
         m_mcu->setCurrentIndex(m_mcu->findData(m->id));
     // The completer writes its text afterwards
     QTimer::singleShot(0, m_search, &QLineEdit::clear);
@@ -502,7 +486,7 @@ void ReaderPanel::fillMcus()
 {
     for (const hw::Mcu &m : hw::mcus()) {
         const QString name = m.experimental ? tr("%1 (experimental)").arg(m.name) : m.name;
-        ui::addComboItem(m_mcu, name, m.id, m.supported);
+        m_mcu->addItem(name, m.id);
         if (m.experimental) {
             m_mcu->setItemData(m_mcu->count() - 1,
                                tr("Experimental: the firmware is not tested on hardware yet."),
@@ -840,7 +824,7 @@ void ReaderPanel::flashFirmware()
             if (!other && !askForOwnFile(request))
                 return;
             const QString dir = FirmwareFlasher::firmwareDir();
-            //: %1 = file patterns, e.g. *.uf2 *.bin *.hex
+            //: %1 = file pattern, e.g. *.bin
             request.firmware.path = QFileDialog::getOpenFileName(
                 this, tr("Choose firmware file"), QFileInfo(dir).isDir() ? dir : QString(),
                 tr("Firmware (%1)").arg(FirmwareFlasher::filePatterns(request.mcu)));

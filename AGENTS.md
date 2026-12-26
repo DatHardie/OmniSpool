@@ -129,8 +129,9 @@ Every rule exists once ([layers](docs/development.md#layers)):
   `update_device_openprinttag` and `update_device_tigertag`.
 - Keep documentation, translations and screenshots in sync with
   the change (CONTRIBUTING.md §6).
-- Every mode that writes tags checks the tag with a
-  `writecheck::<mode>()` function behind `osc::gate` before it writes and
+- Every mode that writes tags checks the tag with a function of
+  `OmniSpoolCore` behind `osc::gate` (`osc::writecheck::<mode>()` or the
+  `check()` of its flow) before it writes and
   refuses without a write attempt (CONTRIBUTING.md §6). This is a hard
   requirement for new modes.
 

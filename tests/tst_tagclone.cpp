@@ -257,7 +257,6 @@ private slots:
         QTest::newRow("blank") << 0;
         QTest::newRow("OpenSpool") << 1;
         QTest::newRow("OpenSpool with password") << 2;
-        QTest::newRow("Bambu content") << 3;
     }
     void classicToPlain()
     {
@@ -265,8 +264,6 @@ private slots:
         FakeClassic from = card("11223344"), to = card("A1B2C3D4");
         if (content == 1 || content == 2)
             writeOpenSpool(from, content == 1 ? mfc::Protection::None : mfc::Protection::Password);
-        else if (content == 3)
-            writeBambu(from);
         if (content == 2) { // key B as an own saved password
             savePassword(from.uid);
         }
@@ -288,7 +285,6 @@ private slots:
         if (content) {
             QCOMPARE(m_asker.asked.last().id, u"tag-clone"_s);
             QVERIFY2(question().contains(u"keeps its UID A1B2C3D4"_s), qPrintable(question()));
-            QCOMPARE(question().contains(u"cannot read this clone"_s), content == 3);
         }
         // Once more: nothing to write
         QVERIFY(write(to));
@@ -299,6 +295,22 @@ private slots:
         FakeClassic second = card("01020304");
         QVERIFY(write(second));
         QCOMPARE(second.memory.mid(16), original.mid(16));
+    }
+
+    // Keys of another UID would lock everyone out
+    void bambuNeedsItsUid()
+    {
+        FakeClassic from = card("11223344"), to = card("A1B2C3D4");
+        writeBambu(from);
+        QVERIFY2(read(from), qPrintable(message()));
+        QVERIFY(!write(to));
+        QVERIFY2(message().contains(u"needs a tag that takes its UID"_s), qPrintable(message()));
+        QVERIFY(m_writes.isEmpty() && m_asker.asked.isEmpty());
+        QCOMPARE(to.memory, card("A1B2C3D4").memory);
+        // With the same UID the content may follow
+        FakeClassic same = card("11223344");
+        QVERIFY2(write(same), qPrintable(message()));
+        QCOMPARE(same.memory, from.memory);
     }
 
     void source_data()
@@ -413,7 +425,8 @@ private slots:
         QCOMPARE(to.uid, u"C0FFEE01"_s);
         QVERIFY(m_flow->result().sameUid && m_flow->result().verified);
         QCOMPARE(m_flow->result().target.uid, u"A1B2C3D4"_s);
-        QCOMPARE(message().contains(u"not sealed"_s), method == int(Method::Gen1));
+        // Only a UFUID tag can be sealed at all
+        QCOMPARE(message().contains(u"not sealed"_s), magic == u"uscuid"_s);
         // The copy itself is complete now
         QVERIFY(write(to));
         QVERIFY(m_writes.isEmpty());
@@ -756,7 +769,15 @@ private slots:
     {
         QFETCH(bool, magic);
         FakeClassic from = card("C0FFEE01");
-        writeBambu(from);
+        // A plain tag takes no Bambu content
+        if (magic) {
+            writeBambu(from);
+        } else {
+            for (int b = 1; b < 64; ++b) {
+                if (b % 4 != 3)
+                    from.memory.replace(b * 16, 16, QByteArray(16, char(b)));
+            }
+        }
         QVERIFY(read(from));
         for (int n = 0; n < 16; ++n) {
             FakeClassic to = card("A1B2C3D4");
@@ -952,6 +973,10 @@ private slots:
         raw.uid = u"04010203040506"_s;
         raw.cc = QByteArray(4, '\0');
         QVERIFY2(write(raw), qPrintable(message()));
+        // Formatting is for good: its own question
+        QCOMPARE(m_asker.asked.last().id, u"ntag-cc"_s);
+        QVERIFY(!m_asker.asked.last().checkText.isEmpty());
+        QVERIFY2(question().contains(u"Writing formats it"_s), qPrintable(question()));
         QCOMPARE(raw.cc, h("E1106D00"));
         QCOMPARE(raw.data.left(144), QByteArray(144, 'x'));
         // Only what differs, whole pages

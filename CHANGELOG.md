@@ -6,6 +6,11 @@ Reader firmware 53, protocol 22, command line level 25. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-26**
+- Before a permanent lock and before writing a FUID or UFUID tag, the app asks with a check box that has to be
+  ticked, as the display does
+- **Clone tag**: a Bambu Lab tag is copied only onto a tag that takes its UID; with another UID nothing could open
+  the copy again. Before an unformatted NTAG gets its format, which cannot be undone, it asks with `ntag-cc`
+- NTAG: a tag that leaves while it is locked ends with `lock_incomplete`; it may be locked
 - **Clone tag**: block 0 of a Gen 3 or GDM tag is no longer written, as for a Bambu Lab clone; the content is
   still copied
 - `omnispool-cli ports` leaves out serial ports without hardware behind them, as the app does
@@ -306,7 +311,7 @@ newer and offers the update after connecting.
 - Clone tag: copy a MIFARE Classic, NTAG or NFC-V tag onto another one of the same kind
 - NFC-V tags (ISO 15693): read the memory and write single blocks, with the PN5180, CLRC663,
   PN7150 and PN7160
-- The firmware of 33 boards is part of the repository; CMake downloads missing libraries, so a
+- The firmware of 23 boards is part of the repository; CMake downloads missing libraries, so a
   clone builds without further setup. Tested on Windows 11
 - The app names missing firmware files instead of only opening a file dialog
 

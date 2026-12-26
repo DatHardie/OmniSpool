@@ -25,7 +25,7 @@ SectorScan::SectorScan(ReaderConnection *connection, QObject *parent)
         m_result.code = m_gate->code() == QLatin1StringView(osc::gate::Refused) ? proto::str(SP_ERR_WRONG_TAG) : m_gate->code();
         m_result.message = text;
         m_running = false;
-        emit finished(false, {});
+        emit finished(false);
     });
     connect(m_scan, &ReaderAction::finished, this, &SectorScan::onScanned);
 }
@@ -57,7 +57,7 @@ void SectorScan::onCleared()
     if (!m_scan->start(tr("Sector scan"), corebridge::toQJsonObject(scan.command))) {
         m_result.code = u"busy"_s;
         m_running = false;
-        emit finished(false, {});
+        emit finished(false);
     }
 }
 
@@ -70,7 +70,7 @@ void SectorScan::onScanned(const QJsonObject &response)
     }
     m_result.response = response;
     m_running = false;
-    emit finished(true, {});
+    emit finished(true);
 }
 
 void SectorScan::fail(const QJsonObject &response)
@@ -80,5 +80,5 @@ void SectorScan::fail(const QJsonObject &response)
         m_result.code = u"failed"_s;
     m_result.message = ReaderConnection::shownError(response);
     m_running = false;
-    emit finished(false, {});
+    emit finished(false);
 }

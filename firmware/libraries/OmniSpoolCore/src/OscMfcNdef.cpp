@@ -225,7 +225,9 @@ JobNext Job::reply(const Reply &reply)
         return ok || authFailed ? onKeyB(ok, data) : fail(errorText(reply.message));
     case State::Write:
         // Busy or no tag: nothing reached it
-        if (ok || !(notSentToTag(m_replyCode) || m_replyCode == SP_ERR_BUSY))
+        // A lock refused at its first block neither
+        if (ok || !(notSentToTag(m_replyCode) || m_replyCode == SP_ERR_BUSY
+                    || (m_locking && authFailed && block == m_writes[m_write].block)))
             sent();
         if (ok) {
             ++m_write;
@@ -549,7 +551,14 @@ JobNext Job::startLock()
         if (!contains(m_out.keptMad, sector) && (!m_resume || contains(m_toLock, sector)))
             m_writes.push_back(std::move(w));
     }
-    return startWrites({{mfc::transportKey(), true}});
+    std::vector<Key> keys;
+    if (m_resume) { // the directory may hold another key
+        keys.push_back({m_firstKey, true});
+        for (const Bytes &k : m_candidates)
+            keys.push_back({k, true});
+    }
+    keys.push_back({mfc::transportKey(), true});
+    return startWrites(keys);
 }
 
 JobNext Job::writeNext()
@@ -583,7 +592,8 @@ JobNext Job::writeFailed(const Text &error)
 {
     if (!m_locking)
         return fail(error);
-    if (!m_lockSent) {
+    // Resumed: sectors are locked from before
+    if (!m_lockSent && !m_resume) {
         m_out.notLocked = true; // nothing is locked yet
         return fail(error);
     }

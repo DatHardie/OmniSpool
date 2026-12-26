@@ -30,6 +30,25 @@ inline bool isFinal(const std::string &questionId)
     return false;
 }
 
+// An NTAG gets its one-time format
+inline Text formatsForGood()
+{
+    return OSC_TR("OsdMode", "This tag is not formatted yet. Writing formats it; this cannot be undone.");
+}
+
+inline Question asksFormat(const Text &text)
+{
+    return {"ntag-cc", Question::Kind::Warning, OSC_TR("OsdMode", "Format tag"), text,
+            OSC_TR("OpenSpoolTab", "Write tag"), OSC_TR("OsdMode", "I know that this cannot be undone.")};
+}
+
+// Button and tick before a permanent lock
+inline void asksLock(Question *question)
+{
+    question->acceptText = OSC_TR("OsdMode", "Write and lock");
+    question->checkText = OSC_TR("OsdMode", "I know that this tag can never be changed again.");
+}
+
 } // namespace osc
 
 #endif // OSC_QUESTION_H

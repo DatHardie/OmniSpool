@@ -228,7 +228,8 @@ license texts of the parts:
 
 No images for:
 
-- **Arduino UNO R4**: the Renesas FSP files in the Arduino core 1.6.0 "may
+- **Arduino UNO R4**: the Renesas FSP files in the
+  [Arduino core for Renesas boards](https://github.com/arduino/ArduinoCore-renesas) 1.6.0 "may
   only be used with products of Renesas" and grant no license to
   redistribute.
 

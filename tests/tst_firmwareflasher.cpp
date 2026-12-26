@@ -1127,7 +1127,7 @@ void TestFirmwareFlasher::repositoryImages()
         ids << m.captured(1);
     QStringList flashable;
     for (const hw::Mcu &m : hw::mcus()) {
-        if (m.supported && FirmwareFlasher::canFlash(m.id))
+        if (FirmwareFlasher::canFlash(m.id))
             flashable << m.id;
     }
     ids.sort();
@@ -1799,7 +1799,7 @@ void TestFirmwareFlasher::toolheadPinsMatchFirmware()
         const QString id = it.key();
         QVERIFY2(FirmwareFlasher::canFlash(id), qPrintable(id));
         QVERIFY2(std::any_of(hw::mcus().cbegin(), hw::mcus().cend(),
-                             [&id](const hw::Mcu &m) { return m.id == id && m.supported; }),
+                             [&id](const hw::Mcu &m) { return m.id == id; }),
                  qPrintable(id));
         // Block up to the next board or platform
         const QRegularExpression head(u"#(?:if|elif) [^\n]*defined\\(%1\\)[^\n]*\n"_s.arg(it.value()));

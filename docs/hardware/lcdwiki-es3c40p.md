@@ -4,10 +4,7 @@ An ESP32-S3 board with a 4.0" touch display that works without a PC: it shows wh
 on a tag, writes OpenSpool, OpenPrintTag and TigerTag tags, clones Bambu Lab tags, links tags in Spoolman and
 resets tags. Plugged into a PC it is also a normal reader for OmniSpool. We test it with a CLRC663 over SPI.
 
-**Not tested:** permanent lock of an OpenPrintTag tag, moving and unlinking tags on a real Spoolman server, WPA3,
-original Bambu Lab tags, magic tags other than Gen 2/CUID, an RC522, a PN532 or an I²C reader on the board itself, and
-whether a speaker can be heard
-([test status](../test-status.md#lcdwiki-es3c40p)).
+What is not tested on this board is listed in the [test status](../test-status.md#lcdwiki-es3c40p).
 
 | Start screen | OpenSpool | Spool in Spoolman |
 |---|---|---|
@@ -36,7 +33,7 @@ picked them in OmniSpool, and forgets that at every restart.
 | SCK (SCL) | IO14 |
 | MOSI | IO2 |
 | MISO | IO3 |
-| 3.3 V, GND | IIC connector: the connector with IO2 to IO21 carries only signals. Do not take them from another board: with ours the data lines were garbled now and then |
+| 3.3 V, GND | IIC connector (not tested): the connector with IO2 to IO21 carries only signals. Do not take them from another board: with ours the data lines were garbled now and then |
 
 - Connect RST of an RC522 to 3.3 V. Over SPI the PN5180 does not fit, and the PN7160 fits only over I²C.
 - The I²C bus also serves the touch controller and the audio codec, so the reader setting accepts no

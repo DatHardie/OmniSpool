@@ -348,19 +348,24 @@ FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
     case tagid::ClonePath::Fuid:
         if (!m_rest.empty()) // nothing gets lost
             return writeCuid();
-        return ask({"magic-fuid", Question::Kind::Question, OSC_TR("BambuClone", "FUID tag"),
+        return ask({"magic-fuid", Question::Kind::Warning, OSC_TR("BambuClone", "FUID tag"),
                     withData(OSC_TR("BambuClone", "A FUID tag takes a UID only once. After this write it keeps UID %1 "
                                                   "for good.\n\nWrite the clone?")
                                  .arg(m_dump.uid)),
-                    {}, {}});
+                    OSC_TR("OpenSpoolTab", "Write tag"),
+                    OSC_TR("OsdMode", "I know that the tag keeps this UID for good.")});
     case tagid::ClonePath::Ufuid:
         if (!reader.hasFullRaw())
             return fail("not_supported",
                         OSC_TR("BambuClone", "This reader cannot write UFUID tags."));
         text = OSC_TR("BambuClone", "After writing, the tag is sealed: its content and UID can then never be "
                                     "changed again. The AMS ignores unsealed tags.\n\nWrite and seal?");
-        return ask({"magic-ufuid", Question::Kind::Question, OSC_TR("BambuClone", "UFUID tag"),
-                    withData(text), {}, {}});
+        {
+            Question seal{"magic-ufuid", Question::Kind::Warning, OSC_TR("BambuClone", "UFUID tag"), withData(text),
+                          {}, {}};
+            asksLock(&seal);
+            return ask(seal);
+        }
     case tagid::ClonePath::Gen4Gtu:
         break;
     }

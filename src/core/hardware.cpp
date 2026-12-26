@@ -38,7 +38,7 @@ const QList<Mcu> &mcus()
     static const QList<Mcu> list = [] {
         QList<Mcu> out;
         for (const osc::hw::Mcu &m : osc::hw::mcus())
-            out.append({fromStd(m.id), fromStd(m.name), fromStd(m.vendor), m.supported, m.wifi, m.bluetooth,
+            out.append({fromStd(m.id), fromStd(m.name), fromStd(m.vendor), m.wifi, m.bluetooth,
                         m.experimental});
         return out;
     }();

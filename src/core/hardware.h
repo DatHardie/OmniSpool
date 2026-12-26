@@ -25,7 +25,6 @@ struct Mcu
     QString id;
     QString name;
     QString vendor;  // Vendor::id
-    bool supported;  // firmware available
     bool wifi;       // of the chip, or of one beside it
     bool bluetooth;
     bool experimental = false; // not tested on hardware

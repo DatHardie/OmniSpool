@@ -65,7 +65,6 @@ bool TagCloneFlow::readSource()
 {
     if (!begin(Step::Source))
         return false;
-    m_source = tagclone::Source();
     m_analyzer->setMoreKeys({});
     m_analyzer->setProcessName(tr("Read the tag to clone"));
     QString error;

@@ -107,11 +107,6 @@ private:
                          .arg(m_dump.uid);
             if (!m_flow.replaces().isEmpty())
                 q.text = osc::Text("", "%1\n\n%2").arg(m_flow.replaces()).arg(q.text);
-            q.acceptText = OSC_TR("OpenSpoolTab", "Write tag");
-            q.checkText = OSC_TR("OsdMode", "I know that the tag keeps this UID for good.");
-        } else if (next.kind == osc::FlowNext::Kind::Ask && m_flow.result().path == ClonePath::Ufuid) {
-            q.kind = osc::Question::Kind::Warning;
-            asksLock(&q);
         } else if (next.kind == osc::FlowNext::Kind::Ask && q.acceptText.isEmpty()) {
             q.acceptText = OSC_TR("OpenSpoolTab", "Write tag");
         } else if (next.kind == osc::FlowNext::Kind::Finished && m_flow.result().ams == Ams::Writable) {

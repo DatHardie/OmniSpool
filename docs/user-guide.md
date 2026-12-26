@@ -170,7 +170,7 @@ filament values do not work in this format.
 |---|---|
 | **Tag info** | Chip, UID, magic card type, NTAGs that are no NXP original, and which tabs can use the tag |
 | **Analyse tag** | Content, keys and protection in plain text, ICODE SLIX2 tags that are no NXP original, and whether a reset is possible; writes nothing |
-| **Sector scan** | Keys and access of every MIFARE Classic sector; with unknown keys it takes more than a minute |
+| **Sector scan** | Keys and access of every MIFARE Classic sector; writes the first block of each sector back unchanged; with unknown keys it takes more than a minute |
 | **NTAG details** | Type, protection, NDEF records and memory |
 | **Tools → Reset tag** | See [below](#reset-tag) |
 | **Tools → Clone tag** | See [below](#clone-tag) |
@@ -198,8 +198,8 @@ Copies a tag onto another one of the same kind.
    a row are possible. A target that holds data is overwritten after a question;
    a certified TigerTag+ loses its signature for good.
 
-The UID comes along only onto magic 1K cards. Locks and NTAG passwords are not
-copied.
+The UID comes along only onto magic 1K cards, and a Bambu Lab tag is copied only
+together with its UID. Locks and NTAG passwords are not copied.
 
 ## Where your data is
 

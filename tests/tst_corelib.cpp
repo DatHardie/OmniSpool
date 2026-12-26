@@ -3063,8 +3063,9 @@ void TestCoreLib::writeChecks()
     c.block0Writable = -1;
     c.identity.magic = {"gen1a", "gen2"}; // its reset is another one
     QCOMPARE(texts(w::bambuClone(c)), std::string("The tag is not empty; a clone needs an empty tag.|"));
+    // Not probed: the flow refuses, no reset helps
     c.identity.magicChecked = false;
-    QCOMPARE(texts(w::bambuClone(c)), std::string("The tag is not empty; a clone needs an empty tag.|"));
+    QVERIFY(w::bambuClone(c).empty());
     c.identity.magicChecked = true;
     // Used Gen 2 shows only at block 0
     c.identity.magic.clear();

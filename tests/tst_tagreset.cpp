@@ -862,6 +862,40 @@ void TestTagReset::writeCheckClassic()
     QCOMPARE(writecheck::openSpoolUnprotect(m_analyzer->report()),
              QStringList{u"The tag is locked for good."_s});
 
+    // A lock stopped half way: the same data finishes it
+    const auto lockedAt = [](int blocks, const QList<int> &lockedSectors) {
+        FakeClassic t(blocks);
+        writeOpenSpool(t, mfc::Protection::None);
+        for (const mfc::Write &w : mfc::planTrailers(blocks, mfc::Protection::Lock, {})) {
+            if (lockedSectors.contains(mfc::sectorOf(w.block)))
+                t.memory.replace(w.block * 16, 16, w.data);
+        }
+        return t;
+    };
+    const auto stopped = [&](FakeClassic t, const QByteArray &wanted) {
+        return check(t) && writecheck::openSpool(m_analyzer->report(), wanted, osc::TagProtection::Lock).isEmpty();
+    };
+    QVERIFY(stopped(lockedAt(64, {1, 2, 3}), message));
+    QVERIFY(stopped(lockedAt(256, {1, 2, 3}), message));
+    QVERIFY(!stopped(lockedAt(64, {1, 2, 3}), openspool::toNdefMessage(OpenSpoolData())));
+    // Not where locking starts: no stopped lock
+    QVERIFY(!stopped(lockedAt(64, {2, 3}), message));
+    // Complete, or only the directory with a foreign key
+    QList<int> all;
+    for (int s = 0; s < 16; ++s)
+        all << s;
+    QVERIFY(!stopped(lockedAt(64, all), message));
+    FakeClassic directory = lockedAt(64, all.mid(1));
+    QVERIFY(stopped(directory, message));
+    directory.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, h("89ECA97F8C2A"));
+    QVERIFY(!stopped(directory, message));
+    // A password between locked sectors is no lock
+    FakeClassic mixed = lockedAt(64, {1, 2, 3});
+    FakeClassic withPassword(64);
+    writeOpenSpool(withPassword, mfc::Protection::Password);
+    mixed.memory.replace(mfc::trailerBlock(5) * 16, 16, withPassword.block(mfc::trailerBlock(5)));
+    QVERIFY(!stopped(mixed, message));
+
     // Foreign keys, grouped per reason
     FakeClassic foreign(64);
     for (int s : {3, 4, 5, 9})

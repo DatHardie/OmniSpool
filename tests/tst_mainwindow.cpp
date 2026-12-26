@@ -925,10 +925,20 @@ void TestMainWindow::answerNextMessageBox(QMessageBox::StandardButton button)
     // Answers the modal dialog in its event loop
     QTimer::singleShot(0, [button] {
         auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-        if (box)
-            box->button(button)->click();
-        else
-            answerNextMessageBox(button);
+        if (!box)
+            return answerNextMessageBox(button);
+        if (QAbstractButton *standard = box->button(button))
+            return standard->click();
+        // Final steps: own button behind a tick
+        if (button != QMessageBox::Yes)
+            return box->reject();
+        if (box->checkBox())
+            box->checkBox()->setChecked(true);
+        for (QAbstractButton *b : box->buttons()) {
+            if (box->buttonRole(b) == QMessageBox::AcceptRole)
+                return b->click();
+        }
+        box->reject();
     });
 }
 
@@ -1132,7 +1142,7 @@ void TestMainWindow::mcuFollowsReader()
     QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
     QCOMPARE(QSettings().value(u"reader/mcu"_s).toString(), u"rp2040"_s);
 
-    // Same, unknown, planned or no chip: unchanged
+    // Same, unknown or no chip: unchanged
     const char *keep[] = {
         R"({"status":"ready","device":"OmniSpool-RP2040","fw":32,"proto":16,"mcu":"RP2040"})",
         R"({"status":"ready","device":"X","fw":32,"proto":16,"mcu":"XYZ"})",
@@ -1145,7 +1155,6 @@ void TestMainWindow::mcuFollowsReader()
         QVERIFY2(mcu->currentData().toString() == u"rp2040"_s, line);
         QVERIFY2(vendor->currentData().toString() == u"raspberrypi"_s, line);
     }
-    QVERIFY(!logText().contains(u"as reported by the reader"_s)); // the list shows it
 
     // Arduino chips; Uno R4 without USB IDs: Minima
     m_device->feed(R"({"status":"ready","device":"OmniSpool-AVR","fw":32,"proto":16,"mcu":"ATMEGA328P"})" "\n");
@@ -1672,7 +1681,6 @@ void TestMainWindow::toolheadBoards()
     QCOMPARE(panel->pinGpio(u"SDA / SS"_s), 17);
     QCOMPARE(child<QComboBox>(u"pin_RST"_s)->currentText(), u"T5"_s);
     QVERIFY(child<QComboBox>(u"pin_RST"_s)->findData(18) < 0); // SCK, fixed
-    QVERIFY(!panel->pinNote().contains(u"no SPI"_s));
     mcu->setCurrentIndex(mcu->findData(u"rp2040_mks_thr"_s));
     QCOMPARE(vendor->currentData().toString(), u"raspberrypi"_s);
     note = panel->pinNote();
@@ -1699,7 +1707,6 @@ void TestMainWindow::toolheadBoards()
     note = panel->pinNote();
     QVERIFY(!note.contains(u"only signals"_s));
     QCOMPARE(note.contains(rst), child<QComboBox>(u"readerCombo"_s)->currentData() == u"rc522"_s);
-    QVERIFY(!note.contains(u"no SPI at its connectors"_s));
     QVERIFY(!note.contains(u"supplies"_s));
     QVERIFY(child<QPushButton>(u"flashButton"_s)->isEnabled());
     // Plain boards: no such notes
@@ -1800,7 +1807,6 @@ void TestMainWindow::readerSettingAfterPinChange()
                        .arg(lines[0].value(u"id"_s).toInt())
                        .toUtf8());
     QVERIFY(logText().contains(u"Reader error: No reader chip answers with this setting"_s));
-    QVERIFY(!logText().contains(u"Reader setting sent"_s));
     QVERIFY(sentLines().isEmpty()); // no ping, no retry
 }
 
@@ -1835,7 +1841,6 @@ void TestMainWindow::readerSettingAfterRestart()
     QVERIFY(!m_window->connection()->isBusy());
     QVERIFY(logText().contains(u"The reader restarted; stopped: Reader setting"_s));
     answer(setting, R"("status":"ok","name":"reader","value":"mfrc522,spi,ss=15,rst=0")"); // too late
-    QVERIFY(!logText().contains(u"Reader setting sent"_s));
     feedReaderSetting("[{}]");
     QVERIFY(takeSetting().isEmpty());
     // New connection: sent again
@@ -2032,7 +2037,7 @@ void TestMainWindow::pn532Pins()
     QVERIFY(note->text().contains(u"PN532 module switches: 1 OFF, 2 ON for SPI."_s));
     QVERIFY(note->text().contains(u"SET0 on L, SET1 on H for SPI."_s));
     QVERIFY(note->text().contains(u"supply the PN532 with 3.3 V"_s));
-    QVERIFY(!note->text().contains(u"flash chip"_s)); // ESP32 only
+    QVERIFY(!note->text().contains(u"CMD, CLK"_s)); // ESP32 only
     bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
     QCOMPARE(panel->pinGpio(u"SDA"_s), 4);
     QCOMPARE(panel->pinGpio(u"SCL"_s), 5);
@@ -2852,6 +2857,13 @@ void TestMainWindow::bambuCloneUfuidSeals()
     feedReader();
     FakeClassic card(64);
     card.extraMagic = {u"gen1a"_s, u"uscuid"_s};
+    // Without the tick the button stays off
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerDialogs({u"Write and lock"_s});
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen1a","uscuid"])");
+    QVERIFY(logText().contains(u"Cancelled."_s));
+    QVERIFY(sent().isEmpty());
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
@@ -3196,7 +3208,7 @@ void TestMainWindow::bambuAmsCheckButton()
     reply(probeB, {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s},
                    {u"message"_s, u"No valid answer to the write probe"_s}, {u"block"_s, 0}});
     QVERIFY(logText().contains(u"AMS check without result."_s));
-    QVERIFY(!logText().contains(u"refuses writes"_s));
+    QVERIFY(!logText().contains(u"The AMS cannot overwrite this tag."_s));
 
     // No MIFARE Classic 1K: no probe
     QTest::mouseClick(check, Qt::LeftButton);
@@ -6733,6 +6745,14 @@ void TestMainWindow::openSpoolLockNeedsConfirmation()
     QTest::qWait(100); // a wrong command would show here
     QVERIFY(m_device->takeWritten().isEmpty());
     QCOMPARE(tag.writes, 0);
+    // Without the tick the button stays off
+    answerDialogs({u"Write and lock"_s});
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerCheck(tag);
+    QTRY_VERIFY(!QApplication::activeModalWidget());
+    QTest::qWait(100);
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QCOMPARE(tag.writes, 0);
 
     answerNextMessageBox(QMessageBox::Yes);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
@@ -6762,7 +6782,7 @@ void TestMainWindow::openSpoolLockMagicNote()
         if (!box)
             return;
         question = box->text();
-        box->button(QMessageBox::No)->click();
+        box->reject();
     });
     watch.start(5);
     for (const bool magic : {true, false}) {

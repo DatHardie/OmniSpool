@@ -3196,8 +3196,6 @@ void setup() {
   USB_PORT.setRxBufferSize(LINE_BUF + 2); // core drops bytes when full
   USB_PORT.begin();
   usbDrain();
-#elif defined(USB_PORT)
-  USB_PORT.begin(115200);
 #endif
 #if defined(OMNI_SCK) && defined(ARDUINO_ARCH_RP2040)
   SPI.setSCK(OMNI_SCK);

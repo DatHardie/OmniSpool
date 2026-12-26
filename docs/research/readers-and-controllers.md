@@ -375,7 +375,7 @@ What the app would need for these boards (not implemented):
 - the new tools fetched like esptool (`cmake/esptool.cmake`): avrdude,
   arduino/BOSSA, Arduino dfu-util, wchisp, OpenOCD with Series 2 support;
 - a plain `.bin` copy for the ST-LINK drive;
-- pin blocks in the sketch and in `src/core/hardware.cpp`.
+- pin blocks in the sketch and in `OscHardware.cpp` of `OmniSpoolCore`.
 
 Sources: the vendor product pages of the boards named; the cores'
 `boards.txt` and `platform.txt` at the tags named (adafruit/ArduinoCore-samd
@@ -654,6 +654,10 @@ dn653571; apple-oss-distributions/SmartcardCCID-55036; Linux
 `drivers/nfc/pn533/usb.c`; nfc-tools/libnfc; flipperzero-firmware 1.5.1,
 RfidResearchGroup/proxmark3 v4.23346, RfidResearchGroup/ChameleonUltra
 v2.3.0.
+
+### CLRC663: measured settings (2026-12)
+
+Measured on a CLRC66301/02 at 3.3 V: with TxAmp, DrvCon and RxThreshold of Tables 278 and 288 noise broke every MIFARE Classic login; carrier 1000 mV below TVDD, CwMax off and MinLevel C: 400 of 400 logins, 187 of 188 answers to a write (MinLevel 8: 389 and 42 of 47; a tag disturbs the receiver while it saves). ISO 15693, measured with an ICODE SLIX2: transmitter of Table 288, gain 51 dB, MinLevel C; collision detection off, because it reported collisions for a single tag. On the ES3C40P, with 3.3 V and GND from another board, the field garbles SPI: of 174000 register accesses 59 at 4 MHz, 0 at 6.7 MHz, 1 at 8 MHz, 357 at 10 MHz; with Table 278 1686, 8, 8 and 5914; none with the field off. The values above were measured at 4 MHz.
 
 ## Serial link
 

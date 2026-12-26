@@ -34,7 +34,7 @@ public:
 signals:
     void logMessage(const QString &text);
     // error empty: already logged by the connection
-    void finished(bool ok, const QString &error);
+    void finished(bool ok);
 
 private:
     void onCleared();

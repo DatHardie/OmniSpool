@@ -142,8 +142,8 @@ shell history would see them.
 | `passwords send` | yes | `count` (sent), `added`, `renamed`. Saves passwords on the LCDWIKI ES3C40P, with the UIDs of their tags; needs `--password` or `--all`. Confirm it on the screen of the board within 60 seconds |
 
 Every command that writes onto a tag runs the read-only tag analysis first
-and refuses without a write command when the tag does not fit (exit code 3),
-like the app; only `reader send` does not. `tag analyse` and `tag reset`
+and refuses without a write command when the tag does not fit (exit code 3;
+`classic scan`: `wrong_tag`, exit code 1), like the app; only `reader send` does not. `tag analyse` and `tag reset`
 try the saved password linked to the UID (NFC-V tags: only `tag reset`, the
 analysis tells `possible` if one is saved); `openspool write` and
 `openspool unprotect` also try the given one. `openspool write` reports
@@ -373,7 +373,7 @@ The same situation has the same code in every command. Failed (1):
 - after the first write command, so the tag may be partly written:
   `write_failed`, `verify_failed`, `protect_failed` (data written, password or
   lock not), `lock_incomplete` (data written, permanent lock stopped half
-  way; on MIFARE Classic and NFC-V tags the same command again finishes it), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
+  way, or the tag left while it was locked and may be locked; on MIFARE Classic and NFC-V tags the same command again finishes it), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
 - `not_found`: no password, dump or spool of this name;
 - Spoolman and `database update`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also `too_old`, `conflict`,
   `database update` also `save_failed`; `no_database`: the TigerTag data is missing;
@@ -396,7 +396,7 @@ the message names the missing `--confirm`).
 | ID | Command | Asks before | |
 |----|---------|-------------|---|
 | `lock-permanent` | `openspool write --protect lock`, `openprinttag write --protect lock` | locking the tag for good | always |
-| `ntag-cc` | `openspool write` | giving an NTAG its NDEF format (capability container, one-time programmable) | always |
+| `ntag-cc` | `openspool write`, `tag clone` | giving an NTAG its NDEF format (capability container, one-time programmable) | always |
 | `protection-remove` | `openspool write --protect none`, `openprinttag write --protect none` | removing the password of the tag | |
 | `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it); its data is erased first | |
 | `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good); `bambu clone` erases its data first | always |

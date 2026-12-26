@@ -155,13 +155,7 @@ public:
     {
         return noted(m_flow.refused(code, message));
     }
-    osc::FlowNext cleared() override
-    {
-        osc::FlowNext next = noted(m_flow.cleared());
-        if (next.question.id == "lock-permanent")
-            asksLock(&next.question);
-        return next;
-    }
+    osc::FlowNext cleared() override { return noted(m_flow.cleared()); }
     osc::FlowNext answered(bool yes) override { return noted(m_flow.answered(yes)); }
     osc::FlowNext reply(const osc::Reply &reply) override { return noted(m_flow.reply(reply)); }
     osc::FlowNext notSent() override { return noted(m_flow.notSent()); }
@@ -301,10 +295,6 @@ private:
     // Lock question: tick box; result: password
     osc::FlowNext worded(osc::FlowNext next)
     {
-        if (next.kind == osc::FlowNext::Kind::Ask && next.question.id == "lock-permanent") {
-            next.question.acceptText = OSC_TR("OsdMode", "Write and lock");
-            next.question.checkText = OSC_TR("OsdMode", "I know that this data can never be changed again.");
-        }
         if (next.kind == osc::FlowNext::Kind::Finished) {
             next.message = {};
             const auto add = [&next](const osc::Text &line) {
@@ -515,12 +505,6 @@ bool needsPassword(const std::vector<osc::Text> &reasons, const osc::taganalysis
                || (reset && osc::writecheck::directoryPasswordUnknown(report)))
            && (report.family != osc::taganalysis::Family::Type5
                || std::any_of(reasons.begin(), reasons.end(), isUnknown));
-}
-
-void asksLock(osc::Question *question)
-{
-    question->acceptText = OSC_TR("OsdMode", "Write and lock");
-    question->checkText = OSC_TR("OsdMode", "I know that this tag can never be changed again.");
 }
 
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text)
