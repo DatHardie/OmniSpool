@@ -30,6 +30,8 @@ public:
 
     Type5Write(ReaderConnection *connection, Asker *asker, QObject *parent = nullptr);
     // false: not started, see result()
+    // Typed block content; empty: invalid
+    static QByteArray typedData(const QString &text);
     bool start(int block, const QByteArray &data);
     bool isRunning() const { return m_running; }
     const Result &result() const { return m_result; }

@@ -132,6 +132,21 @@ void FirmwareUpdate::cancel()
         m_flasher->cancel();
 }
 
+Question FirmwareUpdate::flashQuestion(const Request &request)
+{
+    return {u"firmware-flash"_s, Question::Kind::Question, tr("Flash firmware"), question(request), tr("Flash"), {}};
+}
+
+QString FirmwareUpdate::noWifiUpdateText()
+{
+    return tr("The reader cannot update itself over Wi-Fi.");
+}
+
+QString FirmwareUpdate::cancelledText()
+{
+    return tr("Flashing cancelled. The board may have no working firmware now; flash it again.");
+}
+
 QString FirmwareUpdate::question(const Request &request)
 {
     const FirmwareFlasher::Firmware &firmware = request.firmware;
@@ -193,7 +208,7 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
     // Its board decides; wait for the identification
     if (m_connection->isGreetingDue()) {
         m_result.code = u"busy"_s;
-        const QString text = tr("The reader has not identified itself yet; try again in a moment.");
+        const QString text = ReaderConnection::notIdentifiedMessage(false);
         emit status(text);
         say(text);
         return false;
@@ -315,11 +330,8 @@ QPair<QString, QString> FirmwareUpdate::flashRefusal(const QString &mcu) const
 QString FirmwareUpdate::wrongBoard(const QString &readerImage, const QString &mcu)
 {
     const auto name = [](const QString &id) {
-        for (const hw::Mcu &m : hw::mcus()) {
-            if (m.id == id)
-                return m.name;
-        }
-        return id;
+        const hw::Mcu *m = hw::findMcu(id);
+        return m ? m->name : id;
     };
     //: %1 = reader firmware board, %2 = chosen board
     return tr("The reader runs firmware for the %1, not for the %2; choose the %1 to update it.")
@@ -346,7 +358,7 @@ bool FirmwareUpdate::start(const Request &request)
     if (request.overWifi) {
         if (!ReaderWifi::canLoadFirmware(m_connection->readerInfo())) {
             m_result.code = u"not_supported"_s;
-            say(tr("The reader cannot update itself over Wi-Fi."));
+            say(noWifiUpdateText());
             return false;
         }
     } else {
@@ -374,9 +386,7 @@ bool FirmwareUpdate::start(const Request &request)
         return true;
     }
     QPointer<FirmwareUpdate> self(this);
-    m_asker->ask({u"firmware-flash"_s, Question::Kind::Question, tr("Flash firmware"),
-                  question(m_request), tr("Flash"), {}},
-                 [self](bool yes) {
+    m_asker->ask(flashQuestion(m_request), [self](bool yes) {
                      if (!self)
                          return;
                      if (yes)
@@ -454,8 +464,7 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
     m_connection->processes()->end(m_process);
     if (!ok && m_flasher->wasCancelled()) {
         emit status(tr("Flashing cancelled."));
-        fail(u"cancelled"_s, tr("Flashing cancelled. The board may have no working firmware "
-                                "now; flash it again."));
+        fail(u"cancelled"_s, cancelledText());
         return;
     }
     if (!ok) {
@@ -563,7 +572,7 @@ void FirmwareUpdate::onSent(bool ok, const QString &error)
     if (!ok) {
         QString advice;
         if (m_sender->hasNoRoom()) {
-            advice = NetworkReader::isPort(m_request.port) ? FirmwareSender::tr("Flash it over USB instead.")
+            advice = NetworkReader::isPort(m_request.port) ? FirmwareSender::overUsbText()
                      : m_program.isEmpty()                 ? tr("esptool not found. Install esptool 5 or newer.")
                                                            : FirmwareFlasher::preparation(m_request.mcu, true);
         }

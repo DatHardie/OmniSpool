@@ -98,7 +98,11 @@ Text unexpectedUid();
 Text originWarning(const Identity &identity);
 Text modeName(Mode mode);
 std::vector<ModeFit> modes(const Identity &identity);
+// The BambuRead entry of modes()
+ModeFit bambuReadFit(const Identity &identity);
 ClonePath clonePath(const Identity &identity, Text *reason);
+// Block 0 by ordinary write: Cuid, Fuid, None
+ClonePath directPath(const Identity &identity, int probe = -1); // probe: Report::block0Writable
 
 } // namespace osc::tagid
 

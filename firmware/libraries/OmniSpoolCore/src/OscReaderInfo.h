@@ -1,6 +1,9 @@
 #ifndef OSC_READERINFO_H
 #define OSC_READERINFO_H
 
+#include "OscFeatures.h"
+#include "OscText.h"
+
 #include <string>
 #include <vector>
 
@@ -48,6 +51,10 @@ struct ReaderInfo
     bool hasEvent(const std::string &event) const;
     bool hasChip(int reader = 0) const;
     bool hasRf(const std::string &rf, int reader = 0) const;
+#if OSC_FEATURE_PC_MESSAGES
+    // Why it has no NFC-V, else empty
+    Text noNfcV() const;
+#endif
     bool hasRaw(const std::string &ability, int reader = 0) const;
     bool hasFullRaw(int reader = 0) const; // short frames, frames without CRC
 };

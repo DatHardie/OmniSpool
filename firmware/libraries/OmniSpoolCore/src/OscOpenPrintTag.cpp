@@ -921,6 +921,16 @@ std::vector<std::pair<const char *, double>> dbFields(const DbValues &v)
     return out;
 }
 
+double fullWeight(const Fields &main)
+{
+    for (const char *field : {"actual_netto_full_weight", WeightField}) {
+        const Value v = valueAt(main, field);
+        if (v.isNumber() && v.toDouble() > 0)
+            return v.toDouble();
+    }
+    return 0;
+}
+
 std::string materialTypeFor(const Spec &spec, const std::string &material)
 {
     const std::vector<Item> &items = spec.items("material_type");

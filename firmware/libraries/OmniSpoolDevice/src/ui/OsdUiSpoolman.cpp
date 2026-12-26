@@ -223,7 +223,7 @@ void Ui::spoolScreen()
                                                : view.uid.size() == Type5UidDigits;
     if (isOffered(openPrintTag ? mode::OpenPrintTag : mode::OpenSpool))
         tapped(button(m_screen, 12, 340, 296, 56,
-                      render(openPrintTag ? OSC_TR("OsdUi", "Write OpenPrintTag") : OSC_TR("OsdUi", "Write OpenSpool")),
+                      render(modeTitle(openPrintTag ? mode::OpenPrintTag : mode::OpenSpool)),
                       color::Raised),
                [this, openPrintTag] { fillForm(m_spool, openPrintTag ? Format::OpenPrintTag : Format::OpenSpool); });
     if (view.uid.empty())

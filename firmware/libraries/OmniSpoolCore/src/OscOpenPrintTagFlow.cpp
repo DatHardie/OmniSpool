@@ -687,9 +687,9 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         reason = Text(text).arg(stringAt(reply.message, SP_KEY_TAGCODE));
     }
     if (code == SP_ERR_BUSY)
-        reason = OSC_TR("CommandSequence", "The reader did not accept the command.");
+        reason = notAcceptedText();
     if (code == "no_answer")
-        reason = OSC_TR("CommandSequence", "The reader did not answer.");
+        reason = noAnswerText();
     const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
     // Wrong password: error 0Fh, then mute (measured)
     if (step.passwordId && (code == SP_ERR_TAG_ERROR || code == SP_ERR_TAG_LOST)) {

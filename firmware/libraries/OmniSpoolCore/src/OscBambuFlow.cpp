@@ -84,6 +84,28 @@ FlowNext ReadFlow::fail(const std::string &code, const Text &error)
 }
 #endif // OSC_FEATURE_READ_FLOWS
 
+std::vector<Text> readCheck(const taganalysis::Report &report, std::vector<int> *unread)
+{
+    unread->clear();
+    const tagid::ModeFit fit = tagid::bambuReadFit(report.identity);
+    if (!fit.possible)
+        return {fit.note};
+    bool some = false;
+    std::vector<int> failed;
+    for (const taganalysis::Sector &s : report.sectors) {
+        some = some || s.kind == taganalysis::SectorKind::Bambu;
+        if (s.blocks.empty())
+            failed.push_back(s.index);
+    }
+    if (some && !failed.empty()) {
+        *unread = std::move(failed); // a read error, no other tag
+        return {};
+    }
+    if (report.content != taganalysis::Content::Bambu)
+        return {fit.note};
+    return {};
+}
+
 bool CloneFlow::start(Dump dump, Text *error, OwnDump own)
 {
     *this = CloneFlow(std::move(m_hooks), m_names);
@@ -474,7 +496,7 @@ FlowNext CloneFlow::notStarted(const Text &error)
 {
     // The clone is written, only not sealed
     if (m_state == State::Seal) {
-        const Text why = error.isEmpty() ? OSC_TR("BambuClone", "The reader did not accept the command.") : error;
+        const Text why = error.isEmpty() ? notAcceptedText() : error;
         return fail("seal_failed", OSC_TR("BambuClone", "Sealing failed: %1").arg(why), true);
     }
     if (m_state != State::Write)
@@ -627,6 +649,7 @@ FlowNext CloneFlow::fail(const std::string &code, const Text &text, bool resetHi
     m_erase.wipeKeys();
     FlowNext end = next(Kind::Failed);
     end.hint = resetHint ? FlowNext::Hint::Reset : FlowNext::Hint::None;
+    end.uidMayDiffer = resetHint; // block 0 may be written
     end.code = code.empty() ? "failed" : code;
     end.readerError = text.isEmpty() && !m_readerError.empty();
     end.message = end.readerError ? Text("", "%1").arg(m_readerError) : text;

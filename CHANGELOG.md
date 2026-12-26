@@ -6,6 +6,9 @@ Reader firmware 53, protocol 22, command line level 25. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-26**
+- **Clone tag**: a Gen 2 tag whose access bits lock block 0 is refused before anything is written, with the
+  hint to reset it; until now the other sectors were written first
+- App: the dialog for sending passwords to the display says that they go over USB in clear text
 - Display: the firmware image leaves out the texts of functions that only the app and the command line offer
 - Before a permanent lock and before writing a FUID or UFUID tag, the app asks with a check box that has to be
   ticked, as the display does

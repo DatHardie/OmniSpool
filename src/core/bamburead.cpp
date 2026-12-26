@@ -73,6 +73,6 @@ void BambuRead::keepDump()
         emit logMessage(tr("Dump saved: %1").arg(m_result.path));
     } else {
         m_result.stored = Stored::SaveFailed;
-        emit logMessage(tr("Dump could not be saved in %1.").arg(m_store->scanDir()));
+        emit logMessage(corebridge::toQString(osc::bambu::notSavedText(corebridge::toStd(m_store->scanDir()))));
     }
 }

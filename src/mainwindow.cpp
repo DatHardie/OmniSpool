@@ -232,7 +232,7 @@ void MainWindow::sendPasswords()
         return;
     QString error;
     appendLog(m_passwordTransfer->start(dialog.selected(), &error)
-                  ? tr("Confirm on the screen of the device.")
+                  ? PasswordTransfer::confirmText()
                   : error);
 }
 

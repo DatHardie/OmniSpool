@@ -269,13 +269,12 @@ void DiagnosticsTab::onNfcVRead(bool ok, const QString &error)
 
 void DiagnosticsTab::writeNfcVBlock()
 {
-    static const QRegularExpression separators(u"[ :-]"_s);
-    const QString hex = m_nfcVHex->text().remove(separators);
-    if (hex.isEmpty() || hex.size() % 2 != 0) {
+    const QByteArray data = Type5Write::typedData(m_nfcVHex->text());
+    if (data.isEmpty()) {
         m_toolsOut->appendPlainText(tr("Enter the new bytes as hex digits, two per byte."));
         return;
     }
-    m_nfcVWriter->start(m_nfcVBlock->value(), QByteArray::fromHex(hex.toLatin1()));
+    m_nfcVWriter->start(m_nfcVBlock->value(), data);
 }
 
 QWidget *DiagnosticsTab::buildDevicePage()
@@ -468,12 +467,10 @@ void DiagnosticsTab::resetFromLink(const QString &uid)
 
 bool DiagnosticsTab::readyForLink()
 {
-    if (!m_connection->isOpen() || m_connection->isTaskRunning()) {
-        emit logMessage(m_connection->isOpen() ? m_connection->busyMessage()
-                                               : ReaderConnection::notConnectedMessage());
-        return false;
-    }
-    return true;
+    const QString reason = m_connection->inUseMessage(true);
+    if (!reason.isEmpty())
+        emit logMessage(reason);
+    return reason.isEmpty();
 }
 
 bool DiagnosticsTab::startAnalysis()

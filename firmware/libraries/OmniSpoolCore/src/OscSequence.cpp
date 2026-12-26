@@ -124,12 +124,12 @@ JobNext Sequence::reply(const Reply &reply)
 
 JobNext Sequence::notSent()
 {
-    return fail(OSC_TR("CommandSequence", "The reader did not accept the command."));
+    return fail(notAcceptedText());
 }
 
 JobNext Sequence::noAnswer()
 {
-    return fail(OSC_TR("CommandSequence", "The reader did not answer."));
+    return fail(noAnswerText());
 }
 
 void Sequence::wipeCommands()

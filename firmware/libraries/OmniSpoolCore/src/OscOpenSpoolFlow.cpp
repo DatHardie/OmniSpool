@@ -367,7 +367,7 @@ FlowNext WriteFlow::notSent()
         return end;
     // The data is on the tag already
     if (m_state == State::Protect || m_state == State::Lock || (m_state == State::Unprotect && !m_request.removeOnly))
-        return failProtection(OSC_TR("CommandSequence", "The reader did not accept the command."), false);
+        return failProtection(notAcceptedText(), false);
     m_state = State::Idle;
     end.code = "busy"; // the sender told why
     return end;
@@ -400,7 +400,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
 {
     const bool ok = answer && reply.isOk();
     const std::string code = answer ? reply.code() : "no_answer";
-    const Text silent = OSC_TR("OpenSpoolWrite", "The reader did not answer.");
+    const Text silent = noAnswerText();
     const Text error = answer ? errorText(reply.message) : silent;
     const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
     m_readerError = stringAt(reply.message, SP_KEY_ERROR);

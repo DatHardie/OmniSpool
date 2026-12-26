@@ -474,9 +474,9 @@ void Ui::startScreen()
     const bool present = view.tag == View::Tag::Present;
     std::vector<Tile> tiles;
     if (isOffered(mode::OpenSpool))
-        tiles.push_back(writeTile(OSC_TR("OsdUi", "Write OpenSpool"), "OpenSpool", Format::OpenSpool));
+        tiles.push_back(writeTile(modeTitle(mode::OpenSpool), "OpenSpool", Format::OpenSpool));
     if (isOffered(mode::Reset)) {
-        tiles.push_back({LV_SYMBOL_REFRESH, render(OSC_TR("OsdUi", "Reset tag")), render(OSC_TR("OsdUi", "Reset")), {},
+        tiles.push_back({LV_SYMBOL_REFRESH, render(modeTitle(mode::Reset)), render(OSC_TR("OsdUi", "Reset")), {},
                          present && card.canReset ? TileStatus::Neutral : TileStatus::Off, [this] {
                              const View &v = m_session.view();
                              // The card may be in by now
@@ -488,16 +488,16 @@ void Ui::startScreen()
                          }});
     }
     if (view.nfcV && isOffered(mode::OpenPrintTag))
-        tiles.push_back(writeTile(OSC_TR("OsdUi", "Write OpenPrintTag"), "OpenPrintTag", Format::OpenPrintTag));
+        tiles.push_back(writeTile(modeTitle(mode::OpenPrintTag), "OpenPrintTag", Format::OpenPrintTag));
     if (m_hooks.tiger && isOffered(mode::TigerTag))
-        tiles.push_back(writeTile(OSC_TR("OsdUi", "Write TigerTag"), "TigerTag", Format::TigerTag));
+        tiles.push_back(writeTile(modeTitle(mode::TigerTag), "TigerTag", Format::TigerTag));
     if (canClone())
-        tiles.push_back({LV_SYMBOL_EDIT, render(OSC_TR("OsdUi", "Write Bambu Lab")), "Bambu Lab", {}, TileStatus::Neutral,
+        tiles.push_back({LV_SYMBOL_EDIT, render(modeTitle(mode::BambuClone)), "Bambu Lab", {}, TileStatus::Neutral,
                          [this] { openCollection(); }});
     if (m_hooks.spoolman && isOffered(mode::Spoolman)) {
         const SpoolmanView &spoolman = m_hooks.spoolman->view();
         const bool known = spoolman.stored || !spoolman.server.empty();
-        tiles.push_back({LV_SYMBOL_LIST, "Spoolman", "Spoolman", known ? "" : render(OSC_TR("OsdUi", "not set up")),
+        tiles.push_back({LV_SYMBOL_LIST, render(modeTitle(mode::Spoolman)), "Spoolman", known ? "" : render(OSC_TR("OsdUi", "not set up")),
                          TileStatus::Neutral, [this, known] { known ? openSpools() : openSpoolmanSettings(Page::Start); }});
     }
     showTiles(std::move(tiles));
@@ -774,22 +774,37 @@ std::uint32_t Ui::knownModes() const
         | (m_hooks.cloneBambu && m_session.view().fullRaw ? mode::BambuClone : 0) | (m_hooks.tiger ? mode::TigerTag : 0);
 }
 
+osc::Text Ui::modeTitle(std::uint32_t bit)
+{
+    switch (bit) {
+    case mode::OpenSpool:
+        return OSC_TR("OsdUi", "Write OpenSpool");
+    case mode::Reset:
+        return OSC_TR("OsdUi", "Reset tag");
+    case mode::OpenPrintTag:
+        return OSC_TR("OsdUi", "Write OpenPrintTag");
+    case mode::TigerTag:
+        return OSC_TR("OsdUi", "Write TigerTag");
+    case mode::BambuClone:
+        return OSC_TR("OsdUi", "Write Bambu Lab");
+    case mode::Spoolman:
+        return osc::Text("", "Spoolman");
+    }
+    return {};
+}
+
 void Ui::modesScreen()
 {
     statusBar();
     header(render(OSC_TR("OsdUi", "Start screen")), [this] { open(Page::Settings); });
     lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
-    const std::pair<std::uint32_t, osc::Text> modes[] = {{mode::OpenSpool, OSC_TR("OsdUi", "Write OpenSpool")},
-                                                         {mode::Reset, OSC_TR("OsdUi", "Reset tag")},
-                                                         {mode::OpenPrintTag, OSC_TR("OsdUi", "Write OpenPrintTag")},
-                                                         {mode::TigerTag, OSC_TR("OsdUi", "Write TigerTag")},
-                                                         {mode::BambuClone, OSC_TR("OsdUi", "Write Bambu Lab")},
-                                                         {mode::Spoolman, osc::Text("", "Spoolman")}};
+    const std::uint32_t modes[] = {mode::OpenSpool,    mode::Reset,      mode::OpenPrintTag,
+                                   mode::TigerTag,     mode::BambuClone, mode::Spoolman};
     int index = 0;
-    for (const auto &[bit, name] : modes) {
+    for (const std::uint32_t bit : modes) {
         if (!(knownModes() & bit))
             continue;
-        choice(list, index++, render(name), isOffered(bit), [this, changed = bit] {
+        choice(list, index++, render(modeTitle(bit)), isOffered(bit), [this, changed = bit] {
             m_settings.hiddenModes ^= changed;
             m_hooks.setHiddenModes(m_settings.hiddenModes);
             m_stale = true;
@@ -961,10 +976,10 @@ void Ui::processScreen()
     const bool canReset = !view.resetUid.empty() && isOffered(mode::Reset);
     // A stopped clone may have either UID
     const Action resetIt = [this, uid = view.uidMayDiffer ? std::string() : view.resetUid] { reset(uid); };
-    result(below, height, canReset && subject ? render(OSC_TR("OsdUi", "Reset tag")) : std::string(), resetIt);
+    result(below, height, canReset && subject ? render(modeTitle(mode::Reset)) : std::string(), resetIt);
     actionButton(0, 2, render(OSC_TR("OsdUi", "Back")), color::Raised, leave);
     if (canReset && !subject)
-        actionButton(1, 2, render(OSC_TR("OsdUi", "Reset tag")), color::Primary, resetIt);
+        actionButton(1, 2, render(modeTitle(mode::Reset)), color::Primary, resetIt);
     else
         actionButton(1, 2, refused ? render(OSC_TR("OsdUi", "Other tag")) : render(OSC_TR("OsdUi", "Try again")),
                      color::Primary, again);

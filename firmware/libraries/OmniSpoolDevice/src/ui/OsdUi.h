@@ -154,6 +154,8 @@ private:
     void largeTile(lv_obj_t *t, const Tile &tile);
     std::uint32_t knownModes() const; // of this device and reader
     bool isOffered(std::uint32_t mode) const { return !(m_settings.hiddenModes & mode); }
+    // Name of a mode on tiles and lists
+    static osc::Text modeTitle(std::uint32_t bit);
     void modesScreen();
     void fact(lv_obj_t *area, int *y, const std::string &name, const std::string &value, std::uint32_t text_color);
     void tagScreen();

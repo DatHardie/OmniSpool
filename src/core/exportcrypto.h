@@ -14,6 +14,8 @@ inline constexpr int MinDevicePassphraseLength = int(osc::pwexport::MinDevicePas
 inline constexpr int MaxDevicePassphraseLength = int(osc::pwexport::MaxDevicePassphrase);
 
 bool available();
+// Why not, for the user
+QString unavailableText();
 // Empty: the passphrase is good enough
 QString passphraseProblem(const QString &passphrase, bool forDevice);
 // forDevice: less memory, so the display opens it

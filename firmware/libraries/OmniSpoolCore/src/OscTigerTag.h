@@ -37,6 +37,10 @@ inline constexpr std::uint8_t Diameter175 = 56;
 inline constexpr std::uint8_t Diameter285 = 221;
 inline constexpr std::uint8_t UnitGram = 21;
 inline constexpr std::uint8_t UnitKilogram = 35;
+// Diameters OmniSpool writes
+inline constexpr std::uint8_t Diameters[] = {Diameter175, Diameter285};
+inline constexpr std::uint32_t MaxMeasure = 0xFFFFFF;
+inline constexpr std::uint16_t TdMin = 10, TdMax = 1000; // tenths
 
 using Rgb = std::array<std::uint8_t, 3>;
 
@@ -87,6 +91,16 @@ bool keepsSignature(const Bytes &before, const Bytes &after);
 std::string fitMessage(const std::string &text);
 // Grams, 0 if the unit is no weight
 std::uint32_t grams(const Data &data);
+// Own tag: TigerTag, no maker, 1.75 mm
+Data ownData();
+// No rest given: the spool is full
+void setFull(Data *data);
+// "1.75", "2.85"; empty: another number
+const char *diameterMm(std::uint8_t diameter);
+// Its table number; 0: none of Diameters
+std::uint8_t diameterFor(const std::string &mm);
+// No date: only "tag 1 of 1"
+void singleIfUndated(Data *data);
 
 } // namespace osc::tiger
 

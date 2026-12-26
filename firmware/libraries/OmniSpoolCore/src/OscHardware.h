@@ -2,6 +2,7 @@
 #define OSC_HARDWARE_H
 
 #include "OscFeatures.h"
+#include "OscJson.h"
 #include "OscText.h"
 
 #include <cstdint>
@@ -79,6 +80,8 @@ bool hasNetwork(const std::string &mcuId);
 // cfgset value; pins by role; empty if none
 std::string readerSetting(const std::string &mcuId, const std::string &readerId, int bus, int i2cAddress,
                       const Pins &pins);
+// cfgset with a readerSetting() value
+JsonObject settingCommand(const std::string &value);
 // Reader ids for a reported chip, usual first
 std::vector<std::string> readersForChip(const std::string &chip, int bus);
 // "mcu" of ready/ping; USB IDs tell boards apart

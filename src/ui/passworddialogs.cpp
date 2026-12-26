@@ -1,6 +1,7 @@
 #include "passworddialogs.h"
 
 #include "core/exportcrypto.h"
+#include "core/passwordtransfer.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
@@ -172,7 +173,7 @@ SendPasswordsDialog::SendPasswordsDialog(const QStringList &names, QWidget *pare
 {
     setWindowTitle(tr("Send passwords to the display device"));
     auto *root = new QVBoxLayout(this);
-    auto *text = new QLabel(tr("Anyone who has the device and its microSD card can read the passwords."), this);
+    auto *text = new QLabel(PasswordTransfer::warningText(), this);
     text->setWordWrap(true);
     root->addWidget(text);
     m_list = new QListWidget(this);

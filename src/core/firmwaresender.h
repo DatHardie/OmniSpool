@@ -31,6 +31,7 @@ public:
     bool hasNoRoom() const { return m_noRoom; }
     // Why the reader loaded no firmware itself
     static QString loadError(const QJsonObject &reply);
+    static QString overUsbText();
     // Until the reader gives up; tests shorten it
     void setGiveUpTime(int ms) { m_giveUpMs = ms; }
 

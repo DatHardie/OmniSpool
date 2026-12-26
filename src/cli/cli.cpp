@@ -44,7 +44,6 @@
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSerialPortInfo>
@@ -236,6 +235,13 @@ public:
     }
     void ask(const Question &question, std::function<void(bool)> answer) override
     {
+        // Unlisted: --confirm could never allow it
+        if (!questionIds().contains(question.id)) {
+            unlisted = true;
+            declined << question.id;
+            answer(false);
+            return;
+        }
         if (m_confirmed.contains(question.id)) {
             answer(true);
             return;
@@ -257,6 +263,7 @@ public:
         answer(false);
     }
     QStringList declined;
+    bool unlisted = false; // the last declined ID is unknown
 
 private:
     QStringList m_confirmed;
@@ -281,24 +288,6 @@ QStringList keyLines(const QJsonObject &o)
         lines << u"%1: %2"_s.arg(it.key(), it->toVariant().toString());
     }
     return lines;
-}
-
-// Hex with or without separators; empty: invalid
-QByteArray bytesOf(QString text)
-{
-    static const QRegularExpression separators(u"[\\s:-]"_s);
-    static const QRegularExpression digits(u"^([0-9A-Fa-f]{2})+$"_s);
-    text.remove(separators);
-    return digits.match(text).hasMatch() ? QByteArray::fromHex(text.toLatin1()) : QByteArray();
-}
-
-const hw::Mcu *findMcu(const QString &id)
-{
-    for (const hw::Mcu &m : hw::mcus()) {
-        if (m.id == id)
-            return &m;
-    }
-    return nullptr;
 }
 
 // null: nothing known
@@ -345,6 +334,90 @@ QJsonValue holderJson(const SpoolmanClient::Holder &h)
     if (h.filamentId > 0)
         return QJsonObject{{u"filament_id"_s, h.filamentId}};
     return QJsonValue::Null;
+}
+
+// Stable JSON names, never translated
+QString storedKey(BambuRead::Stored stored)
+{
+    switch (stored) {
+    case BambuRead::Stored::NotSaved:
+        return u"not_saved"_s;
+    case BambuRead::Stored::Saved:
+        return u"saved"_s;
+    case BambuRead::Stored::AlreadyStored:
+        return u"already_stored"_s;
+    case BambuRead::Stored::Differs:
+        return u"differs"_s;
+    case BambuRead::Stored::SaveFailed:
+        return u"save_failed"_s;
+    }
+    return {};
+}
+
+QString methodKey(tagclone::Method method)
+{
+    switch (method) {
+    case tagclone::Method::Memory:
+        return u"memory"_s;
+    case tagclone::Method::Cuid:
+        return u"cuid"_s;
+    case tagclone::Method::Fuid:
+        return u"fuid"_s;
+    case tagclone::Method::Gen1:
+        return u"gen1"_s;
+    case tagclone::Method::Gen4Gtu:
+        return u"gen4"_s;
+    }
+    return {};
+}
+
+QString pathKey(osc::tagid::ClonePath path)
+{
+    using Path = osc::tagid::ClonePath;
+    switch (path) {
+    case Path::None:
+        return u"none"_s;
+    case Path::Unknown:
+        return u"unknown"_s;
+    case Path::Cuid:
+        return u"cuid"_s;
+    case Path::Fuid:
+        return u"fuid"_s;
+    case Path::Ufuid:
+        return u"ufuid"_s;
+    case Path::Gen4Gtu:
+        return u"gen4"_s;
+    }
+    return {};
+}
+
+QString amsKey(osc::bambu::Ams ams)
+{
+    using Ams = osc::bambu::Ams;
+    switch (ams) {
+    case Ams::NotChecked:
+        return u"not_checked"_s;
+    case Ams::Safe:
+        return u"safe"_s;
+    case Ams::Writable:
+        return u"writable"_s;
+    case Ams::NoResult:
+        return u"no_result"_s;
+    case Ams::Skipped:
+        return u"skipped"_s;
+    }
+    return {};
+}
+
+// The session password first, else the saved one
+PasswordStore::Fetch sessionFirst(PasswordStore &store, const NtagPassword &session)
+{
+    return [&store, session](const QString &name, PasswordStore::Fetched done) {
+        if (session.isValid() && name == session.name)
+            done(true, session, {});
+        else
+            store.fetch(name, std::move(done));
+    };
 }
 
 class Runner
@@ -396,6 +469,8 @@ private:
     QJsonObject send(const QString &description, const QJsonObject &command);
     Outcome readerError(const QJsonObject &response);
     Outcome notSupported(const QString &message);
+    // start() refused; the connection logged why
+    Outcome notStarted();
     // Same text for the same situation
     static QString failureText(const QString &code, const QString &text);
     // error empty: the connection logged it
@@ -845,10 +920,7 @@ Outcome Runner::connectReader(bool anyFirmware)
         return {};
     if (!m_conn.readerInfo().supports(proto::str(SP_CMD_CFG_SET)))
         return notSupported(tr("This board takes no reader setting (8-bit AVR)."));
-    const QJsonObject reply = send(tr("Reader setting"),
-                                   {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_CFG_SET)},
-                                    {proto::str(SP_KEY_NAME), proto::str(SP_CFG_READER)},
-                                    {proto::str(SP_KEY_VALUE), m_values.value(u"reader-setting"_s)}});
+    const QJsonObject reply = send(tr("Reader setting"), hw::settingCommand(m_values.value(u"reader-setting"_s)));
     if (reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
         return readerError(reply);
     // The ping brings the reader found
@@ -920,7 +992,7 @@ QJsonObject Runner::send(const QString &description, const QJsonObject &command)
 QString Runner::failureText(const QString &code, const QString &text)
 {
     if (code == u"no_answer"_s)
-        return tr("The reader did not answer.");
+        return ReaderConnection::noAnswerText();
     return ReaderConnection::shownError({{proto::str(SP_KEY_CODE), code}, {proto::str(SP_KEY_ERROR), text}});
 }
 
@@ -939,6 +1011,11 @@ Outcome Runner::flowFailure(const QString &code, const QString &message, const Q
 Outcome Runner::notSupported(const QString &message)
 {
     return failure(ReaderProblem, u"not_supported"_s, message);
+}
+
+Outcome Runner::notStarted()
+{
+    return failure(ReaderProblem, u"busy"_s, m_conn.blockedMessage(), true);
 }
 
 Outcome Runner::version()
@@ -1073,7 +1150,7 @@ Outcome Runner::classicScan()
         done = true;
     });
     if (!flow.start())
-        return failure(ReaderProblem, u"busy"_s, {}, true);
+        return notStarted();
     waitUntil([&] { return done; }, FlowLimitMs);
     const SectorScan::Result &r = flow.result();
     if (!ok)
@@ -1096,7 +1173,7 @@ Outcome Runner::type2Details()
         done = true;
     });
     if (!flow.start())
-        return failure(ReaderProblem, u"busy"_s, {}, true);
+        return notStarted();
     waitUntil([&] { return done; }, FlowLimitMs);
     const NtagRead::Result &r = flow.result();
     if (!ok)
@@ -1158,7 +1235,7 @@ Outcome Runner::type5Write()
     if (!number || block < 0)
         return failure(Usage, u"invalid_argument"_s,
                        tr("Invalid block: %1").arg(m_values.value(u"block"_s)));
-    const QByteArray data = bytesOf(m_values.value(u"hex"_s));
+    const QByteArray data = Type5Write::typedData(m_values.value(u"hex"_s));
     if (data.isEmpty())
         return failure(Usage, u"invalid_argument"_s,
                        tr("--hex expects hex digits, two per byte: %1").arg(m_values.value(u"hex"_s)));
@@ -1204,7 +1281,7 @@ Outcome Runner::openSpoolRead()
         done = true;
     });
     if (!flow.start())
-        return failure(ReaderProblem, u"busy"_s, {}, true);
+        return notStarted();
     waitUntil([&] { return done; }, FlowLimitMs);
     const OpenSpoolRead::Result &r = flow.result();
     if (!ok)
@@ -1234,21 +1311,19 @@ Outcome Runner::bambuRead()
         done = true;
     });
     if (!flow.start(m_save))
-        return failure(ReaderProblem, u"busy"_s, {}, true);
+        return notStarted();
     waitUntil([&] { return done; }, FlowLimitMs);
     const BambuRead::Result &r = flow.result();
     if (!ok)
         return flowFailure(r.code, r.message, error);
-    static const QStringList storedNames{u"not_saved"_s, u"saved"_s, u"already_stored"_s,
-                                         u"differs"_s, u"save_failed"_s};
     const QJsonObject dump = tagreport::bambuJson(r.dump);
     Outcome o;
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},
                 {u"dump"_s, dump},
-                {u"stored"_s, storedNames.value(int(r.stored))},
+                {u"stored"_s, storedKey(r.stored)},
                 {u"file"_s, tagreport::textJson(r.path)}};
     o.lines = keyLines(dump);
-    o.lines << u"stored: %1"_s.arg(storedNames.value(int(r.stored)));
+    o.lines << u"stored: %1"_s.arg(storedKey(r.stored));
     if (!r.path.isEmpty())
         o.lines << u"file: %1"_s.arg(r.path);
     return o;
@@ -1270,6 +1345,8 @@ Outcome Runner::declined(const CliAsker &asker, const QString &code, const QStri
 {
     if (code == u"declined"_s && !asker.declined.isEmpty()) {
         const QString id = asker.declined.last();
+        if (asker.unlisted)
+            return failure(Failed, u"failed"_s, u"Question ID \"%1\" is missing in questionIds()."_s.arg(id));
         return failure(Refused, code, tr("Not confirmed: %1. Confirm with --confirm %1.").arg(id));
     }
     return failure(exitFor(code), code, failureText(code, message), true);
@@ -1291,25 +1368,9 @@ bool Runner::readData(OpenSpoolData *data, QString *error)
 {
     QJsonObject o{{u"protocol"_s, u"openspool"_s}};
     if (m_values.contains(u"data"_s)) {
-        const QString source = m_values.value(u"data"_s);
-        QByteArray bytes;
-        if (source == u"-"_s) {
-            bytes = m_in->readAll().toUtf8();
-        } else {
-            QFile f(source);
-            if (!f.open(QIODevice::ReadOnly)) {
-                *error = tr("Cannot read %1: %2").arg(source, f.errorString());
-                return false;
-            }
-            bytes = f.readAll();
-        }
-        QJsonParseError parseError{};
-        const QJsonDocument doc = QJsonDocument::fromJson(bytes, &parseError);
-        if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
-            *error = tr("--data is not a JSON object.");
+        QJsonObject in;
+        if (!readJson(&in, error))
             return false;
-        }
-        QJsonObject in = doc.object();
         // Output of "openspool read --json" too
         if (in.value(u"result"_s).toObject().contains(u"data"_s))
             in = in.value(u"result"_s).toObject().value(u"data"_s).toObject();
@@ -1415,12 +1476,7 @@ Outcome Runner::openSpoolWrite()
 
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     OpenSpoolWrite flow(&m_conn, &store, &asker);
-    flow.setFetch([&store, session](const QString &name, PasswordStore::Fetched done) {
-        if (session.isValid() && name == session.name)
-            done(true, session, {});
-        else
-            store.fetch(name, std::move(done));
-    });
+    flow.setFetch(sessionFirst(store, session));
     QObject::connect(&flow, &OpenSpoolWrite::logMessage, [this](const QString &t) { log(t); });
     QObject::connect(&flow, &OpenSpoolWrite::hint, [this](const Hint &h) { logHint(h); });
     bool done = false;
@@ -1461,12 +1517,7 @@ Outcome Runner::openSpoolUnprotect()
         return connected;
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     OpenSpoolWrite flow(&m_conn, &store, &asker);
-    flow.setFetch([&store, session](const QString &name, PasswordStore::Fetched done) {
-        if (session.isValid() && name == session.name)
-            done(true, session, {});
-        else
-            store.fetch(name, std::move(done));
-    });
+    flow.setFetch(sessionFirst(store, session));
     QObject::connect(&flow, &OpenSpoolWrite::logMessage, [this](const QString &t) { log(t); });
     QObject::connect(&flow, &OpenSpoolWrite::hint, [this](const Hint &h) { logHint(h); });
     bool done = false;
@@ -1645,12 +1696,7 @@ Outcome Runner::runOpenPrintTagWrite(const opt::Request &request)
         return connected;
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     OpenPrintTagWrite flow(&m_conn, &store, &asker);
-    flow.setFetch([&store, session](const QString &name, PasswordStore::Fetched done) {
-        if (session.isValid() && name == session.name)
-            done(true, session, {});
-        else
-            store.fetch(name, std::move(done));
-    });
+    flow.setFetch(sessionFirst(store, session));
     QObject::connect(&flow, &OpenPrintTagWrite::logMessage, [this](const QString &t) { log(t); });
     QObject::connect(&flow, &OpenPrintTagWrite::hint, [this](const Hint &h) { logHint(h); });
     bool done = false;
@@ -1954,7 +2000,7 @@ Outcome Runner::waitForSwap(const QString &sourceUid)
                         {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)},
                          {proto::str(SP_KEY_TIMEOUT), SwapLookMs}},
                         0, {proto::str(SP_ERR_NO_TAG), proto::str(SP_ERR_SEVERAL_TAGS)}))
-            return failure(ReaderProblem, u"busy"_s, {}, true);
+            return notStarted();
         waitUntil([&] { return done; }, FlowLimitMs);
         const QString code = ReaderConnection::errorCode(reply);
         several = code == proto::str(SP_ERR_SEVERAL_TAGS);
@@ -2021,11 +2067,10 @@ Outcome Runner::tagClone()
     const TagCloneFlow::Result &r = flow.result();
     if (!ok)
         return declined(asker, r.code, r.message);
-    static const QStringList methods{u"memory"_s, u"cuid"_s, u"fuid"_s, u"gen1"_s, u"gen4"_s};
     Outcome o;
     o.result = {{u"source"_s, tagreport::identityJson(flow.source().identity)},
                 {u"tag"_s, tagreport::identityJson(r.target)},
-                {u"method"_s, methods.value(int(r.method))},
+                {u"method"_s, methodKey(r.method)},
                 {u"uid_cloned"_s, r.sameUid},
                 {u"written"_s, r.written},
                 {u"verified"_s, r.verified},
@@ -2079,16 +2124,12 @@ Outcome Runner::bambuClone()
     const BambuClone::Result &r = flow.result();
     if (!ok)
         return declined(asker, r.code, r.message);
-    static const QStringList methods{u"none"_s, u"unknown"_s, u"cuid"_s, u"fuid"_s, u"ufuid"_s,
-                                   u"gen4"_s};
-    static const QStringList ams{u"not_checked"_s, u"safe"_s, u"writable"_s, u"no_result"_s,
-                                 u"skipped"_s};
     Outcome o;
     o.result = {{u"dump_uid"_s, r.dump.uid},
                 {u"tag"_s, tagreport::identityJson(r.card)},
-                {u"method"_s, methods.value(int(r.path))},
+                {u"method"_s, pathKey(r.path)},
                 {u"verified"_s, r.verified},
-                {u"ams"_s, ams.value(int(r.ams))}};
+                {u"ams"_s, amsKey(r.ams)}};
     o.lines << r.message;
     return o;
 }
@@ -2305,7 +2346,7 @@ Outcome Runner::firmwareCheck()
 {
     const ReaderInfo info = m_conn.readerInfo();
     const QString given = m_values.value(u"board"_s);
-    if (!given.isEmpty() && !findMcu(given))
+    if (!given.isEmpty() && !hw::findMcu(given))
         return failure(Usage, u"invalid_argument"_s, tr("Unknown board: %1").arg(given));
     // Board image reader: only its own image
     if (const auto [code, text] = FirmwareUpdate::boardRefusal(info, given); !code.isEmpty())
@@ -2333,7 +2374,7 @@ Outcome Runner::firmwareCheck()
                                         : tr("There is firmware at the address. It tells no version."));
     }
     if (shipped.fw <= 0)
-        o.lines << tr("This program ships no firmware for the %1.").arg(findMcu(offer.board)->name);
+        o.lines << FirmwareUpdate::noFirmware(offer.board, hw::findMcu(offer.board)->name);
     else if (offer.newer)
         o.lines << FirmwareUpdate::offerText(info, offer);
     else if (info.firmware() <= 0)
@@ -2350,7 +2391,7 @@ Outcome Runner::waitForWifi(bool (*can)(const ReaderInfo &), const std::function
 {
     const ReaderInfo info = m_conn.readerInfo();
     if (!can(info))
-        return notSupported(can == &ReaderWifi::canLoadFirmware ? tr("The reader cannot update itself over Wi-Fi.")
+        return notSupported(can == &ReaderWifi::canLoadFirmware ? FirmwareUpdate::noWifiUpdateText()
                             : can == &ReaderWifi::canProtect && ReaderWifi::isSupported(info)
                                 ? tr("This works only over USB.")
                                 : ReaderWifi::joinRefusal(info, m_port));
@@ -2526,7 +2567,7 @@ Outcome Runner::webFlash()
     });
     FirmwareUpdate::Request request;
     const QStringList ids = FirmwareUpdate::boards(info, m_port);
-    const hw::Mcu *chip = ids.size() == 1 ? findMcu(ids.first()) : nullptr;
+    const hw::Mcu *chip = ids.size() == 1 ? hw::findMcu(ids.first()) : nullptr;
     request.mcu = chip ? chip->id : QString();
     request.mcuName = chip ? chip->name : info.mcu();
     request.port = m_port;
@@ -2579,7 +2620,7 @@ Outcome Runner::firmwareFlash()
             return boardNeeded(ids);
         mcu = ids.first();
     }
-    const hw::Mcu *chip = findMcu(mcu);
+    const hw::Mcu *chip = hw::findMcu(mcu);
     if (!chip)
         return failure(Usage, u"invalid_argument"_s, tr("Unknown board: %1").arg(mcu));
     if (!FirmwareFlasher::canFlash(mcu))
@@ -2634,7 +2675,7 @@ Outcome Runner::firmwareFlash()
     // Ctrl+C reaches the flash tool, which may end
     if (!ok && g_stopSignal && r.code == u"flash_failed"_s)
         return failure(Failed, u"cancelled"_s,
-                       FirmwareUpdate::tr("Flashing cancelled. The board may have no working firmware now; flash it again."));
+                       FirmwareUpdate::cancelledText());
     if (!ok)
         return declined(asker, r.code, r.message);
     // Written; an unreachable reader is only not verified
@@ -2826,12 +2867,7 @@ Outcome Runner::passwordsSend()
         return notSupported(PasswordTransfer::notSupportedMessage());
     CliAsker asker(m_confirm, m_err, m_tty ? m_in : nullptr);
     bool yes = false;
-    asker.ask({u"password-send"_s, Question::Kind::Question, tr("Send passwords"),
-               tr("Send %n saved password(s) to the display device? They go over USB in clear text. The device saves "
-                  "them encrypted, the key is on its microSD card: anyone who has the device and the card can read "
-                  "them.", nullptr, int(names.size())),
-               {}, {}},
-              [&yes](bool answer) { yes = answer; });
+    asker.ask(PasswordTransfer::question(int(names.size())), [&yes](bool answer) { yes = answer; });
     if (!yes)
         return declined(asker, u"declined"_s, {});
     PasswordTransfer transfer(&m_conn, &store);
@@ -2843,7 +2879,7 @@ Outcome Runner::passwordsSend()
     QString error;
     if (!transfer.start(names, &error))
         return failure(ReaderProblem, u"busy"_s, error);
-    log(tr("Confirm it on the screen of the device (60 seconds)."));
+    log(PasswordTransfer::confirmText());
     waitUntil([&] { return done; }, FlowLimitMs);
     const PasswordTransfer::Result &r = transfer.result();
     if (!done)
@@ -2885,7 +2921,7 @@ Outcome Runner::readerSend()
         waitUntil([&] { return !reply.isEmpty(); }, m_conn.timeout());
     QObject::disconnect(watch);
     if (reply.isEmpty())
-        return failure(ReaderProblem, u"no_answer"_s, tr("The reader did not answer."));
+        return failure(ReaderProblem, u"no_answer"_s, ReaderConnection::noAnswerText());
     Outcome o;
     o.result = {{u"reply"_s, reply}};
     o.lines << QString::fromUtf8(QJsonDocument(reply).toJson(QJsonDocument::Compact));

@@ -655,6 +655,7 @@ private slots:
     void cloneInUseRefused();
     void cloneInUseSwapped();
     void cloneInUseStopped();
+    void cloneInUseNotStarted();
     void cloneUnknown();
     void cloneRefuses();
     void cloneFails_data();
@@ -2372,6 +2373,7 @@ void TestCoreFlow::removeNtagPassword()
     QVERIFY(d.write(remove));
     QCOMPARE(d.lines.back(), std::string("failed write_failed: The reader did not answer."));
     QVERIFY(resetHint(d.end));
+    QVERIFY(!d.end.uidMayDiffer); // OpenSpool leaves block 0
     d.silent = "ntagwrite";
     QVERIFY(d.write({::data(), Protection::Keep, {}, false}));
     QCOMPARE(d.lines.back(), std::string("failed write_failed: Writing failed. The tag may be partly written; write it again."));
@@ -2967,6 +2969,7 @@ void TestCoreFlow::cloneFuidStopped()
     d.clone(dump);
     QCOMPARE(d.end.code, std::string("write_failed"));
     QVERIFY(resetHint(d.end));
+    QVERIFY(d.end.uidMayDiffer); // block 0 may be written
     tag.sectorsLeft = -1;
     allowed = -1;
     d.lines.clear();
@@ -3261,6 +3264,7 @@ void TestCoreFlow::cloneUfuidSealing()
     QCOMPARE(QString::fromStdString(d.end.code), code);
     QVERIFY(QString::fromStdString(d.end.message.render()).startsWith(text));
     QCOMPARE(resetHint(d.end), hint);
+    QCOMPARE(d.end.uidMayDiffer, hint);
     QVERIFY(!d.cloner.result().verified);
 }
 
@@ -3460,6 +3464,38 @@ void TestCoreFlow::cloneInUseSwapped()
     QCOMPARE(clone.writes + real.writes, 0);
 }
 
+// Emptied or not, the write does not start
+void TestCoreFlow::cloneInUseNotStarted()
+{
+    for (const bool used : {false, true}) {
+        FakeClassic tag(64);
+        tag.block0Writable = true;
+        Device d = magicDevice(&tag);
+        if (used)
+            QVERIFY(d.write({data(), Protection::None, {}, false}));
+        osc::bambu::CloneFlow &flow = d.cloner;
+        osc::Text error;
+        QVERIFY(flow.start(original("11223344"), &error));
+        QVERIFY(flow.check(d.analyze()).empty());
+        osc::FlowNext n = flow.cleared();
+        QVERIFY(n.kind == Do::Send);
+        n = flow.reply(corebridge::toReply(d.handle(corebridge::toQJsonObject(n.command))));
+        QVERIFY(n.kind == Do::Ask);
+        n = flow.answered(true);
+        while (n.kind == Do::Send)
+            n = flow.reply(corebridge::toReply(d.handle(corebridge::toQJsonObject(n.command))));
+        QVERIFY(n.kind == Do::Run);
+        if (used)
+            QCOMPARE(tag.keyA(1), mfc::transportKey()); // emptied
+        n = flow.notStarted();
+        QVERIFY(n.kind == Do::Failed);
+        QCOMPARE(n.code, std::string(used ? "write_failed" : "busy"));
+        QCOMPARE(resetHint(n), used);
+        QCOMPARE(n.uidMayDiffer, used);
+        QVERIFY(n.message.isEmpty() && !n.readerError);
+    }
+}
+
 // Lifted during or after emptying: next goes on
 void TestCoreFlow::cloneInUseStopped()
 {
@@ -3637,6 +3673,7 @@ void TestCoreFlow::cloneFails()
     const QString message = QString::fromStdString(d.end.message.render());
     QVERIFY2(text.endsWith(u' ') ? message.startsWith(text) : message == text, qPrintable(message));
     QCOMPARE(resetHint(d.end), hint);
+    QCOMPARE(d.end.uidMayDiffer, hint);
     QVERIFY(!d.cloner.result().verified);
     // Other content than written
     if (cmd == u"bamburead"_s) {

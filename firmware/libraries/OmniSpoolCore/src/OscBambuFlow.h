@@ -49,6 +49,10 @@ private:
 };
 #endif // OSC_FEATURE_READ_FLOWS
 
+// Why the analysed tag gives no dump
+// unread: sectors of a Bambu tag not read
+std::vector<Text> readCheck(const taganalysis::Report &report, std::vector<int> *unread);
+
 // Can the AMS overwrite block 0?
 enum class Ams { NotChecked, Safe, Writable, NoResult, Skipped };
 

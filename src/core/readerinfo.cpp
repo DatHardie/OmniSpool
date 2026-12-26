@@ -3,7 +3,6 @@
 #include "corebridge.h"
 #include "protocol.h"
 
-#include <QCoreApplication>
 
 using namespace Qt::StringLiterals;
 
@@ -48,11 +47,7 @@ bool ReaderInfo::hasRf(QLatin1StringView rf, int reader) const
 
 QString ReaderInfo::noNfcV() const
 {
-    // Without a chip the reader itself answers
-    if (!hasChip() || hasRf(proto::str(SP_RF_15693)))
-        return {};
-    return QCoreApplication::translate("Cli", "The reader chip %1 has no NFC-V support (ISO 15693) in this "
-                                              "firmware.").arg(m_readers.first().chip);
+    return corebridge::orNull(m_core.noNfcV());
 }
 
 bool ReaderInfo::hasFullRaw(int reader) const

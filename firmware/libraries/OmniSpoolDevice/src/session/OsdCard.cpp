@@ -46,9 +46,7 @@ void addTiger(const osc::tiger::Data &d, const TigerData &tiger, Card *card)
     card->colorHex = osc::toHex(osc::Bytes(d.color.begin(), d.color.end()));
     card->minTemp = d.nozzleMin;
     card->maxTemp = d.nozzleMax;
-    card->diameter = d.diameter == osc::tiger::Diameter175   ? "1.75"
-                     : d.diameter == osc::tiger::Diameter285 ? "2.85"
-                                                             : "";
+    card->diameter = osc::tiger::diameterMm(d.diameter);
     if (const std::uint32_t grams = osc::tiger::grams(d))
         card->weight = std::to_string(grams);
 }
@@ -110,8 +108,8 @@ Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parse
     card.minTemp = degrees(main, "min_print_temperature");
     card.maxTemp = degrees(main, "max_print_temperature");
     card.diameter = positive(main, "filament_diameter");
-    const std::string actual = positive(main, "actual_netto_full_weight");
-    card.weight = actual.empty() ? positive(main, "nominal_netto_full_weight") : actual;
+    const double weight = osc::opt::fullWeight(main);
+    card.weight = weight > 0 ? osc::numberText(weight) : std::string();
     if (!card.material.empty() || !card.colorName.empty())
         card.detail = {}; // shown field by field
     return card;

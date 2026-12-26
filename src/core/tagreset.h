@@ -48,6 +48,7 @@ public:
     // false: not started, see error
     bool start(const tagreset::Plan &plan, QString *error);
     bool isRunning() const { return m_running; }
+    static QString processName();
 
 signals:
     void progress(int done, int total);

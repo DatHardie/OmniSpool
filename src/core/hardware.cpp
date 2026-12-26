@@ -45,6 +45,15 @@ const QList<Mcu> &mcus()
     return list;
 }
 
+const Mcu *findMcu(const QString &id)
+{
+    for (const Mcu &m : mcus()) {
+        if (m.id == id)
+            return &m;
+    }
+    return nullptr;
+}
+
 const QList<Reader> &readers()
 {
     static const QList<Reader> list = [] {
@@ -86,6 +95,11 @@ bool hasFixedPins(const QString &mcuId)
 bool hasNetwork(const QString &mcuId)
 {
     return osc::hw::hasNetwork(toStd(mcuId));
+}
+
+QJsonObject settingCommand(const QString &value)
+{
+    return corebridge::toQJsonObject(osc::hw::settingCommand(toStd(value)));
 }
 
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,

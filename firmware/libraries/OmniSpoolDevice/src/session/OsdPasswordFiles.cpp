@@ -26,18 +26,10 @@ bool isJson(const std::string &name)
 
 osc::Text fileText(FileState state)
 {
-    switch (state) {
-    case FileState::Ok:
-        break;
-    case FileState::Foreign:
-        return OSC_TR("exportcrypto", "The file is not an OmniSpool password export.");
-    case FileState::Damaged:
-        return OSC_TR("exportcrypto", "The password export is damaged.");
-    case FileState::TooMuchMemory:
+    if (state == FileState::TooMuchMemory)
         return OSC_TR("OsdPasswords", "This file is for a computer; the device has too little memory for it. Export the "
                                       "passwords in OmniSpool again, for the display device.");
-    }
-    return {};
+    return osc::pwexport::stateText(state);
 }
 
 // Number after the prefix, 0: another file
@@ -159,7 +151,7 @@ void PasswordFiles::decrypt(const osc::Bytes &key)
     Secret plain;
     if (!m_hooks.crypto.open(key, m_file.nonce, osc::pwexport::AssociatedData, m_file.cipher, &plain.bytes)) {
         m_view.wrongPassphrase = true;
-        return end(State::Failed, OSC_TR("exportcrypto", "Wrong export password or damaged file."));
+        return end(State::Failed, osc::pwexport::wrongPassphraseText());
     }
     const FileState state = m_hooks.readContent(plain.bytes, &m_content);
     if (state != FileState::Ok)

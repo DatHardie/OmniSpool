@@ -97,7 +97,7 @@ void TagResetFlow::proceed(const osc::FlowNext &next)
     }
     if (next.kind == Kind::Send) {
         if (!m_task)
-            m_task = m_connection->processes()->begin(TagResetJob::tr("Reset tag"));
+            m_task = m_connection->processes()->begin(TagResetJob::processName());
         const QString step = corebridge::toQString(next.description);
         m_connection->processes()->setStep(m_task, step);
         if (!m_action->start(step, corebridge::toQJsonObject(next.command), 0, corebridge::toQStringList(next.quiet)))

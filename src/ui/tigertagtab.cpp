@@ -146,8 +146,9 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     m_remaining = spin(dataBox, u"tigerRemaining"_s, 100000, u" g"_s, tr("full spool"));
     m_diameter = new QComboBox(dataBox);
     m_diameter->setObjectName(u"tigerDiameter"_s);
-    m_diameter->addItem(u"1.75"_s, int(tiger::Diameter175));
-    m_diameter->addItem(u"2.85"_s, int(tiger::Diameter285));
+    for (const quint8 code : tiger::Diameters)
+        m_diameter->addItem(QString::fromLatin1(tiger::diameterMm(code)), int(code));
+    m_diameter->setCurrentIndex(m_diameter->findData(int(tiger::ownData().diameter)));
     m_td = new QDoubleSpinBox(dataBox);
     m_td->setObjectName(u"tigerTd"_s);
     m_td->setDecimals(1);
@@ -292,7 +293,7 @@ void TigerTagTab::fillLists()
     const QSignalBlocker b1(m_material);
     select(m_material, -1);
     select(m_aspect, tiger::BasicAspect);
-    select(m_brand, tiger::GenericBrand);
+    select(m_brand, tiger::ownData().brand);
     onBrandChanged();
     m_alpha = tigertag::Data().alpha;
     m_blank = data();
@@ -382,7 +383,7 @@ tigertag::Data TigerTagTab::data() const
     if (const tigerdb::Product *p = product()) {
         d = p->data;
     } else {
-        d.kind = tiger::Kind::Standard;
+        d = tiger::ownData();
         d.brand = quint16(m_brand->currentData().toInt());
         d.alpha = m_alpha;
         d.material = quint16(m_material->currentData().toInt());
@@ -400,7 +401,10 @@ tigertag::Data TigerTagTab::data() const
         for (int i = 0; i < m_db->tables().colorCount(d) && i < 3; ++i)
             tigertag::parseColor(m_colors.at(i)->text(), target[i]);
     }
-    d.available = m_remaining->value() ? quint32(m_remaining->value()) : d.measure;
+    if (m_remaining->value())
+        d.available = quint32(m_remaining->value());
+    else
+        tiger::setFull(&d);
     d.td = quint16(qRound(m_td->value() * 10));
     d.tagIndex = m_tagIndex;
     d.message = corebridge::toStd(m_message->text().trimmed());

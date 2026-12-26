@@ -659,7 +659,7 @@ void Session::end(const osc::FlowNext &next)
     else if (!next.message.isEmpty() || next.kind == osc::FlowNext::Kind::Finished)
         m_view.message = next.message;
     else if (next.code == "no_answer")
-        m_view.message = OSC_TR("OpenSpoolWrite", "The reader did not answer.");
+        m_view.message = osc::noAnswerText();
     m_view.code = next.code;
     m_view.question = {};
     m_view.subject = m_mode->subject(); // read meanwhile
@@ -672,7 +672,7 @@ void Session::end(const osc::FlowNext &next)
     }
     if (next.hint == osc::FlowNext::Hint::Reset) {
         m_view.resetUid = m_analyzer.report().identity.uid;
-        m_view.uidMayDiffer = m_mode->changesUid();
+        m_view.uidMayDiffer = next.uidMayDiffer;
     }
     show(m_view.reasons.empty() ? View::State::Failed : View::State::Refused);
 }

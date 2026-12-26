@@ -54,6 +54,8 @@ enum class Keep { Save, Replace, Stored, Differs, Unusable };
 Keep keep(Found found, const Dump &stored, const Dump &read);
 // Why it is not saved; Save, Replace: empty
 Text keepText(Keep keep, const std::string &uid);
+// Writing the file failed; folder: of the scans
+Text notSavedText(const std::string &folder);
 
 constexpr std::uint32_t MaxDraws = 3; // files that cannot be cloned
 // Random dump, another one than before if possible

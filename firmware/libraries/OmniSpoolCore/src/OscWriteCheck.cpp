@@ -277,9 +277,8 @@ tagid::ClonePath clonePath(const Report &report, Text *reason)
 {
     const tagid::ClonePath path = tagid::clonePath(report.identity, reason);
     const bool fits = report.identity.classicBlocks() == 64 && report.identity.uidBytes() == 4;
-    if (path == tagid::ClonePath::None && fits && report.block0Writable == 1
-        && reason->meaning() != Text::Meaning::Stays)
-        return tagid::ClonePath::Cuid;
+    if (path == tagid::ClonePath::None && fits && reason->meaning() != Text::Meaning::Stays)
+        return tagid::directPath(report.identity, report.block0Writable);
     return path;
 }
 
@@ -367,8 +366,8 @@ std::vector<Text> type5Block(const Report &report, int block, const Bytes &data)
 {
     if (report.family == Family::None)
         return {OSC_TR("writecheck", "No tag identified.")};
-    if (report.family != Family::Type5)
-        return {OSC_TR("writecheck", "This needs an NFC-V tag (ISO 15693).")};
+    if (report.family != Family::Type5) // no reset makes it one
+        return {OSC_TR("writecheck", "This needs an NFC-V tag (ISO 15693).").as(Text::Meaning::Stays)};
     const type5::Memory &memory = report.type5;
     if (!memory.isRead())
         return {OSC_TR("writecheck", "The memory of the tag could not be read.")};

@@ -250,12 +250,12 @@ JobNext Job::reply(const Reply &reply)
 
 JobNext Job::notSent()
 {
-    return fail(OSC_TR("MfcResetJob", "The reader did not accept the command."));
+    return fail(notAcceptedText());
 }
 
 JobNext Job::noAnswer()
 {
-    return fail(OSC_TR("MfcResetJob", "The reader did not answer."));
+    return fail(noAnswerText());
 }
 
 void Request::wipeKeys()

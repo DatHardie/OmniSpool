@@ -330,10 +330,8 @@ public:
     TigerTagMode(osc::tiger::Data data, Subject subject, Passwords *passwords)
         : m_data(std::move(data)), m_subject(std::move(subject)), m_passwords(passwords)
     {
-        // No clock: undated, only "tag 1 of 1"
-        // keeps readers from pairing two spools
-        if (m_data.timestamp == 0)
-            m_data.tagIndex = 0x11;
+        // No clock here: the tag stays undated
+        osc::tiger::singleIfUndated(&m_data);
     }
 
     osc::Text title() const override { return OSC_TR("OsdMode", "Write"); }
@@ -407,22 +405,11 @@ public:
     void takeAnyTag() override { m_subject = {}; }
     std::vector<osc::Text> check(const osc::taganalysis::Report &report) override
     {
-        using osc::taganalysis::Sector;
         m_subject = {};
-        m_unread.clear();
         m_keep = Keep::Save;
-        if (report.identity.classicBlocks() != 64)
-            return {OSC_TR("tagid", "Bambu Lab tags are MIFARE Classic 1K")};
-        bool some = false;
-        for (const Sector &s : report.sectors) {
-            some = some || s.kind == osc::taganalysis::SectorKind::Bambu;
-            if (s.blocks.empty())
-                m_unread.push_back(s.index);
-        }
-        if (some && !m_unread.empty())
-            return {}; // a read error, no other tag
-        if (report.content != osc::taganalysis::Content::Bambu)
-            return {OSC_TR("tagid", "only genuine Bambu Lab tags (keys derived from the UID)")};
+        const std::vector<osc::Text> reasons = osc::bambu::readCheck(report, &m_unread);
+        if (!reasons.empty() || !m_unread.empty())
+            return reasons; // unread: cleared() reports it
         m_dump = osc::taganalysis::bambuDump(report);
         m_dump.addDerivedKeys(m_hmac);
         m_subject = subjectOf(m_dump);
@@ -458,7 +445,7 @@ public:
         case Storage::Written::Failed:
             break;
         }
-        return ended(OSC_TR("BambuRead", "Dump could not be saved in %1.").arg(Dumps::ScanDir), "save_failed");
+        return ended(osc::bambu::notSavedText(Dumps::ScanDir), "save_failed");
     }
     osc::FlowNext answered(bool) override { return {}; } // asks nothing
     std::string dumpUid() const override { return m_dump.uid; }

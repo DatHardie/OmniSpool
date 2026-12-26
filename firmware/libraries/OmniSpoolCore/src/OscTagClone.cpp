@@ -81,7 +81,7 @@ void readClassic(const Report &report, Source *s)
         s->keys.classicB.push_back({tagkeys::Key{keyB, sector.keyB.source}});
     }
     if (!closed.empty())
-        s->blockers.push_back(taganalysis::sectorText(closed, OSC_TR("tagclone", "no known key fits.")));
+        s->blockers.push_back(taganalysis::sectorText(closed, OSC_TR("writecheck", "no known key fits.")));
     if (!unread.empty())
         s->blockers.push_back(taganalysis::sectorText(unread, OSC_TR("tagclone", "key A does not read the data.")));
     if (!noKeyB.empty())
@@ -97,7 +97,7 @@ void readNtag(const Report &report, Source *s)
     const ntag::TagInfo &tag = report.ntag;
     if (!tag.isValid()) {
         s->blockers.push_back(
-            OSC_TR("tagclone", "The tag could not be read, not even with the saved passwords."));
+            OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords."));
         return;
     }
     s->cc = tag.cc;
@@ -114,7 +114,7 @@ void readType5(const Report &report, Source *s)
     s->memory = report.type5;
     const std::vector<int> unread = s->memory.unreadableBlocks();
     if (!s->memory.isRead()) {
-        s->blockers.push_back(OSC_TR("tagclone", "The memory of the tag could not be read."));
+        s->blockers.push_back(OSC_TR("writecheck", "The memory of the tag could not be read."));
     } else if (!unread.empty()) {
         //: %1 = block list
         const Text text = OSC_TR("tagclone", "Blocks not readable (password protection): %1.");
@@ -150,10 +150,10 @@ Text planSector(const Source &source, const Report &target, const Sector &s, boo
                              && s.keyB.key == slice(trailer, 10);
     const bool block0 = withUid && s.index == 0 && slice(s.blocks, 0, BlockSize) != slice(want, 0, BlockSize);
     if (!s.opened())
-        return OSC_TR("tagclone", "no known key fits.");
+        return OSC_TR("writecheck", "no known key fits.");
     mfc::Conditions c;
     if (!mfc::decodeAccess(s.access, &c))
-        return OSC_TR("tagclone", "the access bits could not be read.");
+        return OSC_TR("tagreset", "the access bits could not be read.");
 
     const bool keyBUsable = !s.keyB.isEmpty() && !mfc::keyBReadable(c[3]);
     // MF1S50YYX_V1 Tables 7 and 8
@@ -167,13 +167,14 @@ Text planSector(const Source &source, const Report &target, const Sector &s, boo
         const mfc::TrailerRights rights = mfc::trailerRights(c[3], b);
         return sameTrailer || (rights.keyA && rights.access && rights.keyB);
     };
+    const Text bitsRefuse = OSC_TR("tagclone", "the access bits do not allow writing.");
     const bool useB = !allowed(false);
     if (useB && !allowed(true)) {
         if (frozen(c[3]))
             return OSC_TR("tagclone", "locked for good.");
         return !keyBUsable && !mfc::keyBReadable(c[3])
-                   ? OSC_TR("tagclone", "key B is needed and not known (a tag never returns it).")
-                   : OSC_TR("tagclone", "the access bits do not allow writing.");
+                   ? OSC_TR("tagreset", "key B is needed and not known (a tag never returns it).")
+                   : bitsRefuse;
     }
     const auto write = [&](int block, const Bytes &data, bool b, const std::string &to) {
         JsonObject cmd{{SP_KEY_CMD, jsonString(SP_CMD_MFC_WRITE)},
@@ -186,8 +187,11 @@ Text planSector(const Source &source, const Report &target, const Sector &s, boo
         return cmd;
     };
     if (block0) {
-        JsonObject cmd = write(0, slice(want, 0, BlockSize), !mfc::dataWritable(c[0], false) && keyBUsable,
-                               target.identity.uid);
+        const bool withB = !mfc::dataWritable(c[0], false) && keyBUsable;
+        // Probe passed: the tag ignores its bits
+        if (!mfc::dataWritable(c[0], withB) && target.block0Writable != 1)
+            return bitsRefuse;
+        JsonObject cmd = write(0, slice(want, 0, BlockSize), withB, target.identity.uid);
         jsonInsert(&cmd, SP_KEY_BLOCK0, jsonBool(true));
         //: %1 = UID
         const Text text = OSC_TR("tagclone", "Block 0: write UID %1");
@@ -213,16 +217,14 @@ void planClassic(const Source &source, const Report &target, bool uidWanted, Pla
     const Bytes block0 = slice(source.image, 0, BlockSize);
     const bool uidFits = uidWanted && source.identity.uidBytes() == 4 && id.uidBytes() == 4
                          && id.classicBlocks() == 64 && mfc::block0Valid(block0);
-    // Gen 3 and GDM: not as tagid::clonePath either
-    const bool direct = id.hasMagic(SP_MAGIC_GEN2)
-                        || (target.block0Writable == 1 && !id.hasMagic(SP_MAGIC_GEN3) && !id.hasMagic(SP_MAGIC_GDM));
+    const tagid::ClonePath direct = tagid::directPath(id, target.block0Writable);
     if (uidFits && id.hasMagic(SP_MAGIC_GEN4GTU))
         p->method = Method::Gen4Gtu;
     else if (uidFits && (id.hasMagic(SP_MAGIC_USCUID) || id.hasMagic(SP_MAGIC_GEN1A)))
         p->method = Method::Gen1;
-    else if (uidFits && id.hasMagic(SP_MAGIC_FUID))
+    else if (uidFits && direct == tagid::ClonePath::Fuid)
         p->method = Method::Fuid;
-    else if (uidFits && direct)
+    else if (uidFits && direct == tagid::ClonePath::Cuid)
         p->method = Method::Cuid;
 
     const bool withUid = p->writesUid();
@@ -260,7 +262,7 @@ void planNtag(const Source &source, const Report &target, Plan *p)
     const ntag::TagInfo &tag = target.ntag;
     if (!tag.isValid()) {
         p->blockers.push_back(
-            OSC_TR("tagclone", "The tag could not be read, not even with the saved passwords."));
+            OSC_TR("writecheck", "The tag could not be read, not even with the saved passwords."));
         return;
     }
     Bytes data = source.data;
@@ -287,7 +289,7 @@ void planNtag(const Source &source, const Report &target, Plan *p)
     if (data == tag.data && !writeCc)
         return;
     if (tag.isReadOnly()) {
-        p->blockers.push_back(OSC_TR("tagclone", "The tag is locked for good."));
+        p->blockers.push_back(OSC_TR("writecheck", "The tag is locked for good."));
         return;
     }
     if (ndef) {
@@ -327,7 +329,7 @@ void planType5(const Source &source, const Report &target, Plan *p)
     const type5::Memory &memory = target.type5;
     const type5::Memory &wanted = source.memory;
     if (!memory.isRead()) {
-        p->blockers.push_back(OSC_TR("tagclone", "The memory of the tag could not be read."));
+        p->blockers.push_back(OSC_TR("writecheck", "The memory of the tag could not be read."));
         return;
     }
     if (memory.blockSize != wanted.blockSize || memory.blocks.size() < wanted.blocks.size()) {
@@ -406,7 +408,7 @@ Plan plan(const Source &source, const Report &target, bool withUid)
         return p;
     }
     if (target.family == Family::None) {
-        p.blockers.push_back(OSC_TR("tagclone", "No tag identified."));
+        p.blockers.push_back(OSC_TR("writecheck", "No tag identified."));
         return p;
     }
     if (target.family != source.family || target.identity.classicBlocks() != source.identity.classicBlocks()) {
@@ -510,6 +512,15 @@ std::vector<Text> Flow::check(const Report &target) const
     return tagclone::plan(m_source, target).blockers;
 }
 
+bool Flow::resetHelps(const Report &target) const
+{
+    // It changes neither the kind of tag
+    const int blocks = m_source.identity.classicBlocks();
+    if (target.wrongType())
+        return blocks == 64; // becomes a 1K tag
+    return blocks > 0 && target.identity.classicBlocks() == blocks;
+}
+
 FlowNext Flow::cleared(const Report &target)
 {
     m_result.target = target.identity;
@@ -545,7 +556,7 @@ FlowNext Flow::answered(bool yes)
 FlowNext Flow::notStarted()
 {
     m_result.written = false;
-    return fail(SP_ERR_BUSY, OSC_TR("TagCloneFlow", "The reader did not accept the command."));
+    return fail(SP_ERR_BUSY, notAcceptedText());
 }
 
 FlowNext Flow::ended(bool ok, const Text &error, const std::string &code, int failedStep)

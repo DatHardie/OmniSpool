@@ -26,13 +26,7 @@ TagCloneFlow::TagCloneFlow(ReaderConnection *connection, PasswordStore *password
         emit logMessage(text);
     });
     connect(m_gate, &WriteGate::hint, this, [this](const Hint &h) {
-        // A reset changes neither the kind of tag
-        // nor what an NTAG refuses
-        const taganalysis::Report &target = m_gate->report();
-        const int blocks = m_source.identity.classicBlocks();
-        const bool fits = target.wrongType() ? blocks == 64 // becomes a 1K tag
-                                             : blocks > 0 && target.identity.classicBlocks() == blocks;
-        emit hint(fits ? h : Hint());
+        emit hint(m_flow.resetHelps(taganalysis::toCore(m_gate->report())) ? h : Hint());
     });
     connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
         if (m_step != Step::Check)
@@ -51,8 +45,7 @@ bool TagCloneFlow::begin(Step step)
         return false;
     m_result = Result();
     m_result.code = u"busy"_s;
-    if (!m_connection->isOpen() || m_connection->isBusy())
-        m_result.message = m_connection->blockedMessage();
+    m_result.message = m_connection->inUseMessage();
     if (!m_result.message.isEmpty()) {
         emit logMessage(m_result.message);
         return false;

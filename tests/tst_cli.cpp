@@ -2040,6 +2040,15 @@ void TestCli::tigerTagWriteAndRead()
     data = r.json[u"result"_s][u"data"_s].toObject();
     QVERIFY(data.value(u"material"_s).isNull() && data.value(u"brand"_s).isNull());
     QCOMPARE(data.value(u"material_id"_s).toInt(), 999);
+    // Left out: no maker, 1.75 mm, full
+    r = write(R"({"material":"PLA","weight":750})");
+    QCOMPARE(r.exit, int(cli::Ok));
+    data = r.json[u"result"_s][u"data"_s].toObject();
+    QCOMPARE(data.value(u"kind"_s).toString(), u"tigertag"_s);
+    QCOMPARE(data.value(u"brand"_s).toString(), u"Generic"_s);
+    QCOMPARE(data.value(u"brand_id"_s).toInt(), 65535);
+    QCOMPARE(data.value(u"diameter"_s).toDouble(), 1.75);
+    QCOMPARE(data.value(u"remaining"_s).toInt(), 750);
 }
 
 void TestCli::tigerTagQuestions()
@@ -2074,6 +2083,9 @@ void TestCli::tigerTagInvalid_data()
           R"({"material":"PLA","weight":100,"remaining":101})", R"({"material":"PLA","diameter":3})",
           R"({"material":"PLA","min_temp":230,"max_temp":200})", R"({"material":"PLA","bed_max_temp":256})",
           R"({"material":"PLA","td":0.9})", R"({"material":"PLA","td":101})", R"({"material":"PLA","date":"yesterday"})",
+          R"({"material":"PLA","td":0})", R"({"material":"PLA","td":0.04})", R"({"material":"PLA","td":0.96})",
+          R"({"material":"PLA","td":100.04})", R"({"material":"PLA","weight":1,"remaining":16777216})",
+          R"({"material":"PLA","diameter":"1.75"})", R"({"material":"PLA","diameter":1.76})",
           R"({"material":"PLA","date":"1999-01-01T00:00:00Z"})", R"({"material":"PLA","tag_count":16})",
           R"({"material":"PLA","message":"12345678901234567890123456789"})", R"({"material":"PLA","type":"resin"})",
           R"({"material":"Castable Resin","type":"resin"})", R"({"product":1})", R"({"product":0})",
@@ -2462,6 +2474,7 @@ void TestCli::bambuReadErrors()
     r = run({u"--json"_s, u"bambu"_s, u"read"_s});
     verifyError(r, cli::Failed, u"read_failed"_s);
     QVERIFY2(r.err.contains(u"tag analyse"_s), qPrintable(r.err));
+    QVERIFY(r.err.contains(u"Hint: \"tag analyse\" shows what is on the tag."_s));
     // No tag
     m_reader->tag = nullptr;
     r = run({u"--json"_s, u"bambu"_s, u"read"_s});
@@ -2906,12 +2919,15 @@ void TestCli::openSpoolForeignDirectory()
         tag.setTrailer(s, mfc::ndefKeyA(), QByteArray::fromHex("7F0788"), 0x40, foreign);
     for (const bool backdoor : {false, true}) { // resets without keys
         tag.gen1a = backdoor;
+        const QString hint = u"Hint: \"tag reset\" shows what is on tag %1 and resets it where possible."_s.arg(tag.uid);
         r = run(write);
         verifyError(r, cli::Refused, u"password_needed"_s);
         QCOMPARE(r.err.contains(u"\"tag reset\""_s), backdoor);
+        QCOMPARE(r.err.contains(hint), backdoor);
         r = run({u"--json"_s, u"openspool"_s, u"unprotect"_s});
         verifyError(r, cli::Refused, u"password_needed"_s);
         QCOMPARE(r.err.contains(u"\"tag reset\""_s), backdoor);
+        QCOMPARE(r.err.contains(hint), backdoor);
     }
 }
 
@@ -3334,6 +3350,10 @@ void TestCli::bambuCloneStops()
                        u"--confirm"_s, u"magic-cuid"_s});
     verifyError(r, code == u"tag_mismatch"_s ? cli::Refused : cli::Failed, code);
     QCOMPARE(card.memory != before, goodWrites > 0);
+    // Block 0 may be written: no UID named
+    QCOMPARE(r.err.contains(u"Hint: \"tag reset\" shows what is on the tag and resets it where possible."_s),
+             code == u"write_failed"_s);
+    QVERIFY(!r.err.contains(u"shows what is on tag "_s));
 }
 
 // Sealing and a stopped reset: own codes
@@ -3457,7 +3477,9 @@ void TestCli::bambuCloneGen4Filled()
     // Blank: no question
     card = FakeClassic(64);
     card.gen4 = true;
-    QCOMPARE(run(clone).exit, int(cli::Ok));
+    r = run(clone);
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"method"_s).toString(), u"gen4"_s);
 }
 
 void TestCli::spoolmanCheck()

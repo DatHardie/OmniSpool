@@ -51,11 +51,9 @@ QByteArray randomBytes(int count)
 
 NtagPassword NtagPassword::generate(const QString &name)
 {
-    QByteArray pwd;
-    do {
-        pwd = randomBytes(4);
-    } while (osc::tagkeys::isFactoryPwd(corebridge::toBytes(pwd)));
-    return {name, pwd, randomBytes(2)};
+    const QByteArray drawn = corebridge::toQByteArray(osc::tagkeys::drawPassword(
+        [](std::size_t count) { return corebridge::toBytes(randomBytes(int(count))); }));
+    return {name, drawn.left(4), drawn.mid(4)};
 }
 
 // Fixed PACK: 8 digits give one key B
@@ -287,7 +285,7 @@ struct PasswordStore::ImportState
 void PasswordStore::exportTo(const QString &path, const QString &passphrase, Done done, bool forDevice)
 {
     if (!exportcrypto::available()) {
-        done(false, tr("This build has no encryption support (libsodium)."));
+        done(false, exportcrypto::unavailableText());
         return;
     }
     if (forDevice) {
@@ -427,7 +425,7 @@ void PasswordStore::importFrom(const QString &path, const QString &passphrase, I
     case osc::pwexport::State::Ok:
         break;
     case osc::pwexport::State::Foreign:
-        done(false, 0, 0, tr("The file is not an OmniSpool password export."));
+        done(false, 0, 0, corebridge::toQString(osc::pwexport::stateText(osc::pwexport::State::Foreign)));
         return;
     default:
         done(false, 0, 0, tr("The password export contains an invalid entry."));

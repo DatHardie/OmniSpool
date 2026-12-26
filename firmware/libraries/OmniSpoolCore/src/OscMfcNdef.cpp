@@ -132,7 +132,7 @@ JobNext Job::notSent()
 {
     if (m_state == State::Idle)
         return {}; // no command is out
-    const Text error = OSC_TR("MfcNdefJob", "The reader did not accept the command.");
+    const Text error = notAcceptedText();
     return m_state == State::Write && (m_written || m_locking) ? writeFailed(error) : fail(error, "busy");
 }
 
@@ -143,7 +143,7 @@ JobNext Job::noAnswer()
     m_replyCode = "no_answer";
     if (m_state == State::Write)
         sent(); // it may have reached the tag
-    return writeFailed(OSC_TR("MfcNdefJob", "The reader did not answer."));
+    return writeFailed(noAnswerText());
 }
 
 void Request::wipeKeys()

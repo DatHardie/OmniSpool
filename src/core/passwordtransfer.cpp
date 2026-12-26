@@ -25,7 +25,7 @@ PasswordTransfer::PasswordTransfer(ReaderConnection *connection, PasswordStore *
     // While the password store asks the user
     connect(connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
         if (!open && m_collecting)
-            finish(u"no_answer"_s, tr("The reader did not answer."));
+            finish(u"no_answer"_s, ReaderConnection::noAnswerText());
     });
 }
 
@@ -43,6 +43,24 @@ QString PasswordTransfer::savedText(int added, int renamed)
     return tr("Passwords saved on the device: %1 new, %2 of them renamed (name already used).")
         .arg(added)
         .arg(renamed);
+}
+
+QString PasswordTransfer::warningText()
+{
+    return tr("Passwords go over USB in clear text. The device saves them encrypted, the key is on its microSD card: "
+              "anyone who has the device and the card can read them.");
+}
+
+Question PasswordTransfer::question(int count)
+{
+    return {u"password-send"_s, Question::Kind::Question, tr("Send passwords"),
+            tr("Send %n saved password(s) to the display device?", nullptr, count) + u' ' + warningText(), {}, {}};
+}
+
+QString PasswordTransfer::confirmText()
+{
+    //: %1 = seconds
+    return tr("Confirm it on the screen of the device (%1 seconds).").arg(AskMs / 1000);
 }
 
 bool PasswordTransfer::isSupported(const ReaderInfo &info)
@@ -64,14 +82,11 @@ bool PasswordTransfer::start(const QStringList &names, QString *error)
     };
     if (names.isEmpty())
         return refuse(tr("No password selected."));
-    if (!m_connection->isOpen())
-        return refuse(ReaderConnection::notConnectedMessage());
-    if (const QString reason = m_connection->notReadyMessage(); !reason.isEmpty())
+    // m_running holds a process, so it counts
+    if (const QString reason = m_connection->blockedMessage(true); !reason.isEmpty())
         return refuse(reason);
     if (!isSupported(m_connection->readerInfo()))
         return refuse(notSupportedMessage());
-    if (m_running || m_connection->isTaskRunning())
-        return refuse(m_connection->busyMessage());
     for (const QString &name : names) {
         if (const QString problem = PasswordStore::deviceNameProblem(name); !problem.isEmpty())
             return refuse(problem);
@@ -143,7 +158,7 @@ void PasswordTransfer::onReply(const QJsonObject &reply)
     if (!m_running)
         return;
     if (reply.isEmpty()) {
-        finish(u"no_answer"_s, tr("The reader did not answer."));
+        finish(u"no_answer"_s, ReaderConnection::noAnswerText());
         return;
     }
     if (reply.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK)) {

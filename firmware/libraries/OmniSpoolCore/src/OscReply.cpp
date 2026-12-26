@@ -78,4 +78,14 @@ Text shownError(const JsonObject &message)
     return text.empty() ? Text() : Text("", "%1").arg(text);
 }
 
+Text noAnswerText()
+{
+    return OSC_TR("ReaderConnection", "The reader did not answer.");
+}
+
+Text notAcceptedText()
+{
+    return OSC_TR("ReaderConnection", "The reader did not accept the command.");
+}
+
 } // namespace osc

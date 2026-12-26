@@ -42,8 +42,6 @@ public:
     virtual osc::Text caution() const { return {}; }
     // Done: the UID to clone, else empty
     virtual std::string dumpUid() const { return {}; }
-    // Writing may leave another UID on the tag
-    virtual bool changesUid() const { return false; }
     // Before every tag; false: error says why
     virtual bool start(osc::Text *error) = 0;
     // Analysis: PWD and PACK the tag may have

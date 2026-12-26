@@ -104,13 +104,18 @@ QByteArray FirmwareSender::updatePart(const QString &mcuId, const QByteArray &im
     return part;
 }
 
+QString FirmwareSender::overUsbText()
+{
+    return tr("Flash it over USB instead.");
+}
+
 QString FirmwareSender::loadError(const QJsonObject &reply)
 {
     const QString text = ReaderConnection::errorText(reply);
     const QString said = reply.value(proto::str(SP_KEY_ERROR)).toString();
     for (const osc::Online room : {osc::Online::TooLarge, osc::Online::NoRoom}) {
         if (said == QLatin1StringView(osc::onlineText(room).source()))
-            return text + u' ' + tr("Flash it over USB instead.");
+            return text + u' ' + overUsbText();
     }
     return text;
 }

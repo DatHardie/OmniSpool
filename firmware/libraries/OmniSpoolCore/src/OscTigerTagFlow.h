@@ -1,6 +1,7 @@
 #ifndef OSC_TIGERTAGFLOW_H
 #define OSC_TIGERTAGFLOW_H
 
+#include "OscFeatures.h"
 #include "OscFlow.h"
 #include "OscReply.h"
 #include "OscTagAnalysis.h"
@@ -17,6 +18,15 @@ namespace osc::tigertag {
 std::vector<Text> inputErrors(const tiger::Data &data);
 // Before any write onto a certified tag
 Question losesSignature();
+#if OSC_FEATURE_READ_FLOWS
+// Why the analysed tag gives no TigerTag
+struct Reading
+{
+    std::string code; // empty: it is one
+    Text message;
+};
+Reading read(const taganalysis::Report &report);
+#endif
 
 class WriteFlow
 {

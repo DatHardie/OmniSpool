@@ -139,6 +139,11 @@ QString ReaderConnection::shownError(const QJsonObject &message)
     return corebridge::orNull(osc::shownError(corebridge::toJsonObject(message)));
 }
 
+QString ReaderConnection::noAnswerText()
+{
+    return corebridge::toQString(osc::noAnswerText());
+}
+
 // Only firmware text tells whose it is
 QString ReaderConnection::errorLine(const QJsonObject &message)
 {
@@ -191,10 +196,11 @@ QByteArray ReaderConnection::shownLine(const QByteArray &line)
     return changed ? QJsonDocument(message).toJson(QJsonDocument::Compact) : line;
 }
 
-QString ReaderConnection::notIdentifiedMessage()
+QString ReaderConnection::notIdentifiedMessage(bool flashHint)
 {
-    return tr("The reader has not identified itself yet; try again in a moment (is the "
-              "firmware flashed?).");
+    return flashHint ? tr("The reader has not identified itself yet; try again in a moment (is the "
+                          "firmware flashed?).")
+                     : tr("The reader has not identified itself yet; try again in a moment.");
 }
 
 QString ReaderConnection::notReadyMessage() const
@@ -236,11 +242,17 @@ QString ReaderConnection::busyMessage() const
     return tr("Another action is still running (%1).").arg(runningTask());
 }
 
-QString ReaderConnection::blockedMessage() const
+QString ReaderConnection::inUseMessage(bool alsoTasks) const
 {
     if (!isOpen())
         return notConnectedMessage();
-    return isBusy() ? busyMessage() : notReadyMessage();
+    return (alsoTasks ? isTaskRunning() : isBusy()) ? busyMessage() : QString();
+}
+
+QString ReaderConnection::blockedMessage(bool alsoTasks) const
+{
+    const QString reason = inUseMessage(alsoTasks);
+    return reason.isEmpty() ? notReadyMessage() : reason;
 }
 
 void ReaderConnection::setBaudRate(int baud)
@@ -342,8 +354,8 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
                                    const QJsonObject &command, int timeoutMs,
                                    const QStringList &quietErrors)
 {
-    if (!isOpen() || isBusy()) {
-        emit logMessage(isOpen() ? busyMessage() : notConnectedMessage());
+    if (const QString reason = inUseMessage(); !reason.isEmpty()) {
+        emit logMessage(reason);
         return false;
     }
     // Older firmware: only the greeting, then the update
@@ -410,8 +422,8 @@ bool ReaderConnection::sendRequest(const QJsonObject &command, int timeoutMs)
 bool ReaderConnection::sendRaw(const QByteArray &line)
 {
     // Never between two steps of a write
-    if (!isOpen() || isTaskRunning()) {
-        emit logMessage(isOpen() ? busyMessage() : notConnectedMessage());
+    if (const QString reason = inUseMessage(true); !reason.isEmpty()) {
+        emit logMessage(reason);
         return false;
     }
     m_addressTimer.stop(); // another line may withdraw this one

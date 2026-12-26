@@ -516,6 +516,11 @@ std::vector<std::string> readersForChip(const std::string &chip, int bus)
     return out;
 }
 
+JsonObject settingCommand(const std::string &value)
+{
+    return {{SP_KEY_CMD, jsonString(SP_CMD_CFG_SET)}, {SP_KEY_NAME, jsonString(SP_CFG_READER)}, {SP_KEY_VALUE, jsonString(value)}};
+}
+
 // Format of the firmware's cfgset "reader" (PROTOCOL.md)
 std::string readerSetting(const std::string &mcuId, const std::string &readerId, int bus, int i2cAddress,
                       const Pins &pins)

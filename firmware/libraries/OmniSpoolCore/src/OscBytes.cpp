@@ -59,6 +59,22 @@ Bytes looseHex(std::string_view hex)
     return bytes;
 }
 
+#if OSC_FEATURE_BLOCK_WRITE
+bool typedHex(std::string_view text, Bytes *out)
+{
+    std::string digits;
+    for (const char c : text) {
+        if (c != ' ' && !(c >= '\t' && c <= '\r') && c != ':' && c != '-')
+            digits += c;
+    }
+    Bytes bytes;
+    if (digits.empty() || !fromHex(digits, &bytes))
+        return false;
+    *out = std::move(bytes);
+    return true;
+}
+#endif // OSC_FEATURE_BLOCK_WRITE
+
 Bytes slice(const Bytes &bytes, size_t pos, size_t len)
 {
     return pos > bytes.size() ? Bytes() : bytes.substr(pos, len);

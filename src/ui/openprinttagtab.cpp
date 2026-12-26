@@ -241,6 +241,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_used = new QLineEdit(dataBox);
     m_used->setObjectName(u"optUsed"_s);
     m_remaining = new QLabel(dataBox);
+    m_remaining->setObjectName(u"optRemaining"_s);
     auto *usedRow = new QHBoxLayout;
     usedRow->addWidget(m_used);
     usedRow->addWidget(m_remaining, 1);
@@ -616,12 +617,10 @@ void OpenPrintTagTab::updateStatus()
             aux.insert(it.key(), *it);
     }
     const QJsonValue used = aux.value(u"consumed_weight"_s);
-    const QJsonValue full = main.contains(u"actual_netto_full_weight"_s)
-                                ? main.value(u"actual_netto_full_weight"_s)
-                                : main.value(u"nominal_netto_full_weight"_s);
-    m_remaining->setText(used.isDouble() && full.isDouble()
+    const double full = osc::opt::fullWeight(opt::toCore(main));
+    m_remaining->setText(used.isDouble() && full > 0
                              //: %1 = grams
-                             ? tr("remaining %1 g").arg(full.toDouble() - used.toDouble())
+                             ? tr("remaining %1 g").arg(full - used.toDouble())
                              : QString());
     if (!errors.isEmpty()) {
         m_status->setText(errors.join(u'\n'));

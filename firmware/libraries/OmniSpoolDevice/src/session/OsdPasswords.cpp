@@ -271,9 +271,7 @@ Passwords::State Passwords::create(const std::string &name, bool createKey)
         return m_last = State::NotStored;
     if (m_data.entries.size() == MaxEntries)
         return m_last = State::Full;
-    Secret drawn(m_secrets.random(6));
-    while (osc::tagkeys::isFactoryPwd(drawn.bytes))
-        drawn.bytes = m_secrets.random(6);
+    Secret drawn(osc::tagkeys::drawPassword([this](std::size_t count) { return m_secrets.random(count); }));
     if (drawn.bytes.size() != 6)
         return m_last = State::NoRandom;
     Data next;

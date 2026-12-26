@@ -1,7 +1,10 @@
 #include "tigertagread.h"
-#include "protocol.h"
+
+#include "corebridge.h"
 #include "readerconnection.h"
 #include "taganalyzer.h"
+
+#include <OscTigerTagFlow.h>
 
 using namespace Qt::StringLiterals;
 
@@ -37,12 +40,10 @@ void TigerTagRead::onAnalysed(bool ok, const QString &error)
     if (!ok) {
         m_result.code = m_analyzer->errorCode().isEmpty() ? u"failed"_s : m_analyzer->errorCode();
         m_result.message = error;
-    } else if (m_result.report.family != taganalysis::Family::Ntag && m_result.report.type2.isEmpty()) {
-        m_result.code = proto::str(SP_ERR_WRONG_TAG);
-        m_result.message = tr("TigerTags are NFC Forum Type 2 tags such as NTAG213.");
-    } else if (m_result.report.content != taganalysis::Content::TigerTag) {
-        m_result.code = u"no_data"_s;
-        m_result.message = tr("The tag holds no TigerTag data.");
+    } else {
+        const osc::tigertag::Reading reading = osc::tigertag::read(taganalysis::toCore(m_result.report));
+        m_result.code = corebridge::orNull(reading.code);
+        m_result.message = corebridge::orNull(reading.message);
     }
     if (!m_result.message.isEmpty())
         emit logMessage(m_result.message);

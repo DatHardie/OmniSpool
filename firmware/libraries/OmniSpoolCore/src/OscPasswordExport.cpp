@@ -56,6 +56,25 @@ State readFile(const JsonObject &json, std::uint32_t maxMemory, File *file)
     return State::Ok;
 }
 
+Text stateText(State state)
+{
+    switch (state) {
+    case State::Ok:
+        break;
+    case State::Foreign:
+        return OSC_TR("exportcrypto", "The file is not an OmniSpool password export.");
+    case State::Damaged:
+    case State::TooMuchMemory:
+        return OSC_TR("exportcrypto", "The password export is damaged.");
+    }
+    return {};
+}
+
+Text wrongPassphraseText()
+{
+    return OSC_TR("exportcrypto", "Wrong export password or damaged file.");
+}
+
 std::string fileText(const File &file)
 {
     return compactJson({{"format", jsonString(Format)},

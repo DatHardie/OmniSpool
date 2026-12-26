@@ -3,6 +3,7 @@
 
 #include "OscBytes.h"
 #include "OscJson.h"
+#include "OscText.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -38,6 +39,10 @@ struct File
 enum class State { Ok, Foreign, Damaged, TooMuchMemory };
 State readFile(const JsonObject &json, std::uint32_t maxMemory, File *file);
 std::string fileText(const File &file);
+// Why a file is refused; Ok: empty
+Text stateText(State state); // TooMuchMemory: as Damaged
+// The key did not open the file
+Text wrongPassphraseText();
 
 struct Password
 {

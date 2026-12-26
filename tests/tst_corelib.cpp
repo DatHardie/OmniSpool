@@ -233,6 +233,10 @@ private slots:
     void tigerContent();
     void tigerWriteCheck();
     void tigerWriteFlow();
+    void tigerOwnValues();
+    void tigerRead();
+    void readerWithoutNfcV();
+    void openPrintTagFullWeight();
     void analyzerLostVersion();
     void analyzerType2();
     void textNested();
@@ -273,6 +277,8 @@ private slots:
     void jsonWriteAndLookup();
     void openSpoolTypes();
     void bambuKeep();
+    void bambuReadCheck();
+    void directClonePath();
     void bambuDraw();
     void openSpoolSizeText();
     void openPrintTagSizeText();
@@ -329,6 +335,8 @@ private slots:
     void exportContent();
     void exportNames();
     void factoryPwd();
+    void drawnPassword();
+    void exportTexts();
     void mergeLists();
     void analyzerType5();
     void analyzerType5Limits();
@@ -1678,6 +1686,111 @@ void TestCoreLib::stringsUtf8()
         QVERIFY2(!osc::isUtf8(bad), qPrintable(QString::fromLatin1(QByteArray(bad).toHex())));
 }
 
+void TestCoreLib::tigerOwnValues()
+{
+    namespace g = osc::tiger;
+    const g::Data own = g::ownData();
+    QVERIFY(own.kind == g::Kind::Standard);
+    QCOMPARE(own.brand, g::GenericBrand);
+    QCOMPARE(own.diameter, g::Diameter175);
+    QCOMPARE(own.product, g::NoProduct);
+    QCOMPARE(int(own.aspect1), 0);
+    // Only the material is missing
+    const std::vector<osc::Text> errors = osc::tigertag::inputErrors(own);
+    QCOMPARE(errors.size(), size_t(1));
+    QCOMPARE(errors.front().render(), std::string("Choose a material."));
+    g::Data d = own;
+    d.measure = 750;
+    g::setFull(&d);
+    QCOMPARE(d.available, std::uint32_t(750));
+    QCOMPARE(std::string(g::diameterMm(g::Diameter175)), std::string("1.75"));
+    QCOMPARE(std::string(g::diameterMm(g::Diameter285)), std::string("2.85"));
+    QCOMPARE(g::diameterFor("1.75"), g::Diameter175);
+    QCOMPARE(g::diameterFor("2.85"), g::Diameter285);
+    for (const std::uint8_t other : {0, 5, 57, 255})
+        QCOMPARE(std::string(g::diameterMm(std::uint8_t(other))), std::string());
+    for (const char *other : {"", "3", "1.750", "1,75", "175", "1.75 "})
+        QCOMPARE(int(g::diameterFor(other)), 0);
+    // Limits as inputErrors uses them
+    d = own;
+    d.material = 1;
+    d.measure = g::MaxMeasure;
+    d.td = g::TdMin;
+    QVERIFY(osc::tigertag::inputErrors(d).empty());
+    d.td = g::TdMax;
+    QVERIFY(osc::tigertag::inputErrors(d).empty());
+    d.td = g::TdMin - 1;
+    QCOMPARE(osc::tigertag::inputErrors(d).size(), size_t(1));
+    d.td = g::TdMax + 1;
+    QCOMPARE(osc::tigertag::inputErrors(d).size(), size_t(1));
+    d.td = 0; // not given
+    d.measure = g::MaxMeasure + 1;
+    QCOMPARE(osc::tigertag::inputErrors(d).size(), size_t(1));
+    // Undated tags are "tag 1 of 1"
+    for (const std::uint8_t index : {0x00, 0x12}) {
+        g::Data undated;
+        undated.tagIndex = std::uint8_t(index);
+        g::singleIfUndated(&undated);
+        QCOMPARE(int(undated.tagIndex), 0x11);
+        g::Data dated;
+        dated.timestamp = 1000;
+        dated.tagIndex = std::uint8_t(index);
+        g::singleIfUndated(&dated);
+        QCOMPARE(int(dated.tagIndex), int(index));
+    }
+}
+
+void TestCoreLib::tigerRead()
+{
+    namespace a = osc::taganalysis;
+    a::Report r = tigerReport(tigerResin());
+    QVERIFY(r.content == a::Content::TigerTag);
+    QVERIFY(osc::tigertag::read(r).code.empty());
+    QVERIFY(osc::tigertag::read(r).message.isEmpty());
+    // Another Type 2 tag with the same content
+    r.family = a::Family::Other;
+    r.type2 = r.ntag.data;
+    QVERIFY(osc::tigertag::read(r).code.empty());
+    // No Type 2 tag at all
+    r.type2.clear();
+    r.family = a::Family::Classic;
+    QCOMPARE(osc::tigertag::read(r).code, std::string("wrong_tag"));
+    QCOMPARE(osc::tigertag::read(r).message.render(), std::string("TigerTags are NFC Forum Type 2 tags such as NTAG213."));
+    QCOMPARE(osc::tigertag::read({}).code, std::string("wrong_tag"));
+    // An NTAG without TigerTag data
+    r = tigerReport(osc::Bytes(144, '\0'));
+    QCOMPARE(osc::tigertag::read(r).code, std::string("no_data"));
+    QCOMPARE(osc::tigertag::read(r).message.render(), std::string("The tag holds no TigerTag data."));
+    QCOMPARE(std::string(osc::tigertag::read(r).message.context()), std::string("TigerTagRead"));
+}
+
+void TestCoreLib::readerWithoutNfcV()
+{
+    // No chip named: the reader answers itself
+    osc::ReaderInfo info;
+    QVERIFY(info.noNfcV().isEmpty());
+    info = reader(300, 300, true);
+    QVERIFY(info.noNfcV().isEmpty());
+    info.readers = {{"MFRC522", "92", {"14a"}, {}, "spi"}};
+    QCOMPARE(info.noNfcV().render(),
+             std::string("The reader chip MFRC522 has no NFC-V support (ISO 15693) in this firmware."));
+}
+
+void TestCoreLib::openPrintTagFullWeight()
+{
+    using osc::opt::numberValue;
+    using osc::opt::textValue;
+    const char *actual = "actual_netto_full_weight";
+    QCOMPARE(osc::opt::fullWeight({}), 0.0);
+    QCOMPARE(osc::opt::fullWeight({{osc::opt::WeightField, numberValue(1000)}}), 1000.0);
+    QCOMPARE(osc::opt::fullWeight({{actual, numberValue(1012)}, {osc::opt::WeightField, numberValue(1000)}}), 1012.0);
+    // An unusable measured weight does not count
+    QCOMPARE(osc::opt::fullWeight({{actual, numberValue(0)}, {osc::opt::WeightField, numberValue(750)}}), 750.0);
+    QCOMPARE(osc::opt::fullWeight({{actual, textValue("heavy")}, {osc::opt::WeightField, numberValue(500)}}), 500.0);
+    QCOMPARE(osc::opt::fullWeight({{actual, textValue("heavy")}}), 0.0);
+    QCOMPARE(osc::opt::fullWeight({{osc::opt::WeightField, numberValue(-5)}}), 0.0);
+}
+
 void TestCoreLib::openPrintTagFields()
 {
     using K = osc::opt::Value::Kind;
@@ -2015,6 +2128,81 @@ void TestCoreLib::openSpoolTypes()
     QCOMPARE(s::normalizeHex("FF880"), std::string());
     QCOMPARE(s::normalizeHex("GG8800"), std::string());
     QCOMPARE(s::filamentTypes().size(), size_t(33));
+}
+
+static osc::taganalysis::Report blankClassic();
+
+void TestCoreLib::bambuReadCheck()
+{
+    namespace a = osc::taganalysis;
+    const auto reasons = [](const a::Report &r, std::vector<int> *unread) {
+        std::vector<std::string> out;
+        for (const osc::Text &text : osc::bambu::readCheck(r, unread))
+            out.push_back(text.render());
+        return out;
+    };
+    const char *notBambu = "only genuine Bambu Lab tags (keys derived from the UID)";
+    const char *not1K = "Bambu Lab tags are MIFARE Classic 1K";
+    std::vector<int> unread = {9};
+    a::Report r = blankClassic();
+    for (a::Sector &s : r.sectors) {
+        s.kind = a::SectorKind::Bambu;
+        s.blocks = osc::Bytes(64, 'b');
+    }
+    r.content = a::Content::Bambu;
+    QCOMPARE(reasons(r, &unread), list({}));
+    QVERIFY(unread.empty());
+    // A read error is no other tag
+    r.sectors[3].blocks.clear();
+    r.sectors[4].blocks.clear();
+    r.content = a::Content::Unknown;
+    QCOMPARE(reasons(r, &unread), list({}));
+    QCOMPARE(unread, (std::vector<int>{3, 4}));
+    // Other tags
+    a::Report other = blankClassic();
+    QCOMPARE(reasons(other, &unread), list({notBambu}));
+    QVERIFY(unread.empty());
+    for (a::Sector &s : other.sectors)
+        s.blocks = osc::Bytes(64, '\0');
+    other.content = a::Content::Empty;
+    QCOMPARE(reasons(other, &unread), list({notBambu}));
+    for (const char *type : {"MIFARE_4K", "ULTRALIGHT_NTAG"}) {
+        other.identity.type = type;
+        QCOMPARE(reasons(other, &unread), list({not1K}));
+        QVERIFY(unread.empty());
+    }
+    QCOMPARE(reasons({}, &unread), list({not1K}));
+    QCOMPARE(osc::bambu::notSavedText("/x").render(), std::string("Dump could not be saved in /x."));
+    QCOMPARE(std::string(osc::bambu::notSavedText("/x").context()), std::string("BambuRead"));
+}
+
+void TestCoreLib::directClonePath()
+{
+    namespace t = osc::tagid;
+    using Path = t::ClonePath;
+    const auto path = [](std::vector<std::string> magic, int probe) {
+        t::Identity id;
+        id.uid = "3A1C6DAE";
+        id.type = "MIFARE_1K";
+        id.magicChecked = true;
+        id.magic = std::move(magic);
+        return t::directPath(id, probe);
+    };
+    QVERIFY(path({"fuid"}, -1) == Path::Fuid);
+    QVERIFY(path({"fuid", "gen2"}, 1) == Path::Fuid);
+    QVERIFY(path({"gen2"}, 0) == Path::Cuid);
+    QVERIFY(path({"gen2", "gen3"}, 0) == Path::Cuid);
+    // Only the write probe tells
+    QVERIFY(path({}, 1) == Path::Cuid);
+    QVERIFY(path({"gen1b"}, 1) == Path::Cuid);
+    QVERIFY(path({}, -1) == Path::None);
+    QVERIFY(path({}, 0) == Path::None);
+    // OmniSpool cannot write these
+    QVERIFY(path({"gen3"}, 1) == Path::None);
+    QVERIFY(path({"gdm"}, 1) == Path::None);
+    QVERIFY(path({"gen4gtu"}, -1) == Path::None);
+    t::Identity plain;
+    QVERIFY(t::directPath(plain) == Path::None);
 }
 
 void TestCoreLib::bambuKeep()
@@ -3173,8 +3361,13 @@ void TestCoreLib::writeChecksType5()
     namespace a = osc::taganalysis;
     a::Report r;
     QCOMPARE(w::type5Block(r, 0, "abcd")[0].render(), std::string("No tag identified."));
+    QVERIFY(w::type5Block(r, 0, "abcd")[0].meaning() != osc::Text::Meaning::Stays);
     r.family = a::Family::Ntag;
     QCOMPARE(w::type5Block(r, 0, "abcd")[0].render(), std::string("This needs an NFC-V tag (ISO 15693)."));
+    // No reset makes it an NFC-V tag
+    QVERIFY(w::type5Block(r, 0, "abcd")[0].meaning() == osc::Text::Meaning::Stays);
+    r.family = a::Family::Classic;
+    QVERIFY(!osc::gate::decide("NFC-V block", r, w::type5Block(r, 0, "abcd")).reset.possible());
     r.family = a::Family::Type5;
     QCOMPARE(w::type5Block(r, 0, "abcd")[0].render(), std::string("The memory of the tag could not be read."));
     r.identity.uid = "E004010812345678"; // ICODE SLIX2
@@ -4131,6 +4324,44 @@ void TestCoreLib::exportNames()
     const std::string full = std::string(62, 'x') + "ü";
     QCOMPARE(uniqueName(full, {full}), full + " (2)");
     QCOMPARE(uniqueName(full, {full}, true), std::string(60, 'x') + " (2)");
+}
+
+void TestCoreLib::drawnPassword()
+{
+    int calls = 0;
+    std::vector<osc::Bytes> draws = {hex("FFFFFFFF1234"), hex("010203040506")};
+    const auto random = [&](std::size_t count) {
+        ++calls;
+        if (count != 6 || draws.empty())
+            return osc::Bytes();
+        const osc::Bytes next = draws.front();
+        draws.erase(draws.begin());
+        return next;
+    };
+    // The factory PWD is drawn again
+    QCOMPARE(osc::tagkeys::drawPassword(random), hex("010203040506"));
+    QCOMPARE(calls, 2);
+    draws = {hex("FFFFFFFE0000")};
+    QCOMPARE(osc::tagkeys::drawPassword(random), hex("FFFFFFFE0000"));
+    // No or too few random bytes
+    calls = 0;
+    QVERIFY(osc::tagkeys::drawPassword(random).empty());
+    QCOMPARE(calls, 1);
+    draws = {hex("0102030405")};
+    QVERIFY(osc::tagkeys::drawPassword(random).empty());
+}
+
+void TestCoreLib::exportTexts()
+{
+    using namespace osc::pwexport;
+    QVERIFY(stateText(State::Ok).isEmpty());
+    QCOMPARE(stateText(State::Foreign).render(), std::string("The file is not an OmniSpool password export."));
+    QCOMPARE(stateText(State::Damaged).render(), std::string("The password export is damaged."));
+    QCOMPARE(stateText(State::TooMuchMemory).render(), std::string("The password export is damaged."));
+    QCOMPARE(wrongPassphraseText().render(), std::string("Wrong export password or damaged file."));
+    // The translations are found by this context
+    for (const osc::Text &text : {stateText(State::Foreign), stateText(State::Damaged), wrongPassphraseText()})
+        QCOMPARE(std::string(text.context()), std::string("exportcrypto"));
 }
 
 void TestCoreLib::factoryPwd()

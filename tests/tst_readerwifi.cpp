@@ -33,6 +33,8 @@ private slots:
     void cleanup();
     void support_data();
     void support();
+    void joinRefusal_data();
+    void joinRefusal();
     void entry_data();
     void entry();
     void network();
@@ -147,6 +149,40 @@ void TestReaderWifi::support_data()
     QTest::newRow("in the network") << QStringList{u"wifiget"_s} + load << true << false << false << true;
     QTest::newRow("screen") << QStringList{u"wifiget"_s, u"wifipwd"_s} << true << false << true << false;
     QTest::newRow("none") << QStringList{u"fwupdate"_s} << false << false << false << false;
+}
+
+void TestReaderWifi::joinRefusal_data()
+{
+    QTest::addColumn<QStringList>("commands");
+    QTest::addColumn<QString>("board");
+    QTest::addColumn<QString>("port");
+    QTest::addColumn<QString>("text");
+    const QString net = NetworkReader::portOf(u"omnispool-1a2b3c"_s);
+    const QString choose = u"Choose the network in the settings of the reader."_s;
+    const QString display = u"esp32s3_lcdwiki_es3c40p"_s;
+    QTest::newRow("USB, network on the screen") << QStringList{u"wifiget"_s, u"wifipwd"_s} << QString() << u"/dev/ttyUSB0"_s << choose;
+    QTest::newRow("USB, display board") << QStringList{u"fwupdate"_s} << display << u"COM3"_s << choose;
+    QTest::newRow("USB, no Wi-Fi") << QStringList{u"fwupdate"_s} << QString() << u"/dev/ttyUSB0"_s
+                                   << u"The firmware of this reader offers no Wi-Fi."_s;
+    QTest::newRow("network, display board")
+        << QStringList{u"wifiget"_s} << display << net
+        << u"Choose the network in the settings of the reader. Its access password can be changed only over USB."_s;
+    QTest::newRow("network, no screen") << QStringList{u"wifiget"_s} << QString() << net
+                                        << u"Network and access password can be changed only over USB."_s;
+}
+
+void TestReaderWifi::joinRefusal()
+{
+    QFETCH(QStringList, commands);
+    QFETCH(QString, board);
+    QFETCH(QString, port);
+    QJsonObject identity = m_reader->identity("ok");
+    identity.insert(u"cmds"_s, QJsonArray::fromStringList(commands));
+    if (!board.isEmpty()) {
+        identity.insert(u"board"_s, board);
+        identity.insert(u"mcu"_s, u"ESP32-S3"_s);
+    }
+    QTEST(ReaderWifi::joinRefusal(ReaderInfo::fromMessage(identity), port), "text");
 }
 
 void TestReaderWifi::support()

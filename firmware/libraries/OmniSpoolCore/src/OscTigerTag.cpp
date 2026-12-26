@@ -182,10 +182,45 @@ std::uint32_t grams(const Data &d)
     case UnitGram:
         return d.measure;
     case UnitKilogram:
-        return d.measure <= 0xFFFFFF / 1000 ? d.measure * 1000 : 0; // no real weight
+        return d.measure <= MaxMeasure / 1000 ? d.measure * 1000 : 0; // no real weight
     default:
         return 0;
     }
+}
+
+Data ownData()
+{
+    Data d;
+    d.kind = Kind::Standard;
+    d.brand = GenericBrand;
+    d.diameter = Diameter175;
+    return d;
+}
+
+void setFull(Data *data)
+{
+    data->available = data->measure;
+}
+
+const char *diameterMm(std::uint8_t diameter)
+{
+    return diameter == Diameter175 ? "1.75" : diameter == Diameter285 ? "2.85" : "";
+}
+
+std::uint8_t diameterFor(const std::string &mm)
+{
+    for (const std::uint8_t d : Diameters) {
+        if (mm == diameterMm(d))
+            return d;
+    }
+    return 0;
+}
+
+void singleIfUndated(Data *data)
+{
+    // Keeps readers from pairing two spools
+    if (data->timestamp == 0)
+        data->tagIndex = 0x11;
 }
 
 } // namespace osc::tiger

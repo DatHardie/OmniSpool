@@ -1,6 +1,8 @@
 #ifndef PASSWORDTRANSFER_H
 #define PASSWORDTRANSFER_H
 
+#include "frontend.h"
+
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
@@ -21,6 +23,12 @@ class PasswordTransfer : public QObject
 public:
     static QString nothingToSendText();
     static QString savedText(int added, int renamed);
+    // Who can read what is sent
+    static QString warningText();
+    // Question password-send for count passwords
+    static Question question(int count);
+    // What to do after start()
+    static QString confirmText();
 
     struct Result
     {

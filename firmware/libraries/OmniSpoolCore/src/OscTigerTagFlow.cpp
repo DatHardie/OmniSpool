@@ -20,14 +20,14 @@ std::vector<Text> inputErrors(const tiger::Data &d)
         out.push_back(OSC_TR("TigerTagWrite", "OmniSpool writes filament only."));
     if (d.material == 0)
         out.push_back(OSC_TR("TigerTagWrite", "Choose a material."));
-    if (d.diameter != tiger::Diameter175 && d.diameter != tiger::Diameter285)
+    if (!*tiger::diameterMm(d.diameter))
         out.push_back(OSC_TR("TigerTagWrite", "Choose a diameter."));
     const auto above = [](int min, int max) { return max != 0 && min > max; }; // 0: not given
     if (above(d.nozzleMin, d.nozzleMax) || above(d.bedMin, d.bedMax))
         out.push_back(OSC_TR("TigerTagWrite", "The lowest temperature is above the highest."));
-    if (d.measure > 0xFFFFFF || d.available > 0xFFFFFF)
+    if (d.measure > tiger::MaxMeasure || d.available > tiger::MaxMeasure)
         out.push_back(OSC_TR("TigerTagWrite", "The weight is too large."));
-    if (d.td != 0 && (d.td < 10 || d.td > 1000))
+    if (d.td != 0 && (d.td < tiger::TdMin || d.td > tiger::TdMax))
         out.push_back(OSC_TR("TigerTagWrite", "The TD must be between 1 and 100."));
     if (d.message.size() > tiger::MessageBytes)
         out.push_back(OSC_TR("TigerTagWrite", "The message is too long."));
@@ -35,6 +35,17 @@ std::vector<Text> inputErrors(const tiger::Data &d)
         out.push_back(OSC_TR("TigerTagWrite", "More is left than the spool weighs."));
     return out;
 }
+
+#if OSC_FEATURE_READ_FLOWS
+Reading read(const taganalysis::Report &report)
+{
+    if (report.family != taganalysis::Family::Ntag && report.type2.empty())
+        return {SP_ERR_WRONG_TAG, OSC_TR("TigerTagRead", "TigerTags are NFC Forum Type 2 tags such as NTAG213.")};
+    if (report.content != taganalysis::Content::TigerTag)
+        return {"no_data", OSC_TR("TigerTagRead", "The tag holds no TigerTag data.")};
+    return {};
+}
+#endif // OSC_FEATURE_READ_FLOWS
 
 Question losesSignature()
 {

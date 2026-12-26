@@ -34,6 +34,7 @@ struct FlowNext
     int done = 0;                   // progress, unless total is 0
     int total = 0;
     Hint hint = Hint::None;
+    bool uidMayDiffer = false; // Reset: writing may have changed it
     std::string code;
     Text message;             // empty: unknown error
     bool readerError = false; // message is the reader's text

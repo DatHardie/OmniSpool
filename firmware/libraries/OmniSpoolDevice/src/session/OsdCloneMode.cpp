@@ -30,7 +30,6 @@ public:
     {
         return m_flow.result().amsWarning;
     }
-    bool changesUid() const override { return true; }
 
     bool start(osc::Text *error) override
     {

@@ -66,11 +66,17 @@ public:
     // Code, text: the reader's board forbids mcu
     static QPair<QString, QString> boardRefusal(const ReaderInfo &info, const QString &mcu);
     static QString question(const Request &request);
+    // Question firmware-flash, text from question()
+    static Question flashQuestion(const Request &request);
+    // Flashing over USB was stopped
+    static QString cancelledText();
     // Boot drive boards: the desktop may open it
     static QString driveNote(const QString &mcu);
     // Nothing to flash: names the missing files
     // files: with what a build lacks
     static QString noFirmware(const QString &mcu, const QString &mcuName, bool files = false);
+    // The reader lacks fwload
+    static QString noWifiUpdateText();
     // Reader runs another board's image (hw::boardImage)
     static QString wrongBoard(const QString &readerImage, const QString &mcu);
     // Reader's board unknown or not fitting

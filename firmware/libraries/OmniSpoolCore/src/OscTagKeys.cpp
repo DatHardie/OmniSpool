@@ -82,6 +82,16 @@ bool isFactoryPwd(const Bytes &password)
     return password.compare(0, 4, factoryPassword(), 0, 4) == 0;
 }
 
+Bytes drawPassword(const std::function<Bytes(std::size_t)> &random)
+{
+    Bytes drawn = random(6);
+    while (isFactoryPwd(drawn))
+        drawn = random(6);
+    if (drawn.size() != 6)
+        drawn.clear();
+    return drawn;
+}
+
 void addKeys(Keys *keys, const Keys &more)
 {
     for (size_t s = 0; s < std::min(keys->classicA.size(), more.classicA.size()); ++s) {

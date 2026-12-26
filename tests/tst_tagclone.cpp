@@ -549,13 +549,14 @@ private slots:
         QTest::newRow("too much for the NTAG") << 8 << u"The content does not fit on the NTAG213"_s << false;
         QTest::newRow("other SAK") << 6 << u"needs the same kind of tag"_s << true;
         QTest::newRow("other SAK for good") << 7 << u"needs the same kind of tag"_s << false;
+        QTest::newRow("4K onto another SAK") << 9 << u"needs the same kind of tag"_s << false;
     }
     void refusedTarget()
     {
         QFETCH(int, kind);
         QFETCH(QString, reason);
         QFETCH(bool, reset);
-        FakeClassic from = card("11223344"), to = card("A1B2C3D4", kind == 4 ? 256 : 64);
+        FakeClassic from = card("11223344", kind == 9 ? 256 : 64), to = card("A1B2C3D4", kind == 4 ? 256 : 64);
         FakeNtag ntag(kind == 8 ? u"NTAG213"_s : u"NTAG215"_s), large(u"NTAG215"_s);
         large.data = QByteArray::fromHex("03C8") + QByteArray(200, 'x') + QByteArray(302, '\0');
         from.memory.replace(16, 48, QByteArray(32, 'x') + from.block(3));
@@ -567,8 +568,8 @@ private slots:
             writeBambu(to);
         if (kind == 3)
             to.setTrailer(7, h("010203040506"), h("FF0780"), 0x69, mfc::transportKey());
-        if (kind == 6 || kind == 7) {
-            to.block0Writable = kind == 6;
+        if (kind == 6 || kind == 7 || kind == 9) {
+            to.block0Writable = kind != 7;
             to.sakFromBlock0 = true;
             to.memory[5] = '\0';
             to.memory[6] = 0x44;
@@ -683,6 +684,91 @@ private slots:
         QCOMPARE(m_flow->result().method, Method::Cuid);
         QVERIFY(!question().contains(u"AMS"_s)); // Bambu content only
         QCOMPARE(to.memory, from.memory);
+    }
+
+    // Block 0 behind the access bits
+    void block0Bits_data()
+    {
+        QTest::addColumn<QByteArray>("bits");
+        QTest::addColumn<bool>("obeys");
+        QTest::addColumn<bool>("written");
+        QTest::newRow("read-only, obeyed") << mfc::accessBytes({2, 0, 0, 1}) << true << false;
+        QTest::newRow("read-only, ignored") << mfc::accessBytes({2, 0, 0, 1}) << false << true;
+        QTest::newRow("key B writes") << mfc::accessBytes({4, 0, 0, 3}) << true << true;
+        QTest::newRow("key B readable") << mfc::accessBytes({4, 0, 0, 1}) << true << false;
+        QTest::newRow("open") << mfc::accessBytes({0, 0, 0, 1}) << true << true;
+    }
+    void block0Bits()
+    {
+        QFETCH(QByteArray, bits);
+        QFETCH(bool, obeys);
+        QFETCH(bool, written);
+        FakeClassic from = card("11223344"), to = card("A1B2C3D4");
+        from.memory.replace(16, 16, QByteArray(16, 'd'));
+        to.block0Writable = true;
+        to.block0Obeys = obeys;
+        to.setTrailer(0, mfc::transportKey(), bits, 0x69, mfc::transportKey());
+        const QByteArray before = to.memory;
+        QVERIFY(read(from));
+        QCOMPARE(write(to), written);
+        if (!written) {
+            // Refused before the other sectors are written
+            QCOMPARE(code(), u"refused"_s);
+            QVERIFY2(message().contains(u"Sector 0: the access bits do not allow writing."_s), qPrintable(message()));
+            QVERIFY(m_writes.isEmpty());
+            QVERIFY(m_asker.asked.isEmpty());
+            QCOMPARE(to.memory, before);
+            QCOMPARE(m_hints.size(), 1);
+            QCOMPARE(m_hints.first().kind, Hint::Kind::Reset);
+            return;
+        }
+        QCOMPARE(m_flow->result().method, Method::Cuid);
+        QCOMPARE(to.uid, u"11223344"_s);
+        QCOMPARE(to.memory, from.memory);
+    }
+
+    // The tag leaves right after the UID step
+    void stoppedAfterUid_data()
+    {
+        QTest::addColumn<bool>("fuid");
+        QTest::newRow("Gen 2") << false;
+        QTest::newRow("FUID") << true;
+    }
+    void stoppedAfterUid()
+    {
+        QFETCH(bool, fuid);
+        FakeClassic from = card("C0FFEE01"), to = card("A1B2C3D4");
+        writeBambu(from);
+        to.block0Writable = true;
+        if (fuid)
+            to.extraMagic << u"fuid"_s;
+        QVERIFY(read(from));
+        m_after = [&](const QJsonObject &cmd) {
+            if (cmd.value(u"cmd"_s).toString() != u"mfcwrite"_s || cmd.value(u"block"_s).toInt() != 0)
+                return;
+            to.sectorsLeft = 0;
+            if (fuid) { // takes block 0 only once
+                to.block0Writable = false;
+                to.extraMagic.clear();
+            }
+        };
+        QVERIFY(!write(to));
+        QCOMPARE(code(), u"write_failed"_s);
+        QVERIFY(m_flow->result().written);
+        QCOMPARE(m_flow->result().method, fuid ? Method::Fuid : Method::Cuid);
+        QCOMPARE(to.uid, u"C0FFEE01"_s);
+        QCOMPARE(to.memory.left(16), from.memory.left(16));
+        QCOMPARE(to.memory.mid(16, 48), card("A1B2C3D4").memory.mid(16, 48));
+        QCOMPARE(to.memory.mid(64), from.memory.mid(64));
+        // Again: only the rest of sector 0
+        m_after = {};
+        to.sectorsLeft = -1;
+        QVERIFY2(write(to), qPrintable(message()));
+        QCOMPARE(m_writes.size(), 1);
+        QCOMPARE(m_writes.first().value(u"block"_s).toInt(), 1);
+        QCOMPARE(m_flow->result().method, fuid ? Method::Memory : Method::Cuid);
+        QCOMPARE(to.memory, from.memory);
+        QVERIFY(m_flow->result().sameUid && m_flow->result().verified);
     }
 
     // Block 0 opens only by new access bits

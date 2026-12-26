@@ -299,6 +299,18 @@ Text modeName(Mode mode)
     return {};
 }
 
+ClonePath directPath(const Identity &identity, int probe)
+{
+    if (identity.hasMagic(SP_MAGIC_FUID))
+        return ClonePath::Fuid;
+    if (identity.hasMagic(SP_MAGIC_GEN2))
+        return ClonePath::Cuid;
+    // Gen 3, GDM: OmniSpool cannot write them
+    if (probe == 1 && !identity.hasMagic(SP_MAGIC_GEN3) && !identity.hasMagic(SP_MAGIC_GDM))
+        return ClonePath::Cuid;
+    return ClonePath::None;
+}
+
 ClonePath clonePath(const Identity &identity, Text *reason)
 {
     const auto fail = [reason](const Text &text) {
@@ -316,10 +328,8 @@ ClonePath clonePath(const Identity &identity, Text *reason)
         return ClonePath::Gen4Gtu;
     if (identity.hasMagic(SP_MAGIC_USCUID))
         return ClonePath::Ufuid;
-    if (identity.hasMagic(SP_MAGIC_FUID))
-        return ClonePath::Fuid;
-    if (identity.hasMagic(SP_MAGIC_GEN2))
-        return ClonePath::Cuid;
+    if (const ClonePath direct = directPath(identity); direct != ClonePath::None)
+        return direct;
     if (identity.hasMagic(SP_MAGIC_GEN1A) || identity.hasMagic(SP_MAGIC_GEN1B)) {
         return fail(OSC_TR("tagid", "The AMS rejects Gen 1 tags.").as(Text::Meaning::Stays));
     }
@@ -329,6 +339,13 @@ ClonePath clonePath(const Identity &identity, Text *reason)
         return fail(OSC_TR("tagid", "OmniSpool cannot write GDM tags.").as(Text::Meaning::Stays));
     return fail(OSC_TR("tagid", "The UID of this tag cannot be changed at the moment. If it is a Gen 2 tag (CUID), "
                                 "reset it first."));
+}
+
+ModeFit bambuReadFit(const Identity &identity)
+{
+    if (identity.classicBlocks() == 64)
+        return {Mode::BambuRead, true, OSC_TR("tagid", "only genuine Bambu Lab tags (keys derived from the UID)")};
+    return {Mode::BambuRead, false, OSC_TR("tagid", "Bambu Lab tags are MIFARE Classic 1K")};
 }
 
 std::vector<ModeFit> modes(const Identity &identity)
@@ -385,11 +402,7 @@ std::vector<ModeFit> modes(const Identity &identity)
     else
         out.push_back({Mode::TigerTag, false, OSC_TR("tagid", "needs an NTAG213, NTAG215 or NTAG216")});
 
-    if (identity.classicBlocks() == 64)
-        out.push_back({Mode::BambuRead, true,
-                       OSC_TR("tagid", "only genuine Bambu Lab tags (keys derived from the UID)")});
-    else
-        out.push_back({Mode::BambuRead, false, OSC_TR("tagid", "Bambu Lab tags are MIFARE Classic 1K")});
+    out.push_back(bambuReadFit(identity));
 
     Text reason;
     switch (clonePath(identity, &reason)) {

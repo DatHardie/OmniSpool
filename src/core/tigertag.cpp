@@ -133,7 +133,7 @@ bool parseColor(const QString &text, tiger::Rgb *color)
 
 double diameter(const Data &data)
 {
-    return data.diameter == tiger::Diameter175 ? 1.75 : data.diameter == tiger::Diameter285 ? 2.85 : 0;
+    return QByteArray(tiger::diameterMm(data.diameter)).toDouble(); // empty: 0
 }
 
 namespace {
@@ -230,9 +230,7 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
     } else if (o.value(u"kind"_s).toString() == u"tigertag+"_s) {
         return bad(u"product"_s);
     } else {
-        d.kind = tiger::Kind::Standard;
-        d.brand = tiger::GenericBrand;
-        d.diameter = tiger::Diameter175;
+        d = tiger::ownData();
     }
     const auto number = [&n](auto *out, qint64 largest) {
         return Set([&n, out, largest](const QJsonValue &v) {
@@ -280,14 +278,18 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
         {u"alpha"_s, number(&d.alpha, 0xFF)},
         {u"weight"_s, [&](const QJsonValue &v) {
              d.unit = tiger::UnitGram;
-             return number(&d.measure, 0xFFFFFF)(v);
+             return number(&d.measure, tiger::MaxMeasure)(v);
          }},
         {u"remaining"_s, [&](const QJsonValue &v) {
              hasRemaining = true;
-             return number(&d.available, 0xFFFFFF)(v);
+             return number(&d.available, tiger::MaxMeasure)(v);
          }},
         {u"diameter"_s, [&d](const QJsonValue &v) {
-             d.diameter = v.toDouble() == 1.75 ? tiger::Diameter175 : v.toDouble() == 2.85 ? tiger::Diameter285 : 0;
+             d.diameter = 0;
+             for (const quint8 code : tiger::Diameters) {
+                 if (v.toDouble() == QByteArray(tiger::diameterMm(code)).toDouble())
+                     d.diameter = code;
+             }
              return d.diameter != 0;
          }},
         {u"min_temp"_s, number(&d.nozzleMin, 0xFFFF)},
@@ -298,7 +300,7 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
         {u"dry_time"_s, number(&d.dryTime, 0xFF)},
         {u"td"_s, [&d](const QJsonValue &v) {
              d.td = quint16(std::clamp(std::lround(v.toDouble() * 10), 0L, 0xFFFFL));
-             return v.isDouble() && v.toDouble() >= 1 && v.toDouble() <= 100;
+             return v.isDouble() && v.toDouble() >= tiger::TdMin / 10.0 && v.toDouble() <= tiger::TdMax / 10.0;
          }},
         {u"date"_s, [&d](const QJsonValue &v) {
              d.timestamp = timestamp(QDateTime::fromString(v.toString(), Qt::ISODate));
@@ -331,7 +333,7 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
             return bad(it.key());
     }
     if (!hasRemaining)
-        d.available = d.measure;
+        tiger::setFull(&d);
     *data = d;
     return true;
 }

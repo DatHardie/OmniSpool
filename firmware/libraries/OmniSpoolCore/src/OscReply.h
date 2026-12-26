@@ -32,6 +32,10 @@ std::vector<std::string> tagErrors();
 Text errorText(const JsonObject &message);
 // The same where its text adds nothing
 Text shownError(const JsonObject &message);
+// No reply within the time limit
+Text noAnswerText();
+// The command could not be sent
+Text notAcceptedText();
 
 } // namespace osc
 

@@ -5340,6 +5340,23 @@ void TestMainWindow::openPrintTagTab()
     weight->setText(u"1000"_s);
     used->setText(u"120"_s);
     QVERIFY2(status->text().isEmpty(), qPrintable(status->text())); // fits
+    // What is left: the measured weight counts first
+    auto *remaining = tab->findChild<QLabel *>(u"optRemaining"_s);
+    auto *actual = tab->findChild<QLineEdit *>(u"opt_actual_netto_full_weight"_s);
+    QVERIFY(remaining && actual);
+    QCOMPARE(remaining->text(), u"remaining 880 g"_s);
+    actual->setText(u"987"_s);
+    QCOMPARE(remaining->text(), u"remaining 867 g"_s);
+    actual->setText(u"0"_s); // unusable: the nominal one
+    QCOMPARE(remaining->text(), u"remaining 880 g"_s);
+    actual->clear();
+    weight->setText(u"0"_s);
+    QVERIFY(remaining->text().isEmpty());
+    weight->clear();
+    QVERIFY(remaining->text().isEmpty());
+    weight->setText(u"1000"_s);
+    QCOMPARE(remaining->text(), u"remaining 880 g"_s);
+    QVERIFY2(status->text().isEmpty(), qPrintable(status->text()));
     write->click();
     answer();
     QVERIFY2(logText().contains(u"OpenPrintTag data written"_s), qPrintable(logText()));

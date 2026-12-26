@@ -206,8 +206,8 @@ void BambuTab::onReadFinished(bool ok, const QString &error)
 
 void BambuTab::writeClone()
 {
-    if (!m_connection->isOpen() || m_connection->isBusy()) {
-        emit logMessage(m_connection->blockedMessage());
+    if (const QString reason = m_connection->inUseMessage(); !reason.isEmpty()) {
+        emit logMessage(reason);
         return;
     }
     if (m_material->currentIndex() <= 0 || m_variant->currentIndex() <= 0) {

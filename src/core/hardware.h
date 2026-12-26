@@ -4,6 +4,7 @@
 #include <OscHardware.h>
 
 #include <QHash>
+#include <QJsonObject>
 #include <QList>
 #include <QMap>
 #include <QString>
@@ -64,6 +65,8 @@ struct PinRole
 
 const QList<Vendor> &vendors();
 const QList<Mcu> &mcus();
+// By id; null: unknown
+const Mcu *findMcu(const QString &id);
 const QList<Reader> &readers();
 QList<BoardPin> boardPins(const QString &mcuId);
 // bus 0: the reader's first bus
@@ -76,6 +79,8 @@ bool hasNetwork(const QString &mcuId);
 // cfgset value; pins by role; empty if none
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins);
+// cfgset with a readerSetting() value
+QJsonObject settingCommand(const QString &value);
 // Reader ids for a reported chip, usual first
 QStringList readersForChip(const QString &chip, int bus);
 // "mcu" of ready/ping; USB IDs tell boards apart

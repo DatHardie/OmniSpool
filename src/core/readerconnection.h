@@ -39,11 +39,12 @@ public:
     static QString errorText(const QJsonObject &message);
     // errorText where the reader's text adds nothing
     static QString shownError(const QJsonObject &message);
+    static QString noAnswerText();
     static QString errorLine(const QJsonObject &message);
     // The line without passwords, to show it
     static QByteArray shownLine(const QByteArray &line);
     // Before "ready" or the ping reply
-    static QString notIdentifiedMessage();
+    static QString notIdentifiedMessage(bool flashHint = true);
     // Why tag commands cannot run; empty: ready
     QString notReadyMessage() const;
     static QString notConnectedMessage();
@@ -53,8 +54,10 @@ public:
     static QString openFailedText(const QString &port, const QString &error);
     // Names the running task
     QString busyMessage() const;
+    // Not open or busy; alsoTasks: between commands, too
+    QString inUseMessage(bool alsoTasks = false) const;
     // Not open, busy or not ready; else empty
-    QString blockedMessage() const;
+    QString blockedMessage(bool alsoTasks = false) const;
 
     // Serial port or network reader (NetworkReader::portOf)
     // Network: true at once, connectionChanged or openFailed follows

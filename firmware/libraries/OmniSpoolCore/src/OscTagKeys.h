@@ -7,6 +7,8 @@
 #include "OscHkdf.h"
 #include "OscText.h"
 
+#include <cstddef>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -37,6 +39,8 @@ void addPassword(Keys *keys, const Bytes &pwdPack);
 Bytes factoryPassword();
 // PWD as delivered: protects nothing
 bool isFactoryPwd(const Bytes &password); // PWD, or PWD + PACK
+// Random PWD + PACK, never the factory PWD
+Bytes drawPassword(const std::function<Bytes(std::size_t)> &random); // empty: no random bytes
 // Keys known from elsewhere, per sector
 void addKeys(Keys *keys, const Keys &more);
 #if OSC_FEATURE_TAG_REPORT

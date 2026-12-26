@@ -278,8 +278,8 @@ void WifiDialog::install()
     m_request.firmware = {};
     m_request.firmware.fw = m_offered.value_or(0);
     // The dialog may close while it asks
-    auto *box = new QMessageBox(QMessageBox::Question, tr("Flash firmware"), FirmwareUpdate::question(m_request),
-                                QMessageBox::Cancel, this);
+    const Question question = FirmwareUpdate::flashQuestion(m_request);
+    auto *box = new QMessageBox(QMessageBox::Question, question.title, question.text, QMessageBox::Cancel, this);
     box->setAttribute(Qt::WA_DeleteOnClose);
     QPushButton *yes = box->addButton(tr("Install"), QMessageBox::AcceptRole);
     box->setDefaultButton(yes);

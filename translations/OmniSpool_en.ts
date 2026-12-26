@@ -2,10 +2,10 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
-    <name>Cli</name>
+    <name>PasswordTransfer</name>
     <message numerus="yes">
-        <location filename="../src/cli/cli.cpp" line="2830"/>
-        <source>Send %n saved password(s) to the display device? They go over USB in clear text. The device saves them encrypted, the key is on its microSD card: anyone who has the device and the card can read them.</source>
+        <location filename="../src/core/passwordtransfer.cpp" line="57"/>
+        <source>Send %n saved password(s) to the display device?</source>
         <translation type="unfinished">
             <numerusform></numerusform>
             <numerusform></numerusform>

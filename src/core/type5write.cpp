@@ -19,8 +19,7 @@ Type5Write::Type5Write(ReaderConnection *connection, Asker *asker, QObject *pare
     , m_action(new ReaderAction(connection, u"type5-write"_s, this))
 {
     connect(m_gate, &WriteGate::logMessage, this, &Type5Write::logMessage);
-    // A reset never helps here
-    connect(m_gate, &WriteGate::hint, this, [this] { emit hint(Hint()); });
+    connect(m_gate, &WriteGate::hint, this, &Type5Write::hint);
     connect(m_gate, &WriteGate::refused, this, [this](const QString &text) {
         if (m_running)
             proceed(m_flow.refused(corebridge::toStd(m_gate->code()), corebridge::shown(text)));
@@ -29,6 +28,12 @@ Type5Write::Type5Write(ReaderConnection *connection, Asker *asker, QObject *pare
         if (m_running)
             proceed(response.isEmpty() ? m_flow.noAnswer() : m_flow.reply(corebridge::toReply(response)));
     });
+}
+
+QByteArray Type5Write::typedData(const QString &text)
+{
+    osc::Bytes bytes;
+    return osc::typedHex(corebridge::toStd(text), &bytes) ? corebridge::toQByteArray(bytes) : QByteArray();
 }
 
 bool Type5Write::start(int block, const QByteArray &data)

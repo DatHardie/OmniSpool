@@ -55,6 +55,11 @@ TagResetJob::TagResetJob(ReaderConnection *connection, QObject *parent)
     });
 }
 
+QString TagResetJob::processName()
+{
+    return tr("Reset tag");
+}
+
 bool TagResetJob::start(const tagreset::Plan &plan, QString *error)
 {
     if (isRunning()) {
@@ -67,7 +72,7 @@ bool TagResetJob::start(const tagreset::Plan &plan, QString *error)
         return false;
     }
     m_running = true;
-    m_process = m_connection->processes()->begin(tr("Reset tag"));
+    m_process = m_connection->processes()->begin(processName());
     m_connection->processes()->progress(m_process, first.done, first.total);
     if (!send(first)) {
         *error = corebridge::toQString(m_job.notSent().error);
@@ -80,7 +85,7 @@ bool TagResetJob::start(const tagreset::Plan &plan, QString *error)
 bool TagResetJob::send(const osc::JobNext &next)
 {
     m_connection->processes()->setStep(m_process, corebridge::toQString(next.step));
-    return m_action->start(tr("Reset tag"), corebridge::toQJsonObject(next.command), next.timeoutMs,
+    return m_action->start(processName(), corebridge::toQJsonObject(next.command), next.timeoutMs,
                            corebridge::toQStringList(next.quiet));
 }
 

@@ -31,12 +31,19 @@ Every rule exists once. App, command line and display use the same one:
 | `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` for tag commands (8-bit boards cannot build it) |
 
 A rule that app and command line share is in `OmniSpoolCore`, also when the display has no use for
-it, such as the tag clone, the sector scan, the text reports of a tag and the tables of boards,
-readers and their pins. Such a part is wrapped in `#if OSC_FEATURE_...` (`OscFeatures.h`): Arduino
-builds leave it out, and `update_device_texts` puts its texts behind the same condition, so the image
-of a display carries neither. Switch the feature on before a display uses the part. `src/core` keeps what needs the PC: refreshing the filament database, running
-the flashing tools, the system keychain, own colors in the settings and sending passwords to a
-display.
+it, such as the tag clone, the sector scan, the text reports of a tag, reading a TigerTag and the
+tables of boards, readers and their pins. Such a part is wrapped in `#if OSC_FEATURE_...`
+(`OscFeatures.h`): Arduino builds leave it out, and `update_device_texts` puts its texts behind the
+same condition, so the image of a display carries neither. Switch the feature on before a display uses
+the part. `src/core` keeps what needs the PC: refreshing the filament database, running the flashing
+tools, the system keychain, own colors in the settings with the color hints from them
+(`filamentcheck`), the JSON of the command line (`tagreport`, `tigertag`) and sending passwords to a
+display. Still there, though app and command line share them: the NTAG details of `ntagread` and the
+checks of password names in `passwordstore`.
+
+A form may fill in or leave out a value from its own lists, such as a read material that does not fit
+the filament type or the empty spool of the chosen weight; whether values fit and what a tag means, it
+asks `OmniSpoolCore`.
 
 `OmniSpoolCore` holds byte and text helpers,
 NDEF, CBOR, MIFARE Classic, NTAG, NFC-V, the NXP signature check, HKDF, the Bambu Lab dump, OpenSpool,
@@ -61,7 +68,8 @@ Classic for `MfcNdefJob`; `osc::openspool::ReadFlow` and `WriteFlow` are the Ope
 behind `OpenSpoolRead` and `OpenSpoolWrite`. `osc::bambu::ReadFlow` and `CloneFlow` are the
 Bambu Lab modes behind `BambuRead`, which also keeps the dump, and `BambuClone`. `osc::opt::read` and
 `osc::opt::WriteFlow` are the OpenPrintTag modes behind `OpenPrintTagRead` and `OpenPrintTagWrite`,
-`osc::type5::WriteFlow` writes one NFC-V block for `Type5Write`. `osc::tagclone::Flow` plans a clone,
+`osc::type5::WriteFlow` writes one NFC-V block for `Type5Write`, `osc::tigertag::read` judges a read tag for
+`TigerTagRead`. `osc::tagclone::Flow` plans a clone,
 asks and compares it for `TagCloneFlow`; `osc::sectorscan` checks the tag and builds the scan for
 `SectorScan`. `osc::spoolman::Flow` finds, links,
 moves and unlinks tags for `SpoolmanLink`; `SpoolmanClient` sends its HTTP requests. A flow asks its

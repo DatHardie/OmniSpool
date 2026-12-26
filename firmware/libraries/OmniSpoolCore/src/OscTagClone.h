@@ -88,6 +88,8 @@ public:
     FlowNext begin();
     // Why the target cannot take it
     std::vector<Text> check(const taganalysis::Report &target) const;
+    // A reset can make the target fit
+    bool resetHelps(const taganalysis::Report &target) const;
     FlowNext cleared(const taganalysis::Report &target);
     FlowNext answered(bool yes);
     FlowNext notStarted();

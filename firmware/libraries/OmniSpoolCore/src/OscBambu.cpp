@@ -206,6 +206,11 @@ Text keepText(Keep keep, const std::string &uid)
     return {};
 }
 
+Text notSavedText(const std::string &folder)
+{
+    return OSC_TR("BambuRead", "Dump could not be saved in %1.").arg(folder);
+}
+
 int draw(std::uint32_t count, std::uint32_t random, const std::string &before,
          const std::function<std::string(std::uint32_t)> &uid, const std::function<bool(const std::string &)> &usable)
 {

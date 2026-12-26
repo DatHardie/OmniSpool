@@ -43,15 +43,6 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
-const hw::Mcu *findMcu(const QString &id)
-{
-    for (const hw::Mcu &m : hw::mcus()) {
-        if (m.id == id)
-            return &m;
-    }
-    return nullptr;
-}
-
 const hw::Reader *findReader(const QString &id)
 {
     for (const hw::Reader &r : hw::readers()) {
@@ -270,9 +261,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     // Another maker: its first chip with firmware
     connect(m_vendor, &QComboBox::currentIndexChanged, this, [this] {
         const QString vendor = m_vendor->currentData().toString();
-        const hw::Mcu *current = findMcu(selectedMcu());
+        const hw::Mcu *current = hw::findMcu(selectedMcu());
         for (int i = 0; i < m_mcu->count() && (!current || current->vendor != vendor); ++i) {
-            const hw::Mcu *m = findMcu(m_mcu->itemData(i).toString());
+            const hw::Mcu *m = hw::findMcu(m_mcu->itemData(i).toString());
             if (m && m->vendor == vendor) {
                 m_mcu->setCurrentIndex(i);
                 break;
@@ -460,7 +451,7 @@ void ReaderPanel::fillSearch()
 
 void ReaderPanel::chooseFound(const QModelIndex &index)
 {
-    const hw::Mcu *m = findMcu(index.data(Qt::UserRole).toString());
+    const hw::Mcu *m = hw::findMcu(index.data(Qt::UserRole).toString());
     if (m && m_mcu->isEnabled())
         m_mcu->setCurrentIndex(m_mcu->findData(m->id));
     // The completer writes its text afterwards
@@ -470,14 +461,14 @@ void ReaderPanel::chooseFound(const QModelIndex &index)
 // Maker of the chosen chip; other chips hidden
 void ReaderPanel::syncVendor()
 {
-    if (const hw::Mcu *mcu = findMcu(selectedMcu())) {
+    if (const hw::Mcu *mcu = hw::findMcu(selectedMcu())) {
         const QSignalBlocker blocker(m_vendor);
         m_vendor->setCurrentIndex(m_vendor->findData(mcu->vendor));
     }
     const QString vendor = m_vendor->currentData().toString();
     auto *view = qobject_cast<QListView *>(m_mcu->view());
     for (int i = 0; view && i < m_mcu->count(); ++i) {
-        const hw::Mcu *m = findMcu(m_mcu->itemData(i).toString());
+        const hw::Mcu *m = hw::findMcu(m_mcu->itemData(i).toString());
         view->setRowHidden(i, !m || m->vendor != vendor);
     }
 }
@@ -545,7 +536,7 @@ void ReaderPanel::syncBus()
 
 void ReaderPanel::fillConnections()
 {
-    const hw::Mcu *mcu = findMcu(selectedMcu());
+    const hw::Mcu *mcu = hw::findMcu(selectedMcu());
     const QSignalBlocker blocker(m_transport);
     // An open connection keeps its kind
     const QVariant wanted = m_connection->isOpen() ? m_transport->currentData() : QSettings().value(u"reader/connection"_s);
@@ -653,7 +644,7 @@ void ReaderPanel::fillNetwork()
     int matching = 0;
     for (const NetworkReader &reader : m_network->found()) {
         const QStringList boards = hw::mcuCandidates(reader.mcu, 0, 0, reader.board);
-        const hw::Mcu *mcu = boards.size() == 1 ? findMcu(boards.first()) : nullptr;
+        const hw::Mcu *mcu = boards.size() == 1 ? hw::findMcu(boards.first()) : nullptr;
         const QString chip = mcu ? mcu->name : reader.mcu;
         const bool fits = boards.contains(selectedMcu());
         m_port->insertItem(fits ? matching++ : m_port->count(),
@@ -831,10 +822,9 @@ void ReaderPanel::flashFirmware()
             if (request.firmware.path.isEmpty())
                 return;
         }
-        const QString question = FirmwareUpdate::question(request);
-        QMessageBox box(QMessageBox::Question, tr("Flash firmware"), question,
-                        QMessageBox::Cancel, this);
-        QPushButton *flash = box.addButton(tr("Flash"), QMessageBox::AcceptRole);
+        const Question question = FirmwareUpdate::flashQuestion(request);
+        QMessageBox box(QMessageBox::Question, question.title, question.text, QMessageBox::Cancel, this);
+        QPushButton *flash = box.addButton(question.acceptText, QMessageBox::AcceptRole);
         QPushButton *choose = box.addButton(tr("Other file..."), QMessageBox::ActionRole);
         box.setDefaultButton(flash);
         box.exec();
@@ -942,9 +932,7 @@ void ReaderPanel::applyReaderSetting(bool changed)
     }
     m_sentSetting = value;
     m_settingAnswered = false;
-    const QJsonObject command{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_CFG_SET)},
-                              {proto::str(SP_KEY_NAME), proto::str(SP_CFG_READER)},
-                              {proto::str(SP_KEY_VALUE), value}};
+    const QJsonObject command = hw::settingCommand(value);
     if (!m_connection->startAction(u"readerSetting"_s, tr("Reader setting"), command))
         m_sentSetting.clear();
 }

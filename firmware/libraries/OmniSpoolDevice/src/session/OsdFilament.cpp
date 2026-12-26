@@ -193,10 +193,9 @@ osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &
         }
         return 0;
     };
-    osc::tiger::Data t;
-    t.kind = osc::tiger::Kind::Standard;
-    const std::uint16_t brand = named(names.brands, osc::trimmed(d.brand));
-    t.brand = brand ? brand : osc::tiger::GenericBrand;
+    osc::tiger::Data t = osc::tiger::ownData();
+    if (const std::uint16_t brand = named(names.brands, osc::trimmed(d.brand)))
+        t.brand = brand;
     t.material = filament.tigerMaterial;
     for (const std::string &name : {osc::trimmed(filament.product()), materialTypeFor(osc::trimmed(filament.product()))})
         t.material = t.material ? t.material : named(names.materials, name);
@@ -205,10 +204,10 @@ osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &
     const bool colored = osc::fromHex(d.colorHex, &rgb) && rgb.size() >= t.color.size();
     for (std::size_t i = 0; colored && i < t.color.size(); ++i)
         t.color[i] = static_cast<std::uint8_t>(rgb[i]);
-    t.diameter = d.diameter == "2.85"                           ? osc::tiger::Diameter285
-                 : d.diameter.empty() || d.diameter == "1.75" ? osc::tiger::Diameter175
-                                                              : 0; // others: refused
-    t.measure = t.available = static_cast<std::uint32_t>(std::max(osc::toInt(d.weight), 0));
+    if (!d.diameter.empty())
+        t.diameter = osc::tiger::diameterFor(d.diameter); // others: refused
+    t.measure = static_cast<std::uint32_t>(std::max(osc::toInt(d.weight), 0));
+    osc::tiger::setFull(&t);
     t.nozzleMin = static_cast<std::uint16_t>(d.minTemp);
     t.nozzleMax = static_cast<std::uint16_t>(d.maxTemp);
     if (const osc::tigerdb::Material *m = names.material(t.material)) {

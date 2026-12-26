@@ -138,9 +138,8 @@ void Ui::tigerForm()
         });
         const std::uint32_t grams = osc::tiger::grams(t);
         value(OSC_TR("OsdUi", "Weight"), grams ? std::to_string(grams) + " g" : std::string(), [this] { open(Page::Weight); });
-        value(OSC_TR("OsdUi", "Diameter"), t.diameter == osc::tiger::Diameter285   ? decimal("2.85") + " mm"
-              : t.diameter == osc::tiger::Diameter175 ? decimal("1.75") + " mm"
-                                                      : std::string(),
+        const std::string mm = osc::tiger::diameterMm(t.diameter);
+        value(OSC_TR("OsdUi", "Diameter"), mm.empty() ? std::string() : decimal(mm) + " mm",
               [this] { open(Page::Diameter); });
         if (own || (!m_product && m_table.colors[m_filament.color].digits != 6))
             value(OSC_TR("OsdUi", "Color code"), d.colorHex,
@@ -246,7 +245,7 @@ void Ui::loadTigerProducts()
             diameter = p.data.diameter;
             std::string text = series;
             append(&text, grams ? std::to_string(grams) + " g" : std::string());
-            append(&text, diameter == osc::tiger::Diameter285 ? decimal("2.85") + " mm" : std::string());
+            append(&text, diameter == osc::tiger::Diameter285 ? decimal(osc::tiger::diameterMm(diameter)) + " mm" : std::string());
             detail = keep(text);
         }
         TigerProduct row;

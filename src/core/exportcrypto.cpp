@@ -56,6 +56,11 @@ bool available()
 #endif
 }
 
+QString unavailableText()
+{
+    return QCoreApplication::translate("exportcrypto", "This build has no encryption support (libsodium).");
+}
+
 QString passphraseProblem(const QString &passphrase, bool forDevice)
 {
     if (forDevice && !osc::pwexport::isDevicePassphrase(corebridge::toStd(passphrase)))
@@ -102,7 +107,7 @@ QByteArray encrypt(const QByteArray &plain, const QString &passphrase, QString *
     Q_UNUSED(plain)
     Q_UNUSED(passphrase)
     Q_UNUSED(forDevice)
-    *error = QCoreApplication::translate("exportcrypto", "This build has no encryption support (libsodium).");
+    *error = unavailableText();
     return {};
 #endif
 }
@@ -116,17 +121,11 @@ QByteArray decrypt(const QByteArray &content, const QString &passphrase, QString
     }
     osc::JsonObject json;
     osc::pwexport::File file;
-    switch (corebridge::parseJsonObject(corebridge::toBytes(content), &json)
-                ? osc::pwexport::readFile(json, osc::pwexport::MaxMemory, &file)
-                : osc::pwexport::State::Foreign) {
-    case osc::pwexport::State::Ok:
-        break;
-    case osc::pwexport::State::Foreign:
-        *error = QCoreApplication::translate("exportcrypto", "The file is not an OmniSpool password export.");
-        return {};
-    case osc::pwexport::State::Damaged:
-    case osc::pwexport::State::TooMuchMemory:
-        *error = QCoreApplication::translate("exportcrypto", "The password export is damaged.");
+    const osc::pwexport::State state = corebridge::parseJsonObject(corebridge::toBytes(content), &json)
+                                           ? osc::pwexport::readFile(json, osc::pwexport::MaxMemory, &file)
+                                           : osc::pwexport::State::Foreign;
+    if (state != osc::pwexport::State::Ok) {
+        *error = corebridge::toQString(osc::pwexport::stateText(state));
         return {};
     }
     unsigned char key[osc::pwexport::KeyBytes];
@@ -141,7 +140,7 @@ QByteArray decrypt(const QByteArray &content, const QString &passphrase, QString
         bytes(associatedData()), associatedData().size(), bytes(file.nonce), key);
     sodium_memzero(key, sizeof(key));
     if (rc != 0) {
-        *error = QCoreApplication::translate("exportcrypto", "Wrong export password or damaged file.");
+        *error = corebridge::toQString(osc::pwexport::wrongPassphraseText());
         return {};
     }
     plain.resize(qsizetype(size));
@@ -149,7 +148,7 @@ QByteArray decrypt(const QByteArray &content, const QString &passphrase, QString
 #else
     Q_UNUSED(content)
     Q_UNUSED(passphrase)
-    *error = QCoreApplication::translate("exportcrypto", "This build has no encryption support (libsodium).");
+    *error = unavailableText();
     return {};
 #endif
 }

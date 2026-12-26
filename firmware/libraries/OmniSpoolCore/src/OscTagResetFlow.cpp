@@ -169,14 +169,14 @@ FlowNext Flow::reply(const Reply &reply)
 FlowNext Flow::notSent()
 {
     if (m_state == State::Probing)
-        return notStarted(OSC_TR("CommandSequence", "The reader did not accept the command."));
+        return notStarted(notAcceptedText());
     return forwarded(m_type5.notSent());
 }
 
 FlowNext Flow::noAnswer()
 {
     if (m_state == State::Probing)
-        return fail("no_answer", OSC_TR("MfcResetJob", "The reader did not answer."));
+        return fail("no_answer", noAnswerText());
     return forwarded(m_type5.noAnswer());
 }
 
@@ -205,7 +205,7 @@ FlowNext Flow::forwarded(FlowNext next)
         if (password) // nothing changed
             next = fail(next.code, OSC_TR("TagResetFlow", "Reset not possible: %1").arg(next.message));
         else if (next.code == "busy")
-            next = notStarted(OSC_TR("CommandSequence", "The reader did not accept the command."));
+            next = notStarted(notAcceptedText());
         else
             next = ended(false, next.message);
     }
