@@ -46,8 +46,8 @@ void TestReaderInfo::defaultIsInvalid()
     QVERIFY(!info.isValid());
     QVERIFY(!info.isSupported());
     QVERIFY(!info.hasChip());
-    QCOMPARE(info.maxLine(), ReaderInfo::DefaultLimit);
-    QCOMPARE(info.maxData(), ReaderInfo::DefaultLimit);
+    QCOMPARE(info.maxLine(), osc::ReaderInfo::DefaultLimit);
+    QCOMPARE(info.maxData(), osc::ReaderInfo::DefaultLimit);
     QVERIFY(!info.supports(proto::str(SP_CMD_PING)));
     QVERIFY(info.board().isEmpty());
 }
@@ -158,12 +158,12 @@ void TestReaderInfo::limitValue_data()
     QTest::newRow("one") << "1"_ba << 1;
     QTest::newRow("huge") << "1e12"_ba << std::numeric_limits<int>::max();
     QTest::newRow("over int") << "4294967296"_ba << std::numeric_limits<int>::max();
-    QTest::newRow("no integer") << "1e300"_ba << ReaderInfo::DefaultLimit;
-    QTest::newRow("zero") << "0"_ba << ReaderInfo::DefaultLimit;
-    QTest::newRow("negative") << "-5"_ba << ReaderInfo::DefaultLimit;
-    QTest::newRow("fraction") << "100.5"_ba << ReaderInfo::DefaultLimit;
-    QTest::newRow("string") << "\"100\""_ba << ReaderInfo::DefaultLimit;
-    QTest::newRow("null") << "null"_ba << ReaderInfo::DefaultLimit;
+    QTest::newRow("no integer") << "1e300"_ba << osc::ReaderInfo::DefaultLimit;
+    QTest::newRow("zero") << "0"_ba << osc::ReaderInfo::DefaultLimit;
+    QTest::newRow("negative") << "-5"_ba << osc::ReaderInfo::DefaultLimit;
+    QTest::newRow("fraction") << "100.5"_ba << osc::ReaderInfo::DefaultLimit;
+    QTest::newRow("string") << "\"100\""_ba << osc::ReaderInfo::DefaultLimit;
+    QTest::newRow("null") << "null"_ba << osc::ReaderInfo::DefaultLimit;
 }
 
 void TestReaderInfo::limitValue()
@@ -172,10 +172,10 @@ void TestReaderInfo::limitValue()
     QFETCH(int, limit);
     const ReaderInfo line = ReaderInfo::fromMessage(json("{\"maxline\":" + value + '}'));
     QCOMPARE(line.maxLine(), limit);
-    QCOMPARE(line.maxData(), ReaderInfo::DefaultLimit);
+    QCOMPARE(line.maxData(), osc::ReaderInfo::DefaultLimit);
     const ReaderInfo data = ReaderInfo::fromMessage(json("{\"maxdata\":" + value + '}'));
     QCOMPARE(data.maxData(), limit);
-    QCOMPARE(data.maxLine(), ReaderInfo::DefaultLimit);
+    QCOMPARE(data.maxLine(), osc::ReaderInfo::DefaultLimit);
 }
 
 // Protocol 19: image id of one-board builds
@@ -277,16 +277,16 @@ void TestReaderInfo::rawAbilities()
         R"({"readers":[{"chip":"MFRC522","raw":["crc","bits","nocrc","future"]},)"
         R"({"chip":"PN532","raw":"bits"},{"chip":"PN5180","raw":[1,"nocrc"]},)"
         R"({"chip":"CLRC663","raw":["crc"]},{"chip":"X"}]})"));
-    QVERIFY(info.hasRaw(proto::str(SP_RAW_CRC)));
-    QVERIFY(info.hasRaw(proto::str(SP_RAW_BITS), 0));
-    QVERIFY(info.hasRaw(proto::str(SP_RAW_NOCRC), 0));
-    QVERIFY(info.hasRaw(QLatin1StringView("future"), 0));
-    QVERIFY(!info.hasRaw(proto::str(SP_RAW_BITS), 1)); // "raw" not a list
-    QVERIFY(!info.hasRaw(proto::str(SP_RAW_BITS), 2));
-    QVERIFY(info.hasRaw(proto::str(SP_RAW_CRC), 3));
-    QVERIFY(!info.hasRaw(proto::str(SP_RAW_CRC), 4)); // none named: none
-    QVERIFY(!info.hasRaw(proto::str(SP_RAW_BITS), 5));
-    QVERIFY(!info.hasRaw(proto::str(SP_RAW_BITS), -1));
+    QVERIFY(info.core().hasRaw(SP_RAW_CRC));
+    QVERIFY(info.core().hasRaw(SP_RAW_BITS, 0));
+    QVERIFY(info.core().hasRaw(SP_RAW_NOCRC, 0));
+    QVERIFY(info.core().hasRaw("future", 0));
+    QVERIFY(!info.core().hasRaw(SP_RAW_BITS, 1)); // "raw" not a list
+    QVERIFY(!info.core().hasRaw(SP_RAW_BITS, 2));
+    QVERIFY(info.core().hasRaw(SP_RAW_CRC, 3));
+    QVERIFY(!info.core().hasRaw(SP_RAW_CRC, 4)); // none named: none
+    QVERIFY(!info.core().hasRaw(SP_RAW_BITS, 5));
+    QVERIFY(!info.core().hasRaw(SP_RAW_BITS, -1));
     const QList<bool> full{true, false, false, false, false, false};
     for (int i = 0; i < full.size(); ++i)
         QCOMPARE(info.hasFullRaw(i), full.at(i));

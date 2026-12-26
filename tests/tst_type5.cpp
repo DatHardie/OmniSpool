@@ -317,7 +317,7 @@ private slots:
             QCOMPARE(r.type5.blocks.at(i).data, QByteArray(reinterpret_cast<const char *>(before[size_t(i)].data()), 4));
             QCOMPARE(r.type5.blocks.at(i).locked, lockKnown ? int(tag->locked.count(i)) : -1);
         }
-        QVERIFY(r.type5.unreadableBlocks().isEmpty());
+        QVERIFY(type5::toCore(r.type5).unreadableBlocks().empty());
         QCOMPARE(r.content, taganalysis::Content::Unknown);
         QVERIFY(!tagreset::plan(r).possible());
         // Reading only
@@ -354,7 +354,7 @@ private slots:
         taganalysis::Report r;
         QVERIFY(analyse(&r));
         QCOMPARE(int(r.type5.blocks.size()), 80);
-        QCOMPARE(r.type5.unreadableBlocks(), closed);
+        QCOMPARE(qtcore::toList(type5::toCore(r.type5).unreadableBlocks()), closed);
         // The lock status of the others is known
         for (int i = 0; i < 80; i++)
             QCOMPARE(r.type5.blocks.at(i).locked, closed.contains(i) ? -1 : 0);

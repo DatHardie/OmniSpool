@@ -651,17 +651,18 @@ private slots:
         place(to);
         QVERIFY(analyzer.start(&error));
         serve();
-        const tagclone::Plan plan = tagclone::plan(m_flow->source(), analyzer.report());
+        const osc::tagclone::Plan plan =
+            osc::tagclone::plan(tagclone::toCore(m_flow->source()), taganalysis::toCore(analyzer.report()));
         if (!expected.contains(u'+')) {
             QVERIFY(!plan.isDone());
-            QVERIFY(plan.steps.isEmpty());
-            QCOMPARE(plan.blockers, QStringList{u"Sector %1: %2"_s.arg(QString::number(sector), expected)});
+            QVERIFY(plan.steps.empty());
+            QCOMPARE(corebridge::toQStringList(plan.blockers), QStringList{u"Sector %1: %2"_s.arg(QString::number(sector), expected)});
             QVERIFY(!write(to));
             QVERIFY(m_writes.isEmpty());
             return;
         }
-        QCOMPARE(plan.steps.size(), 2);
-        const QJsonObject cmd = plan.steps.at(sector ? 0 : 1).command;
+        QCOMPARE(int(plan.steps.size()), 2);
+        const QJsonObject cmd = corebridge::toQJsonObject(plan.steps.at(size_t(sector ? 0 : 1)).command);
         const QString got = u"%1+%2 %3"_s.arg(QString::number(cmd.value(u"block"_s).toInt()),
                                              QString::number(cmd.value(u"data"_s).toString().size() / 32),
                                              cmd.value(u"keyb"_s).toBool() ? u"B"_s : u"A"_s);
@@ -866,7 +867,7 @@ private slots:
         target.content = taganalysis::Content::TigerTag;
         for (const Signature signature : {Signature::None, Signature::Invalid, Signature::Valid}) {
             target.tigerSignature = signature;
-            const Question q = TagCloneFlow::question(m_flow->source(), {}, target);
+            const Question q = tagclone::question(m_flow->source(), {}, target);
             const bool certified = signature == Signature::Valid;
             QCOMPARE(q.id, certified ? u"tigertag-signed"_s : u"tag-clone"_s);
             QCOMPARE(q.checkText.isEmpty(), !certified);
@@ -881,7 +882,7 @@ private slots:
         for (const auto &[at, lost] : changes) {
             target.ntag.data = own.data;
             target.ntag.data[at] = 'y';
-            QCOMPARE(TagCloneFlow::question(own, {}, target).id, lost ? u"tigertag-signed"_s : u"tag-clone"_s);
+            QCOMPARE(tagclone::question(own, {}, target).id, lost ? u"tigertag-signed"_s : u"tag-clone"_s);
         }
     }
 

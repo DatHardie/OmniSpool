@@ -1,5 +1,5 @@
 #include "core/corebridge.h"
-#include "core/magicclone.h"
+#include "qtcore.h"
 #include "core/commandsequence.h"
 #include "core/openspool.h"
 #include "core/tagidentity.h"

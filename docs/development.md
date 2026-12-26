@@ -45,7 +45,7 @@ the write checks, the tag clone, the sector scan, the text reports, the boards a
 of tag passwords and what an import adds (the encryption is in `src/core/exportcrypto`, on the display
 in `OsdKdf`), and the Spoolman requests; `src/core/ndef`, `mfc`,
 `ntag`, `type5`, `BambuDump`, `openspool`, `openprinttag`, `tagkeys`, `tagidentity`,
-`readerinfo`, `magicclone`, `tagclone`, `hardware`, `tagreport` (which also builds the JSON of the command line), and `taganalysis` and `tagreset` are thin Qt wrappers, except
+`readerinfo`, `tagclone`, `hardware`, `tagreport` (which also builds the JSON of the command line), and `taganalysis` and `tagreset` are thin Qt wrappers, except
 for the PC-only parts named above. A wrapper has a caller in `src`; what only tests need is in
 `tests/qtcore.h`. The app loads the OpenPrintTag field
 tables from `data/openprinttag.json` and hands them to the library as `osc::opt::Spec`.

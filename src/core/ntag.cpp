@@ -52,15 +52,4 @@ TagInfo fromResponse(const QJsonObject &response)
     return fromCore(osc::ntag::fromReply(corebridge::toReply(response)));
 }
 
-QByteArray defaultCc(const QString &type)
-{
-    const osc::Bytes cc = osc::ntag::defaultCc(type.toStdString());
-    return cc.empty() ? QByteArray() : toQByteArray(cc);
-}
-
-QString describe(const TagInfo &tag)
-{
-    return corebridge::toQString(osc::ntag::describe(toCore(tag)));
-}
-
 } // namespace ntag

@@ -31,8 +31,6 @@ struct TagInfo
 TagInfo fromResponse(const QJsonObject &response);
 osc::ntag::TagInfo toCore(const TagInfo &tag);
 TagInfo fromCore(const osc::ntag::TagInfo &tag);
-QByteArray defaultCc(const QString &type);
-QString describe(const TagInfo &tag);
 
 } // namespace ntag
 

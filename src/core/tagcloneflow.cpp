@@ -1,5 +1,6 @@
 #include "tagcloneflow.h"
 
+#include "commandsequence.h"
 #include "corebridge.h"
 #include "protocol.h"
 #include "readerconnection.h"
@@ -126,13 +127,6 @@ void TagCloneFlow::onCleared()
         if (self && self->m_step == Step::Check)
             self->write(self->m_flow.answered(yes));
     });
-}
-
-Question TagCloneFlow::question(const tagclone::Source &source, const tagclone::Plan &plan,
-                                const taganalysis::Report &target)
-{
-    return corebridge::toQuestion(
-        osc::tagclone::question(tagclone::toCore(source), tagclone::toCore(plan), taganalysis::toCore(target)));
 }
 
 void TagCloneFlow::write(const osc::FlowNext &next)

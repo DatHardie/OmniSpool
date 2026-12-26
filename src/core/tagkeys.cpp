@@ -63,9 +63,4 @@ Keys fromCore(const osc::tagkeys::Keys &keys)
     return out;
 }
 
-QString sourceName(Source source)
-{
-    return corebridge::orNull(osc::tagkeys::sourceName(source));
-}
-
 } // namespace tagkeys

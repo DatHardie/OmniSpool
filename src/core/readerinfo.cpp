@@ -55,11 +55,6 @@ QString ReaderInfo::noNfcV() const
                                               "firmware.").arg(m_readers.first().chip);
 }
 
-bool ReaderInfo::hasRaw(QLatin1StringView ability, int reader) const
-{
-    return m_core.hasRaw(corebridge::toStd(QString(ability)), reader);
-}
-
 bool ReaderInfo::hasFullRaw(int reader) const
 {
     return m_core.hasFullRaw(reader);

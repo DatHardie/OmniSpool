@@ -20,7 +20,6 @@ struct BambuDump
     QByteArray data;
 
     bool isValid() const;
-    QString text(int block) const;
     QString material() const;
     QString filamentName() const;
     QString variantId() const; // block 1 bytes 0-7, RFID Tag Guide
@@ -48,9 +47,7 @@ public:
     QStringList materials() const;
     QStringList variants(const QString &material) const;
     QStringList uids(const QString &material, const QString &variant) const;
-    int dumpCount(const QString &material, const QString &variant = QString()) const;
     int totalDumps() const;
-    QString collectionDate() const;
 
     // Collection first, then own scans
     osc::bambu::Found find(const QString &uid, BambuDump *dump) const;

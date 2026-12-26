@@ -72,16 +72,6 @@ Report fromCore(const osc::taganalysis::Report &c)
     return r;
 }
 
-int Sector::trailerCondition() const
-{
-    return toCore(*this).trailerCondition();
-}
-
-QString contentName(Content content)
-{
-    return corebridge::orNull(osc::taganalysis::contentName(content));
-}
-
 QStringList describe(const Report &report, const std::vector<osc::tagreport::Field> &extra)
 {
     return corebridge::toQStringList(osc::tagreport::describe(toCore(report), extra, corebridge::translate));

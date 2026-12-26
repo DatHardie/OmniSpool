@@ -6,6 +6,7 @@
 
 #include <QObject>
 
+class CommandSequence;
 class PasswordStore;
 class ReaderConnection;
 class TagAnalyzer;
@@ -38,9 +39,6 @@ public:
     // Kept until another tag is read
     const tagclone::Source &source() const { return m_source; }
     const Result &result() const { return m_result; }
-    // Before writing plan of source onto target
-    static Question question(const tagclone::Source &source, const tagclone::Plan &plan,
-                             const taganalysis::Report &target);
 
 signals:
     void logMessage(const QString &text);

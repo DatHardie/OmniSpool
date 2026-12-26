@@ -32,8 +32,6 @@ struct Sector
     SectorKind kind = SectorKind::Unread;
 
     bool opened() const { return !keyA.isEmpty(); }
-    // C1C2C3 of the trailer, -1 unknown
-    int trailerCondition() const;
 };
 
 using Content = osc::taganalysis::Content;
@@ -69,7 +67,6 @@ struct Report
 osc::taganalysis::Sector toCore(const Sector &sector);
 osc::taganalysis::Report toCore(const Report &report);
 Report fromCore(const osc::taganalysis::Report &report);
-QString contentName(Content content);
 
 // Summary first, then the details
 QStringList describe(const Report &report, const std::vector<osc::tagreport::Field> &extra = {});

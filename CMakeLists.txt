@@ -69,8 +69,7 @@ qt_add_library(omnispool_core STATIC
     src/core/firmwareupdate.cpp src/core/firmwareupdate.h
     src/core/hardware.cpp src/core/hardware.h
     src/core/language.cpp src/core/language.h
-    src/core/magicclone.cpp src/core/magicclone.h
-    src/core/mfc.cpp src/core/mfc.h
+    src/core/mfc.h
     src/core/mfcndefjob.cpp src/core/mfcndefjob.h
     src/core/tagkeys.cpp src/core/tagkeys.h
     src/core/taganalysis.cpp src/core/taganalysis.h

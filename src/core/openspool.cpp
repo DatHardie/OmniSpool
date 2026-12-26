@@ -101,11 +101,6 @@ QJsonObject toJson(const OpenSpoolData &d)
     return o;
 }
 
-QByteArray toNdefMessage(const OpenSpoolData &d)
-{
-    return corebridge::toQByteArray(osc::openspool::toNdefMessage(toCore(d)));
-}
-
 QString sizeText(const OpenSpoolData &d)
 {
     return corebridge::toQString(osc::openspool::sizeText(osc::openspool::toNdefMessage(toCore(d))));
@@ -116,18 +111,6 @@ bool fromJson(const QJsonObject &json, OpenSpoolData *d, QString *error)
     osc::openspool::Data core;
     osc::Text text;
     if (!osc::openspool::fromJson(corebridge::toJsonObject(json), &core, &text)) {
-        *error = corebridge::toQString(text);
-        return false;
-    }
-    *d = fromCore(core);
-    return true;
-}
-
-bool fromNdefMessage(const QByteArray &message, OpenSpoolData *d, QString *error)
-{
-    osc::openspool::Data core;
-    osc::Text text;
-    if (!osc::openspool::fromNdefMessage(corebridge::toBytes(message), corebridge::parseJsonObject, &core, &text)) {
         *error = corebridge::toQString(text);
         return false;
     }

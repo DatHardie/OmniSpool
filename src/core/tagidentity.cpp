@@ -131,16 +131,6 @@ QString originWarning(const Identity &identity)
     return corebridge::orNull(osc::tagid::originWarning(toCore(identity)));
 }
 
-QStringList magicDescriptions(const Identity &identity)
-{
-    return corebridge::toQStringList(osc::tagid::magicDescriptions(toCore(identity)));
-}
-
-QString modeName(Mode mode)
-{
-    return corebridge::orNull(osc::tagid::modeName(mode));
-}
-
 QList<ModeFit> modes(const Identity &identity)
 {
     QList<ModeFit> out;

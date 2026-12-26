@@ -109,11 +109,6 @@ int BambuDump::addDerivedKeys()
     return filled;
 }
 
-QString BambuDump::text(int block) const
-{
-    return orNull(toCore(*this).text(block));
-}
-
 QString BambuDump::material() const
 {
     return orNull(toCore(*this).material());
@@ -288,26 +283,9 @@ QStringList BambuDumpStore::uids(const QString &material, const QString &variant
     return out;
 }
 
-int BambuDumpStore::dumpCount(const QString &material, const QString &variant) const
-{
-    const QJsonObject variants = m_index.value(u"materials").toObject().value(material).toObject();
-    int n = 0;
-    for (auto it = variants.begin(); it != variants.end(); ++it) {
-        if (variant.isEmpty() || it.key() == variant)
-            n += it.value().toArray().size();
-    }
-    return n;
-}
-
 int BambuDumpStore::totalDumps() const
 {
     return m_index.value(u"meta").toObject().size();
-}
-
-QString BambuDumpStore::collectionDate() const
-{
-    const QString sources = QDir(m_dir).filePath(u"../sources.json"_s);
-    return readJsonObject(sources).value(u"bambu").toObject().value(u"date").toString();
 }
 
 osc::bambu::Found BambuDumpStore::find(const QString &uid, BambuDump *dump) const

@@ -2,17 +2,21 @@
 #define QTCORE_H
 
 #include "core/bambudumpstore.h"
+#include "core/commandsequence.h"
 #include "core/corebridge.h"
-#include "core/magicclone.h"
 #include "core/mfc.h"
 #include "core/ndef.h"
 #include "core/ntag.h"
 #include "core/openprinttag.h"
+#include "core/openspool.h"
 #include "core/protocol.h"
+#include "core/tagclone.h"
 #include "core/tagprotection.h"
 #include "core/tagreset.h"
 #include "core/type5.h"
 
+#include <OscMagicClone.h>
+#include <OscMfcNdef.h>
 #include <OscNtagSig.h>
 #include <OscSectorScan.h>
 #include <OscWriteCheck.h>
@@ -49,6 +53,62 @@ namespace mfc {
 
 using corebridge::toBytes;
 using corebridge::toQByteArray;
+
+// C1C2C3 per block group, C1 is bit 2
+using Conditions = osc::mfc::Conditions;
+// Writable trailer parts per key
+using TrailerRights = osc::mfc::TrailerRights;
+
+inline QByteArray accessBytes(const Conditions &conditions)
+{
+    return toQByteArray(osc::mfc::accessBytes(conditions));
+}
+
+inline bool decodeAccess(const QByteArray &bytes, Conditions *conditions)
+{
+    return osc::mfc::decodeAccess(toBytes(bytes), conditions);
+}
+
+inline TrailerRights trailerRights(quint8 trailerCondition, bool withKeyB)
+{
+    return osc::mfc::trailerRights(trailerCondition, withKeyB);
+}
+
+inline bool keyBReadable(quint8 trailerCondition)
+{
+    return osc::mfc::keyBReadable(trailerCondition);
+}
+
+inline QString dataAccessText(quint8 condition)
+{
+    return qtcore::text(osc::mfc::dataAccessText(condition));
+}
+
+inline QString trailerAccessText(quint8 condition)
+{
+    return qtcore::text(osc::mfc::trailerAccessText(condition));
+}
+
+inline int firstBlock(int sector)
+{
+    return osc::mfc::firstBlock(sector);
+}
+
+inline int blocksInSector(int sector)
+{
+    return osc::mfc::blocksInSector(sector);
+}
+
+// BCC, SAK, ATQA: Classic with 4-byte UID
+inline bool block0Valid(const QByteArray &block)
+{
+    return osc::mfc::block0Valid(toBytes(block));
+}
+
+inline QByteArray trailer(const QByteArray &keyA, const QByteArray &access, quint8 gpb, const QByteArray &keyB)
+{
+    return toQByteArray(osc::mfc::trailer(toBytes(keyA), toBytes(access), gpb, toBytes(keyB)));
+}
 
 // NDEF sectors and their capacity in bytes
 struct Layout
@@ -187,6 +247,59 @@ inline QList<Write> planTrailers(int tagBlocks, Protection protection, const QBy
 
 } // namespace mfc
 
+namespace mfcndef {
+
+// osc::mfcndef::Request in Qt types
+struct Request
+{
+    osc::mfcndef::Kind kind = osc::mfcndef::Kind::Read;
+    QString uid;
+    int tagBlocks = 0;
+    QByteArray message;                 // Write
+    mfc::Protection protection = mfc::Protection::None;
+    bool keepProtection = false;        // Write: protection as found
+    QByteArray newKeyB;                 // Password
+    QList<QByteArray> keyBCandidates;   // current key B, tried in order
+};
+
+inline osc::mfcndef::Request toCore(const Request &request)
+{
+    osc::mfcndef::Request out;
+    out.kind = request.kind;
+    out.uid = corebridge::toStd(request.uid);
+    out.tagBlocks = request.tagBlocks;
+    out.message = corebridge::toBytes(request.message);
+    out.protection = request.protection;
+    out.keepProtection = request.keepProtection;
+    out.newKeyB = corebridge::toBytes(request.newKeyB);
+    for (const QByteArray &key : request.keyBCandidates)
+        out.keyBCandidates.push_back(corebridge::toBytes(key));
+    return out;
+}
+
+} // namespace mfcndef
+
+namespace openspool {
+
+inline QByteArray toNdefMessage(const OpenSpoolData &data)
+{
+    return corebridge::toQByteArray(osc::openspool::toNdefMessage(toCore(data)));
+}
+
+inline bool fromNdefMessage(const QByteArray &message, OpenSpoolData *data, QString *error)
+{
+    osc::openspool::Data core;
+    osc::Text text;
+    if (!osc::openspool::fromNdefMessage(corebridge::toBytes(message), corebridge::parseJsonObject, &core, &text)) {
+        *error = corebridge::toQString(text);
+        return false;
+    }
+    *data = fromCore(core);
+    return true;
+}
+
+} // namespace openspool
+
 namespace ndef {
 
 using corebridge::toBytes;
@@ -230,6 +343,16 @@ struct WritePlan
     QByteArray bytes;
     QString error;
 };
+
+inline QByteArray defaultCc(const QString &type)
+{
+    return corebridge::orNullBytes(osc::ntag::defaultCc(type.toStdString()));
+}
+
+inline QString describe(const TagInfo &tag)
+{
+    return corebridge::toQString(osc::ntag::describe(toCore(tag)));
+}
 
 inline WritePlan planWrite(const TagInfo &tag, const QByteArray &ndefMessage)
 {
@@ -286,6 +409,17 @@ inline QString chipName(const QString &uid, const QByteArray &icRef)
     return corebridge::toQString(osc::type5::chipName(osc::toHex(toBytes(QByteArray::fromHex(uid.toLatin1()))), toBytes(icRef)));
 }
 
+// Request with "uid"; option: lock status too
+inline QJsonObject request(const QString &uid, const QByteArray &data, bool option = false)
+{
+    return corebridge::toQJsonObject(osc::type5::request(corebridge::toStd(uid), toBytes(data), option));
+}
+
+inline bool isCounterBlock(const QString &uid, int block)
+{
+    return osc::type5::isCounterBlock(osc::toHex(toBytes(QByteArray::fromHex(uid.toLatin1()))), block);
+}
+
 } // namespace type5
 
 namespace proto {
@@ -320,6 +454,32 @@ inline QList<CommandSequence::Step> ufuidSeal()
     return fromCore(osc::magicclone::ufuidSeal());
 }
 
+// Gen 1 backdoor write
+inline QList<CommandSequence::Step> ufuidWrite(const QByteArray &blocks, int firstBlock = 0)
+{
+    return fromCore(osc::magicclone::ufuidWrite(corebridge::toBytes(blocks), firstBlock));
+}
+
+// Gen 4 GTU write with password
+inline QList<CommandSequence::Step> gtuWrite(const QByteArray &blocks, const QByteArray &password = QByteArray(4, '\0'),
+                                             int firstBlock = 0)
+{
+    return fromCore(osc::magicclone::gtuWrite(corebridge::toBytes(blocks), corebridge::toBytes(password), firstBlock));
+}
+
+// Same tag as checked: select and every wupa
+inline QList<CommandSequence::Step> boundTo(const QString &uid, QList<CommandSequence::Step> steps,
+                                            const QString &newUid = {})
+{
+    // Commands stay as given; the library sets uids
+    const std::vector<osc::Step> bound =
+        osc::magicclone::boundTo(corebridge::toStd(uid), toCore(steps), corebridge::toStd(newUid));
+    for (qsizetype i = 0; i < steps.size(); ++i)
+        steps[i].uids = corebridge::toQStringList(bound[size_t(i) + 1].uids);
+    steps.prepend(fromCore(bound.front()));
+    return steps;
+}
+
 } // namespace magicclone
 
 namespace taganalysis {
@@ -351,7 +511,38 @@ inline ClonePath clonePath(const Identity &identity, QString *reason)
     return path;
 }
 
+inline QStringList magicDescriptions(const Identity &identity)
+{
+    return corebridge::toQStringList(osc::tagid::magicDescriptions(toCore(identity)));
+}
+
 } // namespace tagid
+
+namespace tagclone {
+
+inline osc::tagclone::Source toCore(const Source &s)
+{
+    osc::tagclone::Source c;
+    c.identity = tagid::toCore(s.identity);
+    c.family = s.family;
+    c.image = corebridge::toBytes(s.image);
+    c.keys = tagkeys::toCore(s.keys);
+    c.cc = corebridge::toBytes(s.cc);
+    c.data = corebridge::toBytes(s.data);
+    c.memory = type5::toCore(s.memory);
+    c.bambu = s.bambu;
+    c.notes = corebridge::shown(s.notes);
+    c.blockers = corebridge::shown(s.blockers);
+    return c;
+}
+
+// Before writing plan of source onto target
+inline Question question(const Source &source, const osc::tagclone::Plan &plan, const taganalysis::Report &target)
+{
+    return corebridge::toQuestion(osc::tagclone::question(toCore(source), plan, taganalysis::toCore(target)));
+}
+
+} // namespace tagclone
 
 namespace writecheck {
 

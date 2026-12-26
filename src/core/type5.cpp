@@ -55,30 +55,15 @@ QList<int> Memory::lockedBlocks() const
     return toList(toCore(*this).lockedBlocks());
 }
 
-QList<int> Memory::unreadableBlocks() const
-{
-    return toList(toCore(*this).unreadableBlocks());
-}
-
 QByteArray Memory::data(const QString &uid) const
 {
     return orNull(toCore(*this).data(cleanUid(uid)));
-}
-
-QJsonObject request(const QString &uid, const QByteArray &data, bool option)
-{
-    return corebridge::toQJsonObject(osc::type5::request(corebridge::toStd(uid), toBytes(data), option));
 }
 
 QString manufacturer(const QString &uid)
 {
     const std::string name = osc::type5::manufacturer(cleanUid(uid));
     return name.empty() ? QString() : QString::fromStdString(name);
-}
-
-bool isCounterBlock(const QString &uid, int block)
-{
-    return osc::type5::isCounterBlock(cleanUid(uid), block);
 }
 
 QByteArray ndefMessage(const QByteArray &data, bool *found)

@@ -32,8 +32,6 @@ struct Identity
     type5::SystemInfo system;
 
     bool isValid() const { return !uid.isEmpty(); }
-    int uidBytes() const { return int(uid.size() / 2); }
-    bool hasMagic(QLatin1StringView feature) const { return magic.contains(feature); }
     bool isClassic() const;
     bool isNfcV() const;
     // Blocks of a MIFARE Classic tag, 0 otherwise
@@ -65,10 +63,8 @@ QString typedUid(const QString &text);
 QString describe(const Identity &identity);
 QString notNfcVText(const Identity &identity);
 QString unexpectedUidText();
-QStringList magicDescriptions(const Identity &identity);
 // Empty unless NTAG or SLIX2 fails the check
 QString originWarning(const Identity &identity);
-QString modeName(Mode mode);
 QList<ModeFit> modes(const Identity &identity);
 
 } // namespace tagid

@@ -35,9 +35,8 @@ public:
     // One saved password, also on counting tags
     void setTryLimited(bool on) { m_tryLimited = on; }
     bool isRunning() const { return m_state != State::Idle; }
-    // Both complete after finished()
+    // Complete after finished()
     const taganalysis::Report &report() const { return m_report; }
-    const tagkeys::Keys &keys() const { return m_keys; }
     // One may fit; NFC-V: not tried
     bool passwordSaved() const;
     // After finished(false): reader code, no_answer or failed
@@ -65,7 +64,6 @@ private:
     osc::Analyzer m_analyzer;
     State m_state = State::Idle;
     taganalysis::Report m_report;
-    tagkeys::Keys m_keys;
     tagkeys::Keys m_moreKeys;
     std::vector<osc::Bytes> m_saved; // passwords fetched so far
     int m_step = 0;

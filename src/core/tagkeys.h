@@ -26,7 +26,6 @@ struct Keys
     QList<QByteArray> ntagPasswords; // PWD + PACK, 6 bytes
 };
 
-QString sourceName(Source source);
 osc::tagkeys::Key toCore(const Key &key);
 Key fromCore(const osc::tagkeys::Key &key);
 osc::tagkeys::Keys toCore(const Keys &keys);

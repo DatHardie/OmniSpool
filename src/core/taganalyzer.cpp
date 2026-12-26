@@ -44,7 +44,6 @@ bool TagAnalyzer::start(QString *error)
         return false;
     }
     m_report = {};
-    m_keys = {};
     m_errorCode.clear();
     ++m_run;
     m_process = m_connection->processes()->begin(m_processName.isEmpty() ? tr("Analyse tag")
@@ -100,7 +99,6 @@ void TagAnalyzer::proceed(const osc::Analyzer::Next &next)
     }
     m_state = State::Idle;
     m_report = taganalysis::fromCore(m_analyzer.report());
-    m_keys = tagkeys::fromCore(m_analyzer.keys());
     m_errorCode = corebridge::orNull(next.code);
     m_connection->processes()->end(m_process);
     emit finished(next.kind == Kind::Finished, corebridge::orNull(next.error));

@@ -1,13 +1,11 @@
 #ifndef TAGCLONE_H
 #define TAGCLONE_H
 
-#include "commandsequence.h"
 #include "taganalysis.h"
 
 #include <OscTagClone.h>
 
 #include <QByteArray>
-#include <QList>
 #include <QStringList>
 
 // Qt types for osc::tagclone
@@ -32,24 +30,7 @@ struct Source
 
 using Method = osc::tagclone::Method;
 
-// Only what the target lacks
-struct Plan
-{
-    Method method = Method::Memory;
-    QList<CommandSequence::Step> steps;
-    QStringList blockers;
-
-    bool writesUid() const { return method != Method::Memory; }
-    // The tag holds the clone already
-    bool isDone() const { return blockers.isEmpty() && steps.isEmpty(); }
-};
-// withUid false: the UID may differ
-Plan plan(const Source &source, const taganalysis::Report &target, bool withUid = true);
-
-osc::tagclone::Source toCore(const Source &source);
 Source fromCore(const osc::tagclone::Source &source);
-osc::tagclone::Plan toCore(const Plan &plan);
-Plan fromCore(const osc::tagclone::Plan &plan);
 
 } // namespace tagclone
 

@@ -40,19 +40,13 @@ struct Memory
 
     bool isRead() const { return blockSize > 0 && !blocks.isEmpty(); }
     QList<int> lockedBlocks() const;
-    QList<int> unreadableBlocks() const;
     // User data up to the first gap
     QByteArray data(const QString &uid) const;
 };
 osc::type5::Memory toCore(const Memory &memory);
 Memory fromCore(const osc::type5::Memory &memory);
 
-// Request with "uid"; option: lock status too
-QJsonObject request(const QString &uid, const QByteArray &data, bool option = false);
-
 QString manufacturer(const QString &uid);
-// Holds a counter, not data (SL2S2602 9.5.3.21)
-bool isCounterBlock(const QString &uid, int block);
 // NDEF message behind a capability container
 QByteArray ndefMessage(const QByteArray &data, bool *found);
 

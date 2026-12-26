@@ -46,11 +46,9 @@ osc::openspool::Data toCore(const OpenSpoolData &data);
 OpenSpoolData fromCore(const osc::openspool::Data &data);
 QStringList validate(const OpenSpoolData &data);
 QJsonObject toJson(const OpenSpoolData &data);
-QByteArray toNdefMessage(const OpenSpoolData &data);
 // Bytes on the tag, and which tags fit
 QString sizeText(const OpenSpoolData &data);
 bool fromJson(const QJsonObject &json, OpenSpoolData *data, QString *error);
-bool fromNdefMessage(const QByteArray &message, OpenSpoolData *data, QString *error);
 
 } // namespace openspool
 

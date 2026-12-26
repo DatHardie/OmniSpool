@@ -1072,7 +1072,7 @@ void TestReaderConnection::closeResetsReaderInfo()
     QVERIFY(m_conn->readerInfo().isValid());
     m_conn->close();
     QVERIFY(!m_conn->readerInfo().isValid());
-    QCOMPARE(m_conn->readerInfo().maxLine(), ReaderInfo::DefaultLimit);
+    QCOMPARE(m_conn->readerInfo().maxLine(), osc::ReaderInfo::DefaultLimit);
 }
 
 void TestReaderConnection::processTracker()

@@ -1,5 +1,4 @@
 #include "core/commandsequence.h"
-#include "core/magicclone.h"
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
@@ -112,11 +111,11 @@ void TestTagIdentity::parsesSelectReply()
         R"("type":"MIFARE_1K","ats":"0978009102DABC1910F005","magic":["gen2",7,"futurething"]})"));
     QVERIFY(id.isValid());
     QCOMPARE(id.uid, u"3A1C6DAE"_s);
-    QCOMPARE(id.uidBytes(), 4);
+    QCOMPARE(tagid::toCore(id).uidBytes(), 4);
     QCOMPARE(id.ats, QByteArray::fromHex("0978009102DABC1910F005"));
     QVERIFY(id.magicChecked);
     QCOMPARE(id.magic, (QStringList{u"gen2"_s, u"futurething"_s}));
-    QVERIFY(id.hasMagic(proto::str(SP_MAGIC_GEN2)));
+    QVERIFY(tagid::toCore(id).hasMagic(SP_MAGIC_GEN2));
     QVERIFY(id.isClassic());
     QCOMPARE(id.classicBlocks(), 64);
     QVERIFY(tagid::describe(id).contains(u"MIFARE Classic 1K, UID 3A1C6DAE, ATQA 0004, SAK 08, ATS 0978"_s));

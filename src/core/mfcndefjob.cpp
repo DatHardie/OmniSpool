@@ -8,22 +8,6 @@
 namespace {
 
 const QString ActionId = QStringLiteral("mfcndef");
-
-osc::mfcndef::Request toCore(const MfcNdefJob::Request &request)
-{
-    osc::mfcndef::Request out;
-    out.kind = request.kind;
-    out.uid = corebridge::toStd(request.uid);
-    out.tagBlocks = request.tagBlocks;
-    out.message = corebridge::toBytes(request.message);
-    out.protection = request.protection;
-    out.keepProtection = request.keepProtection;
-    out.newKeyB = corebridge::toBytes(request.newKeyB);
-    for (const QByteArray &key : request.keyBCandidates)
-        out.keyBCandidates.push_back(corebridge::toBytes(key));
-    return out;
-}
-
 } // namespace
 
 MfcNdefJob::MfcNdefJob(ReaderConnection *connection, QObject *parent)
@@ -32,11 +16,6 @@ MfcNdefJob::MfcNdefJob(ReaderConnection *connection, QObject *parent)
 {
     connect(m_connection, &ReaderConnection::actionFinished, this, &MfcNdefJob::onActionFinished);
     connect(m_connection, &ReaderConnection::busyChanged, this, &MfcNdefJob::onBusyChanged);
-}
-
-bool MfcNdefJob::start(const Request &request, QString *error)
-{
-    return start(toCore(request), error);
 }
 
 bool MfcNdefJob::start(const osc::mfcndef::Request &request, QString *error)
