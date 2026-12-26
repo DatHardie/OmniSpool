@@ -1,5 +1,5 @@
 // Reader front ends of the OmniSpool firmware.
-// No Arduino headers: drivers build on the PC too.
+// No Arduino headers: drivers build on the PC.
 #ifndef OSR_READER_H
 #define OSR_READER_H
 
@@ -50,7 +50,7 @@ public:
   virtual void sleep(uint16_t ms) = 0; // 0: yield only
 };
 
-// 8-bit AVR has no PN532: direct calls save flash
+// AVR has no PN532: direct calls save flash
 #if defined(__AVR__)
 #define OSR_MIFARE_VIRTUAL
 #else
@@ -87,7 +87,7 @@ public:
 #if !defined(__AVR__)
   // A second time if the answer gets lost
   bool ulWriteSure(uint8_t page, const uint8_t data[4], void (*wait)(uint16_t ms));
-  // After a failed mfcWrite(): the answer may be lost
+  // After a failed mfcWrite(): the answer may lack
   bool mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
                      const OsrTag &tag);
   // ISO/IEC 15693: 26 kbit/s, one subcarrier

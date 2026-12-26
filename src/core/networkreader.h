@@ -24,14 +24,14 @@ struct NetworkReader
     static QString portOf(const QString &name);
     // For people: without wifi:
     static QString shownPort(const QString &port);
-    // Name with its last address, if known; else an address
+    // Name with last address if known, else address
     static NetworkReader fromPort(const QString &port);
 
     // From "ready", ping and wifiget; empty name: none
     static NetworkReader fromMessage(const QJsonObject &message);
     static bool isName(const QString &name);
 
-    // Finds readers behind a router, where no search gets
+    // Finds readers behind routers, where no search gets
     static QList<NetworkReader> known();
     void remember() const;
 };

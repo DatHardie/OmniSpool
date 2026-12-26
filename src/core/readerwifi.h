@@ -10,7 +10,7 @@ class QJsonObject;
 class ReaderConnection;
 class ReaderInfo;
 
-// Network of a reader, its password there, firmware from the web
+// Reader network, access password, firmware from the web
 class ReaderWifi : public QObject
 {
     Q_OBJECT
@@ -27,7 +27,7 @@ public:
     explicit ReaderWifi(ReaderConnection *connection, QObject *parent = nullptr);
 
     static bool isSupported(const ReaderInfo &info);
-    // The others only over USB, or set on its screen
+    // The others only over USB or its screen
     static bool canJoin(const ReaderInfo &info);
     static bool canProtect(const ReaderInfo &info);
     static bool canLoadFirmware(const ReaderInfo &info);
@@ -35,7 +35,7 @@ public:
     static QString joinRefusal(const ReaderInfo &info, const QString &port);
     // Empty: may be tried
     static QString entryError(const QString &ssid, const QString &password);
-    // Of a firmware file; empty address: the latest release
+    // Of a firmware file; empty: the latest release
     static QString addressError(const QString &address);
 
     // Exactly one signal answers each; false: not started

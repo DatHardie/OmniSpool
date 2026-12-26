@@ -9,7 +9,7 @@
 #include <cstdint>
 
 // Password of a reader in the network
-// The app derives a key; the reader never gets the password
+// Apps derive a key; readers never get passwords
 namespace osc::access {
 
 constexpr std::size_t SaltSize = 16, KeySize = 32, NonceSize = 16;
@@ -31,7 +31,7 @@ struct Access
 
 // Empty: may be used
 Text passwordError(const std::string &password);
-// Answer to the reader's nonce, shows that the app has the key
+// Answer to the reader's nonce: proves the key
 Bytes proof(const Bytes &key, const Bytes &nonce, const HmacSha256 &hmac);
 // Takes as long for a wrong one
 bool isSame(const Bytes &a, const Bytes &b);

@@ -23,7 +23,7 @@ struct ColorEntry
     int maxBed = 0;
     QMap<int, double> spoolWeights; // net weight: empty spool, g
 
-    // RRGGBB; empty for 8 digits: place of alpha unknown
+    // RRGGBB; empty for 8 digits: alpha place unknown
     QString rgb() const;
 };
 

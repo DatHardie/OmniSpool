@@ -19,7 +19,7 @@ enum : uint8_t {
 
 // Codes that only read (DS13519 Table 104)
 bool osrI15ReadOnly(uint8_t code);
-// Tags in the field, up to max. More than one asked
+// Tags found, up to max. Several asked
 // and no i15Collisions(): they are quiet afterwards
 uint8_t osrI15Inventory(OsrReader &r, OsrI15Tag *tags, uint8_t max);
 // Does exactly this tag answer?

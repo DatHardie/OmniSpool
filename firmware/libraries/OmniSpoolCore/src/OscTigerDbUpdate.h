@@ -15,7 +15,7 @@
 
 namespace osc::tigerdb {
 
-// Loads what changed from the source. The caller fetches
+// Loads what the source changed. The caller fetches
 // and stores; the index is written last.
 class Update
 {
@@ -46,11 +46,11 @@ public:
     Update(JsonParser parse, Store store, Tables current);
 
     Next start();
-    // Next piece of the file; false: stop, then fetched()
+    // Next piece of the file; false: stop, fetched()
     bool data(const char *data, std::size_t size);
     Next fetched();
-    // Broken off: an index of what is there, so that the
-    // next update goes on from here. Not after Finished
+    // Broken off: index what is there, so the
+    // next update goes on here. Not after Finished
     void keep();
 
     // Once finished

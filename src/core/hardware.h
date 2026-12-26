@@ -68,14 +68,14 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
 QString pinLabel(const QString &mcuId, int gpio);
 // 8-bit AVR: no cfgset, always default pins
 bool hasFixedPins(const QString &mcuId);
-// The firmware joins a network and is found there
+// The firmware joins a network, is found there
 bool hasNetwork(const QString &mcuId);
 // cfgset value; pins by role; empty if none
 QString readerSetting(const QString &mcuId, const QString &readerId, int bus, int i2cAddress,
                       const QHash<QString, int> &pins);
-// Reader ids for a reported chip, usual module first
+// Reader ids for a reported chip, usual first
 QStringList readersForChip(const QString &chip, int bus);
-// "mcu" of ready/ping; USB IDs tell boards with one chip apart
+// "mcu" of ready/ping; USB IDs tell boards apart
 // Fitting boards; a reported "board" only
 QStringList mcuCandidates(const QString &reported, quint16 usbProductId = 0,
                           quint16 usbVendorId = 0, const QString &board = {});
@@ -101,7 +101,7 @@ struct BoardInfo
 BoardInfo boardInfo(const QString &mcuId);
 // Wiring, supply and switches; pins: role to GPIO
 QStringList wiringNotes(const QString &mcuId, const QString &readerId, int bus, const QMap<QString, int> &pins);
-// Native USB boards that send only with DTR set
+// Native USB boards that send only with DTR
 bool needsDtr(quint16 usbVendorId, quint16 usbProductId);
 
 } // namespace hw

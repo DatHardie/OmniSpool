@@ -10,7 +10,7 @@
 #include <vector>
 
 // TigerTag database as OmniSpool stores it: lines of
-// tab-separated fields, one index and one file per brand
+// tab-separated fields; one index, one file per brand
 namespace osc::tigerdb {
 
 inline constexpr char IndexName[] = "index.tsv";
@@ -96,11 +96,11 @@ std::string productLine(const Product &product); // with the line end
 // e.g. "19961.tsv"
 std::string fileName(std::uint16_t brand);
 
-// Text of a member that is an object, else empty
+// Text of an object member, else empty
 std::string memberText(const std::string &json, const std::string &key);
 // Object with only these members
 std::string membersText(const std::string &json, const std::vector<std::string> &keys);
-// One element of the source lists; false: skip it
+// One element of the source lists; false: skip
 bool materialFrom(const std::string &json, const JsonParser &parse, Material *out);
 bool aspectFrom(const std::string &json, const JsonParser &parse, Aspect *out);
 bool brandFrom(const std::string &json, const JsonParser &parse, Brand *out);

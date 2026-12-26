@@ -29,7 +29,7 @@ Bytes accessBytes(const Conditions &conditions);
 bool accessBytesValid(const Bytes &bytes);
 bool decodeAccess(const Bytes &bytes, Conditions *conditions);
 
-// Trailer parts a key may write, MF1S50YYX_V1 Table 7
+// Writable trailer parts per key, MF1S50YYX_V1 Table 7
 struct TrailerRights
 {
     bool keyA = false;

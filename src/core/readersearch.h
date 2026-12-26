@@ -11,7 +11,7 @@
 class QTcpSocket;
 class QUdpSocket;
 
-// Looks for readers: DNS-SD in this network, else the last addresses
+// Finds readers: DNS-SD here, else the last addresses
 class ReaderSearch : public QObject
 {
     Q_OBJECT
@@ -27,7 +27,7 @@ public:
     const QList<NetworkReader> &found() const { return m_found; }
 
     static QByteArray question();
-    // sender: where an answer without an address came from
+    // sender: origin of an answer without address
     static QList<NetworkReader> parse(const QByteArray &packet, const QHostAddress &sender);
     // Tests: only this one is asked
     static void setResponder(const QHostAddress &address, quint16 port);

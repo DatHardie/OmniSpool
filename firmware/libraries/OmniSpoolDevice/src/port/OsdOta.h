@@ -5,7 +5,7 @@
 
 namespace osd {
 
-// New firmware into the other slot, in an own task
+// New firmware into the other slot, own task
 // Needs the Wi-Fi started before
 // Without the hooks of the reader
 UpdatePort updatePort(const std::string &board);
@@ -13,9 +13,9 @@ UpdatePort updatePort(const std::string &board);
 unsigned updateStackLeft(); // of the last download
 #endif
 
-// How the last one went; at the start, before confirmFirmware()
+// How the last went; ask before confirmFirmware()
 FirmwareNote updateNote();
-// This start works: keep the version, forget the note
+// This start works: keep it, forget the note
 void confirmFirmware();
 void rememberUpdate(); // the next start tells how it went
 

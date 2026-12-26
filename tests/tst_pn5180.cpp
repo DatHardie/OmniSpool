@@ -204,7 +204,7 @@ private slots:
         QVERIFY(m_pn->wakeup(t)); // WUPA wakes halted tags
     }
 
-    // RF off resets the AGC: reload before RF on
+    // RF off resets the AGC: reload before RF
     void fieldOffAndOn()
     {
         auto tag = ntag215();

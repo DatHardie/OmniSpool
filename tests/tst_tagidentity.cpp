@@ -188,7 +188,7 @@ void TestTagIdentity::ntagSignature()
     QVERIFY(!ntagsig::verify(uid1, bad));
     // Swapped tags
     QVERIFY(!ntagsig::verify(bytes("04DB0BDA993C80"), sig1));
-    // Out of range: r = 0, s = 0, r = n
+    // Out of range: r=0, s=0, r=n
     QVERIFY(!ntagsig::verify(uid1, QByteArray(32, 0)));
     QVERIFY(!ntagsig::verify(uid1, sig1.first(16) + QByteArray(16, 0)));
     QVERIFY(!ntagsig::verify(uid1, bytes("FFFFFFFE0000000075A30D1B9038A115") + sig1.last(16)));
@@ -393,7 +393,7 @@ void TestTagIdentity::modes()
     QVERIFY(fit(k1, Mode::BambuClone).possible);
     QVERIFY(fit(k1, Mode::BambuClone).note.contains(u"unusable"_s));
 
-    // The select sees no Gen 2 tag in use
+    // The select sees no Gen 2 in use
     QVERIFY(!fit(classic("[]"), Mode::BambuClone).possible);
     QVERIFY(fit(classic("[]"), Mode::BambuClone).note.contains(u"only recognized when a clone is written"_s));
     QVERIFY(!fit(classic("[]"), Mode::BambuClone).note.contains(u"cannot be changed"_s)); // not known here

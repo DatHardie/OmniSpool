@@ -31,7 +31,7 @@ struct PasswordFilesView
     bool wrongPassphrase = false; // or a damaged file
 };
 
-// Export files of the app on the microSD card
+// Export files of the app on the card
 // No input, output or clock of its own
 class PasswordFiles
 {

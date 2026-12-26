@@ -32,7 +32,7 @@ public:
     void setMoreKeys(const tagkeys::Keys &keys) { m_moreKeys = keys; }
     // One more to try, after the saved ones
     void setPassword(const QString &name, PasswordStore::Fetch fetch);
-    // One saved password also on tags that count wrong ones
+    // One saved password, also on counting tags
     void setTryLimited(bool on) { m_tryLimited = on; }
     bool isRunning() const { return m_state != State::Idle; }
     // Both complete after finished()

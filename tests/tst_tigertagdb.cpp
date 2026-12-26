@@ -388,7 +388,7 @@ void TestTigerTagDb::olderOwnData()
     QVERIFY(data.load());
     QCOMPARE(data.date(), u"2026-01-03"_s);
     QCOMPARE(QString::fromStdString(data.products(2).first().name), u"Newer"_s);
-    // The update builds on it and drops the old files
+    // The update builds on it, drops old files
     data.setSource(source.url(), 5000);
     source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "Half", "Half a kilo");
     QVERIFY(updated(&data).changed);
@@ -403,7 +403,7 @@ void TestTigerTagDb::parseInvalid()
     db::Tables t;
     QVERIFY(db::parseTables(good, &t));
     QCOMPARE(db::tablesText(t), good);
-    // Lines of a newer version, Windows line ends, no last line end
+    // Newer lines, Windows line ends, no last one
     QString windows = QString::fromStdString(good);
     windows.replace(u'\n', u"\r\n"_s);
     QVERIFY(db::parseTables(windows.toStdString(), &t));

@@ -159,7 +159,7 @@ OsrStatus OsrSt25r3916::xfer(const uint8_t *fifo, uint16_t bits, uint8_t isoA, u
       else bus_->sleep(0);
     }
   } else {
-    // No line: the frame leaves the FIFO, 9.44 us a bit
+    // No line: FIFO sends, 9.44 us a bit
     // delay(n) may end 1 ms early
     const uint32_t send = (uint32_t)((bits + bits / 8) / 100 + 1);
     while (bus_->ms() - start <= send) bus_->sleep(0);

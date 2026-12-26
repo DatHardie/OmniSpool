@@ -88,7 +88,7 @@ void sendRows(int x1, int x2, int from, int count, std::uint16_t *pixels)
     }
 }
 
-// Compares and sends while LVGL draws the next rows
+// Compares and sends while LVGL draws on
 void sendAreas(void *)
 {
     for (;;) {

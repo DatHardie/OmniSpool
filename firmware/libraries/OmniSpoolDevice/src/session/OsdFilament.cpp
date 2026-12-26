@@ -185,7 +185,7 @@ osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &
                               const osc::tigerdb::Tables &names)
 {
     const osc::openspool::Data &d = filament.data;
-    // Number of an entry of this name, else 0
+    // Number of the entry so named, else 0
     const auto named = [](const auto &entries, const std::string &name) -> std::uint16_t {
         for (const auto &e : entries) {
             if (!name.empty() && osc::equalNoCase(e.name, name))

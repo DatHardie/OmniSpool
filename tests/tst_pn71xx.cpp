@@ -364,7 +364,7 @@ private slots:
         QVERIFY(m_pn->mfcAuth(4, ffKey(), false, t));
     }
 
-    // A second tag later: commands stay with the first
+    // A second tag later: commands keep the first
     void secondTagLater_data() { chips(); }
     void secondTagLater()
     {

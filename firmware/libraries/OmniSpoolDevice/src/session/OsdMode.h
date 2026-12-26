@@ -40,13 +40,13 @@ public:
     virtual bool repeats() const { return false; }
     // Done, but the user must know this
     virtual osc::Text caution() const { return {}; }
-    // Done: UID of a dump to clone, else empty
+    // Done: the UID to clone, else empty
     virtual std::string dumpUid() const { return {}; }
     // Writing may leave another UID on the tag
     virtual bool changesUid() const { return false; }
     // Before every tag; false: error says why
     virtual bool start(osc::Text *error) = 0;
-    // For the analysis: PWD and PACK this tag may have
+    // Analysis: PWD and PACK the tag may have
     virtual std::vector<osc::Bytes> passwords(const std::string &) { return {}; }
     // The next start accepts any tag
     virtual void takeAnyTag() {}
@@ -68,12 +68,12 @@ public:
     virtual osc::FlowNext jobEnded(const osc::JobNext &) { return {}; }
 };
 
-// passwords, all modes: may be null, else open only during a process
+// passwords: null, or open only in a process
 
 // expectedUid: only this tag, empty: any
 std::shared_ptr<Mode> resetMode(std::string expectedUid, Passwords *passwords);
 
-// data must be valid; protection: not Keep; passwordName: for Password
+// data valid; protection not Keep; passwordName for Password
 std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtection protection, Passwords *passwords,
                                     std::string passwordName = {});
 // The rule of that mode, without its question
@@ -82,14 +82,14 @@ std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, 
                                         osc::TagProtection protection, bool passwordTried = true);
 // Button and check mark of a permanent lock
 void asksLock(osc::Question *question);
-// Says more than that OmniSpool does not know it
+// Says more than that it is unknown
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text);
 // Would a saved password help against these reasons?
-// reset: only a reset needs that of the directory
+// reset: only then the directory's is needed
 bool needsPassword(const std::vector<osc::Text> &reasons, const osc::taganalysis::Report &report, bool reset = false);
 
 using Random = std::function<osc::Bytes(std::size_t count)>;
-// request: valid, clears; protection: not Keep; passwordName: for Password
+// request: valid, clears; not Keep; passwordName for Password
 std::shared_ptr<Mode> openPrintTagMode(osc::opt::Request request, Random random, Passwords *passwords,
                                        std::string passwordName = {});
 // The rule of that mode, without its questions
@@ -108,7 +108,7 @@ Subject subjectOf(const osc::bambu::Dump &dump);
 std::shared_ptr<Mode> bambuReadMode(osc::HmacSha256 hmac, std::shared_ptr<const Dumps> dumps);
 // Writes the dump onto a magic tag
 // passwords: may be null
-// once: a stopped clone goes on with its tag only
+// once: a stopped clone needs its own tag
 // own: may be null, see CloneFlow::start
 std::shared_ptr<Mode> bambuCloneMode(osc::bambu::Dump dump, osc::HmacSha256 hmac,
                                      std::function<osc::ReaderInfo()> reader, Passwords *passwords,

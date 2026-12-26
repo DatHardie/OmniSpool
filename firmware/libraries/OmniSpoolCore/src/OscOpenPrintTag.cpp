@@ -897,7 +897,7 @@ std::string materialTypeFor(const Spec &spec, const std::string &material)
         const std::size_t at = i;
         i += used + 1;
         const bool here = item != items.end();
-        // PA and PE are plastics, too, but not listed
+        // PA and PE are plastics too, not listed
         if (!here && std::find(others.begin(), others.end(), words[at]) == others.end())
             continue;
         const std::string type = here ? item->name : words[at];

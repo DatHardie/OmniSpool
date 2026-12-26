@@ -82,7 +82,7 @@ struct Server
     std::string text() const; // empty if invalid
 };
 // Messages never hold the text: maybe passwords
-// Scheme, login, "?" and "#"; empty: usable so far
+// Scheme, login, "?", "#"; empty: usable so far
 Text serverProblem(const std::string &text);
 Text badServer(); // host, port or path not usable
 Server parseServer(const std::string &text, Text *error);

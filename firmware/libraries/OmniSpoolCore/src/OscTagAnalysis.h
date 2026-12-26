@@ -64,7 +64,7 @@ struct Report
     ntag::TagInfo ntag;
     Bytes ntagPassword; // verified PWD+PACK, if needed
     std::vector<Bytes> ntagRefused; // saved ones the tag or a sector refused
-    // Other Type 2 tags: from page 0 on, as far as read
+    // Other Type 2: from page 0, as read
     Bytes type2;
     // NFC-V
     type5::Memory type5;
@@ -84,7 +84,7 @@ void evaluate(Report *report, const JsonParser &parseJson, const opt::Spec *spec
 Bytes ndefMessage(const Report &report, bool *found);
 // All sectors of a Bambu tag, else invalid
 bambu::Dump bambuDump(const Report &report);
-// Data area of a TigerTag, empty if not read
+// TigerTag data area, empty if not read
 Bytes tigerArea(const Report &report);
 // Password, Lock or None; empty: unknown
 std::optional<TagProtection> protectionOf(const Report &report);

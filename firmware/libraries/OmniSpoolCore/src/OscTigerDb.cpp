@@ -9,7 +9,7 @@ namespace {
 
 constexpr int Version = 1;
 
-// Runs of control characters and blanks become one blank
+// Runs of control characters and blanks: one blank
 std::string cleaned(const std::string &text)
 {
     std::string out;
@@ -93,7 +93,7 @@ std::string colorText(const tiger::Rgb &c)
     return toHex(Bytes(c.begin(), c.end()));
 }
 
-// false: missing or out of range; null counts as 0
+// false: missing, out of range; null is 0
 bool numberAt(const JsonObject &o, const std::string &key, std::uint32_t max, std::uint32_t *out)
 {
     const JsonValue v = jsonValue(o, key);
@@ -116,7 +116,7 @@ bool take(const JsonObject &o, const std::string &key, T *out, std::uint32_t max
     return true;
 }
 
-// "1 kg", "0.5 kg", "750 g"; id_unit is wrong for kg
+// "1 kg", "750 g": id_unit wrong for kg
 std::uint32_t gramsFrom(const std::string &text)
 {
     std::uint64_t thousandths = 0;

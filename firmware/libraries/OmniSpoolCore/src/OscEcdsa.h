@@ -8,7 +8,7 @@ namespace osc::ecdsa {
 
 enum class Curve { Secp128r1, P256 };
 
-// key: x and y; hash at most one field element
+// key: x, y; hash: at most one element
 // signature: r and s; all big-endian
 bool verify(Curve curve, const Bytes &key, const Bytes &hash, const Bytes &signature);
 

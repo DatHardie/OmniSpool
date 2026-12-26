@@ -36,7 +36,7 @@ std::uint32_t g_ms = 0;
 lv_point_t g_finger = {};
 bool g_down = false;
 
-// Panel memory; the picture shows it shifted (VSCRDEF, VSCSAD)
+// Panel memory; the picture shifts it (VSCRDEF, VSCSAD)
 QImage g_memory(Width, Height, QImage::Format_RGB16);
 osd::ui::scroll::Shift g_shift;
 QImage g_whole(Width, Height, QImage::Format_RGB16); // if everything was sent
@@ -94,7 +94,7 @@ bool g_flashed = false; // rows were seen in a wrong place
 
 void shift(const osd::ui::scroll::Shift &now)
 {
-    // No step of a list: all rows must look the same
+    // No list step: all rows must look alike
     if (now.top != g_shift.top || now.height != g_shift.height) {
         for (int i = 1; i < g_shift.height && g_shift.offset != 0; ++i)
             g_flashed |= memcmp(g_memory.constScanLine(g_shift.top), g_memory.constScanLine(g_shift.top + i), Width * 2) != 0;
@@ -521,7 +521,7 @@ void TestDeviceUi::scrolledByPanel_data()
     QTest::newRow("other rows") << 92 << 388 << 4;
 }
 
-// Same picture as drawn whole, with less to send
+// Same picture as drawn whole, less to send
 void TestDeviceUi::scrolledByPanel()
 {
     QFETCH(int, y);
@@ -808,7 +808,7 @@ void TestDeviceUi::longTexts()
     QVERIFY(!s.device->session.view().card.warning.isEmpty());
     QVERIFY(s.contains("NTAG215 clone") && !s.contains(clone.uid.toLatin1().constData()));
     QVERIFY2(misplaced(true).isEmpty(), qPrintable(misplaced(true)));
-    // Only a bar tells the progress, inside the card
+    // Only a bar inside the card tells progress
     FakeClassic classic(64);
     classic.block0Writable = true;
     s.device->place(&classic);
@@ -1184,7 +1184,7 @@ void TestDeviceUi::bambuReadScreens()
 
 namespace {
 
-// Dump of the app, key B from the UID
+// The app's dump, key B from the UID
 osc::Bytes dumpFile(const QByteArray &uid, const char *name = "PLA Basic", const char *color = "FEC600FF")
 {
     FakeClassic tag = bambuTag(uid);
@@ -1289,7 +1289,7 @@ void TestDeviceUi::bambuCloneScreens()
     lv_obj_get_coords(lv_obj_get_parent(caution), &area);
     QVERIFY(text.y1 >= area.y1 && text.y2 <= area.y2);
     s.tap(160, 440);
-    // The same tag again: its data goes, says the question
+    // Same tag again: the question says data goes
     QVERIFY(s.tap(writeButton()));
     QVERIFY(s.until(ended));
     QCOMPARE(state(), State::Ask);
@@ -1474,7 +1474,7 @@ void TestDeviceUi::bambuCloneByTouch()
     QVERIFY(s.until(ended));
     QCOMPARE(state(), State::Done);
     s.tap(160, 440);
-    // Stopped after block 0: another tag needs another UID, if there is one
+    // Stopped after block 0: another tag, another UID
     for (const bool single : {false, true}) { // ABS, PLA Silk
         FakeClassic first(64), second(64);
         first.gen4 = second.gen4 = true;
@@ -1511,7 +1511,7 @@ void TestDeviceUi::bambuCloneByTouch()
         s.tap(160, 440);
     }
     s.tap(28, 56);
-    // Back to the start, a double tap opens nothing more
+    // Back to start; a double tap opens nothing
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::CloneMaterials);
     s.device->noTag();
@@ -1522,8 +1522,8 @@ void TestDeviceUi::bambuCloneByTouch()
     QCOMPARE(s.ui->page(), Page::Start);
 }
 
-// Dumps that cannot be used, and the way back
-// Whichever dump is drawn, a stopped FUID clone gets its own
+// Unusable dumps, and the way back
+// Any draw: a stopped FUID clone gets its
 void TestDeviceUi::bambuCloneFinishes()
 {
     Screens s;
@@ -1833,7 +1833,7 @@ void TestDeviceUi::openPrintTagScreens()
     shot("write-replace-others");
     QVERIFY(s.tap(OSC_TR("OsdMode", "Replace")));
     QVERIFY(s.until([&] { return s.device->session.view().question.id == "lock-permanent"; }));
-    // A quick second tap does not answer the next question
+    // A quick second tap answers no next question
     s.device->now -= 300;
     QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
     QCOMPARE(s.device->session.view().question.id, "lock-permanent");
@@ -2611,7 +2611,7 @@ void TestDeviceUi::wifiBackAfterFailure()
 
 void TestDeviceUi::wifiDoubleTap()
 {
-    // The second tap on a network types no letter
+    // A second tap on a network types nothing
     Screens u;
     openList(&u);
     QVERIFY(tapText(&u, "Heimnetz"));
@@ -3617,7 +3617,7 @@ void TestDeviceUi::passwordImport()
     QVERIFY(s.shows("Tags: 2"));
     s.tap(28, 56);
     QVERIFY(s.shows("saved"));
-    // The next result does not know the deleted file
+    // The next result lacks the deleted file
     addExport(&s);
     s.passwordFiles->importFile(ExportFile, "correct horse");
     s.ui->open(Page::PasswordWork);
@@ -3752,7 +3752,7 @@ void TestDeviceUi::passwordsLocked()
     QVERIFY(s.shows("None saved"));
 }
 
-// A new key for the Wi-Fi: the old card is still needed
+// New Wi-Fi key: the old card stays needed
 void TestDeviceUi::passwordHint()
 {
     for (const bool stored : {false, true}) {
@@ -3902,7 +3902,7 @@ void TestDeviceUi::transferKeepsPage()
     QVERIFY(s.shows("Neu"));
 }
 
-// Appears without the user: an ongoing tap is none
+// Appears unasked: an ongoing tap is none
 void TestDeviceUi::transferTooEarly()
 {
     Screens s;
@@ -3914,7 +3914,7 @@ void TestDeviceUi::transferTooEarly()
     QCOMPARE(s.transfer->asks(), osd::Transfer::Asks::Key);
 }
 
-// The page below changes while the question covers it
+// The page below changes under the question
 void TestDeviceUi::transferPagesBelow()
 {
     const osc::pwexport::Content one = {{{"Neu", "abcd", "ef"}}, {}, {}};
@@ -3951,7 +3951,7 @@ void TestDeviceUi::transferPagesBelow()
             QVERIFY(s.contains("No microSD card found."));
         }
     }
-    Screens s; // the question brings the key a new password waits for
+    Screens s; // the question brings the key a password awaits
     pickJadeWhite(&s);
     QVERIFY(s.tap(ProtectionRow));
     QVERIFY(s.tap(PasswordRow));
@@ -4122,7 +4122,7 @@ void TestDeviceUi::soundScreens()
     QVERIFY(s.shows("60 %"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Tones")));
     check(u"tones"_s + suffix);
-    // Each event has its own tone; tapping plays it
+    // Each event has its tone; tapping plays it
     QVERIFY(s.tap(OSC_TR("OsdUi", "Refused or error")));
     check(u"tones-choice"_s + suffix);
     QVERIFY(s.find(QString::fromStdString(osd::texts::render(OSC_TR("OsdUi", "Refused or error"))))); // not shortened
@@ -4177,7 +4177,7 @@ void TestDeviceUi::soundScreens()
     QVERIFY(s.played.empty());
     s.tap(28, 56);
     QVERIFY(s.sounds.isSilent());
-    // Without a tone for success the volume still sounds
+    // Without a success tone the volume still sounds
     QVERIFY(s.tap(OSC_TR("OsdUi", "Volume")));
     QVERIFY(s.tap(osc::Text("", "20 %")));
     QCOMPARE(s.played.back(), (std::pair<int, int>{2, 1}));
@@ -4340,7 +4340,7 @@ void TestDeviceUi::protectionByTouch()
     QCOMPARE(tag.auth0, 0xFF);
 }
 
-// The tag lies there while the card or the password comes
+// The tag lies while card or password comes
 void TestDeviceUi::protectionLater()
 {
     Screens s;
@@ -4437,7 +4437,7 @@ void TestDeviceUi::protectionNoCard()
     QVERIFY(s.shows("none"));
 }
 
-// The form names the card until it was read
+// The form names the card until read
 void TestDeviceUi::protectionCardLater()
 {
     Screens s;
@@ -4510,7 +4510,7 @@ void TestDeviceUi::modesAnyChoice()
     check(u"modes-settings"_s + suffix);
 }
 
-// Every format: one tile, its name, its way back
+// Every format: one tile, its name, way back
 void TestDeviceUi::formatsAlike()
 {
     Screens s(Language::English, EveryMode, false, true, osd::FirmwareNote::None, true);
@@ -4593,7 +4593,7 @@ void fillTiger(FakeCard *card)
     index.replace(index.find("2026-01-02"), 10, "2099-01-02");
 }
 
-// The products of a maker are read after the screen is drawn
+// A maker's products are read after drawing
 void loaded(Screens *s)
 {
     s->device->now += 500;
@@ -4601,7 +4601,7 @@ void loaded(Screens *s)
     s->show();
 }
 
-// Asks as for a certified tag, which nobody else can make
+// Asks as for a certified, unforgeable tag
 class CertifiedMode : public osd::Mode
 {
 public:
@@ -4721,7 +4721,7 @@ void TestDeviceUi::tigerTagScreens()
     check(u"tiger-brands"_s + suffix, true);
     QVERIFY(p.tap(plain("Acme 3D")));
     check(u"tiger-reading"_s + suffix);
-    // One name has a character no font here has
+    // One name has a character no font has
     osc::Bytes &file = p.card.files[osd::TigerData::Dir + std::string("/1.tsv")];
     file.replace(file.find("\xE8\xB5\xA4"), 3, "\xE2\x84\xA2"); // but this one
     loaded(&p);

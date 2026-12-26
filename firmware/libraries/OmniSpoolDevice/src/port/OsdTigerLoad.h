@@ -5,7 +5,7 @@
 
 namespace osd {
 
-// TigerTag products onto the card, in an own task
+// TigerTag products onto the card, own task
 // Needs the Wi-Fi started before
 TigerPort tigerPort(const Storage &storage);
 #if defined(OSD_SCRIPT)

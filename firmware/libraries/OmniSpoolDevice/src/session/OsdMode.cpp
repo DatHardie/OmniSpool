@@ -340,7 +340,7 @@ public:
     TigerTagMode(osc::tiger::Data data, Subject subject, Passwords *passwords)
         : m_data(std::move(data)), m_subject(std::move(subject)), m_passwords(passwords)
     {
-        // No clock: without a date only "tag 1 of 1"
+        // No clock: undated, only "tag 1 of 1"
         // keeps readers from pairing two spools
         if (m_data.timestamp == 0)
             m_data.tagIndex = 0x11;

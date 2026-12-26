@@ -439,7 +439,7 @@ void PasswordStore::importFrom(const QString &path, const QString &passphrase, I
     readSaved(state);
 }
 
-// The digits of every saved password, one by one
+// Digits of every saved password, one by one
 void PasswordStore::readSaved(std::shared_ptr<ImportState> state)
 {
     osc::pwexport::Content &saved = state->saved;

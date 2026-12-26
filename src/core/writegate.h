@@ -39,7 +39,7 @@ public:
     const QString &code() const { return m_code; }
     // Shown when writing starts
     static QString keepTagHint();
-    // False and a log line if another tag lies there
+    // false, with a log line: another tag
     bool isCheckedTag(const QString &uid);
 
 signals:

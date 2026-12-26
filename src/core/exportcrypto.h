@@ -16,7 +16,7 @@ inline constexpr int MaxDevicePassphraseLength = int(osc::pwexport::MaxDevicePas
 bool available();
 // Empty: the passphrase is good enough
 QString passphraseProblem(const QString &passphrase, bool forDevice);
-// forDevice: less memory, so the display device can open it
+// forDevice: less memory, so the display opens it
 QByteArray encrypt(const QByteArray &plain, const QString &passphrase, QString *error, bool forDevice = false);
 QByteArray decrypt(const QByteArray &content, const QString &passphrase, QString *error);
 

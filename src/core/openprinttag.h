@@ -105,7 +105,7 @@ Record fromCore(const osc::opt::Record &record);
 
 // Listed type in the name, else empty
 QString materialTypeFor(const Spec &spec, const QString &material);
-// Bytes of the main section, room on new tags
+// Main section bytes, the room on new tags
 QString sizeText(const Spec &spec, const QJsonObject &main);
 QString fieldLabel(const QString &field);
 

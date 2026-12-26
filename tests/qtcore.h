@@ -17,7 +17,7 @@
 #include <OscSectorScan.h>
 #include <OscWriteCheck.h>
 
-// Core functions with Qt types that only tests call
+// Core functions with Qt types for tests only
 namespace qtcore {
 
 using corebridge::toBytes;

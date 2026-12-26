@@ -30,7 +30,7 @@ public:
         QString message; // reader's error text
     };
 
-    // store may be null: nothing is compared or saved
+    // store may be null: nothing compared or saved
     BambuRead(ReaderConnection *connection, BambuDumpStore *store, QObject *parent = nullptr);
     // false: not started, the connection logged why
     bool start(bool save = true);

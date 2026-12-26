@@ -122,7 +122,7 @@ void OsrPn71xx::async(const uint8_t *p) {
         memcpy(listed_[nListed_++], p + 9, 8);
       }
     } else if (p[5] == PollA) {
-      // One tag may list two protocols: compare the UID
+      // A tag may list two protocols: compare UIDs
       const uint8_t k = p[9];
       if (k <= sizeof(tag_.uid) && n >= (uint8_t)(7 + k)) {
         others_ = others_ || (tag_.uidLen && (k != tag_.uidLen || memcmp(tag_.uid, p + 10, k) != 0));

@@ -90,7 +90,7 @@ void TestDeviceUpdate::installs()
     QCOMPARE(s.restarts, 1);
 }
 
-// Only a file, or an older one: the user decides
+// File only, or older: the user decides
 void TestDeviceUpdate::untold()
 {
     for (const int version : {0, 1, 1015}) {
@@ -207,7 +207,7 @@ void TestDeviceUpdate::forgets()
     QCOMPARE(s.abandoned, 0); // nothing was under way
 }
 
-// Not while the PC writes a tag, and the other way round
+// Not while the PC writes, nor the reverse
 void TestDeviceUpdate::readerFirst()
 {
     Setup s;
@@ -248,7 +248,7 @@ void TestDeviceUpdate::readerFirst()
     QCOMPARE(s.claims, 1);
 }
 
-// Over Wi-Fi the PC sends it; the screen only shows it
+// Over Wi-Fi the PC sends; the screen shows
 void TestDeviceUpdate::fromPc()
 {
     Setup s;

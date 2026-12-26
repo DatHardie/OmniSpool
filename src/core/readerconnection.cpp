@@ -95,7 +95,7 @@ bool ReaderConnection::openSerial(const QString &portName, QString *errorText)
         delete serial;
         return false;
     }
-    // Linux and macOS set DTR on open, Windows not
+    // Linux, macOS set DTR on open, Windows not
     const QSerialPortInfo usb(portName);
     if (hw::needsDtr(usb.vendorIdentifier(), usb.productIdentifier()))
         serial->setDataTerminalReady(true);
@@ -139,7 +139,7 @@ QString ReaderConnection::shownError(const QJsonObject &message)
     return corebridge::orNull(osc::shownError(corebridge::toJsonObject(message)));
 }
 
-// Only text of the firmware itself says whose it is
+// Only firmware text tells whose it is
 QString ReaderConnection::errorLine(const QJsonObject &message)
 {
     const QString text = shownError(message);
@@ -470,7 +470,7 @@ void ReaderConnection::processLine(const QByteArray &line)
     QJsonObject message = doc.object();
     QString status = message.value(proto::str(SP_KEY_STATUS)).toString();
     if (status == proto::str(SP_ST_EVENT)) {
-        // During a split the progress comes from the split
+        // During a split it reports the progress
         if (!m_splitter.isActive()) {
             if (isBusy() && isReplyToAction(message))
                 m_timer.start(); // it still works
@@ -491,7 +491,7 @@ void ReaderConnection::processLine(const QByteArray &line)
         status = proto::str(SP_ST_ERROR);
     }
     const bool split = reply && m_splitter.isActive();
-    // Rest of a cut-off line glued to the ping
+    // Rest of a cut line before the ping
     const bool again = reply && m_actionId == GreetingAction && !m_greetingRetried && status == proto::str(SP_ST_ERROR)
                        && (errorCode(message) == proto::str(SP_ERR_INVALID_JSON)
                            || errorCode(message) == proto::str(SP_ERR_LINE_TOO_LONG));
@@ -521,12 +521,12 @@ void ReaderConnection::processLine(const QByteArray &line)
     startSubscription();
 }
 
-// The ESP32 boot ROM repeats its lines without end
+// The ESP32 boot ROM repeats its lines endlessly
 void ReaderConnection::checkBootFailure(const QByteArray &line)
 {
     if (m_bootFailed)
         return;
-    // Header at 0x1000 or 0x0 unreadable (esptool, "Boot Mode Selection")
+    // Header at 0x1000 or 0x0 unreadable (esptool)
     m_bootFailed = line.contains("flash read err") || line.toLower().contains("invalid header");
     if (m_bootFailed) {
         emit logMessage(tr("The board does not start: it cannot read firmware from its flash memory. Is a wire "

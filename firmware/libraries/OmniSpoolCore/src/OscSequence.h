@@ -41,7 +41,7 @@ public:
 
     // Step whose command is out, else -1
     int step() const { return m_index; }
-    // The command out is not that of the step
+    // The command out is not the step's
     bool isChecking() const { return m_checking; }
     // After a failure, else -1
     int failedStep() const { return m_failedStep; }

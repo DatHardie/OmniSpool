@@ -38,7 +38,7 @@ public:
     Transfer(const Transfer &) = delete;
     Transfer &operator=(const Transfer &) = delete;
 
-    // One at a time; takeAnswer(), for the last one later
+    // One at a time; takeAnswer(), the last later
     void add(Line *line, long long nowMs); // wipes it
     void cancel(); // the PC does not wait any more
     void drop(); // the lines so far

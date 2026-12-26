@@ -8,7 +8,7 @@
 
 #include <vector>
 
-// Tries keys on every sector of a MIFARE Classic tag
+// Tries keys on every MIFARE Classic sector
 namespace osc::sectorscan {
 
 // Why the analysed tag cannot be scanned
@@ -20,7 +20,7 @@ struct Start
     bool keysSent = false; // Bambu keys go first
     std::vector<Text> log;
 };
-// The scan writes blocks back: only on this tag
+// It writes blocks back: only on this tag
 Start start(const tagid::Identity &identity, const HmacSha256 &hmac);
 
 } // namespace osc::sectorscan

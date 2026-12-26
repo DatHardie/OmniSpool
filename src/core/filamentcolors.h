@@ -8,7 +8,7 @@
 
 #include <optional>
 
-// Own colors and color names, for every tag mode
+// Own colors and color names, for every mode
 namespace filamentcolors {
 
 // Own colors of a brand and material (QSettings)

@@ -1210,11 +1210,11 @@ void TestMfc::resetResumesPartlyResetTag()
     FakeClassic tag(64);
     makeBambuClone(tag);
     const QByteArray ff = mfc::transportKey();
-    // Sector 0 done but data left, sector 1 after the key B step
+    // Sector 0 partly done; 1 after key B
     tag.setTrailer(0, ff, h("FF0780"), 0x69, ff);
     tag.memory.replace(16, 16, QByteArray(16, char(0x22)));
     tag.setTrailer(1, bambuKeyA(1), h("FF0780"), 0x69, bambuKeyB(1));
-    // Clone of an own scan before key A was derived
+    // Own scan cloned before key A was derived
     tag.setTrailer(2, QByteArray(6, '\0'), mfc::accessBytes({2, 2, 2, 5}), 0x69, QByteArray(6, '\0'));
     QList<QVariant> result = startReset(resetRequest(tag), tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
@@ -1242,7 +1242,7 @@ void TestMfc::resetNeedsKeyB()
     QCOMPARE(tag.memory.mid(12 * 16, 64), sector3);
     QCOMPARE(m_resetProgress->size(), 3);
 
-    // Key A may not either, no candidate for key B
+    // Key A may not either; no key B
     FakeClassic other(64);
     makeBambuClone(other);
     r = resetRequest(other);
@@ -1268,7 +1268,7 @@ void TestMfc::resetNeedsKeyA()
 
 void TestMfc::resetChecksReadBack()
 {
-    // Access 000: key A writes keys, never the bits
+    // Access 000: key A writes keys, never bits
     FakeClassic tag(64);
     makeBambuClone(tag);
     tag.setTrailer(2, bambuKeyA(2), mfc::accessBytes({0, 0, 0, 0}), 0x69, bambuKeyB(2));
@@ -1360,7 +1360,7 @@ void TestMfc::statusBarSteps()
     QCOMPARE(m_steps.last(), u"Find key B: try key 2 of 2"_s);
     QCOMPARE(m_conn->processes()->step(), QString());
 
-    // Reset of a Bambu clone: key A, then key B
+    // Bambu clone reset: key A, then key B
     FakeClassic clone(64);
     makeBambuClone(clone);
     m_steps.clear();

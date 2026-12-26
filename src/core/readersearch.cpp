@@ -63,7 +63,7 @@ public:
         at += count;
         return part;
     }
-    // Lower case; pointers lead back only, so it ends
+    // Lower case; pointers only lead back: it ends
     QByteArray name()
     {
         QByteArray text;
@@ -221,7 +221,7 @@ void ReaderSearch::start()
         open(QHostAddress::LocalHost, 0, QUdpSocket::DefaultForPlatform);
         return;
     }
-    // Firewalls often let only answers to the group in
+    // Firewalls often admit only answers to the group
     QUdpSocket *shared = open(QHostAddress::AnyIPv4, MdnsPort, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint);
     for (const QNetworkInterface &net : QNetworkInterface::allInterfaces()) {
         const auto flags = net.flags();
@@ -275,7 +275,7 @@ void ReaderSearch::ask()
             socket->writeDatagram(packet, group(), MdnsPort);
             continue;
         }
-        // From port 5353 the answer goes to the group
+        // From port 5353 answers go to the group
         for (const QNetworkInterface &net : QNetworkInterface::allInterfaces()) {
             if ((net.flags() & QNetworkInterface::IsLoopBack) || !(net.flags() & QNetworkInterface::IsRunning)
                 || !(net.flags() & QNetworkInterface::CanMulticast))
@@ -302,7 +302,7 @@ void ReaderSearch::read(QUdpSocket *socket)
     }
 }
 
-// Behind a router: the reader itself says who it is
+// Behind a router: the reader names itself
 void ReaderSearch::askKnown()
 {
     for (const NetworkReader &known : NetworkReader::known()) {

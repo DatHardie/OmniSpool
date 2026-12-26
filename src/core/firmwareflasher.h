@@ -14,7 +14,7 @@ class QFile;
 class QProcess;
 class QTimer;
 
-// Writes the reader firmware: esptool, avrdude, dfu-util, bossac or UF2
+// Writes reader firmware: esptool, avrdude, dfu-util, bossac, UF2
 class FirmwareFlasher : public QObject
 {
     Q_OBJECT
@@ -50,7 +50,7 @@ public:
     static QString firmwareDir();
     // Files bundledFirmware() lacks or rejects
     static QStringList missingFirmware(const QString &mcuId);
-    // UF2 boot loader drive or DFU: no serial port needed
+    // UF2 drive or DFU: no serial port needed
     static bool needsPort(const QString &mcuId);
     // Empty if this flash must not touch it
     static QString usablePort(const QString &mcuId, const QString &port);
@@ -58,7 +58,7 @@ public:
     static void setPortSource(std::function<QList<Port>()> source);
     // File dialog patterns, e.g. "*.uf2 *.bin *.hex"
     static QString filePatterns(const QString &mcuId);
-    // What the user does before flashing; empty if nothing
+    // What the user does before flashing; empty: nothing
     static QString preparation(const QString &mcuId, bool failed = false);
     static QString portLocation(const QString &portName);
     // ESP32: esptool writes the file from 0
@@ -67,9 +67,9 @@ public:
     static Port usbPort(const QString &port);
     static QStringList arguments(const QString &mcuId, const QString &port, const QString &file,
                                  const QString &program = {});
-    // Display boards: writes around the settings, parts in dir; empty if impossible
+    // Displays: keeps settings, parts in dir; empty: impossible
     static QStringList keepSettings(const QString &mcuId, const QStringList &arguments, const QString &dir);
-    // Second try (Nano with the old boot loader), else empty
+    // Second try (Nano, old boot loader), else empty
     static QStringList fallbackArguments(const QString &mcuId, const QString &port,
                                          const QString &file, const QString &program = {});
     static int progressPercent(const QString &line);
@@ -88,10 +88,10 @@ public:
     bool wasCancelled() const { return m_cancelled; }
     bool start(const QString &program, const QStringList &arguments,
                const QStringList &fallback = {});
-    // Flashing tool with the board's resets and port changes
+    // Flash tool with the board's resets, port changes
     bool startTool(const QString &mcuId, const QString &port, const QString &file,
                    const QString &program);
-    // Boot loader drive: reset, copy, wait for the port
+    // Boot drive: reset, copy, wait for the port
     bool startUf2(const QString &mcuId, const QString &port, const QString &file);
     void setUf2Timeout(int ms);
     void setPortTimeout(int ms);   // boot loader and sketch port

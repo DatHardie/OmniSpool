@@ -235,7 +235,7 @@ public:
         return {x3, y3, z3};
     }
 
-    // j a + k b, both in one pass
+    // ja + kb, both in one pass
     Point<N> sum(const Num<N> &j, const Point<N> &a, const Num<N> &k, const Point<N> &b) const
     {
         const Point<N> both = add(a, b);

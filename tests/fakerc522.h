@@ -104,7 +104,7 @@ public:
         if (state == Ready && frame.size() >= 2 && frame[0] == sel[m_cl - 1]) {
             const Bytes part = levels()[m_cl - 1];
             const uint8_t bcc = part[0] ^ part[1] ^ part[2] ^ part[3];
-            // Anticollision: NVB = bytes << 4 | bits; the rest
+            // Anticollision: NVB = bytes << 4 | bits
             const int known = ((frame[1] >> 4) - 2) * 8 + (frame[1] & 0x0F);
             if (frame[1] < 0x70 && (frame[1] & 0x0F) < 8 && known >= 0 && known < 40
                 && frame.size() == size_t(2 + (known + 7) / 8) && txBits == (known % 8)) {

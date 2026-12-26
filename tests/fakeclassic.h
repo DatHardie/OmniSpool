@@ -165,7 +165,7 @@ public:
             }
             int i = 0;
             while (i < count) {
-                // Gone within a command: as failAt() of the firmware
+                // Gone within a command: as the firmware's failAt()
                 if (sectorsLeft == 0)
                     return error(reply, "tag_lost", first + i);
                 if (sectorsLeft > 0)

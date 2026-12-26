@@ -18,7 +18,7 @@ class QNetworkAccessManager;
 class QNetworkReply;
 
 // TigerTag products: data/tigertag of the program, or
-// the user's update of it if that is newer
+// the user's update of it if newer
 class TigerTagDb : public QObject
 {
     Q_OBJECT
@@ -31,7 +31,7 @@ public:
     const osc::tigerdb::Tables &tables() const { return m_tables; }
     QString date() const; // yyyy-MM-dd
     int productCount() const;
-    // In the order of the source; empty if not there
+    // In source order; empty if not there
     QList<osc::tigerdb::Product> products(quint16 brand) const;
     std::optional<osc::tigerdb::Product> product(quint16 brand, quint32 id) const;
     std::optional<osc::tigerdb::Product> product(quint32 id) const; // of any brand

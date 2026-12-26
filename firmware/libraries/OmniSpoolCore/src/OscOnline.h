@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <string>
 
-// Wi-Fi, servers and updates: rules and texts of all boards
+// Wi-Fi, servers, updates: rules and texts, all boards
 namespace osc {
 
 constexpr std::size_t MaxSsid = 32, MinWifiPassword = 8, MaxWifiPassword = 63; // bytes

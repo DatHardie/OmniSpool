@@ -61,7 +61,7 @@ const hw::Reader *findReader(const QString &id)
     return nullptr;
 }
 
-// Settings keys: the last serial port, the last reader in the network
+// Settings keys: last serial port, last network reader
 QString portKey(bool wifi)
 {
     return wifi ? u"reader/network"_s : u"reader/port"_s;
@@ -85,7 +85,7 @@ void selectItem(QComboBox *combo, const QVariant &wanted)
     }
 }
 
-// As high as its content; scrolls when the window is too low
+// As high as its content; scrolls if needed
 class SettingsArea : public QScrollArea
 {
 public:
@@ -378,7 +378,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     });
     connect(m_firmware, &FirmwareUpdate::logMessage, this, &ReaderPanel::logMessage);
     connect(m_firmware, &FirmwareUpdate::status, m_status, &QLabel::setText);
-    // Pico: the port may come back under another name
+    // Pico: the port name may change
     connect(m_firmware, &FirmwareUpdate::portChanged, this, [this](const QString &port) {
         refreshPorts();
         if (const int idx = m_port->findData(port); idx >= 0)
@@ -657,7 +657,7 @@ bool ReaderPanel::isWifi() const
     return m_transport->currentData() == u"wifi"_s;
 }
 
-// The chosen chip first; others tell theirs when connected
+// The chosen chip first; others tell when connected
 void ReaderPanel::fillNetwork()
 {
     if (!isWifi() || m_connection->isOpen())
@@ -932,7 +932,7 @@ void ReaderPanel::selectReportedReader()
     m_syncingReader = false;
 }
 
-// cfgset if no reader chip was found or the choice changed
+// cfgset: no chip found, or the choice changed
 void ReaderPanel::applyReaderSetting(bool changed)
 {
     const ReaderInfo info = m_connection->readerInfo();
@@ -969,7 +969,7 @@ void ReaderPanel::applyReaderSetting(bool changed)
 void ReaderPanel::selectReportedMcu()
 {
     const QStringList ids = FirmwareUpdate::boards(m_connection->readerInfo(), m_port->currentData().toString());
-    // Boards sharing chip and USB ID: keep the user's choice
+    // Same chip and USB ID: keep the choice
     const QString id = ids.size() == 1 ? ids.first() : QString();
     const int idx = m_mcu->findData(id);
     if (id.isEmpty() || idx < 0 || id == selectedMcu())

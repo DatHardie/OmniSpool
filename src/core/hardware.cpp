@@ -55,7 +55,7 @@ const QList<ChipPins> &chipPins()
          {{35, 'H'}}, 26, 36, 32, 33, 4, 7, 8},
         {u"esp32s31"_s, 62, {26, 27, 28, 29, 30, 31, 32, 41, 58, 59},
          {{61, 'H'}}, 37, 40, 38, 39, 4, 2, 3},
-        // pico-sdk 2.3.1 boards pico*.h: GP23-25, 29 on the board
+        // pico-sdk 2.3.1 pico*.h: GP23-25, 29 on board
         {u"rp2040"_s, 30, {23, 24, 25, 29}, {}, 17, 18, 19, 16, 20, 4, 5},
         {u"rp2350"_s, 30, {23, 24, 25, 29}, {}, 17, 18, 19, 16, 20, 4, 5},
     };
@@ -105,7 +105,7 @@ struct ConnectorBoard
 const QList<ConnectorBoard> &connectorBoards()
 {
     static const QList<ConnectorBoard> list = {
-        // Toolhead boards: connector pin and MCU pin, -1: no bus
+        // Toolhead boards: connector and MCU pin, -1: none
         // arduino-pico "generic": 2e8a:f00a
         {u"rp2040_mellow_sb2040_v3"_s, u"RP2040"_s, {{u"JP12-3"_s, 6}, {u"JP12-2"_s, 7}},
          -1, -1, -1, -1, -1, 6, 7, 0x2e8a, {0xf00a}, {3300, 0, {}}},
@@ -122,7 +122,7 @@ const QList<ConnectorBoard> &connectorBoards()
          17, 22, 18, 19, 16, 22, 23, 0x2e8a, {0xf00a}, {0, SolderPads, u"J1 USBPWR"_s}},
         // ES3C40P: no USB ID, generic S3 shares 303a:1001
         {u"esp32s3_lcdwiki_es3c40p"_s, u"ESP32-S3"_s,
-         // IO3 first: IRQ there, the firmware never drives it
+         // IO3 first: IRQ there, the firmware never drives
          {{u"IIC_SDA"_s, 16}, {u"IIC_SCL"_s, 15}, {u"IO3"_s, 3}, {u"IO2"_s, 2}, {u"IO14"_s, 14},
           {u"IO21"_s, 21}},
          21, -1, 14, 2, 3, 16, 15, 0, {}, {0, DisplayBoard | BoardImage, {}}},
@@ -210,7 +210,7 @@ const QList<Reader> &readers()
 {
     // id, name, supported, PC device
     static const QList<Reader> list = {
-        // MFRC522 I2C address with EA LOW: 0101xxx (Rev. 3.9 8.1.4.4)
+        // MFRC522 I2C, EA LOW: 0101xxx (Rev. 3.9 8.1.4.4)
         {u"rc522"_s, u"RC522 (MFRC522)"_s, true, false, BusSpi | BusI2c,
          {0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F}},
         {u"rfid2"_s, u"M5Stack RFID2 (WS1850S, I\u00B2C)"_s, true, false, BusI2c, {0x28}, true},
@@ -220,7 +220,7 @@ const QList<Reader> &readers()
         {u"clrc663"_s, u"CLRC663 / MFRC630"_s, true, false, BusSpi | BusI2c,
          {0x2B, 0x2A, 0x29, 0x28}, true},
         {u"pn5180"_s, u"PN5180"_s, true, false, BusSpi, {}, true},
-        // 01010xx (UM10936 Table 3, PN7160 data sheet Table 14)
+        // 01010xx (UM10936 Table 3, PN7160 Table 14)
         {u"pn7150"_s, u"PN7150"_s, true, false, BusI2c, {0x28, 0x29, 0x2A, 0x2B}, true},
         {u"pn7160"_s, u"PN7160 / PN7161"_s, true, false, BusSpi | BusI2c,
          {0x28, 0x29, 0x2A, 0x2B}, true, true},
@@ -282,7 +282,7 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
             reader = &r;
     }
     const bool mfrc522 = readerId == u"rc522" || readerId == u"rfid2";
-    // No reset pin: PN532 RSTPD_N open, CLRC663 PDOWN pulled low
+    // No reset: PN532 RSTPD_N open, CLRC663 PDOWN low
     // ST25R3916: no reset pin at all, IRQ optional
     const bool st25 = readerId == u"st25r3916";
     const bool noReset = readerId == u"pn532" || readerId == u"clrc663" || st25;
@@ -304,7 +304,7 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         return {};
     const bool d1mini = mcuId == u"esp8266_d1mini";
     const ChipPins *c = findChip(mcuId);
-    // PN5180 BUSY: first pin without another role, no boot pin
+    // PN5180 BUSY: first free pin, no boot pin
     const auto freePin = [&mcuId](const QList<int> &used) {
         for (const BoardPin &p : boardPins(mcuId)) {
             if (!p.strap && !used.contains(p.gpio))
@@ -312,7 +312,7 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         }
         return -1;
     };
-    // IRQ: a free pin; VEN: the reset pin, else a free one
+    // IRQ: free pin; VEN: reset pin, else free
     const auto nciRoles = [&freePin](QList<int> used, int rst) {
         const bool rstFree = rst >= 0 && !used.contains(rst); // MKS THR: RST is SDA
         if (rstFree)
@@ -323,7 +323,7 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
         return irq < 0 || ven < 0 ? QList<PinRole>()
                                   : QList<PinRole>{{u"IRQ"_s, irq, false}, {u"VEN"_s, ven, false}};
     };
-    // The firmware searches on SPI, too: better no such pin
+    // The firmware searches SPI too: avoid such pins
     const auto nciOnI2c = [&nciRoles](int sda, int scl, const QList<int> &spi, int rst) {
         const QList<PinRole> roles = nciRoles(QList<int>{sda, scl} + spi, rst);
         return roles.isEmpty() ? nciRoles({sda, scl}, rst) : roles;
@@ -390,7 +390,7 @@ QList<PinRole> readerPins(const QString &mcuId, const QString &readerId, int bus
             return spiRoles(c->ss, c->rst, c->sck, c->mosi, c->miso, c->sda, c->scl);
         return {};
     }
-    // Wire defaults; the firmware moves them on ESP and RP2040
+    // Wire defaults; the firmware moves them (ESP, RP2040)
     const int sda = d1mini ? 4 : c ? c->sda : a ? a->sda : -1;
     const int scl = d1mini ? 5 : c ? c->scl : a ? a->scl : -1;
     if (sda < 0)
@@ -470,7 +470,7 @@ QStringList readersForChip(const QString &chip, int bus)
         if (c.reported.contains(chip))
             out << c.reader;
     }
-    // Two modules with the MFRC522: the RFID2 is I2C
+    // Two MFRC522 modules: the RFID2 is I2C
     if (bus == BusI2c && out.removeOne(u"rfid2"_s))
         out.prepend(u"rfid2"_s);
     return out;
@@ -551,7 +551,7 @@ QStringList mcuCandidates(const QString &reported, quint16 usbProductId, quint16
         return {u"esp8266_d1mini"_s}; // only ESP8266 board so far
     if (reported.compare(u"ATMEGA328P"_s, Qt::CaseInsensitive) == 0)
         return {u"avr"_s};
-    // Uno R4 WiFi: sketch 0x1002, boot loader 0x006D (boards.txt)
+    // R4 WiFi: sketch 0x1002, loader 0x006D (boards.txt)
     if (reported.compare(u"RA4M1"_s, Qt::CaseInsensitive) == 0)
         return {usbProductId == 0x1002 || usbProductId == 0x006D ? u"ra4m1_wifi"_s : u"ra4m1"_s};
     QString id = reported.toLower();
@@ -607,12 +607,12 @@ QStringList wiringNotes(const QString &mcu, const QString &reader, int bus, cons
                              .arg(pinLabel(mcu, gpio));
         }
     }
-    // ESP32-DevKitC V4 user guide, notes on J2 and J3
+    // ESP32-DevKitC V4 user guide, notes on J2, J3
     if (mcu == u"esp32"_s && !roles.isEmpty())
         lines << Notes::tr("Leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free, otherwise the ESP32 does not "
                     "start.");
     const bool i2c = bus == BusI2c;
-    // RP2040 Table 280: SDA 4n with SCL 4n+1, or 4n+2 with 4n+3
+    // RP2040 Table 280: SDA/SCL 4n/4n+1 or 4n+2/4n+3
     const int sda = pins.value(u"SDA"_s, -1), scl = pins.value(u"SCL"_s, -1);
     if (i2c && (mcu == u"rp2040"_s || mcu == u"rp2350"_s) && (sda % 2 != 0 || scl % 4 != sda % 4 + 1))
         lines << Notes::tr("SDA and SCL must belong to the same I\u00B2C block: SDA on GPIO 0, 4, 8 "

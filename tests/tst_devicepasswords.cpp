@@ -572,7 +572,7 @@ void TestDevicePasswords::linksRefused()
     QCOMPARE(s.vault.records["tags"], record);
 }
 
-// The tag lost its password while the card was missing
+// The tag lost its password without the card
 void TestDevicePasswords::clearsWithoutCard()
 {
     Setup s;
@@ -903,7 +903,7 @@ void TestDevicePasswords::importAsksForKey()
     QVERIFY(t.vault.records.empty() && !t.card.files.count(Key));
 }
 
-// Too much: neither a question nor a key file
+// Too much: no question and no key file
 void TestDevicePasswords::importTooMany()
 {
     FileSetup s;

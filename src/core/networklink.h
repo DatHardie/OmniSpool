@@ -18,7 +18,7 @@ class QTcpSocket;
 class ReaderSearch;
 class SecretBackend;
 
-// Way to a reader in the network: finds it, connects, logs in
+// To a network reader: finds, connects, logs in
 class NetworkLink : public QObject
 {
     Q_OBJECT
@@ -38,7 +38,7 @@ public:
     bool isOpening() const { return m_step != Step::Idle; }
 
     static QString passwordError(const QString &password);
-    // New key for a reader; takes a moment, not here
+    // New key for a reader; slow, not here
     void makeAccess(const QString &password, const std::function<void(const osc::access::Access &)> &done);
     // This program knows it from now on
     void keepAccess(const QString &name, const osc::access::Access &access);

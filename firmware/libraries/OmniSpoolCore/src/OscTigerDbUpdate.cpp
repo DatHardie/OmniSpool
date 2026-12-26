@@ -239,7 +239,7 @@ void Update::keep()
         return; // nothing new
     Tables part = m_new;
     part.date = m_old.isValid() ? m_old.date : PartialDate;
-    // Not loaded: the old entry, its file is still there
+    // Not loaded: the old entry, its file stays
     std::vector<std::size_t> missing(m_wanted.begin() + std::ptrdiff_t(m_next), m_wanted.end());
     for (auto it = missing.rbegin(); it != missing.rend(); ++it) {
         const BrandFile *old = m_old.file(part.files[*it].brand);

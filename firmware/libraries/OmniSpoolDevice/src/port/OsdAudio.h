@@ -6,9 +6,9 @@ namespace osd::audio {
 
 // After panel::begin; false: no codec found
 bool begin();
-// Returns at once; a newer tone waits for this one
+// Returns at once; a newer tone waits
 void play(int tone, int volume);
-// Until sound 0 or ms are over; tones interrupt it
+// Until sound 0 or ms pass; tones interrupt
 void run(int sound, int volume, int ms = 0);
 #if defined(OSD_SCRIPT)
 struct State

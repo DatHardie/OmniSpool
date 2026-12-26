@@ -336,7 +336,7 @@ private:
     std::unique_ptr<FakeReaderV> m_nfcV;
     static FakeClassic openSpoolCard();
     static FakeClassic bambuCard();
-    // Dump file of the Bambu card for the store
+    // Bambu card dump file for the store
     void storeBambuDump(const FakeClassic &tag);
 
     QTemporaryDir m_dir;
@@ -484,7 +484,7 @@ FakeClassic TestCli::bambuCard()
 {
     FakeClassic tag(64);
     tag.uid = u"C0FFEE01"_s;
-    // UID, BCC, SAK 08, ATQA 0004 as in real dumps
+    // UID, BCC, SAK 08, ATQA 0004 as real
     tag.memory.replace(0, 16, QByteArray::fromHex("C0FFEE01D00804006263646566676869"));
     const QList<QByteArray> keysA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01"));
     for (int s = 0; s < 16; ++s) {
@@ -1337,7 +1337,7 @@ void TestCli::tagScanKeysFallBack()
 {
     delete m_reader;
     m_reader = new Responder(m_device, object(Fw32));
-    // Wrong keys: the dictionary still finds the transport key
+    // Wrong keys: the dictionary finds the transport key
     FakeClassic plain(64);
     m_reader->tag = [&](const QJsonObject &cmd) { return plain.handle(cmd); };
     Run r = run({u"--json"_s, u"classic"_s, u"scan"_s});
@@ -2086,7 +2086,7 @@ void TestCli::tigerTagInvalid()
     QVERIFY(m_reader->commands.isEmpty());
 }
 
-// Factory tags may name no chip: read, never written
+// Factory tags may name no chip: read only
 void TestCli::tigerTagForeignChip()
 {
     QByteArray memory = QByteArray::fromHex("04A1B28FC3D4E5F60448000000000000");
@@ -3228,7 +3228,7 @@ void TestCli::bambuCloneCuid()
     card.memory.replace(0, 4, QByteArray::fromHex("11223344"));
     m_reader->tag = [&](const QJsonObject &cmd) {
         const QJsonObject reply = card.handle(cmd);
-        // After block 0 the card has the new UID
+        // After block 0 the card has its UID
         card.uid = QString::fromLatin1(card.memory.left(4).toHex().toUpper());
         return reply;
     };
@@ -3249,7 +3249,7 @@ void TestCli::bambuCloneCuid()
     QCOMPARE(card.block(1), dumpTag.block(1));
 }
 
-// The random dump is another one: a stopped clone keeps its own
+// Another random dump: a stopped clone keeps its
 void TestCli::bambuCloneFinishes()
 {
     const auto store = [this](const QByteArray &uid) {
@@ -3348,7 +3348,7 @@ void TestCli::bambuCloneArguments()
     QVERIFY(m_reader->commands.isEmpty()); // found before connecting
 }
 
-// Block 0 sets SAK/ATQA on many Gen 2 cards
+// Block 0 sets SAK/ATQA on many Gen 2
 void TestCli::bambuCloneDumpBlock0()
 {
     FakeClassic dumpTag = bambuCard();
@@ -3366,7 +3366,7 @@ void TestCli::bambuCloneDumpBlock0()
     QVERIFY(m_reader->commands.isEmpty() || !m_reader->commands.contains(u"mfcwrite"_s));
 }
 
-// Reading the clone back would fail: nothing is written
+// Reading back would fail: nothing is written
 void TestCli::bambuCloneForeignKeys()
 {
     FakeClassic dumpTag = bambuCard();
@@ -3905,7 +3905,7 @@ void TestCli::firmwareFlash()
     verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm firmware-flash"_s));
     QVERIFY(!QFile::exists(argsFile));
-    // Firmware too old for tags still names its chip
+    // Firmware too old for tags names its chip
     QJsonObject fw31 = object(Fw32);
     fw31.insert(u"fw"_s, 31);
     fw31.insert(u"proto"_s, 15);
@@ -3987,7 +3987,7 @@ void TestCli::firmwareFlash()
     qputenv("OMNISPOOL_ESPTOOL", FAKE_ESPTOOL);
     verifyError(run(base + QStringList{u"--confirm"_s, u"firmware-flash"_s}), cli::Failed, u"no_firmware"_s);
     QVERIFY(m_reader->commands.isEmpty());
-    // Without esptool the reader may take it, so asked
+    // Without esptool the reader may take it: asked
     shipFirmware(dir.path(), 33, 16);
     qputenv("OMNISPOOL_FIRMWARE_DIR", dir.path().toUtf8());
     qputenv("OMNISPOOL_ESPTOOL", dir.filePath(u"missing-esptool"_s).toUtf8());
@@ -4107,7 +4107,7 @@ void TestCli::firmwareFlashArguments_data()
         << u"invalid_argument"_s;
     QTest::newRow("no port")
         << QStringList{u"--board"_s, u"esp8266_d1mini"_s} << u"missing_argument"_s;
-    // Nano Every and Leonardo: 1200-baud reset needs the port
+    // Nano Every, Leonardo: 1200-baud reset needs the port
     QTest::newRow("nano every without port")
         << QStringList{u"--board"_s, u"atmega4809"_s, u"--file"_s, QCoreApplication::applicationFilePath()}
         << u"missing_argument"_s;
@@ -4357,7 +4357,7 @@ void TestCli::network()
     QCOMPARE(r.exit, int(cli::Ok));
     QVERIFY(!r.err.contains(u"geheim"_s) && !r.out.contains(u"geheim"_s));
     QTRY_VERIFY(!net.hasClient());
-    // The new password is not used to log in
+    // The new password does not log in
     const int logins = net.logins, clients = net.clients;
     for (const QString &port : {u"wifi"_s, u"wifi:omnispool-1a2b3c"_s})
         verifyError(start({u"--port"_s, port, u"wifi"_s, u"protect"_s, u"--reader-password-stdin"_s}, u"long enough\n"_s),
@@ -4365,7 +4365,7 @@ void TestCli::network()
     QCOMPARE(net.logins, logins);
     QCOMPARE(net.clients, clients);
     net.access = {};
-    // The running firmware takes the new one, never esptool
+    // The running firmware takes it, never esptool
     QTemporaryDir dir;
     QFile file(dir.filePath(u"fw.bin"_s));
     QVERIFY(file.open(QIODevice::WriteOnly));

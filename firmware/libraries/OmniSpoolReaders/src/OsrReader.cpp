@@ -90,7 +90,7 @@ bool OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t k
   return mfcOpen(block, data + 10, true, t);
 }
 
-// A tag disturbs its own answer while it saves
+// A saving tag disturbs its own answer
 bool OsrReader::mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
                               const OsrTag &tag) {
   return mfcStored(block, data, key, keyB, tag)

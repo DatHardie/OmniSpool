@@ -1,20 +1,57 @@
 // Test build only, part of OsdDevice.cpp
-// !tap X Y | !drag X FROM TO READS | !state | !reader 0|1 | !reply+ PART | !reply REST
-// !sd state | !sd find UID | !sd file UID FROM | !sd remove UID | !sd index | !sd scans | !sd ca NAME | !sd fault none|card|format|read|full|write
-// !sd put NAME HEX (appends) | !sd get NAME FROM | !sd cut NAME | !sd names: files in PasswordFiles::Dir
-// !sd cut /PATH: any other file | !sd old /PATH: to PATH.old
-// !sd pw: state of the import or export and what is saved, no passwords
+// Commands, one per line:
+// !tap X Y
+// !drag X FROM TO READS
+// !state
+// !reader 0|1
+// !reply+ PART
+// !reply REST
+// !sd state
+// !sd find UID
+// !sd file UID FROM
+// !sd remove UID
+// !sd index
+// !sd scans
+// !sd ca NAME
+// !sd fault none|card|format|read|full|write
+// !sd put NAME HEX: appends
+// !sd get NAME FROM
+// !sd cut NAME
+// !sd names: files in PasswordFiles::Dir
+// !sd cut /PATH: any other file
+// !sd old /PATH: to PATH.old
+// !sd pw: state and saved names, no passwords
 // !sd pw clear: deletes all tag passwords
-// !net state | !net drop
-// !web state | !web set URL | !web login USER PASSWORD URL
-// !web list 0|1 | !web tag UID | !web link ID | !web unlink | !web yes|no | !web cancel
-// !tiger state | !tiger start | !tiger cancel | !tiger each BRAND | !tiger find BRAND ID
-// !answer Y [Y2]: tap X 160 when the next passwords from the PC are on the screen (0: no tap)
-// !away DELAY MS: no tag is found from DELAY ms on, for MS ms
-// !tone state | !tone T V (tone, volume) | !tone run S V MS (sound, volume)
-// !ota state | !ota clear | !ota add HEX (description) | !ota size N
+// !net state
+// !net drop
+// !web state
+// !web set URL
+// !web login USER PASSWORD URL
+// !web list 0|1
+// !web tag UID
+// !web link ID
+// !web unlink
+// !web yes|no
+// !web cancel
+// !tiger state
+// !tiger start
+// !tiger cancel
+// !tiger each BRAND
+// !tiger find BRAND ID
+// !answer Y [Y2]: taps X 160 once the
+// next PC passwords show (0: no tap)
+// !away DELAY MS: from DELAY ms on
+// no tag is found, for MS ms
+// !tone state
+// !tone T V: tone, volume
+// !tone run S V MS: sound, volume
+// !ota state
+// !ota clear
+// !ota add HEX: description
+// !ota size N
 // !ota fault none|404|503|hop|loop|away|flip|cut|long|stall|slow
-// Answers: !ok, !state ..., !more (next part), !error, !request LINE
+// Answers: !ok, !state ..., !more (next part),
+// !error, !request LINE
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
 std::uint32_t g_awayFrom = 0, g_awayMs = 0; // reader task only
@@ -57,7 +94,7 @@ void publishState()
     arbiter([&text](Arbiter &) { memcpy(g_state, text, sizeof g_state); return true; });
 }
 
-// ---- microSD card and Wi-Fi, used by the UI task only
+// ---- microSD and Wi-Fi: UI task only
 char g_fault[8] = "none";
 char g_cardLine[512] = ""; // request, empty: none
 char g_cardAnswer[320] = "";

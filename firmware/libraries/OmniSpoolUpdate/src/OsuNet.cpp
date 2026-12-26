@@ -46,7 +46,7 @@ Client g_client;
 std::unique_ptr<char[]> g_line;
 std::uint8_t g_packet[PacketBytes];
 std::size_t g_packed = 0;
-// Reading byte by byte from the socket takes 18 us each
+// Reading single bytes takes 18 us each
 std::uint8_t g_received[PacketBytes];
 std::size_t g_filled = 0, g_taken = 0;
 osc::access::Access g_access;
@@ -140,7 +140,7 @@ void takeAccess()
     g_open = stored.readable;
 }
 
-// Also frees the buffer, so never within a request
+// Also frees the buffer: never within a request
 void drop()
 {
     g_client.stop();
@@ -179,7 +179,7 @@ void welcome(Client &&client)
         g_board.used(true);
 }
 
-// One packet; false: the app is gone or takes nothing
+// One packet; false: the app left or stalls
 bool push(const std::uint8_t *data, std::size_t size)
 {
 #if defined(ESP8266)

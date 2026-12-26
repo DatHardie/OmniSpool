@@ -197,7 +197,7 @@ void PasswordFiles::answerKey(bool create)
 
 bool PasswordFiles::removeFile()
 {
-    // Another card may hold another file of this name
+    // Another card may hold another file so named
     osc::pwexport::File there;
     return m_view.state == State::Done && !m_view.exporting && read(m_view.file, &there).isEmpty()
         && there.nonce == m_file.nonce && m_card.remove(pathOf(m_view.file));

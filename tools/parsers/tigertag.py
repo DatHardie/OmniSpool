@@ -100,7 +100,7 @@ def parse(src_dir, out_path, source):
         raise ValueError(f"manifest.json: {e!r}") from None
 
     lines, out = [_line("tigertag", 1, date)], {}
-    # Rows the program would leave out are left out
+    # Rows the program would skip are left out
     for m in tables["material"]:
         best = m.get("recommended") if isinstance(m.get("recommended"), dict) else {}
         keys = (("nozzleTempMin", 0xFFFF), ("nozzleTempMax", 0xFFFF), ("dryTemp", 0xFF), ("dryTime", 0xFF),

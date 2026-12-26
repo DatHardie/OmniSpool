@@ -22,7 +22,7 @@ int number(const std::string &text)
     return ok ? n : 0;
 }
 
-// http or https, a host, no spaces or control characters
+// http(s), a host, no spaces or control characters
 bool isAddress(const std::string &text)
 {
     if (!isSecure(text) && text.compare(0, 7, "http://") != 0)
@@ -45,7 +45,7 @@ bool isAddress(const std::string &text)
         && host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-_") == std::string::npos;
 }
 
-// Of a flat JSON object: number or text without escapes
+// Flat JSON object: number or text without escapes
 std::string value(const Bytes &json, const std::string &key)
 {
     const auto skip = [&json](std::size_t at) { return json.find_first_not_of(" \t\r\n", at); };

@@ -502,7 +502,7 @@ void TestFirmwareFlasher::pinsWithoutReset_data()
     QTest::newRow("CLRC663") << u"clrc663"_s;
 }
 
-// PN532 RSTPD_N and CLRC663 PDOWN stay off the app
+// PN532 RSTPD_N, CLRC663 PDOWN stay off the app
 void TestFirmwareFlasher::pinsWithoutReset()
 {
     QFETCH(QString, reader);
@@ -540,7 +540,7 @@ void TestFirmwareFlasher::pinsWithoutReset()
     QCOMPARE(d1[0].defaultGpio, 15);
 }
 
-// BUSY: first pin without another role, no boot pin
+// BUSY: first free pin, no boot pin
 void TestFirmwareFlasher::pn5180BusyPin()
 {
     int boards = 0;
@@ -579,7 +579,7 @@ void TestFirmwareFlasher::pn5180BusyPin()
     QVERIFY(hw::readerPins(u"rp2040_mks_thr"_s, u"pn5180"_s).isEmpty()); // no pin left for BUSY
 }
 
-// IRQ: a free pin; VEN: the reset pin or a free one
+// IRQ: free pin; VEN: reset pin or free
 void TestFirmwareFlasher::pn71xxPins()
 {
     int i2cBoards = 0, spiBoards = 0;
@@ -611,7 +611,7 @@ void TestFirmwareFlasher::pn71xxPins()
             ++i2cBoards;
             const QString e = check(m.id, i2c, {u"SDA"_s, u"SCL"_s, u"IRQ"_s, u"VEN"_s});
             QVERIFY2(e.isEmpty(), qPrintable(e));
-            // Same pins for the PN7160; I2C is its first bus
+            // Same pins for PN7160; I2C is first
             QCOMPARE(hw::readerPins(m.id, u"pn7160"_s).size(), 4);
             QCOMPARE(hw::readerPins(m.id, u"pn7160"_s)[0].role, u"SDA"_s);
         }
@@ -624,7 +624,7 @@ void TestFirmwareFlasher::pn71xxPins()
     }
     QVERIFY(i2cBoards > 10);
     QVERIFY(spiBoards > 10);
-    // The firmware searches on SPI, too: IRQ not on a pin it drives
+    // The firmware searches SPI: IRQ off driven pins
     for (const hw::Mcu &m : hw::mcus()) {
         const QList<hw::PinRole> i2c = hw::readerPins(m.id, u"pn7150"_s, hw::BusI2c);
         for (const hw::PinRole &r : hw::readerPins(m.id, u"rc522"_s, hw::BusSpi)) {
@@ -635,10 +635,10 @@ void TestFirmwareFlasher::pn71xxPins()
     const QList<hw::PinRole> d1 = hw::readerPins(u"esp8266_d1mini"_s, u"pn7150"_s);
     QCOMPARE(d1[2].defaultGpio, 16); // IRQ on D0
     QCOMPARE(d1[3].defaultGpio, 0);  // VEN on D3, the reset pin
-    // 8-bit AVR: MFRC522 only; I2C-only toolhead connector: no pin left
+    // AVR: MFRC522 only; I2C-only connector: no pin
     QVERIFY(hw::readerPins(u"avr"_s, u"pn7150"_s, hw::BusI2c).isEmpty());
     QVERIFY(hw::readerPins(u"rp2040_mellow_sb2040_v3"_s, u"pn7160"_s, hw::BusI2c).isEmpty());
-    // MKS THR: the reset pad is SDA, VEN takes another pad
+    // MKS THR: reset pad is SDA; VEN elsewhere
     const QList<hw::PinRole> thr = hw::readerPins(u"rp2040_mks_thr"_s, u"pn7150"_s);
     QCOMPARE(thr[0].defaultGpio, 22);
     QCOMPARE(thr[2].defaultGpio, 16);
@@ -875,7 +875,7 @@ void TestFirmwareFlasher::readerSetting()
 
 void TestFirmwareFlasher::arduinoPins()
 {
-    // SPI pins as in the cores, SS/RST as in the sketch
+    // SPI pins as the cores, SS/RST as sketch
     const auto roles = [](const QString &mcu) {
         QList<int> gpios;
         for (const hw::PinRole &r : hw::readerPins(mcu, u"rc522"_s))
@@ -1172,7 +1172,7 @@ void TestFirmwareFlasher::repositoryImages()
     files.sort();
     QCOMPARE(files, expected);
 
-    // Every license text is named, every named one is there
+    // Every license text is named and present
     QFile notices(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES "/../../THIRD_PARTY_NOTICES.md"));
     QVERIFY(notices.open(QIODevice::ReadOnly));
     QString table = QString::fromUtf8(notices.readAll());
@@ -1299,7 +1299,7 @@ void TestFirmwareFlasher::flashFails()
              u"ERROR: A fatal error occurred: Could not open /dev/OMNISPOOL_TEST_NO_PORT, "
              "the port is busy or doesn't exist."_s);
 
-    // Without an error line: last line, else exit code
+    // No error line: last line, else exit code
     qputenv("FAKE_ESPTOOL_MODE", "plain");
     QVERIFY(flasher.start(findEsptool(), {u"--chip"_s, u"esp8266"_s}));
     QTRY_COMPARE(finished.count(), 2);
@@ -1506,7 +1506,7 @@ void TestFirmwareFlasher::flashUf2WriteFails()
     QVERIFY(finished.at(0).at(1).toString().startsWith(u"Writing to "_s));
     QVERIFY(!flasher.isRunning());
 #ifdef Q_OS_LINUX
-    // Drive full: error before, warning at the last block
+    // Drive full: error before, warning at last block
     QVERIFY(QDir(drive).rmdir(u"OmniSpool.uf2"_s));
     QVERIFY(QFile::link(u"/dev/full"_s, QDir(drive).filePath(u"OmniSpool.uf2"_s)));
     QByteArray big = uf2Block(0xe48bff57u);
@@ -1596,7 +1596,7 @@ void TestFirmwareFlasher::cancelFlash()
     QCOMPARE(running.last().at(0).toBool(), false);
 }
 
-// The second one would keep port and chip busy
+// The second would keep port and chip busy
 void TestFirmwareFlasher::cancelEndsBothProcesses()
 {
 #ifdef Q_OS_UNIX
@@ -1606,7 +1606,7 @@ void TestFirmwareFlasher::cancelEndsBothProcesses()
     const auto restore = qScopeGuard([] { qunsetenv("FAKE_ESPTOOL_CHILD"); });
     qputenv("FAKE_ESPTOOL_CHILD", QFile::encodeName(path));
     qputenv("FAKE_ESPTOOL_MODE", "two");
-    // It ends with a code, as after taskkill on Windows
+    // Ends with a code, as taskkill on Windows
     QVERIFY(flasher.start(QString::fromUtf8(FAKE_ESPTOOL), {u"write-flash"_s}, {u"again"_s}));
     const auto child = [&path] {
         QFile f(path);
@@ -1731,11 +1731,11 @@ void TestFirmwareFlasher::toolheadBoards()
     QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0xf00a, 0x2e8a).size(), 6);
     QCOMPARE(hw::mcuCandidates(u"RP2040"_s, 0x000a, 0x2e8a), QStringList{u"rp2040"_s});
     QVERIFY(hw::needsDtr(0x2e8a, 0xf00a));
-    // ES3C40P: I2C on IIC, SPI on the other header
+    // ES3C40P: I2C on IIC, SPI on the other
     const QString es = u"esp32s3_lcdwiki_es3c40p"_s;
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0x1001, 0x303a), QStringList{u"esp32s3"_s});
     QCOMPARE(hw::mcuCandidates(u"ESP32-S3"_s, 0, 0), QStringList{u"esp32s3"_s});
-    // Four pins: no RST, IRQ, BUSY or VEN left
+    // Four pins: no RST, IRQ, BUSY, VEN left
     for (const QString &reader : {u"rc522"_s, u"pn532"_s, u"clrc663"_s, u"st25r3916"_s}) {
         const QList<hw::PinRole> spi = hw::readerPins(es, reader, hw::BusSpi);
         QStringList wires;
@@ -1893,7 +1893,7 @@ void TestFirmwareFlasher::startToolTouch()
     QVERIFY(master >= 0);
     QVERIFY(::grantpt(master) == 0 && ::unlockpt(master) == 0);
     const QString pty = QString::fromLocal8Bit(::ptsname(master));
-    // Nano Every: same port after the reset, no wait afterwards
+    // Nano Every: same port after reset, no wait
     QVERIFY(flasher.startTool(u"atmega4809"_s, pty, u"fw.hex"_s, QString::fromUtf8(FAKE_ESPTOOL)));
     QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 2, 5000);
     QCOMPARE(finished.at(1).at(0).toBool(), true);
@@ -1909,7 +1909,7 @@ void TestFirmwareFlasher::startToolRejectsInvalid()
 {
     FirmwareFlasher flasher;
     const QString program = QString::fromUtf8(FAKE_ESPTOOL);
-    // Touch boards need a port; all need file and program
+    // Touch boards need a port; all: file, program
     QVERIFY(!flasher.startTool(u"atmega4809"_s, QString(), u"fw.hex"_s, program));
     QVERIFY(!flasher.startTool(u"atmega32u4"_s, QString(), u"fw.hex"_s, program));
     QVERIFY(!flasher.startTool(u"atmega4809"_s, u"COM3"_s, QString(), program));
@@ -2308,7 +2308,7 @@ void TestFirmwareFlasher::questionShowsPreparation()
     r.port = u"COM7"_s;
     QVERIFY(FirmwareUpdate::question(r).startsWith(
         u"Write the OmniSpool firmware v23 to the RP2040 on COM7?"_s));
-    // Toolhead board: its own way into the boot loader
+    // Toolhead board: own way into the boot loader
     r = {u"rp2040_mks_thr"_s, u"RP2040"_s, QString(), {u"fw.uf2"_s, 23, 10}};
     q = FirmwareUpdate::question(r);
     QVERIFY(q.contains(FirmwareUpdate::driveNote(u"rp2040_mks_thr"_s)));
@@ -2508,7 +2508,7 @@ void TestFirmwareFlasher::updateBoards()
     QVERIFY(pick(u"rp2040_mks_thr"_s).unsure);
     QVERIFY(pick(u"esp8266_d1mini"_s).board.isEmpty());
     QVERIFY(pick().board.isEmpty());
-    // The USB ID counts for a device file, too
+    // The USB ID counts for device files too
     FirmwareFlasher::setPortSource(
         [] { return QList<FirmwareFlasher::Port>{{u"ttyACM9"_s, u"/dev/ttyACM9"_s, 0x2341, 0x1002, {}}}; });
     const ReaderInfo r4 = info(R"(,"mcu":"RA4M1")");
@@ -2559,7 +2559,7 @@ void TestFirmwareFlasher::versionAfterFlash()
     connect(&update, &FirmwareUpdate::logMessage, this, [&log](const QString &t) { log << t; });
     QSignalSpy finished(&update, &FirmwareUpdate::finished);
     QSignalSpy ready(&connection, &ReaderConnection::readerReady);
-    // An own file has to be the whole flash memory
+    // An own file must be the whole flash
     QFile whole(m_dir.filePath(u"fw.bin"_s)), program(m_dir.filePath(u"app.bin"_s));
     QVERIFY(whole.open(QIODevice::WriteOnly) && program.open(QIODevice::WriteOnly));
     whole.write(QByteArray(0x8000, '\xFF') + QByteArray::fromHex("AA50"));
@@ -2636,7 +2636,7 @@ void TestFirmwareFlasher::boardGuard()
                                           + u" Nothing written."_s);
     // Its own board: allowed
     QVERIFY(update.canStart(u"esp8266_d1mini"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
-    // Boot drive board: no port, guarded all the same
+    // Boot drive board: no port, guarded anyway
     device->feed(R"({"status":"ready","device":"OmniSpool-RP2040","fw":38,"proto":19,)"
                  R"("mcu":"RP2040","board":"rp2040_btt_sb2209_usb"})" "\n");
     QTRY_COMPARE(connection.readerInfo().board(), u"rp2040_btt_sb2209_usb"_s);

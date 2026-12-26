@@ -166,7 +166,7 @@ Storage::Written write(const std::string &path, const osc::Bytes &content, bool 
     return full ? Storage::Written::Full : Storage::Written::Failed;
 }
 
-// One file in pieces, beside the old one until it is whole
+// In pieces, beside the old file until whole
 constexpr size_t BufferBytes = 4096;
 int g_file = -1;
 unsigned g_fileMount = 0;

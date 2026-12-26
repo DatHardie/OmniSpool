@@ -1,5 +1,5 @@
-// PN532 host link model (UM0701-02) with the 14443-A tags of fakerc522.h.
-// Commands as documented; behaviour the documents leave open is guessed
+// PN532 host link model (UM0701-02), tags of fakerc522.h.
+// Commands as documented; what is open is guessed
 // as the driver expects it and marked so.
 #ifndef FAKEPN532_H
 #define FAKEPN532_H
@@ -198,7 +198,7 @@ private:
         return out;
     }
 
-    // REQA; each target but the last sleeps (UM0701-02 7.3.5)
+    // REQA; all targets but the last sleep (7.3.5)
     Bytes list(int maxTags)
     {
         listed++;
@@ -228,7 +228,7 @@ private:
         return out;
     }
 
-    // Two-part commands with a 4-bit ACK; guessed status 0x14 on NAK
+    // Two-part commands, 4-bit ACK; guessed 0x14 on NAK
     uint8_t ackStep(const Bytes &frame)
     {
         const Reply r = tagFrame(withCrc(frame), 0);
@@ -270,7 +270,7 @@ private:
         return {0x10}; // invalid parameter
     }
 
-    // CRC and bits as the CIU registers say (UM0701-02 7.3.9);
+    // CRC and bits as CIU registers say (7.3.9);
     // without a target, too (measured, firmware 1.6)
     Bytes thru(const Bytes &d)
     {

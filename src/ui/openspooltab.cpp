@@ -297,7 +297,7 @@ void OpenSpoolTab::onColorChanged()
         fill(m_weight, weights);
         fill(m_diameter, diameters);
     }
-    // A free color name keeps typed and read values
+    // A free color name keeps typed, read values
     if (entry || (m_minTemp->value() == m_filledMin && m_maxTemp->value() == m_filledMax))
         onTypeChanged();
     else

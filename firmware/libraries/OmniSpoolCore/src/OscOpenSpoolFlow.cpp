@@ -262,7 +262,7 @@ FlowNext WriteFlow::cleared()
     return ask;
 }
 
-// At most one, it names everything; none: no ID
+// At most one, naming everything; none: no ID
 Question WriteFlow::question(const std::vector<std::string> &names) const
 {
     if (m_request.removeOnly)
@@ -603,7 +603,7 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
                                || notSentToTag(code);
         return fail(code, outcome.error, !unchanged);
     }
-    // Directory kept: a linked password that was hidden stays
+    // Directory kept: a hidden linked password stays
     const bool untried = !outcome.keptMad.empty() && m_names->namesForTag(m_identity.uid).empty();
     const Text kept = OSC_TR("OpenSpoolWrite", "Password removed. The directory of the tag could not be changed and "
                                                "keeps its key.");

@@ -621,7 +621,7 @@ void TestDevice::resetClassic()
     QCOMPARE(a.memory, delivered);
 }
 
-// Keys from the UID, no dump on a card
+// Keys from the UID, no dump on card
 void TestDevice::resetBambuClone()
 {
     Device d;
@@ -650,7 +650,7 @@ void TestDevice::resetBambuClone()
     QCOMPARE(b.writes, 0);
 }
 
-// The original lies there when the user says yes
+// The original lies there at the user's yes
 void TestDevice::resetCloneSwapped()
 {
     Device d;
@@ -1665,7 +1665,7 @@ void TestDevice::passwordInDirectory()
     QVERIFY(d.until(State::Done));
     for (int s = 0; s < 16; ++s)
         QCOMPARE(tag.access(s), QByteArray::fromHex("FF0780"));
-    // Only a reset asks for the password of the directory
+    // Only a reset asks for the directory's password
     tag.memory = half;
     tag.setTrailer(5, QByteArray::fromHex("0A0B0C0D0E0F"), QByteArray::fromHex("7F0788"), 0x40, mfc::transportKey());
     saved.card.state = osd::Storage::State::NoCard;
@@ -1795,7 +1795,7 @@ void TestDevice::passwordUnknown()
     bool present = false;
     QCOMPARE(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &present).size(), size_t(1));
     QVERIFY(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::Password, &present).empty());
-    // The same digits under another name: chosen, it fits
+    // Same digits under another name: chosen, it fits
     osd::Passwords::Merged merged;
     elsewhere.passwords.open();
     osc::pwexport::Content content = elsewhere.passwords.content();
@@ -1847,7 +1847,7 @@ void TestDevice::passwordNotNoted_data()
     tagKinds();
 }
 
-// Nothing is written unless the device notes it first
+// Nothing is written unless the device noted it
 void TestDevice::passwordNotNoted()
 {
     QFETCH(bool, ntag);
@@ -1868,7 +1868,7 @@ void TestDevice::passwordNotNoted()
     QVERIFY(d.until(State::Done));
 }
 
-// After the first write the card is not needed
+// After the first write the card is unneeded
 void TestDevice::passwordCardPulled()
 {
     Device d;
@@ -1917,7 +1917,7 @@ void TestDevice::passwordRemovedWithCc()
     QVERIFY(tag.password().empty());
 }
 
-// The form still knows the name of an earlier choice
+// The form still knows an earlier choice's name
 void TestDevice::passwordOnlyForPassword()
 {
     for (const osc::TagProtection protection : {osc::TagProtection::None, osc::TagProtection::Lock}) {
@@ -2065,7 +2065,7 @@ void TestDevice::passwordLimitedPending_data()
     }
 }
 
-// The change was cut, the tag has the new one
+// Change cut; the tag has the new one
 void TestDevice::passwordLimitedPending()
 {
     QFETCH(int, access);
@@ -2187,7 +2187,7 @@ void TestDevice::passwordOtherFamily()
     QVERIFY(!d.session.view().card.needsPassword);
 }
 
-// The link goes as soon as the card is back
+// The link goes once the card is back
 void TestDevice::resetWithoutCard()
 {
     Device d;
@@ -2246,7 +2246,7 @@ void TestDevice::passwordReadAgain()
     QVERIFY(d.until(State::Done));
 }
 
-// Left by a stopped reset: no question, the user has no such password
+// From a stopped reset: no question, no password
 void TestDevice::passwordFactory()
 {
     for (const osc::TagProtection protection : {osc::TagProtection::None, osc::TagProtection::Password}) {
@@ -2945,7 +2945,7 @@ void TestDevice::dumpOpensClone()
 
 namespace {
 
-// As real dumps: key B comes from the UID, too
+// As real dumps: key B from the UID
 osc::bambu::Dump dumpOf(const QByteArray &uid = "11223344")
 {
     osc::bambu::Dump dump = parseDump(corebridge::toBytes(appDump(bambuTag(uid))));
@@ -2968,7 +2968,7 @@ FakeClassic magicTag(int kind)
     return tag;
 }
 
-// FUID takes block 0 once, UFUID can be sealed
+// FUID takes block 0 once; UFUID is sealable
 Handler handler(FakeClassic *tag, int kind)
 {
     return [tag, kind, blank = tag->uid](const QJsonObject &o) {
@@ -3094,7 +3094,7 @@ void TestDevice::cloneQuestions()
     QCOMPARE(d.claims, d.releases);
 }
 
-// A Gen 4 tag may hold data: asks first
+// Gen 4 tags may hold data: asks first
 void TestDevice::cloneOverwrites()
 {
     const osc::bambu::Dump dump = dumpOf();
@@ -3121,7 +3121,7 @@ void TestDevice::cloneOverwrites()
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
 }
 
-// A tag with a saved password: emptied, then written
+// Tag with a saved password: emptied, then written
 void TestDevice::cloneInUse()
 {
     const osc::bambu::Dump dump = dumpOf();
@@ -3291,7 +3291,7 @@ void TestDevice::cloneBreaks()
     d.session.leave(d.now);
     if (tag.memory != FakeClassic(64).memory) {
         QVERIFY(resettable);
-        // The UID may be the old or the new one
+        // The UID may be old or new
         d.session.begin(osd::resetMode({}, d.passwords), d.now);
         QVERIFY(d.until(State::Ask));
         d.session.answer(true, d.now);
@@ -3312,7 +3312,10 @@ void TestDevice::cloneBreaks()
 void TestDevice::cloneAgain_data()
 {
     QTest::addColumn<bool>("once"); // from the collection
-    QTest::addColumn<int>("stop"); // 0: no tag, 1: after block 0, 2: at block 0, 3: while sealing, 4: no magic at last, 5: while emptying
+    // 0: no tag, 1: after block 0,
+    // 2: at block 0, 3: while sealing,
+    // 4: no magic at last, 5: while emptying
+    QTest::addColumn<int>("stop");
     QTest::addColumn<bool>("other"); // another tag lies there now
     QTest::addColumn<int>("state");
     QTest::newRow("same tag, new UID") << true << 1 << false << int(State::Ask);
@@ -3391,7 +3394,7 @@ void TestDevice::cloneAgain()
     QCOMPARE(d.session.view().state, State::Done);
 }
 
-// Another dump of the color is drawn: the FUID tag keeps its own
+// Another dump drawn: the FUID keeps its own
 void TestDevice::cloneFuidOwnDump()
 {
     const osc::bambu::Dump mine = dumpOf(), drawn = dumpOf("55667788");
@@ -3518,7 +3521,7 @@ QJsonObject materialsOf(const osd::DumpIndex &index)
     return materials;
 }
 
-// size 0: at once; true: read to the end
+// size 0: at once; true: read to end
 bool readIndex(osd::DumpIndex *index, const QByteArray &json, qsizetype size = 0)
 {
     index->clear();
@@ -3834,7 +3837,7 @@ void TestDevice::tigerTagWrite()
         QCOMPARE(d.session.view().state, State::Done);
         const osc::tiger::Data written = osc::tiger::parse(tag.data.toStdString());
         QVERIFY(written.kind == osc::tiger::Kind::Standard);
-        // No clock: no time, but "tag 1 of 1"
+        // No clock: untimed, but "tag 1 of 1"
         QCOMPARE(written.timestamp, 0u);
         QCOMPARE(int(written.tagIndex), 0x11);
         d.session.leave(d.now);
@@ -3847,7 +3850,7 @@ void TestDevice::tigerTagWrite()
         QCOMPARE(shown.maxTemp, 230);
         QCOMPARE(shown.weight, "1000");
         QCOMPARE(shown.diameter, "1.75");
-        // The time of a tag that has one stays
+        // A tag's own time stays
         osc::tiger::Data dated = tigerPla();
         dated.timestamp = 1000;
         d.session.begin(osd::tigerTagMode(dated, {}, d.passwords), d.now);
@@ -3858,7 +3861,7 @@ void TestDevice::tigerTagWrite()
     }
 }
 
-// Never tried on a tag that cannot hold it
+// Never tried where the tag cannot hold it
 void TestDevice::tigerTagRefused()
 {
     const auto refused = [](auto *tag, bool resetHelps) {
@@ -4996,7 +4999,7 @@ void TestDevice::resetNfcV()
     QCOMPARE(d.claims, d.releases);
 }
 
-// The next write finds the right one of all saved
+// The next write finds the right saved one
 void TestDevice::openPrintTagPasswordStopped()
 {
     Device d(Pn5180);
@@ -5020,7 +5023,7 @@ void TestDevice::openPrintTagPasswordStopped()
     const fake::TagV before = *first;
     const osc::Bytes box = saved.digits("Box").substr(0, 4);
     int stops = 0, mixed = 0;
-    // The answer to a command is lost, done or not
+    // A command's answer is lost, done or not
     for (const bool done : {false, true}) {
         for (int at = 0;; ++at) {
             *first = before;
@@ -5095,7 +5098,7 @@ void TestDevice::tones()
     d.place(&a);
     QCOMPARE(run(5000), Tones{1});
     QCOMPARE(run(5000), Tones());
-    // The PC works with another tag, then the screens go on
+    // The PC uses another tag; then the screens
     d.pc = true;
     run(1000);
     const unsigned placed = d.session.view().placed;
@@ -5134,7 +5137,7 @@ void TestDevice::tones()
     QCOMPARE(run(100), Tones{3});
 }
 
-// One tone for each time a tag is laid down
+// One tone each time a tag is placed
 void TestDevice::placedOnce()
 {
     Device d;
@@ -5172,7 +5175,7 @@ void TestDevice::placedOnce()
     QCOMPARE(d.session.view().laid, laid + 3);
 }
 
-// Lifted to answer: as long as the reader waits by itself
+// Lifted to answer: while the reader waits itself
 void TestDevice::returnsAfterQuestion()
 {
     Device d;

@@ -20,10 +20,10 @@ enum : uint8_t {
 };
 // Protocols, Tables 47 and 48
 const uint8_t Proto14A = 0, Proto15693 = 10; // 106 kBd; 1 of 4, 26 kbit/s
-// 28h..39h for 14443-A, Table 278 with less noise (measured):
+// 28h..39h for 14443-A, Table 278, less noise (measured):
 // carrier 1000 mV below TVDD, CwMax off (9.8.2);
-// MinLevel (Table 164) above the noise of the reader
-// and of a tag that saves a block (measured)
+// MinLevel (Table 164) above the reader noise
+// and that of a saving tag (measured)
 const uint8_t Antenna14A[18] = {
   0x8E, 0xD2, 0x31, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
   0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0xCC, 0x12, 0x0A,
@@ -113,7 +113,7 @@ uint8_t OsrClrc663::version() { return reg(Version); }
 bool OsrClrc663::configure(uint8_t protocol, const uint8_t antenna[18]) {
   const uint8_t p[2] = { protocol, protocol };
   antenna_ = antenna;
-  // Without CollLevel the ISO 15693 EOF is a ProtErr
+  // Without CollLevel the ISO 15693 EOF is ProtErr
   fatal_ = protocol == Proto15693 ? 0x68 : 0x6A;
   for (uint8_t tries = 3; tries--;) {
     if (!command(CmdLoadProtocol, p, sizeof(p), 10)) return false;
@@ -124,7 +124,7 @@ bool OsrClrc663::configure(uint8_t protocol, const uint8_t antenna[18]) {
   return false;
 }
 
-// The field can garble transfers on long wires (measured)
+// The field can garble transfers on long wires
 bool OsrClrc663::configured() {
   if (!antenna_) return false;
   for (const uint8_t *t : Timers)
@@ -154,7 +154,7 @@ bool OsrClrc663::i15Field() {
   return false;
 }
 
-// A wrong setting counts as off: field() repairs it
+// A wrong setting counts as off: field() repairs
 bool OsrClrc663::fieldIsOn() { return configured() && holds(Command, CmdIdle); }
 
 // T1 counts 1 ms ticks of T0

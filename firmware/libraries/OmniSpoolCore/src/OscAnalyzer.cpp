@@ -34,7 +34,7 @@ constexpr int SigTries = 3;         // as the firmware repeats reads
 
 constexpr std::size_t Type2Frame = 18; // four pages and CRC_A
 
-// ISO/IEC 14443-3, annex B; 0 over data with its CRC
+// 14443-3 annex B; 0 over data plus CRC
 std::uint16_t crcA(const Bytes &data)
 {
     std::uint16_t crc = 0x6363;
@@ -244,7 +244,7 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
     case State::Type5Size:
         return ok || refused ? onType5(data) : failed();
     case State::Type5Read:
-        // Noise is no locked block; tags silent on errors end it
+        // Noise is no lock; silent tags end it
         if (code == SP_ERR_READ_FAILED && m_readTries < SigTries) {
             ++m_readTries;
             return readType5();
@@ -462,7 +462,7 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
         m_report.ntagRefused.push_back(m_keys.ntagPasswords[size_t(m_password)]);
     if (ok)
         m_report.ntag = ntag::fromReply(reply);
-    // AUTHLIM: too many wrong passwords lock the tag for good
+    // AUTHLIM: too many wrong passwords lock for good
     if (m_password < 0 && (!ok || m_report.ntag.limitsPasswords())) // or not readable
         m_keys.ntagPasswords.resize(std::min<size_t>(m_saved, m_tryLimited ? 1 : 0));
     const bool tryPassword = !ok || m_report.ntag.isPasswordProtected();
@@ -475,7 +475,7 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     return finish();
 }
 
-// READ of four pages; the firmware's ntagread refuses these tags
+// READ of four pages; ntagread refuses these tags
 Analyzer::Next Analyzer::readType2()
 {
     const int page = int(m_report.type2.size()) / tiger::PageBytes;

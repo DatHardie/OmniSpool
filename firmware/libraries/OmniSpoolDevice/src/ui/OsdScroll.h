@@ -3,10 +3,10 @@
 
 #include <lvgl.h>
 
-// The panel moves scrolled rows itself; only new rows are drawn
+// Panel scrolls itself; only new rows are drawn
 namespace osd::ui::scroll {
 
-// Rows of the panel that show its memory shifted
+// Panel rows that show its memory shifted
 struct Shift
 {
     int top = 0, height = 0; // 0: none
@@ -24,7 +24,7 @@ void begin(lv_display_t *display, const Panel &panel);
 // Call before other scroll handlers are added
 void watch(lv_obj_t *area);
 
-// Screen rows y1 to y2 lie at memory row
+// Screen rows y1..y2 lie at memory row
 struct Part
 {
     int y1, y2, row;

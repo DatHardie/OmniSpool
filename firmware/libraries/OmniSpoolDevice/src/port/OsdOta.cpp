@@ -51,7 +51,7 @@ void remember(bool tried)
     store.end();
 }
 
-// false: given up; else it cannot be given up any more
+// false: given up; else it is final
 bool keep(unsigned id)
 {
     const std::lock_guard<std::mutex> lock(g_lock);

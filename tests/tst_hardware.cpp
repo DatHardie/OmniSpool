@@ -86,7 +86,7 @@ const auto TestPack = "AABB"_L1;
 const auto SecondPwd = "55667788"_L1; // release_round.py knows both
 const auto SecondPack = "CCDD"_L1;
 
-// Firmware of the sketch; board images count on their own
+// Firmware of the sketch; board images count apart
 int currentFirmware(const QString &board)
 {
     QFile ino(QStringLiteral(OMNISPOOL_FIRMWARE_INO));
@@ -535,7 +535,7 @@ void TestHardware::firmwareEnvelope()
                  qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
     }
 
-    // Raw lines: invalid id, no JSON object, too long
+    // Raw lines: invalid id, no JSON, too long
     r = rawCall(conn, R"({"cmd":"ping","id":0})");
     QCOMPARE(code(r), u"invalid_argument"_s);
     QVERIFY(!r.contains(u"id"));
@@ -550,7 +550,7 @@ void TestHardware::firmwareEnvelope()
     QCOMPARE(r.value(u"id").toInt(), 12345);
 }
 
-// Refused before any tag access; uid of no tag as a second guard
+// Refused before tag access; unknown uid guards too
 void TestHardware::firmwareWrongType()
 {
     ReaderConnection conn;
@@ -563,7 +563,7 @@ void TestHardware::firmwareWrongType()
         QVERIFY2(status(r) == "error"_L1 && code(r) == "invalid_argument"_L1,
                  qPrintable(compact(cmd) + u" -> "_s + compact(r)));
     }
-    // SAK 00 or ATQA with a longer UID: never written
+    // SAK 00 or a longer UID's ATQA: never
     for (const char *block0 : {"00000000000044006263646566676869", "00000000000844006263646566676869"}) {
         const QJsonObject cmd{{u"cmd"_s, u"mfcwrite"_s}, {u"block"_s, 0}, {u"block0"_s, true},
                               {u"key"_s, key}, {u"uid"_s, u"00000000"_s},
@@ -600,7 +600,7 @@ void TestHardware::firmwareScan()
     QString keys;
     for (const QByteArray &k : BambuDump::deriveKeysA(QByteArray::fromHex(id.uid.toLatin1())))
         keys += QString::fromLatin1(k.toHex().toUpper());
-    // Keyed scan finds at least what the plain one finds
+    // Keyed scan finds at least the plain one
     QElapsedTimer t;
     t.start();
     const QJsonObject plain = call(conn, {{u"cmd"_s, u"scan"_s}, {u"uid"_s, id.uid}}, 120000);
@@ -703,7 +703,7 @@ void TestHardware::firmwareTagAccess()
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 65540}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 2}, {u"data"_s, u"00000000"_s}}, "invalid_argument"_L1},
-        // end below the own range, or no page number
+        // end below the own range, or no page
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 4}, {u"data"_s, u"0000000000000000"_s}, {u"end"_s, 4}},
          "invalid_argument"_L1},
         {{{u"cmd"_s, u"ntagwrite"_s}, {u"uid"_s, none}, {u"page"_s, 4}, {u"data"_s, u"00000000"_s}, {u"end"_s, u"x"_s}},
@@ -763,7 +763,7 @@ void TestHardware::firmwareTagAccess()
         QVERIFY2(status(r) == "error"_L1 && code(r) == (missing ? "not_supported"_L1 : c.code),
                  qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
     }
-    // 65 blocks: the app refuses, the raw line is too long
+    // 65 blocks: the app refuses, too long raw
     QVERIFY(call(conn, {{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)},
                         {u"key"_s, key}}).isEmpty());
     const QJsonObject longLine = rawCall(conn, QJsonDocument(QJsonObject{
@@ -804,14 +804,14 @@ void TestHardware::firmwareTagAccess()
     qInfo("select: %s", qPrintable(tagid::describe(id)));
     for (const QString &line : tagid::magicDescriptions(id))
         qInfo("  %s", qPrintable(line));
-    // NTAG: READ_SIG answer, empty if none; not on AVR boards
+    // NTAG: READ_SIG answer, empty if none; not AVR
     QCOMPARE(id.sigRead, !id.ntagModel().isEmpty() && info.supports(proto::str(SP_CMD_CFG_SET)));
     if (id.sigRead)
         qInfo("  sig %s: %s", id.sig.toHex().toUpper().constData(),
               id.origin() == ntagsig::Origin::Nxp ? "NXP original" : "no NXP original");
-    // MIFARE Classic 1K: range past the tag, nothing written
+    // MIFARE Classic 1K: range past the tag, unwritten
     if (id.classicBlocks() == 64) {
-        // Transport, NDEF or MAD key, as earlier tests left it
+        // Transport, NDEF or MAD key, as tests left
         QJsonObject read4, before;
         for (const QString &k : {key, u"D3F7D3F7D3F7"_s, u"A0A1A2A3A4A5"_s}) {
             read4 = {{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 4}, {u"count"_s, 1}, {u"key"_s, k}};

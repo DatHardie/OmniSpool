@@ -34,12 +34,12 @@ inline constexpr char16_t LinkAnalyse[] = u"analyse";
 
 QString plannedText(const QString &text);
 void addComboItem(QComboBox *combo, const QString &text, const QVariant &data, bool enabled);
-// A text set by the program shows its start
+// Text set by the program shows its start
 void showStart(QComboBox *editable);
 QPlainTextEdit *outputView(QWidget *parent);
 // Log after every tag that cannot be written
 LogLink resetHint(const QString &uid);
-// Log after a tag that cannot be read or reset
+// Log after an unreadable or unresettable tag
 LogLink analysisHint();
 // Log line for a hint of a flow
 LogLink linkFor(const Hint &hint);

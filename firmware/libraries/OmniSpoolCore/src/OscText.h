@@ -87,7 +87,7 @@ private:
 
 // One pass, %1..%99 by number; unmatched markers stay
 std::string substitute(const std::string &pattern, const std::vector<std::string> &args);
-// All in one; pattern: string literal with %1 and %2
+// All in one; pattern: literal with %1, %2
 Text joined(const std::vector<Text> &texts, const char *pattern = "%1 %2");
 
 } // namespace osc

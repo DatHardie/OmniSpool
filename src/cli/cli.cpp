@@ -110,7 +110,7 @@ std::unique_ptr<SecretBackend> systemSecrets()
     return secretsFactory() ? secretsFactory()() : SecretBackend::createSystemBackend();
 }
 
-// Runs the event loop until done() or the limit
+// Runs the event loop until done() or limit
 bool waitUntil(const std::function<bool()> &done, int limitMs)
 {
     if (done())
@@ -140,7 +140,7 @@ void noteSignal(int number)
     g_stopSignal = number;
 }
 
-// Ctrl+C or a kill cancels, the reader stays usable
+// Ctrl+C or kill cancels; the reader stays usable
 void waitForFlash(FirmwareUpdate &flow, const bool &done)
 {
     g_stopSignal = 0;
@@ -472,7 +472,7 @@ private:
         int firmware = 0; // 0: not told
         qint64 bytes = 0;
     };
-    // One step of the reader; can: its firmware offers this here
+    // One reader step; can: its firmware offers it
     Outcome waitForWifi(bool (*can)(const ReaderInfo &), const std::function<bool(ReaderWifi &)> &step,
                         WifiAnswer *answer);
     static QJsonObject networkJson(const ReaderWifi::Network &network);
@@ -785,7 +785,7 @@ int Runner::run(const QStringList &arguments)
             return finish(command->name, connected);
     }
     const Outcome outcome = (this->*command->handler)();
-    // A new access key is on its way to the keychain
+    // A new access key goes to the keychain
     waitUntil([this] { return !m_conn.network()->isSaving(); }, NetworkLimitMs);
     m_conn.close();
     return finish(command->name, outcome);
@@ -1545,7 +1545,7 @@ bool Runner::readOptData(opt::Request *request, QString *error)
         in = in.value(u"result"_s).toObject();
     static const QStringList known{u"data"_s, u"unknown_fields"_s, u"remove"_s};
     for (auto it = in.begin(); it != in.end(); ++it) {
-        // The whole result of "openprinttag read" names the tag
+        // A whole "openprinttag read" result names the tag
         if (!known.contains(it.key()) && !in.contains(u"tag"_s)) {
             //: %1 = key
             *error = tr("--data: unknown key %1 (expected data, unknown_fields, remove).").arg(it.key());
@@ -2493,7 +2493,7 @@ Outcome Runner::wifiForget()
     return o;
 }
 
-// --release or --url: what is there for this reader
+// --release or --url: what exists for this reader
 Outcome Runner::askWeb(WifiAnswer *answer)
 {
     const QString address = m_values.value(u"url"_s);
@@ -2631,7 +2631,7 @@ Outcome Runner::firmwareFlash()
     const FirmwareUpdate::Result &r = flow.result();
     if (!ok && isBoardCode(r.code))
         return boardFailure(r.code, r.message, true);
-    // Ctrl+C reaches the flash tool, too: it may end first
+    // Ctrl+C reaches the flash tool, which may end
     if (!ok && g_stopSignal && r.code == u"flash_failed"_s)
         return failure(Failed, u"cancelled"_s,
                        FirmwareUpdate::tr("Flashing cancelled. The board may have no working firmware now; flash it again."));

@@ -10,7 +10,7 @@
 class ReaderConnection;
 class ReaderInfo;
 
-// New firmware to the running reader, which writes it itself (fwupdate)
+// New firmware the running reader writes itself (fwupdate)
 class FirmwareSender : public QObject
 {
     Q_OBJECT
@@ -19,19 +19,19 @@ public:
     explicit FirmwareSender(ReaderConnection *connection, QObject *parent = nullptr);
 
     static bool canSend(const ReaderInfo &info);
-    // Without boot loader and partition table; empty and error if none
+    // Without boot loader and tables; empty, error: none
     static QByteArray updatePart(const QString &mcuId, const QByteArray &image, QString *error = nullptr);
 
     bool start(const QByteArray &firmware);
     void cancel(); // finished(false) follows
     bool isRunning() const { return m_step != Step::Idle; }
-    // All of it was sent, the last reply got lost
+    // All was sent; the last reply got lost
     bool isUnsure() const { return m_unsure; }
     // Its partitions are too small for this firmware
     bool hasNoRoom() const { return m_noRoom; }
-    // Why the reader did not load a firmware itself
+    // Why the reader loaded no firmware itself
     static QString loadError(const QJsonObject &reply);
-    // Until the reader gives up by itself, tests shorten it
+    // Until the reader gives up; tests shorten it
     void setGiveUpTime(int ms) { m_giveUpMs = ms; }
 
 signals:

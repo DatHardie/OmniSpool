@@ -1,4 +1,4 @@
-// PN5180 SPI with BUSY (Arduino), data sheet Rev. 4.3 section 11.4
+// PN5180 SPI with BUSY (Arduino), data sheet 11.4
 #ifndef OSR_PN5180_BUS_H
 #define OSR_PN5180_BUS_H
 
@@ -10,7 +10,7 @@ public:
   OsrPn5180Spi(uint8_t ss, int8_t busy, int8_t rst) : ss_(ss), busy_(busy), rst_(rst) {}
   void setPins(uint8_t ss, int8_t busy, int8_t rst) { ss_ = ss; busy_ = busy; rst_ = rst; }
 
-  // RESET_N low >= 10 us, boot 2.5 ms typ (Tables 129, 141)
+  // Reset 10 us, boot 2.5 ms (Tables 129/141)
   // ESP32: delay(n) may end 1 ms early
   bool begin() override {
     pinMode(ss_, OUTPUT);
@@ -24,7 +24,7 @@ public:
     delay(4);
     return true;
   }
-  // BUSY low, frame, BUSY high, NSS high (section 11.4.1)
+  // BUSY low, frame, BUSY high, NSS high (11.4.1)
   bool write(const uint8_t *frame, uint8_t len) override {
     if (busy_ < 0 || !waitBusy(LOW)) return false;
     open();

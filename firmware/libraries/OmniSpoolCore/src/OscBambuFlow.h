@@ -76,7 +76,7 @@ public:
     using OwnDump = std::function<Dump(const std::string &uid)>;
 
     // false: invalid dump; then the write gate
-    // own may be null: a stopped clone keeps its dump
+    // own may be null: stopped clones keep theirs
     bool start(Dump dump, Text *error, OwnDump own = {});
     // AMS check of the tag on the reader
     // No code: not possible
@@ -101,9 +101,9 @@ public:
     FlowNext ended(bool ok, const Text &error, const std::string &code, int failedStep);
 
     const Result &result() const { return m_result; }
-    // The one written, its own for a stopped clone
+    // The one written; a stopped clone's own
     const Dump &dump() const { return m_dump; }
-    // What a question has to name; empty for empty tags
+    // What a question names; empty for empty tags
     Text replaces() const;
 
 private:
@@ -133,7 +133,7 @@ private:
     FlowNext finishWithAms();
     // Send, else the log holds the reason
     bool startAms(FlowNext *next);
-    // Why no AMS check can run; empty: it can
+    // Why no AMS check runs; empty: it can
     bool amsPossible();
     FlowNext onAmsSelected(const Reply &reply, bool answer);
     FlowNext probeBlock0(bool keyB);

@@ -43,7 +43,7 @@ public:
 
     // SpoolmanDB and own colors of brand and material
     void fillColors();
-    // Before writing; false if a dialog changed the form
+    // Before writing; false: a dialog changed the form
     bool checkAll();
     // Current values count as checked
     void accept();

@@ -9,7 +9,7 @@ namespace osd {
 
 namespace {
 
-// Every field starts with the slot of its password
+// Every field starts with its password's slot
 enum Field : std::uint8_t {
     PasswordField = 1, // flags, PWD, PACK, name
     LinkedField = 2,   // UID
@@ -160,7 +160,7 @@ Passwords::State Passwords::change(Data next, bool createKey)
     Secrets::Fields before = fields(m_data), after = fields(next);
     State state = State::Ok;
     if (before != after) {
-        // A card with another key must not replace it
+        // Another card's key must not replace it
         if (stored()) {
             Secrets::Fields old;
             state = m_secrets.read(Record, &old);

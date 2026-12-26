@@ -183,7 +183,7 @@ struct Layout
 Bytes initialize(const Layout &layout, Text *error);
 // Capacity for a tag; 0: too small
 Layout layoutFor(int usableBytes, int blockSize, bool readMultiple);
-// Bytes of the main section, room on new tags
+// Main section bytes, the room on new tags
 Text sizeText(const Spec &spec, const Fields &main);
 // Writes a section into its region, zero padded
 bool writeArea(Bytes *data, const Record &record, Region region, const Bytes &section, Text *error);

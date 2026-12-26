@@ -42,7 +42,7 @@ private:
 class Flow
 {
 public:
-    // names may be null; forgets the tag after a reset
+    // names may be null; resets forget the tag
     explicit Flow(PasswordNames *names = nullptr);
     // Name of the mode for the write gate
     static Text mode();

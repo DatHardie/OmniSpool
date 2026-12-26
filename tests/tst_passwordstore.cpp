@@ -60,7 +60,7 @@ struct Result
     int renamed = -1;
 };
 
-// The display device: takes lines, answers the last one
+// The display: takes lines, answers the last
 class FakeDisplay
 {
 public:
@@ -532,7 +532,7 @@ void TestPasswordStore::importKeepsExistingEntries()
     QCOMPARE(importFrom(target, file, u"geheim-123"_s).added, 0);
     QCOMPARE(target.names(), QStringList{u"Regal (2)"_s});
     QVERIFY(target.pendingPasswordsForUid(u"04BB"_s).isEmpty());
-    // Same digits under unrelated names: added while the name is free
+    // Same digits, unrelated names: added if free
     QSettings().clear();
     PasswordStore other(std::make_unique<MemorySecretBackend>());
     for (const char *name : {"Alt", "Regal x", "Regal (2) alt", "Regalbrett (2)"})
@@ -541,7 +541,7 @@ void TestPasswordStore::importKeepsExistingEntries()
     QCOMPARE(third.added, 1);
     QCOMPARE(third.renamed, 0);
     QCOMPARE(other.passwordForUid(u"04BB"_s), u"Regal"_s);
-    // Name taken: no second copy, the tags get that name
+    // Name taken: no second copy, tags get it
     QSettings().clear();
     PasswordStore taken(std::make_unique<MemorySecretBackend>());
     QVERIFY(add(taken, pw("Alt", "11223344", "AABB")).ok);
@@ -569,7 +569,7 @@ void TestPasswordStore::newOnes()
     QVERIFY(PasswordStore::removeQuestion(u"Shelf"_s).text.contains(u"\"Shelf\""_s));
 }
 
-// The keychain lost the digits of a saved name
+// The keychain lost the digits of a name
 void TestPasswordStore::importLostEntry()
 {
     requireCrypto();
@@ -773,7 +773,7 @@ void TestPasswordStore::exportForDeviceRejects()
     QVERIFY(exportTo(store, file, u"twelve chars"_s).ok);
 }
 
-// One line per tag, the last one asks on the screen
+// One line per tag; the last one asks
 void TestPasswordStore::transfer()
 {
     QSettings().clear();

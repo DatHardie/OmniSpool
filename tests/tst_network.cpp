@@ -102,7 +102,7 @@ void TestNetwork::password()
     QVERIFY(isSame("ab", "ab"));
     QVERIFY(!isSame("ab", "aB"));
     QVERIFY(!isSame("ab", "abc"));
-    // HMAC-SHA256(32 x 0Bh, "OmniSpool login" 16 x 00h), from Python
+    // HMAC-SHA256(32 x 0Bh, "OmniSpool login" 16 x 00h)
     QCOMPARE(corebridge::toQByteArray(proof(osc::Bytes(32, '\x0B'), osc::Bytes(16, '\0'), corebridge::hmacSha256)).toHex(),
              QByteArray("216ab17c39763d87bdf04d390eecffef951895301ce62c2b594a67123494636c"));
     Access access{osc::Bytes(16, 's'), osc::Bytes(32, 'k'), MinRounds};
@@ -160,7 +160,7 @@ void TestNetwork::remembers()
     QCOMPARE(NetworkReader::known().size(), 1);
 }
 
-// ESP32 with firmware 42, recorded; only the address is another
+// ESP32, firmware 42, recorded; only the address differs
 void TestNetwork::realAnswer()
 {
     const QByteArray packet = Recorded;
@@ -441,7 +441,7 @@ void TestNetwork::readerLeaves()
     QVERIFY(log.last().startsWith(u"Reader disconnected:"_s));
 }
 
-// The way to a reader no search gets to
+// The way to a reader no search reaches
 void TestNetwork::remembersOverUsb()
 {
     FakeFwReader reader;
@@ -467,7 +467,7 @@ void TestNetwork::remembersLateAddress()
     connection.scheduleGreeting(0);
     QTRY_VERIFY(connection.readerInfo().isValid());
     QVERIFY(NetworkReader::known().isEmpty());
-    // Not into a raw command: another line would withdraw it
+    // Not into a raw command: another line withdraws
     QTRY_VERIFY(!connection.isTaskRunning());
     QVERIFY(connection.sendRaw(R"({"cmd":"select"})"));
     QTest::qWait(11000);
@@ -626,7 +626,7 @@ void TestNetwork::unsafeLogin_data()
     QTest::newRow("too many") << 50000000;
 }
 
-// Would tell a false reader much about the password
+// Would tell a false reader about the password
 void TestNetwork::unsafeLogin()
 {
     QFETCH(int, rounds);
@@ -711,7 +711,7 @@ void TestNetwork::flashNotPossible()
     QVERIFY(connection.isOpen());
 }
 
-// The boot loader is out of reach over Wi-Fi
+// Wi-Fi cannot reach the boot loader
 void TestNetwork::flashNoRoom()
 {
     FakeNetReader net;
@@ -771,7 +771,7 @@ void TestNetwork::loads_data()
                                       << u"The connection to the reader was lost. It is not known whether it has the new firmware."_s;
 }
 
-// The release from the internet, asked for without a cable
+// The release from the internet, asked without cable
 void TestNetwork::loads()
 {
     QFETCH(int, runs);
@@ -818,7 +818,7 @@ void TestNetwork::loads()
     QVERIFY(!connection.isOpening());
 }
 
-// Not the advice to unplug it: it may still copy the firmware
+// No advice to unplug: it may still copy
 void TestNetwork::flashCancelledTooLate()
 {
     FakeNetReader net;

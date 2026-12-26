@@ -35,7 +35,7 @@ JobNext Sequence::send() const
     return next;
 }
 
-// A tag disturbs its own answer while it saves
+// A saving tag disturbs its own answer
 JobNext Sequence::again()
 {
     constexpr int MaxRepeats = 2; // it may still save at the first
@@ -45,7 +45,7 @@ JobNext Sequence::again()
     ++m_repeats;
     m_index -= back;
     JobNext next = send();
-    // The reader names the UID only after the write
+    // The reader names the UID after the write
     m_checking = !m_steps[size_t(m_index)].uids.empty();
     if (m_checking) {
         next.command = {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}};

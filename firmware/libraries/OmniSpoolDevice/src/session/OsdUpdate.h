@@ -29,13 +29,13 @@ struct UpdatePort
         osc::Text network; // why there is no answer
     };
     std::function<void(const std::string &address)> look;
-    // Into the other slot; it starts next once all is there
+    // Into the other slot; starts next when complete
     std::function<void(const std::string &address, const osc::release::Offer &offer)> install;
     std::function<bool(Reply *)> next; // of the last call
     std::function<std::uint32_t(std::uint32_t *all)> loaded; // bytes of install()
-    std::function<bool()> abandon; // no reply to the last call; false: too late, it is installed
+    std::function<bool()> abandon; // no reply to the last call; false: installed
     std::function<void()> restart;
-    // The reader: flash writes disturb it, a restart cuts it off
+    // The reader: flash writes disturb, a restart cuts
     std::function<bool()> claim; // false: the PC uses it
     std::function<void()> release;
     std::function<bool()> busy; // one given up still ends
@@ -50,7 +50,7 @@ struct UpdateView
     osc::Text message; // of Failed
 };
 
-// Firmware of the latest release, only when asked for
+// Firmware of the latest release, only on request
 // No input, output or clock of its own
 class Update
 {
@@ -72,7 +72,7 @@ public:
     void install(); // the one found
     void cancel(); // also forgets a result
     void tick(long long nowMs);
-    // The PC sends one; all 0: it does not (any more)
+    // The PC sends one; all 0: no longer
     void fromPc(std::uint32_t done, std::uint32_t all);
 
 private:

@@ -11,7 +11,7 @@
 #include <QJsonObject>
 #include <QStringList>
 
-// Text and JSON output shared by GUI and CLI
+// Text and JSON output for GUI and CLI
 namespace tagreport {
 
 // Tag info: chip, magic features, modes
@@ -45,7 +45,7 @@ QJsonObject bambuJson(const BambuDump &dump);
 
 // Keys A of a Bambu tag as hex
 QStringList bambuKeys(const QString &uid);
-// Bambu keys A of a UID, one per sector
+// Bambu keys A of a UID, per sector
 QStringList bambuKeyLines(const QString &uid, const QStringList &keys);
 
 } // namespace tagreport

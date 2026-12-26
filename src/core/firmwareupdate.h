@@ -15,7 +15,7 @@ class ReaderConnection;
 class ReaderInfo;
 
 // Flashing: checks, question, write, reconnect, version check
-// No boot loader: the running firmware takes the update
+// No boot loader: the running firmware takes it
 class FirmwareUpdate : public QObject
 {
     Q_OBJECT
@@ -29,7 +29,7 @@ public:
         FirmwareFlasher::Firmware firmware;
         bool confirmed = false; // the caller asked already
         bool takesIt = false;   // the running firmware can update itself
-        // The reader loads it: only firmware.fw counts, 0: not told
+        // The reader loads it: only firmware.fw, 0: untold
         bool overWifi = false;
         QString address; // of the file, empty: the latest release
     };
@@ -54,7 +54,7 @@ public:
 
     // asker may be null for confirmed requests
     FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObject *parent = nullptr);
-    // Logs every line of the flash tool, for a terminal
+    // Logs every flash tool line, for a terminal
     void setVerbose(bool verbose) { m_verbose = verbose; }
 
     FirmwareFlasher *flasher() const { return m_flasher; }
@@ -64,7 +64,7 @@ public:
     // preferred: used if several or none are reported
     static Offer check(const ReaderInfo &info, const QStringList &boards, const QString &preferred = {});
     static QString offerText(const ReaderInfo &info, const Offer &offer);
-    // Code, text: reader's board forbids mcu; empty mcu: any
+    // Code, text: the reader's board forbids mcu
     static QPair<QString, QString> boardRefusal(const ReaderInfo &info, const QString &mcu);
     static QString question(const Request &request);
     // Boot drive boards: the desktop may open it
@@ -76,7 +76,7 @@ public:
     static QString wrongBoard(const QString &readerImage, const QString &mcu);
     // Reader's board unknown or not fitting
     static QString unknownBoard(const QString &readerBoard);
-    // Port and flashing tool present; logs what is missing
+    // Port and flash tool present; logs what lacks
     bool canStart(const QString &mcu, const QString &port);
     // false: nothing started, see result()
     bool start(const Request &request);
@@ -135,7 +135,7 @@ private:
     bool m_cancelled = false;
     int m_before = 0; // firmware at the start, if it runs on
     bool m_unsure = false; // the last reply got lost
-    bool m_replyLost = false; // the one of a loading reader, not decided yet
+    bool m_replyLost = false; // of a loading reader, not decided yet
     bool m_written = false;  // the tool has changed the flash
     QString m_flashError;    // of the tool
 };

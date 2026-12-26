@@ -28,13 +28,13 @@ struct Storage
     // File names in a folder, the last ones
     std::function<Read(const std::string &dir, std::size_t max, std::vector<std::string> *names)> list;
     std::function<bool(const std::string &path)> remove;
-    // One file in pieces; commit() checks and replaces the old one
+    // In pieces; commit() checks and replaces the old
     // After a failure only begin() goes on
     std::function<Written(const std::string &path)> begin;
     std::function<Written(const char *data, std::size_t size)> add;
     std::function<Written()> commit;
     std::function<void()> drop; // gives up the file begun
-    // The old file, if power was lost while commit() replaced it
+    // The old file, if power failed during commit()
     std::function<bool(const std::string &path)> recover;
 };
 

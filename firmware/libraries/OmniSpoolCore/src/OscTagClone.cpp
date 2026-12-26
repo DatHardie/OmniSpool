@@ -531,7 +531,7 @@ FlowNext Flow::ended(bool ok, const Text &error, const std::string &code, int fa
 {
     if (!ok) {
         // No or another tag: nothing written yet.
-        // Gen 1: the UID is compared only before writing
+        // Gen 1: the UID is compared before writing
         const bool checked = failedStep == 0 || (m_plan.method == Method::Gen1 && code == SP_ERR_TAG_MISMATCH);
         const bool busy = code == SP_ERR_BUSY;
         if (checked && (busy || notSentToTag(code))) {

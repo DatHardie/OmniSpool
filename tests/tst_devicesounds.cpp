@@ -312,7 +312,7 @@ void TestDeviceSounds::runsWithTag()
     QCOMPARE(run(5, false), Calls{1}); // found already
     view.state = View::State::Ask;
     QCOMPARE(run(3000, false), Calls{0});
-    // Answered without the tag: silent until it is back
+    // Answered without the tag: silent until back
     view.state = View::State::Write;
     QCOMPARE(run(100, false), Calls());
     QCOMPARE(run(4000, true), Calls());

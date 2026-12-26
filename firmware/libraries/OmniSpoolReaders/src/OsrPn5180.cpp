@@ -17,7 +17,7 @@ enum : uint8_t {
   TransceiveControl = 0x04, Timer1Reload = 0x0C, Timer1Config = 0x0F, CrcRxConfig = 0x12,
   RxStatus = 0x13, CrcTxConfig = 0x19, RfStatus = 0x1D, EmdControl = 0x28,
 };
-// Stop on RX start, start after TX, 424 kHz (Table 89)
+// Table 89: stop on RX, start after TX
 const uint32_t Timer1Cfg = 0x00100825;
 const uint32_t TicksPerMs = 424;
 const uint16_t CmdMs = 10; // own choice; BUSY times not documented
@@ -36,7 +36,7 @@ bool OsrPn5180::waitIdle(uint16_t ms) {
   return true;
 }
 
-// One instruction frame; done when BUSY is low again
+// One instruction frame; done when BUSY is low
 bool OsrPn5180::send(const uint8_t *frame, uint8_t len, uint16_t ms) {
   return bus_->write(frame, len) && waitIdle(ms);
 }

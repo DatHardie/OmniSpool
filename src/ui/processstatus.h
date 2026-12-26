@@ -10,7 +10,7 @@ class QLabel;
 class QProgressBar;
 class ReaderConnection;
 
-// Status bar view of the running process, for all tabs
+// Status bar view of the running process
 class ProcessStatus : public QWidget
 {
     Q_OBJECT

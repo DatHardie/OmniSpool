@@ -194,7 +194,7 @@ void FirmwareSender::onReply(const QJsonObject &reply)
         const QString text = ReaderConnection::shownError(reply);
         const QStringList garbled{proto::str(SP_ERR_INVALID_JSON), proto::str(SP_ERR_LINE_TOO_LONG),
                                   proto::str(SP_ERR_INVALID_ARGUMENT), proto::str(SP_ERR_MISSING_ARGUMENT)};
-        // All others end the update, the usual speed is back
+        // All others end the update; usual speed again
         m_noRoom = code == proto::str(SP_ERR_NO_STORAGE);
         if (garbled.contains(code))
             sendAgain(text);
@@ -240,7 +240,7 @@ void FirmwareSender::onNoReply()
         stop(tr("Cancelled."));
         return;
     }
-    // Nothing arrives at the higher speed: again without it
+    // Nothing arrives at higher speed: again without
     if (m_step == Step::Data && m_offset == 0 && m_fast) {
         m_fast = false;
         m_connection->setBaudRate(0);

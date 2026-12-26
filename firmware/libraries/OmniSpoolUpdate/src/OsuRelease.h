@@ -50,10 +50,10 @@ struct Firmware
     std::function<void(std::uint32_t bytes, std::uint32_t all)> loaded; // so far
     std::function<bool()> keep; // it fits; false: given up
 };
-// The next start runs it if nothing is wrong
+// Next start runs it if all is well
 Answer install(const Firmware &firmware);
 
-// Stack for TLS; loop() has too little on ESP32
+// Stack for TLS; loop() has too little
 constexpr std::uint32_t StackBytes = 12288;
 
 } // namespace osu

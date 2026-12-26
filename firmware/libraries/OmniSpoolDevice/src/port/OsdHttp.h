@@ -12,7 +12,7 @@ namespace osd {
 // Needs the Wi-Fi started before
 Http httpClient();
 
-// Off while a request runs, else each packet waits
+// Off during a request, else each packet waits
 class NoPowerSave
 {
 public:

@@ -57,7 +57,7 @@ struct DnsAnswer
     }
 };
 
-// Reader in the network on this PC, behaves as OsuNet.cpp
+// Network reader on this PC, behaves as OsuNet.cpp
 class FakeNetReader : public QObject
 {
     Q_OBJECT

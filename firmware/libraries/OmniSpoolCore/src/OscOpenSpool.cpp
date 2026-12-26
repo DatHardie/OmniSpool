@@ -268,7 +268,7 @@ Text sizeText(const Bytes &ndefMessage)
     const size_t size = ndef::wrapTlv(ndefMessage).size();
     std::string small;
     const auto add = [&small](const char *name) { small += (small.empty() ? "" : ", ") + std::string(name); };
-    // NTAG213: small for most data, the check names it
+    // NTAG213: too small for most; the check says
     for (const char *type : {"NTAG215", "NTAG216"}) {
         if (size > size_t(std::uint8_t(ntag::defaultCc(type)[2])) * 8)
             add(type);

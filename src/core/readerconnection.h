@@ -33,7 +33,7 @@ public:
 
     // Capabilities of the connected reader
     ReaderInfo readerInfo() const;
-    // Error code of an "error" reply, empty if none
+    // Code of an "error" reply, empty if none
     static QString errorCode(const QJsonObject &message);
     // Translated text for common codes, else the reader's
     static QString errorText(const QJsonObject &message);
@@ -56,12 +56,12 @@ public:
     // Not open, busy or not ready; else empty
     QString blockedMessage() const;
 
-    // Serial port, or a reader in the network (NetworkReader::portOf)
+    // Serial port or network reader (NetworkReader::portOf)
     // Network: true at once, connectionChanged or openFailed follows
     bool open(const QString &port, QString *errorText = nullptr);
     bool isOpening() const; // in the network
     NetworkLink *network() { return m_network; }
-    // Its name and address, for the next time without a cable
+    // Its name and address, for later without cable
     void rememberNetwork(const QJsonObject &message) const;
     void attachDevice(QIODevice *device);
     void close();
@@ -74,7 +74,7 @@ public:
     // Not identified, another ping follows
     bool isGreetingDue() const;
     QString runningTask() const;
-    // Long tasks of all tabs, for the status bar
+    // Long tasks of all tabs, for the status
     ProcessTracker *processes();
     void setTimeout(int milliseconds);
     int timeout() const { return m_timeoutMs; }

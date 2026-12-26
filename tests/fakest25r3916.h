@@ -190,7 +190,7 @@ public:
             // DS13541 4.3.1: not before I_rxs, FIFO empty
             if (r != 0x1D && m_waitRx && !lineUsed && m_fifo.empty())
                 earlyStatusReads++;
-            // Without the line: not while the frame goes out
+            // Without the line: not while the frame leaves
             if (r != 0x1D && m_txBusy && !lineUsed)
                 statusDuringTx++;
             // With the line: only while it is high

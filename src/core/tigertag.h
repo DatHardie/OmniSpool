@@ -21,7 +21,7 @@ using Data = osc::tiger::Data;
 QJsonObject json(const Data &data, const TigerTagDb &db);
 // An entry of the database
 QJsonObject json(const osc::tigerdb::Product &product, const TigerTagDb &db);
-// Numbers of the source or names; unknown keys are errors
+// Source numbers or names; unknown keys are errors
 bool fromJson(const QJsonObject &object, const TigerTagDb &db, Data *data, QString *error);
 // "valid", "none" or "invalid"
 QString signatureName(osc::tiger::Signature signature);

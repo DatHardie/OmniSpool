@@ -20,7 +20,7 @@ Start start(const tagid::Identity &identity, const HmacSha256 &hmac)
     Start s;
     s.command = {{SP_KEY_CMD, jsonString(SP_CMD_SCAN)}, {SP_KEY_UID, jsonString(identity.uid)}};
     std::string keys;
-    // Bambu keys A of sectors 0-15: 1K tags only
+    // Bambu keys A, sectors 0-15: 1K tags only
     if (identity.classicBlocks() == 64) {
         for (const Bytes &key : bambu::Dump::deriveKeysA(looseHex(identity.uid), hmac))
             keys += toHex(key);

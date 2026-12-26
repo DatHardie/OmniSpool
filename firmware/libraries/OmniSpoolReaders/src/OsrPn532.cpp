@@ -76,7 +76,7 @@ int OsrPn532::cmd(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t respM
   // 9 bytes around the data, one more preamble
   uint8_t r[FRAME_MAX] = {};
   bus_->read(r, respMax < FRAME_MAX - 10 ? (uint8_t)(respMax + 10) : FRAME_MAX);
-  // Preamble: up to two 0x00 before the start code 00 FF
+  // Preamble: up to two 0x00 before 00 FF
   uint8_t i = 0;
   while (i < 2 && !(r[i] == 0x00 && r[i + 1] == 0xFF)) i++;
   if (!(r[i] == 0x00 && r[i + 1] == 0xFF)) return -1;
@@ -165,7 +165,7 @@ bool OsrPn532::fieldIsOn() {
   return readReg(RegTxControl, &v) && (v & 0x03);
 }
 
-// NbTg, then each: Tg SENS_RES(2, MSB first) SEL_RES NFCIDLength NFCID1
+// NbTg, then each: Tg SENS_RES SEL_RES NFCIDLength NFCID1
 int OsrPn532::list(uint8_t maxTags, bool restart, uint8_t *resp, uint8_t respMax) {
   if (restart) { // wakes halted tags too
     field(false);
@@ -179,7 +179,7 @@ bool OsrPn532::wakeup(OsrTag &tag) {
   uint8_t r[1 + 2 * 15];
   several_ = OSR_ONE;
   int n = list(2, true, r, sizeof(r));
-  if (n < 0) { // two UIDs do not fit into a 32-byte Wire buffer
+  if (n < 0) { // two UIDs exceed a 32-byte Wire buffer
     if (list(1, true, r, sizeof(r)) >= 6 && r[0] == 1) several_ = OSR_MAYBE_SEVERAL;
     return false;
   }
@@ -190,13 +190,13 @@ bool OsrPn532::wakeup(OsrTag &tag) {
     several_ = OSR_SEVERAL;
     return false;
   }
-  // The search for a second put it to sleep (UM0701-02 7.3.5)
+  // The second search put it asleep (UM0701-02 7.3.5)
   const uint8_t sel[2] = { CmdInSelect, 0x01 };
   uint8_t st = 0xFF;
   if (twice || cmd(sel, sizeof(sel), &st, 1, ListMs) != 1 || (st & 0x3F)) {
     uint8_t first[11]; // length and UID
     memcpy(first, r + 5, r[5] + 1);
-    // Listed twice it is awake: another one answers first
+    // Listed twice it is awake: another answers first
     n = twice ? list(1, false, r, sizeof(r)) : 0;
     if (n < 6 || r[0] != 1) n = list(1, true, r, sizeof(r));
     if (n < 6 || r[0] != 1) return false;
@@ -215,7 +215,7 @@ bool OsrPn532::wakeup(OsrTag &tag) {
   return true;
 }
 
-// InDeselect sends HLTA to a MIFARE or type A target
+// InDeselect sends HLTA to a type A target
 void OsrPn532::halt() {
   const uint8_t c[2] = { CmdInDeselect, 0x01 };
   uint8_t r[1];

@@ -45,7 +45,7 @@ public:
     void setUser(const QString &user) { m_user = user.trimmed(); }
     void setCredentials(Credentials credentials) { m_credentials = std::move(credentials); }
     // Login for server(), then next(); for setCredentials()
-    // typed: password for this call; hintEnd: how to give one
+    // typed: password of this call; hintEnd: how given
     void login(SecretBackend *secrets, const std::optional<QString> &typed, const QString &hintEnd,
                std::function<void()> next);
     // No keychain needed from now on

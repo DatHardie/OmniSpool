@@ -31,7 +31,7 @@ bool Ui::canClone() const
     return m_hooks.cloneBambu && m_hooks.dumps && m_session.view().fullRaw && isOffered(mode::BambuClone);
 }
 
-// Each time anew: the card may be another one
+// Each time anew: the card may have changed
 void Ui::openCollection()
 {
     m_dumps.clear();

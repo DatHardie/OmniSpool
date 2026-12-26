@@ -842,7 +842,7 @@ private slots:
         QCOMPARE(chip().txLog.back().bits, 41 * 9 + 3);
     }
 
-    // The model keeps the frame in the FIFO while it is sent
+    // The model keeps the frame in the FIFO
     void sendTimeIsAwaited_data()
     {
         QTest::addColumn<int>("len");
@@ -943,7 +943,7 @@ private slots:
         QVERIFY(m_rc->mfcWrite(4, block));
         QVERIFY(m_rc->read16(4, out));
         QVERIFY(std::equal(block, block + 16, out));
-        // A shorter wait than the tag needs: no answer
+        // A shorter wait than the tag needs: none
         if (delay >= 4) {
             const uint8_t cmd[2] = {0x30, 0x04};
             uint8_t rx[32], n = sizeof(rx), bits = 0;

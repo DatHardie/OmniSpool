@@ -1,4 +1,4 @@
-// CLRC663 family (CLRC663, MFRC630, MFRC631), NXP data sheet Rev. 5.4
+// CLRC663, MFRC630, MFRC631: NXP data sheet Rev. 5.4
 #ifndef OSR_CLRC663_H
 #define OSR_CLRC663_H
 
@@ -30,7 +30,7 @@ public:
     return i15Transceive(tx, txLen, rx, rxLen, timeoutMs);
   }
 
-  // EEPROM product ID: 01h CLRC663, 80h MFRC630, C0h MFRC631
+  // Product ID: 01h CLRC663, 80h MFRC630, C0h MFRC631
   uint8_t product() const { return product_; }
 
 private:

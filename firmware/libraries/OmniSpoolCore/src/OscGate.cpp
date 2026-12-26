@@ -9,7 +9,7 @@ namespace osc::gate {
 
 namespace {
 
-// A reset does not change the kind of tag
+// A reset keeps the kind of tag
 bool fitsAfterReset(const std::string &mode, const taganalysis::Report &report)
 {
     tagid::Identity identity = report.identity;

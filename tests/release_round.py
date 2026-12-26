@@ -6,7 +6,7 @@ import re
 import subprocess
 import time
 
-# Known throwaway passwords: a stopped round never closes a tag for good
+# Known throwaway passwords: stopped rounds never close tags
 PASSWORD = "11223344AABB\n"
 PASSWORDS = (PASSWORD, "55667788CCDD\n")  # the second one: tst_hardware
 WRONG = "99999999AABB\n"
@@ -19,11 +19,11 @@ OPENPRINTTAG = {"main": {"material_class": "FFF", "material_type": "PLA", "brand
                 "aux": {"consumed_weight": 120}}
 TIGERTAG = {"material": "PETG", "brand": "Prusament", "colors": ["#112233"], "weight": 1000, "min_temp": 230,
             "max_temp": 250}
-# How often a round writes the tag, told before it starts
+# Writes per round, told before it starts
 WRITES = {"openspool": 7, "bambu": 4, "tigertag": 5, "openprinttag": 8, "app": 7, "protocol": 0}
 # The parts that are tag formats
 FORMATS = ("openspool", "bambu", "tigertag", "openprinttag")
-# Never confirmed here: they change a tag for good
+# Never confirmed here: they change tags for good
 PERMANENT = {"lock-permanent", "ntag-cc", "magic-fuid", "magic-ufuid", "tigertag-signed"}
 
 
@@ -123,7 +123,7 @@ class Round:
         write("PLA", "--protect", "keep", *given, name="wrong password", stdin=WRONG, refused=("password_needed",))
         write("PLA", "--protect", "none", name="remove it without the password", refused=("password_needed",))
         write("PLA", "--protect", "none", *given, name="remove it unconfirmed", stdin=PASSWORD, refused=("declined",))
-        # Only a back door leaves a way: the question
+        # Only a back door leaves a way: asked
         asks = ("declined",) if {"gen1a", "uscuid", "gen4gtu"} & set(self.magic) else ()
         self.refused("reset a protected tag", ("password_needed", "not_possible", *asks), "tag", "reset")
         self.open_spool_is("PETG", "password")
@@ -252,7 +252,7 @@ class Round:
     def hardware_test(self, needed):
         env = dict(self.cli.env, OMNISPOOL_TEST_PORT=self.port, OMNISPOOL_TEST_UID=self.now,
                    OMNISPOOL_TEST_SETTINGS=str(int(self.settings)))
-        # ctest knows where it is and stops it itself
+        # ctest knows where it is, stops it itself
         run = subprocess.run(["ctest", "--test-dir", str(self.build), "-R", "^tst_hardware$", "-V", "--timeout", "1200",
                               "--no-tests=error"], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env)
         self.app_log.write_text(run.stdout + run.stderr, encoding="utf-8")
@@ -330,7 +330,7 @@ class Round:
         return reply
 
     def reset_command(self):
-        # The second question: only for the clone made here
+        # Second question: only for the clone made here
         clone = ("--confirm", "reset-unrecoverable") if self.dump else ()
         return ("tag", "reset", "--confirm", "reset", *clone)
 
@@ -376,7 +376,7 @@ class Round:
             self.on_reader(*self.reset_command())
             self.empty()
             if self.family == "type5":
-                # A password may be stored although nothing is protected
+                # A password may be stored without any protection
                 self.data_file.write_text(json.dumps({"data": OPENPRINTTAG}), encoding="utf-8")
                 self.ok("set the password", "openprinttag", "write", "--data", self.data_file, "--protect", "password",
                         "--password-stdin", stdin=PASSWORD)

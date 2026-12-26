@@ -46,7 +46,7 @@ struct SoundSettings
 // Number 1 is the first one
 const std::vector<Tone> &tones();
 osc::Text toneName(int number); // 0: off
-// Sounds without an end, number 1 is the first one
+// Endless sounds; number 1 is the first
 const std::vector<osc::Text> &runningSounds();
 osc::Text runningName(int number); // 0: off
 
@@ -59,7 +59,7 @@ public:
 
     Sounds(Play play, Run run) : m_play(std::move(play)), m_run(std::move(run)) {}
     void set(const SoundSettings &settings) { m_settings = settings; }
-    // waitedMs: how long the reader has been looking for the tag, 0: not at all
+    // waitedMs: search time for the tag, 0: none
     void tick(const View &view, long long nowMs, int waitedMs);
 
 private:
@@ -114,7 +114,7 @@ private:
     int m_fade = 0;   // samples faded in
     std::uint32_t m_random;
     std::vector<float> m_wave; // hum: one period
-    // Arc: strength and start of this burst, filters, spark
+    // Arc: strength, start of this burst, filters, spark
     float m_burst = 0, m_start = 0, m_low = 0, m_high = 0, m_spark = 0;
 };
 

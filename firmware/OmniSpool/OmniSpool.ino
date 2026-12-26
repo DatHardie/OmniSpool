@@ -228,7 +228,7 @@ static const int FW_VERSION = 53;
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
 #if WITH_UPDATE
-// Lines of a running fwupdate: a block as hex
+// Lines of a running fwupdate: hex blocks
 #if defined(ESP8266)
 static const size_t UPDATE_BLOCK = 1024;
 #else
@@ -509,7 +509,7 @@ static bool isSpace(char c) {
 static LineResult readLine() {
   for (SerialIn &in : g_inputs) {
 #if WITH_NET
-    // Endless data from the network must not stop the rest
+    // Endless network data must not stop the rest
     size_t left = in.port == &osu::net::port() ? UPDATE_LINE + 2 : SIZE_MAX;
     while (left-- > 0 && in.port->available() > 0) {
 #else
@@ -551,7 +551,7 @@ static LineResult readLine() {
 }
 
 // ---------------------------------------------------------------------------
-// JSON request, parsed in place; accepts what firmware 16 accepted
+// JSON request, parsed in place, as firmware 16
 // ---------------------------------------------------------------------------
 static char *g_jp;  // parse position
 static char *g_je;  // end of input
@@ -710,7 +710,7 @@ static bool jsonValue(JVal *v, uint8_t depth) {
           }
           jsonSkipSpace();
           if (g_jp >= g_je || *g_jp++ != ':') return false;
-          // Members of the request object; the last one wins
+          // Members of the request; the last one wins
           if (depth == 0) target = jsonMember(key, keyLen);
         }
         if (!jsonValue(target, depth + 1)) return false;
@@ -972,7 +972,7 @@ static bool isNfcV() {
 }
 #endif
 
-// Five in a row: a tag moving closer answers cut too
+// Five in a row: nearing tags answer cut
 static bool selectSure() {
   for (byte i = 0; i < 5; i++) {
     if (selectCard()) return true;
@@ -985,7 +985,7 @@ static bool selectSure() {
   return false;
 }
 
-// After a field reset; 08: random UID, a new one now
+// After a field reset; 08: new random UID
 static bool selectProbe(const OsrTag &tag) {
   if (g_several || !selectSure()) return false;
   if (tag.uid[0] != 0x08 && !isTag(tag)) g_several = OSR_SEVERAL;
@@ -1004,7 +1004,7 @@ static bool isAppGone() {
 #if WITH_CFG
 static const uint32_t READER_CHECK_MS = 5000;
 
-// Nothing found: chip gone, or restarted without its settings
+// Nothing found: chip gone or restarted without settings
 static void checkReader() {
   static uint32_t checked = 0 - READER_CHECK_MS;
   if (isAppGone() || millis() - checked < READER_CHECK_MS) return;
@@ -1157,7 +1157,7 @@ static std::string netAddress() {
 #endif
 }
 
-// The app keeps it: finds the reader behind a router, too
+// The app keeps it: found behind routers too
 static void addNetwork() {
   jStr(SP_KEY_NAME, osu::net::name().c_str());
   const std::string address = netAddress();
@@ -1446,7 +1446,7 @@ static void handleScan() {
 // ---------------------------------------------------------------------------
 // NTAG213/215/216 (NXP data sheet Rev. 3.2)
 // ---------------------------------------------------------------------------
-// out may be hex itself: byte i overwrites chars i/2
+// out may be hex: byte i overwrites i/2
 static bool parseHex(const char *hex, byte *out, size_t len) {
   if (hex == nullptr || strlen(hex) != len * 2) return false;
   for (size_t i = 0; i < len; i++) {
@@ -1575,7 +1575,7 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
   return m;
 }
 
-// Some tags apply a new configuration after power-up only
+// Some tags apply a configuration after power-up only
 static bool ntagRestart() {
   fieldReset();
   if (reselectCard()) return true;
@@ -1740,7 +1740,7 @@ static void handleNtagProtect() {
   byte packPage[4] = { pack[0], pack[1], 0, 0 };
   byte cfg1[4] = { (byte)(cfg[4] & ~NTAG_ACCESS_PROT), 0, 0, 0 };
   byte cfg0[4] = { cfg[0], 0, cfg[2], (byte)auth0 };
-  // Off first: a torn PWD page would lock it
+  // Off first: a torn PWD page locks it
   byte off[4] = { cfg[0], 0, cfg[2], 0xFF };
   const NtagStep steps[5] = { { m->cfg0, off }, { (byte)(m->cfg0 + 2), newPwd },
                               { (byte)(m->cfg0 + 3), packPage }, { (byte)(m->cfg0 + 1), cfg1 }, { m->cfg0, cfg0 } };
@@ -1817,7 +1817,7 @@ static void handleNtagLock() {
 // ---------------------------------------------------------------------------
 // select, mfcread, mfcwrite, mfcwprobe, raw, field
 // ---------------------------------------------------------------------------
-// Frame as sent, no CRC check; no answer: empty
+// Frame as sent, no CRC check; empty: none
 static bool rawTransceive(const byte *tx, byte txLen, byte txBits, byte *rx, byte *rxLen,
                           byte *rxBits, uint32_t timeoutMs) {
   OsrStatus st = rdr->transceive(tx, txLen, txBits, false, rx, rxLen, rxBits, (uint16_t)timeoutMs);
@@ -2030,7 +2030,7 @@ static bool mfcAuth(const MfcRequest &r, int block) {
 }
 #else
 static const byte WPROBE_TRIES = 2; // 4 bits carry no checksum
-// Goes on in the open session, else two tries
+// Goes on in the session, else two tries
 static bool mfcAuth(const MfcRequest &r, int block) {
   for (bool last = false;;) {
     const bool used = g_session;
@@ -2140,12 +2140,12 @@ static void handleMfcWrite() {
   const bool block0 = reqIsInt(RK_BLOCK) && g_req[RK_BLOCK].i == 0;
   if (block0 && !reqBool(RK_BLOCK0, false)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block 0 is not written by mfcwrite")); return; }
   if (block0 && count != 1) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block 0 is written alone (one block)")); return; }
-  // Proxmark3 hf mf wrbl: wrong BCC bricks Gen 2 cards
+  // Proxmark3 wrbl: a wrong BCC bricks Gen 2
   if (block0 && (data[0] ^ data[1] ^ data[2] ^ data[3]) != data[4]) {
     sendErrorAt(SP_ERR_INVALID_ARGUMENT, F("Wrong BCC in block 0 (would make a magic card unusable)"), 0);
     return;
   }
-  // Many Gen 2 cards answer with SAK and ATQA of block 0
+  // Gen 2: SAK and ATQA from block 0
   if (block0 && (!classicSak(data[5]) || (data[6] & 0xC0) != 0)) {
     sendErrorAt(SP_ERR_INVALID_ARGUMENT, F("SAK or ATQA in block 0 not MIFARE Classic with a 4-byte UID (would make a magic card unusable)"), 0);
     return;
@@ -2475,7 +2475,7 @@ static bool pinOk(long p) {
 // SDA/SCL pair the core can route
 static bool i2cPinsOk(long sda, long scl) {
 #if defined(ARDUINO_ARCH_RP2040)
-  // RP2040 Table 280: I2C0 SDA 4n, I2C1 SDA 4n+2
+  // RP2040 Table 280: I2C0 SDA 4n, I2C1 4n+2
   return sda <= 29 && scl <= 29 && sda % 2 == 0 && scl % 4 == sda % 4 + 1;
 #elif defined(ESP8266) || defined(ARDUINO_ARCH_ESP32)
   return sda != scl;
@@ -2509,7 +2509,7 @@ static bool spiPin(long p) {
 
 #if defined(OMNI_SHARED_WIRE)
 // Wire runs from setup() on: touch shares it
-// SPI only when used: its pins may be IRQ, VEN
+// SPI when used only: pins may be IRQ/VEN
 static void wireEnd() {
   SPI.begin(OMNI_SCK, OMNI_MISO, OMNI_MOSI, -1);
   // Weakest edges: stronger ones garbled commands (measured)
@@ -2616,7 +2616,7 @@ static bool findReader() {
   }
   if (g_cfg.chip == CHIP_PN532) {
 #if !defined(OMNI_SHARED_WIRE)
-    // Fast mode (UM0701-02 6.2.4), if the wires carry it
+    // Fast mode (UM0701-02 6.2.4) if the wires can
     if (g_cfg.i2c) {
       g_wire->setClock(400000u);
       if (g_pn532.begin()) { rdr = &g_pn532; return true; }
@@ -2768,7 +2768,7 @@ static bool parseReaderCfg(char *v, ReaderCfg &c, bool &supported) {
   if (c.chip == CHIP_PN5180
       && (c.i2c || c.busy < 0 || c.rst < 0 || c.busy == c.ss || c.busy == c.rst))
     return false;
-  // PN71xx: IRQ and VEN (rst), all distinct; SPI: PN7160 only
+  // PN71xx: IRQ, VEN (rst) distinct; SPI: PN7160 only
   if (nci && (c.busy < 0 || c.rst < 0 || c.busy == c.rst
               || (c.i2c ? c.busy == c.sda || c.busy == c.scl
                         : c.chip != CHIP_PN7160 || c.busy == c.ss)))
@@ -2917,7 +2917,7 @@ static void restartIntoUpdate() {
   ESP.restart();
 }
 
-// Without "data" it starts, then one block per line
+// Without "data": start; then one block per line
 static void handleFwUpdate() {
   g_updateMs = millis();
   if (reqIsNull(RK_DATA)) {
@@ -2973,7 +2973,7 @@ static void handleFwUpdate() {
     sendError(SP_ERR_INVALID_ARGUMENT, F("The data arrived damaged"));
     return;
   }
-  // Sent twice, or one is missing: the reply says where
+  // Twice or missing: the reply says where
   if (reqInt(RK_OFFSET, -1) == (int32_t)g_updateGot) {
     const osu::Written written = osu::write(data, len);
     if (written != osu::Written::Yes) {
@@ -3001,7 +3001,7 @@ static void handleFwUpdate() {
 #endif
 
 #if WITH_WIFI
-// Any input ends it; an empty line does nothing else
+// Any input ends it, even an empty line
 static bool wifiStopped() {
   return g_out->available() > 0;
 }
@@ -3075,7 +3075,7 @@ static void handleFwFromWeb(bool install) {
 #endif
 
 #if WITH_NET
-// Key of the password that apps in the network need
+// Key of the network password for apps
 static void handleWifiPwd() {
   osc::access::Access access;
   byte salt[osc::access::SaltSize], key[osc::access::KeySize];
@@ -3152,7 +3152,7 @@ static PGM_P knownCmd(const char *cmd) {
 }
 
 #if WITH_NET
-// A tag process takes several commands: one PC at a time
+// A tag process takes several commands: one PC
 static const uint32_t OWNER_MS = 3000;
 static Stream *g_owner = nullptr;
 static uint32_t g_ownerMs = 0;
@@ -3271,7 +3271,7 @@ static void handleSubscribe() {
   jEnd();
 }
 
-// Options valid for every command; false after an error reply
+// Options of every command; false: error reply sent
 static bool applyOptions() {
   if (!reqIsNull(RK_READER)) {
     if (!reqIsInt(RK_READER)) { sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid reader (expected an integer)")); return false; }
@@ -3345,7 +3345,7 @@ static void handleRequest() {
   }
 #endif
 #if defined(OMNI_DISPLAY)
-  // Reader shared with the screens, first come, first served
+  // Shared with the screens: first come, first served
   if (changes && knownCmd(cmd) && !osd::admit(g_out)) {
     sendError(SP_ERR_BUSY, F("The reader is in use on the screen of this device"));
     return;
@@ -3432,7 +3432,7 @@ void loop() {
 #endif
   LineResult r = readLine();
 #if WITH_UPDATE && !defined(OMNI_DISPLAY) // its screens decide
-  // It starts and hears the app, or runs for a while
+  // Good: it hears the app or keeps running
   if (r != LINE_NONE || millis() > UPDATE_GAP_MS) osu::confirm();
 #endif
   if (r == LINE_NONE) {

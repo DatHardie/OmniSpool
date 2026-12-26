@@ -46,7 +46,7 @@ struct Dump
 // UID as file name: no path
 bool isFileName(const std::string &uid);
 // What a stored file is worth, best last
-// Broken: half a scan; Kept: unreadable, or another tag
+// Broken: half a scan; Kept: unreadable, another tag
 enum class Found { None, Broken, Kept, Dump };
 Found judge(const std::string &uid, bool readable, const Dump &content, bool ownScan);
 // What happens to a dump just read

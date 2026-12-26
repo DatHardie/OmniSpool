@@ -25,7 +25,7 @@ std::vector<Text> openSpool(const taganalysis::Report &report, const Bytes &ndef
 std::vector<Text> openSpoolUnprotect(const taganalysis::Report &report);
 // The reason of openSpoolUnprotect for unprotected tags
 Text noPassword(); // Meaning::NotProtected
-// A password protects the tag, and none tried fits
+// A password protects the tag; none tried fits
 // NFC-V: true for every password, none is tried
 bool passwordUnknown(const taganalysis::Report &report);
 Text unknownPassword(); // Meaning::PasswordUnknown
@@ -33,7 +33,7 @@ Text unknownPassword(); // Meaning::PasswordUnknown
 bool directoryPasswordUnknown(const taganalysis::Report &report);
 // AUTHLIM: locks itself after too many wrong ones
 bool countsPasswords(const taganalysis::Report &report);
-// Protection None removes a password; name may be empty
+// None removes a password; name may be empty
 Question removesPassword(const std::string &name);
 // Other data on the tag would be lost
 Question overwrites(const char *id, taganalysis::Content content, const Text &detail);
@@ -42,7 +42,7 @@ std::vector<Text> bambuClone(const taganalysis::Report &report);
 std::vector<Text> bambuClone(const taganalysis::Report &report, const bambu::Dump &dump);
 // Sectors such a clone lacks, else empty
 std::vector<bool> cloneRest(const taganalysis::Report &report, const bambu::Dump &dump);
-// Also Gen 2 tags in use: the probe needs their keys
+// Used Gen 2 too: the probe needs keys
 tagid::ClonePath clonePath(const taganalysis::Report &report, Text *reason);
 // Written with the transport key: reset it first
 bool cloneNeedsReset(const taganalysis::Report &report);

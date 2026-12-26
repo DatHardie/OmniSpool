@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-// Export file of tag passwords, for app and device
+// Export file of tag passwords, app and device
 // Argon2id, XChaCha20-Poly1305 (IETF); encryption stays with the caller
 namespace osc::pwexport {
 
@@ -23,7 +23,7 @@ inline constexpr Cost Computer = {3, 256u << 20};
 // Fits the display device; a minimum of OWASP's
 // Password Storage Cheat Sheet: 7 MiB, 5 passes
 inline constexpr Cost Device = {5, 7u << 20};
-// Accepted at most: a file must not block the reader
+// Limits: a file must not block the reader
 inline constexpr int MaxPasses = 10;
 inline constexpr std::uint32_t MaxMemory = 1u << 30;
 
@@ -66,7 +66,7 @@ bool isDeviceName(const std::string &name);
 // forDevice: cut to its space; needs isDeviceName(name)
 std::string uniqueName(const std::string &name, const std::vector<std::string> &taken, bool forDevice = false);
 
-// What an imported list adds; never replaces a password
+// What an import adds; never replaces a password
 struct Merge
 {
     struct Added

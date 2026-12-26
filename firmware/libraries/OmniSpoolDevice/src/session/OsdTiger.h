@@ -13,20 +13,20 @@
 
 namespace osd {
 
-// TigerTag products on the microSD card, names also built in
+// TigerTag products on the card, names built in
 class TigerData
 {
 public:
     static constexpr const char *Dir = "/OmniSpool/tigertag"; // data/tigertag
 
-    // Held while many small blocks are taken; may be empty
+    // Held during many small reads; may be empty
     using Memory = std::function<std::shared_ptr<void>()>;
 
     // builtIn: lines of an index without brand files
     TigerData(Storage storage, const char *builtIn, Memory memory = {});
 
     Storage::State state() const { return m_storage.state(); }
-    // Each time anew: the card may be another one
+    // Each time anew: the card may have changed
     void load();
     bool hasProducts() const { return !m_card.files.empty(); }
     const osc::tigerdb::Tables &card() const { return m_card; }
@@ -82,7 +82,7 @@ struct TigerView
     osc::Text message;    // of Failed
 };
 
-// Updates the products on the card, only when asked for
+// Updates the products on the card, on request
 class TigerUpdate
 {
 public:

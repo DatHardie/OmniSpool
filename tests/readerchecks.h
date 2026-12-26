@@ -76,7 +76,7 @@ void classicSevenByteUid(Reader &rc, Chip &chip)
     QVERIFY(rc.mfcAuth(4, KeyA, false, t));
 }
 
-// Magic Gen 1a: 40h with 7 bits, then 43h, without select
+// Gen 1a: 40h (7 bits), 43h, no select
 class BackdoorTag : public fake::Mfc1k
 {
 public:
@@ -112,7 +112,7 @@ void magicFrames(Reader &rc, Chip &chip, uint8_t offered = OSR_RAW_BITS | OSR_RA
     }
 }
 
-// Loses the n-th answer from now on, or refuses to write
+// Loses the n-th answer, or refuses writes
 class LossyClassic : public fake::Mfc1k
 {
 public:
@@ -178,7 +178,7 @@ void nextSector(Reader &rc, Chip &chip)
     QVERIFY(!rc.mfcAuth(4, key, false, t));
 }
 
-// A lost answer to WRITE is no refusal, and no success
+// A lost WRITE answer: no refusal, no success
 template<class Reader, class Chip>
 void lostWriteAnswer(Reader &rc, Chip &chip)
 {
@@ -196,7 +196,7 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
         const char *name;
         uint8_t block;
         Bytes data;
-        int lose; // 1: answer to the command, 2: to the data
+        int lose; // 1: answer to the command, 2: to data
         bool refuse, hideKeyB, keyB, away, good;
         int writes;
     };
@@ -255,7 +255,7 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
             QVERIFY2(rc.read16(4, out), c.name);
         }
     }
-    // The look at the block may be garbled once
+    // The look at the block may garble once
     auto tag = std::make_shared<LossyClassic>(uid, true);
     chip.setTag(tag);
     QVERIFY(rc.begin());
@@ -269,7 +269,7 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
     QCOMPARE(tag->writes, 1);
 }
 
-// A 4-byte UID may start like a cascade tag
+// A 4-byte UID may start like a cascade
 template<class Reader, class Chip>
 void uidStartsWith88(Reader &rc, Chip &chip)
 {
@@ -297,7 +297,7 @@ public:
     int writes = 0;
 };
 
-// A page is written again: the tag still listens
+// A page is written again: the tag listens
 template<class Reader, class Chip>
 void lostPageAnswer(Reader &rc, Chip &chip)
 {
@@ -391,7 +391,7 @@ void oddAnswers(Reader &rc, Chip &chip)
     QCOMPARE(int(picky->commands.size()), 1);
 }
 
-// Several tags: none is selected, the reason is told
+// Several tags: none is selected, the reason told
 inline void severalTags_data()
 {
     QTest::addColumn<QList<QByteArray>>("uids");

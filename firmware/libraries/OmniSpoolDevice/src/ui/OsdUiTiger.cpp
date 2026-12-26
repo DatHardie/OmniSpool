@@ -39,7 +39,7 @@ int compare(const char *a, const char *b)
     return lower(*a) - lower(*b);
 }
 
-// Before the time; an index never complete has none
+// Before the time; an incomplete index has none
 std::string dateOf(const osc::tigerdb::Tables &tables)
 {
     return tables.date == osc::tigerdb::PartialDate ? render(OSC_TR("OsdUi", "incomplete")) : tables.date.substr(0, 10);
@@ -113,7 +113,7 @@ void Ui::tigerForm()
         row(m_form, y, 48, name, text.empty() ? notSet() : text, more, std::move(edit));
         y += 48;
     };
-    // The number of a product stands for all its values
+    // A product's number stands for all its values
     const auto value = [&](const osc::Text &name, const std::string &text, Action action) {
         if (m_product && text.empty())
             return;
@@ -346,7 +346,7 @@ void Ui::tigerMaterialsScreen()
                      at == entries.end() ? 0 : (static_cast<int>(at - entries.begin()) - 3) * List::RowHeight);
 }
 
-// Those of one color: more cannot be entered here
+// Those of one color: no more fit here
 void Ui::tigerFinishesScreen()
 {
     statusBar();

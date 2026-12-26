@@ -15,7 +15,7 @@ void LogView::appendLine(const QString &text, qsizetype linkStart, qsizetype lin
                          const QString &href)
 {
     appendPlainText(text);
-    // Plain format, even after a click into a link
+    // Plain format, even after clicking a link
     const qsizetype lines = text.count(u'\n') + 1;
     QTextBlock block = document()->lastBlock();
     QTextCursor all(block);

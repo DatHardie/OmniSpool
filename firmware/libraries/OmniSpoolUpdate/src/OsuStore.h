@@ -8,12 +8,12 @@
 
 #include <string>
 
-// What the board keeps for the network, readable for who has the board
+// Kept for the network, readable with the board
 namespace osu {
 
 struct Stored
 {
-    std::string ssid, password; // of the network, not on boards with a screen
+    std::string ssid, password; // of the network, not with a screen
     osc::access::Access access; // of apps in the network
     bool readable = true;       // false: nobody may come in
 

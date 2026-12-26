@@ -104,7 +104,7 @@ void Ui::update()
         m_stale = true;
     if (m_page == Page::TigerUpdate && m_tigerRevision != m_hooks.tigerUpdate->revision())
         m_stale = true;
-    // The PC took the reader: no process runs here
+    // The PC took the reader: nothing runs here
     if (m_page != Page::Firmware && m_hooks.update && m_hooks.update->view().state == UpdateView::State::FromPc)
         open(Page::Firmware);
     if (m_stale || (m_revision != m_session.revision() && !stays())) {
@@ -181,7 +181,7 @@ std::array<int, 4> Ui::shownNow() const
     std::array<int, 4> shown = {static_cast<int>(m_page), static_cast<int>(m_session.view().state), 0, 0};
     if (asksTransfer())
         return {-1, static_cast<int>(m_hooks.transfer->asks()), 0, 0};
-    // A question after a question is a new screen
+    // A question after a question: new screen
     if (m_session.view().state == View::State::Ask) {
         shown[2] = static_cast<int>(m_session.view().shown);
         return shown;
@@ -673,7 +673,7 @@ void Ui::tagScreen()
     const Card &card = m_session.view().card;
     statusBar();
     header(render(OSC_TR("OsdUi", "Tag")), [this] { open(Page::Start); });
-    // Kept for clones; the other formats need no copy
+    // Kept for clones; other formats need no copy
     const bool saves = m_hooks.readBambu && card.content == Content::Bambu;
     lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, saves ? 312 : 380);
     int y = 0;

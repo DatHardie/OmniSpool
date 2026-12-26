@@ -70,7 +70,7 @@ bool inputFree()
            && !QApplication::activePopupWidget();
 }
 
-// A dialog opened during a press eats the release
+// A dialog opened on press eats the release
 class InputWaiter : public QObject
 {
 public:

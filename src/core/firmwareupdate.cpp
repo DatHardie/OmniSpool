@@ -79,7 +79,7 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
     connect(m_flasher, &FirmwareFlasher::finished, this, &FirmwareUpdate::onFlashed);
     connect(m_connection, &ReaderConnection::readerReady, this, &FirmwareUpdate::onReaderReady);
     // Another reader later is not the flashed one
-    // It heard a command: it keeps the new firmware
+    // It heard a command: it keeps the firmware
     connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
         if (!busy && m_taking == Taking::Confirming)
             endRestart({});
@@ -218,7 +218,7 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
         return false;
     }
     const FirmwareFlasher::Tool tool = FirmwareFlasher::tool(mcu);
-    // UF2 and DFU find the board without a port
+    // UF2 and DFU find the board without port
     if (port.isEmpty() && FirmwareFlasher::needsPort(mcu)) {
         m_result.code = u"missing_port"_s;
         emit status(tr("No serial port selected."));
@@ -408,7 +408,7 @@ void FirmwareUpdate::run()
         fail(code, text);
         return;
     }
-    // Known and too old: only the boot loader helps
+    // Known, too old: only the boot loader helps
     const ReaderInfo info = m_connection->readerInfo();
     m_request.takesIt = !info.isValid() || FirmwareSender::canSend(info);
     const QString &path = m_request.firmware.path;
@@ -466,7 +466,7 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
             flashFailed(error);
         return;
     }
-    // Pico, native USB: the port may come back under another name
+    // Pico, native USB: the port name may change
     const QString again = m_flasher->reconnectPort();
     if (!again.isEmpty()) {
         m_result.port = again;
@@ -490,7 +490,7 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
         emit status(text);
         say(text);
     } else if (FirmwareFlasher::tool(m_request.mcu) == FirmwareFlasher::Tool::Esptool) {
-        // ESP boards without auto reset stay in the boot loader
+        // ESP without auto reset stays in its loader
         const int run = m_run;
         QTimer::singleShot(ReaderConnection::GreetingDelayMs + ReaderConnection::GreetingTimeoutMs
                                + 500,
@@ -516,7 +516,7 @@ void FirmwareUpdate::flashFailed(const QString &error)
     fail(u"flash_failed"_s, prepare.isEmpty() ? text : text + u'\n' + prepare);
 }
 
-// No boot loader, flash unchanged: does the firmware still run?
+// No boot loader, flash unchanged: firmware still running?
 void FirmwareUpdate::askReader(const QString &error)
 {
     m_flashError = error;
@@ -651,7 +651,7 @@ void FirmwareUpdate::onTakingTimer()
         return;
     }
     m_result.reopened = open;
-    // An ESP8266 may still copy it: no power failure now
+    // An ESP8266 may still copy: no power loss
     endRestart(m_cancelled
                    ? tr("Firmware written; the reader restarts with it. Do not unplug it now, connect again in a moment.")
                    : tr("Firmware written, but the reader has not reported yet. Unplug it, plug it in again and connect."));

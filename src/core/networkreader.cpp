@@ -71,7 +71,7 @@ NetworkReader NetworkReader::fromMessage(const QJsonObject &message)
     return reader;
 }
 
-// Also from outside: shown, and part of a settings key
+// From outside too: shown, part of settings keys
 bool NetworkReader::isName(const QString &name)
 {
     static const QRegularExpression label(u"^[A-Za-z0-9][A-Za-z0-9-]{0,62}$"_s);

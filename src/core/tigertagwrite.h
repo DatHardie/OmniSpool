@@ -30,7 +30,7 @@ public:
     };
 
     TigerTagWrite(ReaderConnection *connection, PasswordStore *store, Asker *asker, QObject *parent = nullptr);
-    // No timestamp: now. false: not started, reason in the log
+    // No timestamp: now. false: not started, see log
     bool start(tigertag::Data data);
     bool isRunning() const { return m_running; }
     const Result &result() const { return m_result; }

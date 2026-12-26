@@ -45,7 +45,7 @@ struct View
     std::string uid; // also of Checking and Failed
     osc::Text error;
     unsigned placed = 0; // tags laid down so far
-    unsigned laid = 0;   // the same for the tones: also while a process waits, not after the PC
+    unsigned laid = 0;   // for tones: also while waiting, not after PC
     // Work under way; total 0: no progress known
     int done = 0;
     int total = 0;
@@ -85,7 +85,7 @@ public:
         std::function<bool()> pcActive;
         // Saved Bambu Lab dump; may be null
         std::function<osc::bambu::Dump(const std::string &uid)> dump;
-        // Outside of a process; as Passwords::lookUp(), may be null
+        // Outside a process; as Passwords::lookUp(), may be null
         std::function<std::vector<osc::Bytes>(const std::string &uid, osc::Text *problem)> passwords;
         const TigerData *tiger = nullptr; // names for TigerTags
     };
@@ -100,7 +100,7 @@ public:
     const osc::ReaderInfo &readerInfo() const { return m_reader.info(); }
 
     // Screens; only while no process runs
-    // otherThan: UID of a tag that may still lie there
+    // otherThan: UID of a tag possibly still there
     void begin(std::shared_ptr<Mode> mode, long long nowMs, const std::string &otherThan = {});
     void answer(bool yes, long long nowMs);
     // The mode again, with any tag
@@ -110,11 +110,11 @@ public:
     void leave(long long nowMs);
     // Other passwords saved: reads the tag again
     void checkAgain();
-    // The last analysis could not read the saved ones
+    // The last analysis could not read saved ones
     bool lacksPasswords() const { return !m_passwordProblem.isEmpty(); }
 
     // Against writing; ok: a tag is present
-    // Password: whether the chosen one fits is still open
+    // Password: whether the chosen one fits is open
     std::vector<osc::Text> openSpoolReasons(const osc::Bytes &ndefMessage, osc::TagProtection protection,
                                             bool *ok) const;
     // Whether a saved one fits is still open
@@ -148,7 +148,7 @@ private:
     void proceed(osc::Analyzer::Next next, long long nowMs);
     void proceed(osc::FlowNext next, long long nowMs);
     void runJob(osc::JobNext next, long long nowMs);
-    // For the next command, if it looks for the tag
+    // For the next command that seeks the tag
     int tagWait();
     std::vector<osc::Bytes> passwords();
     // The card may be why no password fits

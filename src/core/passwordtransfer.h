@@ -13,7 +13,7 @@ class ReaderConnection;
 class ReaderInfo;
 
 // Saved tag passwords to the display device (pwdsave)
-// Asked there; the reader gets them in clear text
+// Asked there; the reader gets them unencrypted
 class PasswordTransfer : public QObject
 {
     Q_OBJECT

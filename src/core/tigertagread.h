@@ -9,7 +9,7 @@
 class ReaderConnection;
 class TagAnalyzer;
 
-// Reads a TigerTag from an NFC Forum Type 2 tag
+// Reads a TigerTag from a Type 2 tag
 class TigerTagRead : public QObject
 {
     Q_OBJECT

@@ -17,7 +17,7 @@ namespace osd::audio {
 
 namespace {
 
-// LCDWIKI ES3C40P, schematic: IO8 goes to DSDIN of the codec, IO6 is its output
+// Schematic: IO8 to codec DSDIN, IO6 its output
 constexpr gpio_num_t PinMclk = GPIO_NUM_4, PinBclk = GPIO_NUM_5, PinData = GPIO_NUM_8, PinSelect = GPIO_NUM_7;
 constexpr int PinAmplifier = 1; // low: on
 constexpr std::uint8_t CodecAddress = 0x18;
@@ -49,7 +49,7 @@ struct Register
     std::uint8_t address, value;
 };
 
-// Playback only, clock from MCLK = 256 * sample rate, slave, I2S 16 bit.
+// Playback, MCLK = 256 fs, slave, 16-bit I2S
 // Values from Espressif's es8311 component (esp-bsp 850ee48)
 // Copyright (c) Espressif Systems (Shanghai) CO LTD, Apache-2.0
 constexpr Register Setup[] = {
@@ -111,7 +111,7 @@ bool send(const std::int16_t *samples, std::size_t count)
     return i2s_channel_write(g_channel, samples, count * sizeof *samples, &written, 200) == ESP_OK;
 }
 
-// Needs the clock; before the first tone nobody else uses the bus
+// Needs the clock; the bus is unused before
 bool g_codecRuns = false;
 
 std::int16_t g_samples[256]; // of the task
@@ -132,7 +132,7 @@ bool playTone(int next)
     return sent;
 }
 
-// Until another request or a tone; over: its time is up
+// Until a request or tone; over: time up
 bool playRunning(const Request &request, bool *over)
 {
     bool sent = true;
@@ -185,7 +185,7 @@ void playTask(void *)
                     bool ended = false;
                     sent = playRunning(request, &ended) && sent;
                     if (ended || request.time)
-                        over = request; // a preview does not go on after a tone
+                        over = request; // a preview ends with a tone
                 } else {
                     break;
                 }

@@ -1,4 +1,4 @@
-// CLRC663 register buses (Arduino), data sheet Rev. 5.4 section 8.4
+// CLRC663 register buses (Arduino), data sheet 5.4, 8.4
 #ifndef OSR_CLRC663_BUS_H
 #define OSR_CLRC663_BUS_H
 
@@ -14,7 +14,7 @@ inline bool osrClrc663Reset(int8_t pdown) {
   return true;
 }
 
-// Address byte: register in bits 7..1, bit 0 read (Table 19)
+// Table 19: register bits 7..1, bit 0 read
 class OsrClrc663Spi : public OsrArduinoTime {
 public:
   OsrClrc663Spi(uint8_t ss, int8_t pdown) : ss_(ss), pdown_(pdown) {}
@@ -55,7 +55,7 @@ private:
   int8_t pdown_;
 };
 
-// Same framing as the MFRC522 (section 8.4.4); PDOWN inverted
+// MFRC522 framing (section 8.4.4); PDOWN inverted
 class OsrClrc663I2c : public OsrI2cBus {
 public:
   OsrClrc663I2c(TwoWire &wire, uint8_t addr, int8_t pdown)

@@ -69,7 +69,7 @@ public:
     void collect(const QStringList &names, Collected done);
     // Reason why the display device cannot store it
     static QString deviceNameProblem(const QString &name);
-    // Why a new one cannot have it; empty: it can
+    // Why a new one cannot; empty: it can
     static QString nameProblem(const QString &name, const QStringList &taken);
     static QString digitsProblem(const QString &digits);
     static Question removeQuestion(const QString &name);

@@ -16,7 +16,7 @@ namespace osu {
 
 namespace {
 
-// Written in one go: never the network without its password
+// In one go: never the network without password
 struct Record
 {
     char ssid[33], password[64];

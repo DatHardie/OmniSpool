@@ -46,21 +46,21 @@ public:
 
     const std::vector<Entry> &entries() const { return m_data.entries; }
     const Entry *entry(const std::string &name) const { return find(m_data, name); }
-    // PWD and PACK this tag may have; chosen: one more
+    // Possible PWD and PACK; chosen: one more
     std::vector<osc::Bytes> forTag(const std::string &uid, const std::string &chosen = {}) const;
-    // The tag refused the first of these: name of it
-    // From now on it comes last; next: then first, if untried
+    // The tag refused the first one: its name
+    // Now it comes last; next: first, if untried
     std::string refusedFirst(const std::string &uid, const std::string &chosen, std::string *next);
-    // As forTag(), open for this only; problem: why none
+    // As forTag(), open for this; problem: why none
     std::vector<osc::Bytes> lookUp(const std::string &uid, osc::Text *problem);
     int tags(const std::string &name) const; // that may have it
     osc::pwexport::Content content() const;
-    // These store at once; else all stays as it was
+    // These store at once; else nothing changes
     // Random digits; the name must be free
     // NoKey: ask, then again with createKey
     State create(const std::string &name, bool createKey);
     State remove(const std::string &name);
-    // As the import of the app; never replaces a password
+    // As the app's import; never replaces a password
     // NoKey: as above
     State merge(const osc::pwexport::Content &list, bool createKey, Merged *merged);
     State setBackedUp(); // all

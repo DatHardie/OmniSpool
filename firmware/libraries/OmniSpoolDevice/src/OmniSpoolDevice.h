@@ -28,14 +28,14 @@ struct Joined
 };
 Joined joined();
 bool isJoined();
-// An app in the network: answers at once, costs power
+// Network app: answers at once, costs power
 void holdRadio(bool hold);
-// New firmware from the PC; all 0: it has ended
+// New firmware from the PC; all 0: ended
 void showUpdate(std::uint32_t done, std::uint32_t all);
-// All of it is there: stops the UI task
+// Complete: stops the UI task
 void prepareRestart();
 
-// The reader looks for a tag, or has found it
+// The reader seeks a tag or has one
 void waitsForTag(bool waits);
 
 // Reply to pwdsave
@@ -46,7 +46,7 @@ struct PasswordReply
     bool saved = false; // asked and saved
     int added = 0, renamed = 0;
 };
-// One line of pwdsave; the last one waits for the user
+// A pwdsave line; the last awaits the user
 // More bytes from port withdraw the question
 PasswordReply savePassword(int index, int count, const char *name, const std::uint8_t pwd[4],
                            const std::uint8_t pack[2], const char *uid, std::uint32_t waitMs, Stream &port);

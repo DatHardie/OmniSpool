@@ -50,7 +50,7 @@ std::vector<std::pair<std::string, std::string>> jsonMembers(const Data &data);
 // Compact JSON, keys sorted as QJsonDocument writes them
 std::string toJson(const Data &data);
 Bytes toNdefMessage(const Data &data);
-// Bytes on the tag and the tags they fit
+// Bytes on the tag, and which tags fit
 Text sizeText(const Bytes &ndefMessage);
 bool fromJson(const JsonObject &json, Data *data, Text *error);
 bool fromNdefMessage(const Bytes &message, const JsonParser &parse, Data *data, Text *error);

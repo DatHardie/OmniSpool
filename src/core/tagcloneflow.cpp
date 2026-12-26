@@ -25,7 +25,7 @@ TagCloneFlow::TagCloneFlow(ReaderConnection *connection, PasswordStore *password
         emit logMessage(text);
     });
     connect(m_gate, &WriteGate::hint, this, [this](const Hint &h) {
-        // A reset does not change the kind of tag,
+        // A reset changes neither the kind of tag
         // nor what an NTAG refuses
         const taganalysis::Report &target = m_gate->report();
         const int blocks = m_source.identity.classicBlocks();

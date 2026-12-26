@@ -10,13 +10,13 @@
 #include <functional>
 #include <string>
 
-// The reader in the network: DNS-SD and one app at a time
-// The app sends the same lines as over USB, not encrypted
+// Network reader: DNS-SD, one app at a time
+// The app sends lines as over USB, unencrypted
 namespace osu::net {
 
 struct Board
 {
-    std::string mcu, board; // as the reader names them; board may be empty
+    std::string mcu, board; // as the reader names them; board: maybe empty
     int firmware = 0, protocol = 0;
     std::size_t lineBytes = 0; // longest request
     std::function<void(bool)> used; // an app came or left
@@ -40,15 +40,15 @@ bool isConnected(); // the app is still there
 char *lineBuffer();
 
 void begin(Board board);
-// In every loop(); joined: the board has an address
-// true: a new app, it wants the first line
+// Every loop(); joined: the board has an address
+// true: a new app wants the first line
 bool tick(bool joined);
 void end(); // before a restart or without a network
 
-// Name in the network, same as DHCP and DNS-SD
+// Network name, same as DHCP and DNS-SD
 std::string name();
 bool isProtected();
-// not set: everyone may come in; false: not saved
+// not set: everyone may enter; false: not saved
 bool protect(const osc::access::Access &access);
 
 // The app has to prove the key first

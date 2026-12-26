@@ -489,7 +489,7 @@ void TestReaderConnection::greetingRetriesAfterCutLine()
     m_conn->scheduleGreeting(10);
     QTRY_VERIFY(m_conn->isBusy());
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
-    // Rest of a line cut off by a crashed program
+    // Rest of a line a crashed program cut
     m_device->feed(R"({"status":"error","code":"invalid_json","message":"Invalid JSON command"})" "\n");
     QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":2})" "\n"));
     m_device->feed(R"({"status":"ok","id":2,"device":"X","fw":32,"proto":16})" "\n");
@@ -522,7 +522,7 @@ void TestReaderConnection::readyEndsGreeting()
     m_device->feed(R"({"status":"ready","device":"X","fw":32,"proto":16,)"
                    R"("cmds":["subscribe"],"events":["progress"]})" "\n");
     QCOMPARE(m_conn->readerInfo().firmware(), 32);
-    // At once, not after the timeout of the ping
+    // At once, not after the ping timeout
     QCOMPARE(m_device->takeWritten(),
              QByteArray(R"({"cmd":"subscribe","events":["progress"],"id":2})" "\n"));
     // Late answer to the ping: ignored
@@ -645,7 +645,7 @@ void TestReaderConnection::unknownLineHasNoControlCharacters()
     }
 }
 
-// Seen on an ESP32 with a wire on GPIO11
+// Seen on an ESP32, wire at GPIO11
 void TestReaderConnection::bootFailureIsToldOnce()
 {
     m_conn->attachDevice(m_device);
@@ -676,7 +676,7 @@ void TestReaderConnection::bootFailureIsToldOnce()
     m_conn->close();
 }
 
-// ESP8266 reset: boot output and "ready" in one line
+// ESP8266 reset: boot output and "ready" in one
 void TestReaderConnection::readyAfterBootOutput()
 {
     m_conn->attachDevice(m_device);
@@ -1240,7 +1240,7 @@ void TestReaderConnection::splitWriteChecksWholeRange()
     const QString posKey = ntag ? u"page"_s : u"block"_s;
     const int unit = ntag ? 4 : 16;
     const int limit = ntag ? 0x27 : 63; // NTAG213, MIFARE Classic 1K
-    // 148 bytes from page 4; 16 blocks from block 52
+    // Page 4: 148 bytes; block 52: 16 blocks
     const int start = ntag ? 4 : 52;
     const int bytes = ntag ? 148 : 16 * 16;
     const QJsonObject command{{u"cmd"_s, cmd}, {posKey, start}, {u"key"_s, u"FFFFFFFFFFFF"_s},

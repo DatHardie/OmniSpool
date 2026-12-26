@@ -259,7 +259,7 @@ void TestDeviceTigerTag::loadBreaksOff()
         const osd::TigerReply reply = osd::loadTiger(card.storage(), {}, web.source());
         QVERIFY(!reply.error.isEmpty() && !reply.changed);
         QCOMPARE(std::exchange(card.drops, 0), 1); // no file stays open
-        // The first brand stays, the second one is not offered
+        // The first brand stays, the second is hidden
         TigerData data(card.storage(), NoNames);
         data.load();
         QVERIFY(data.hasProducts());
@@ -273,7 +273,7 @@ void TestDeviceTigerTag::loadBreaksOff()
         QCOMPARE(rest.asked.size(), 6U);
         QVERIFY(isAsExpected(card));
     }
-    // An update that breaks off keeps the old brand
+    // An update that breaks off keeps the brand
     TigerData data(card.storage(), NoNames);
     osc::Bytes &index = card.files[onCard(u"index.tsv"_s)];
     index.replace(index.find("2026-01-02"), 10, "2025-01-02");

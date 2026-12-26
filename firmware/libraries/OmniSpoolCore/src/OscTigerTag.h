@@ -73,7 +73,7 @@ struct Data
     bool operator!=(const Data &o) const { return !(*this == o); }
 };
 
-// area: from page 4 on; kind None if no TigerTag
+// area: from page 4; kind None: no TigerTag
 Data parse(const Bytes &area);
 // Always TagBytes, without a signature
 Bytes build(const Data &data);

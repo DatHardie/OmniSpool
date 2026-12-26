@@ -290,7 +290,7 @@ private slots:
         QCOMPARE(m_rc->transceive(&wupa, 1, 7, false, rx, &n, &bits, 100), OSR_OK);
         QCOMPARE(n, uint8_t(2));
         QCOMPARE(rx[0], uint8_t(0x44));
-        // T1 counts 1 ms ticks: reload 99 for 100 ms
+        // T1 counts ms ticks: 99 for 100 ms
         QCOMPARE(m_bus.chip.regValue(0x16), uint8_t(99));
         QCOMPARE(m_bus.chip.regValue(0x15), uint8_t(0));
         n = sizeof(rx);
@@ -716,7 +716,7 @@ private slots:
         QVERIFY(!m_bus.chip.crypto());
         QCOMPARE(m_bus.chip.rxProto, 10); // Tables 47, 48
         QCOMPARE(m_bus.chip.txProto, 10);
-        // Table 288 with the measured receiver, without chip CRC
+        // Table 288, measured receiver, no chip CRC
         const Bytes expected{0x89, 0x10, 0x09, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
                              0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0xC4, 0x13, 0x02};
         for (int i = 0; i < 18; i++)

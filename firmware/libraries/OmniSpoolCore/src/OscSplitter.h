@@ -59,7 +59,7 @@ public:
 
     // Refuses a tag other than the expected one
     static Reply otherTag(const JsonObject &found, const std::string &expectedUid, Text *error);
-    // Why a line cannot be sent; empty: it fits
+    // Why a line cannot go; empty: it fits
     static Text tooLong(std::size_t size, int maxLine);
 
 private:

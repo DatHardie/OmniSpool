@@ -435,7 +435,7 @@ void TestCoreLib::textArgs()
     static_assert(!HasArg<bool>::value && !HasArg<char>::value && !HasArg<wchar_t>::value);
     static_assert(!HasArg<char16_t>::value && !HasArg<char32_t>::value);
     QVERIFY(!t.isEmpty());
-    // Chained on a temporary: a value, not a reference
+    // Chained on a temporary: a value, no reference
     static_assert(std::is_same_v<decltype(OSC_TR("a", "b").arg(1)), osc::Text>);
     static_assert(std::is_same_v<decltype(OSC_TR("a", "b").arg("x").arg(2)), osc::Text>);
     static_assert(std::is_same_v<decltype(t.arg(1)), osc::Text &>);
@@ -526,7 +526,7 @@ void TestCoreLib::ndefRoundTrip()
     QVERIFY(ok);
     QCOMPARE(got.size(), size_t(1));
     QCOMPARE(got[0].payload, std::string("xx"));
-    // Short record up to 255 bytes, then 4-byte length
+    // Short record to 255 bytes, then 4-byte length
     const osc::Bytes s255 = n::encodeMessage({{n::TnfMimeMedia, "t", std::string(255, 'p')}});
     QCOMPARE(osc::toHex(s255.substr(0, 3)), std::string("D201FF"));
     const osc::Bytes l256 = n::encodeMessage({{n::TnfMimeMedia, "t", std::string(256, 'p')}});
@@ -578,7 +578,7 @@ void TestCoreLib::ndefTlv()
     QCOMPARE(osc::toHex(osc::ndef::tlv(osc::Bytes(255, 'x')).substr(0, 4)), std::string("03FF00FF"));
     namespace n = osc::ndef;
     QCOMPARE(osc::toHex(n::wrapTlv("AB")), std::string("03024142FE"));
-    // One length byte up to 254, then FF and two
+    // One length byte to 254, then FF, two
     QCOMPARE(osc::toHex(n::wrapTlv(osc::Bytes(254, 'q')).substr(0, 2)), std::string("03FE"));
     QCOMPARE(osc::toHex(n::wrapTlv(osc::Bytes(255, 'q')).substr(0, 4)), std::string("03FF00FF"));
     const osc::Bytes big(300, 'q');
@@ -953,7 +953,7 @@ void TestCoreLib::tigerWriteFlow()
     n = f.reply(reply(R"({"status":"error","code":"write_failed","message":"x"})"));
     QVERIFY(n.kind == Next::Failed && n.readerError);
     QCOMPARE(n.code, std::string("write_failed"));
-    // Certified: asked with a tick, and a reset warns
+    // Certified: asked with a tick; a reset warns
     osc::taganalysis::Report certified = tigerReport(tigerResin());
     certified.tigerSignature = osc::tiger::Signature::Valid;
     f.start(tigerFilament(), &error);
@@ -1049,7 +1049,7 @@ void TestCoreLib::replyLists()
     QVERIFY(osc::jsonValue(r.message, "b").kind == osc::JsonValue::Kind::Bool);
     QVERIFY(osc::jsonValue(r.message, "c").kind == osc::JsonValue::Kind::Other);
     QCOMPARE(osc::stringAt(r.message, "d"), std::string("x"));
-    // Back to Qt, with the text of the splitter
+    // Back to Qt, with the splitter's text
     r = read(R"({"status":"error","tags":[{"uid":"A"}],"magic":["gen2"],"blocks":["00"]})");
     const QJsonObject back = corebridge::toQJsonObject(r, osc::Text("", "why"));
     QCOMPARE(QJsonDocument(back).toJson(QJsonDocument::Compact),
@@ -1072,7 +1072,7 @@ void TestCoreLib::typedUid()
         QCOMPARE(osc::tagid::typedUid(text), std::string(uid));
         QVERIFY(osc::tagid::isUid(uid));
     }
-    // 1, 3, 5, 6, 9 and 11 bytes, odd, not hex
+    // Odd, no hex, or 1/3/5/6/9/11 bytes
     for (const char *bad : {"", "AB", "ABC", "XYZ1", "1DB8FA", "1DB8FA9300", "1DB8FA930011", "001122334455667788",
                             "0011223344556677889900", "00112233445566778899AABBCCDDEEFF00", "1DB8FA9X"}) {
         QVERIFY2(osc::tagid::typedUid(bad).empty(), bad);
@@ -1111,7 +1111,7 @@ void TestCoreLib::byteHelpers()
     QVERIFY(!osc::equalNoCase("\xC3\x84", "\xC3\xA4")); // ASCII only
 }
 
-// The reader refuses by itself: same rules in both
+// The reader refuses itself: same rules in both
 void TestCoreLib::sketchTables()
 {
     namespace m = osc::mfc;
@@ -2095,7 +2095,7 @@ void TestCoreLib::openSpoolSizeText()
     for (const int fits : {1, 141, 142, 491})
         QCOMPARE(text(fits), QString());
     QCOMPARE(text(492), u"Too much data for NTAG215."_s);
-    // Without the terminator it just fits a 1K tag
+    // Without terminator it just fits a 1K tag
     QCOMPARE(text(716), u"Too much data for NTAG215."_s);
     QCOMPARE(text(717), u"Too much data for NTAG215, MIFARE Classic 1K."_s);
     QCOMPARE(text(867), u"Too much data for NTAG215, MIFARE Classic 1K."_s);
@@ -2693,7 +2693,7 @@ void TestCoreLib::magicCloneSteps()
     QCOMPARE(w[5].text.render(), std::string("Block 1: start writing"));
     QCOMPARE(m::ufuidWrite({}, 0).size(), size_t(6));
     QCOMPARE(m::ufuidSeal().size(), size_t(8));
-    // CUID: block 0 first, then whole sectors that fit the line
+    // CUID: block 0, then whole sectors per line
     std::vector<osc::Step> c = m::cuidWrite(blocks, "01020304", 300);
     QCOMPARE(c.size(), size_t(2));
     QCOMPARE(osc::jsonValue(c[0].command, "uid").text, std::string("01020304"));
@@ -2704,7 +2704,7 @@ void TestCoreLib::magicCloneSteps()
     std::vector<osc::Step> wide = m::cuidWrite(big, "01020304", 2000);
     QCOMPARE(small.size(), size_t(1 + 16)); // a sector does not fit 200: one each
     QVERIFY(wide.size() < small.size());
-    // Exact limit: blocks 1 to 7 fit only from length L
+    // Exact limit: blocks 1-7 fit from length L
     const osc::JsonObject two{{"cmd", osc::jsonString("mfcwrite")}, {"block", osc::jsonNumber(1)},
                               {"key", osc::jsonString("FFFFFFFFFFFF")},
                               {"data", osc::jsonString(osc::toHex(big.substr(16, 7 * 16)))},
@@ -2731,7 +2731,7 @@ void TestCoreLib::magicCloneSteps()
              std::string("CF00000000CD05") + std::string(32, '3'));
     QVERIFY(osc::jsonValue(g[0].command, "wupa").kind == osc::JsonValue::Kind::Bool);
     QCOMPARE(g[0].timeoutMs, 5000);
-    // Bound to the UID: select first, wupa steps get both UIDs
+    // Bound to the UID: select; wupa gets both
     std::vector<osc::Step> b = m::boundTo("01020304", g, "05060708");
     QCOMPARE(b.size(), size_t(4));
     QCOMPARE(osc::jsonValue(b[0].command, "cmd").text, std::string("select"));
@@ -2806,7 +2806,7 @@ void TestCoreLib::resetPlans()
     p = r::plan(c);
     QVERIFY(p.possible());
     QCOMPARE(p.classic.keysA[0].size(), size_t(2)); // own key, then transport
-    // Access bits only key B may change, key B unknown
+    // Only key B may change bits; B unknown
     c.sectors[0].access = osc::Bytes("\x78\x77\x88", 3);
     QCOMPARE(r::plan(c).blockers[0].render(), std::string("Sector 0: key B is needed and not known (a tag never returns it)."));
     c.sectors[0].keyB = {osc::Bytes(6, '\x55'), Source::Read};
@@ -2824,7 +2824,7 @@ void TestCoreLib::resetPlans()
     QVERIFY(p.strategy == r::Strategy::Gen1Backdoor);
     QCOMPARE(p.sequence.size(), size_t(1 + 5 + 2 * 63 + 1));
     QVERIFY(p.classic.keysA.empty());
-    // Wrong type: needs the magic check and a good BCC
+    // Wrong type: needs magic check and good BCC
     a::Report w;
     w.family = a::Family::Other;
     w.identity.uid = "11223344";
@@ -2862,7 +2862,7 @@ void TestCoreLib::resetPlans()
     QCOMPARE(p.sequence.size(), size_t(2));
     QCOMPARE(osc::jsonValue(p.sequence[1].command, "auth0").text, std::string("255"));
     QCOMPARE(p.keeps[0].render(), std::string("ACCESS byte 05: counter and limit bits stay."));
-    // The password is named only if there is one
+    // The password is named only if set
     QCOMPARE(p.steps.size(), size_t(1));
     QCOMPARE(p.steps[0].render(), std::string("Erases all data on the tag."));
     n.ntag.auth0 = 4;
@@ -2944,7 +2944,7 @@ void TestCoreLib::writeChecks()
     QVERIFY(w::cloneNeedsReset(c)); // by kind
     QCOMPARE(texts(w::bambuClone(c)), texts(osc::tagreset::plan(c).blockers));
     QVERIFY(!w::bambuClone(c).empty());
-    // Block 0 refuses although its access bits allow it
+    // Block 0 refuses although its bits allow it
     c.identity.magic = {"gen2"};
     for (const int writable : {-1, 0}) {
         c.block0Writable = writable;
@@ -2956,7 +2956,7 @@ void TestCoreLib::writeChecks()
     c.identity.magicChecked = false;
     QCOMPARE(texts(w::bambuClone(c)), std::string("The tag is not empty; a clone needs an empty tag.|"));
     c.identity.magicChecked = true;
-    // In use, Gen 2 shows only in the test of block 0
+    // Used Gen 2 shows only at block 0
     c.identity.magic.clear();
     osc::Text why;
     for (const int writable : {-1, 0, 1}) {
@@ -3226,7 +3226,7 @@ void TestCoreLib::splitterRepeats()
     n = s.reply(::error("write_failed"), {}, 0);
     QVERIFY(!n.send);
     QCOMPARE(n.reply.code(), std::string("write_failed"));
-    // Other errors end at once, also the first time
+    // Other errors end at once, even at first
     for (const char *code : {"no_tag", "tag_mismatch", "no_reader", "tag_error", "tag_lost", "busy"}) {
         begin();
         n = s.reply(::error(code), {}, 0);
@@ -4055,7 +4055,7 @@ void TestCoreLib::mergeLists()
             QCOMPARE(line(merge({saved, {}, {}}, {list, {}, {}}, device)), std::string(expected));
     };
     both({entry("Shelf", same)}, {entry("Shelf", same)}, "=Shelf ");
-    // Renamed by an earlier import, also if the first one is gone
+    // Renamed by an earlier import, even without first
     both({entry("Shelf", other), entry("Shelf (2)", same)}, {entry("Shelf", same)}, "=Shelf (2) ");
     both({entry("Shelf (2)", same)}, {entry("Shelf", same)}, "=Shelf (2) ");
     both({entry("Shelf (12)", same)}, {entry("Shelf", same)}, "=Shelf (12) ");
@@ -4518,7 +4518,7 @@ void TestCoreLib::analyzerType2()
     QVERIFY(a.report().family == osc::taganalysis::Family::Other); // so never writable
     QVERIFY(a.report().content == osc::taganalysis::Content::TigerTag);
     QCOMPARE(a.report().tiger.message, std::string("Castable 500ml"));
-    // Garbled answers are repeated, three times in a row end it
+    // Garbled answers repeat; three in a row end
     const char *garbled = R"({"status":"ok","uid":"04B1C2D3E4F506","data":"00112233445566778899AABBCCDDEEFF0000"})";
     const char *silent = R"({"status":"ok","uid":"04B1C2D3E4F506","data":""})";
     begin();
@@ -4737,7 +4737,7 @@ void TestCoreLib::sequenceStops()
     for (int i = 0; i < 6; i++) // counted anew for every block
         n = s.reply(i % 3 == 2 ? reply(R"({"status":"ok","data":"0A"})") : error("read_failed"));
     QVERIFY(n.kind == JobKind::Finished);
-    // Bound to a tag: the UID first, of the step itself
+    // Bound to a tag: UID first, the step's
     s.start({{ping, {}, 0, {}, {"04AB"}}, {ping, "0A", 300, {}, {"04AB", "04CD"}, 0}});
     s.reply(reply(R"({"status":"ok","uid":"04AB"})"));
     n = s.reply(reply(R"({"status":"ok","uid":"04AB","data":""})"));
@@ -4750,7 +4750,7 @@ void TestCoreLib::sequenceStops()
     QCOMPARE(line(n), std::string("failed: Tag 04EF is on the reader instead of tag 04AB; stopped."));
     QCOMPARE(std::make_pair(n.code, s.failedStep()), std::make_pair(std::string("tag_mismatch"), 1));
     QVERIFY(!s.isChecking());
-    // No tag at the check, even without a text
+    // No tag at the check, even without text
     s.start({{ping, "0A", 0, {}, {"04AB"}, 0}});
     s.reply(error("read_failed"));
     n = s.reply(reply(R"({"status":"error"})"));
@@ -5061,7 +5061,7 @@ void TestCoreLib::tagResetFlow()
     QCOMPARE(n.question.id, std::string("reset-unrecoverable"));
     QCOMPARE(n.question.checkText.render(), std::string("I know what I am doing and want to erase this tag."));
     QVERIFY(n.question.text.render().find("only its own dump can turn it back into a Bambu tag.") != std::string::npos);
-    // Not known whether original or clone, also without a probe
+    // Original or clone unknown, also without probe
     for (const int writable : {-1, 0}) {
         bambu.block0Writable = writable;
         f.start({});
@@ -5109,7 +5109,7 @@ void TestCoreLib::gateOffersReset()
     r.identity.getver = hex("0004040201000F03");
     QVERIFY(offered("OpenSpool") && offered("TigerTag"));
     QVERIFY(!offered("OpenPrintTag") && !offered("Bambu Lab"));
-    // Wrong SAK: the reset makes it a MIFARE Classic 1K
+    // Wrong SAK: the reset makes it Classic 1K
     r = a::Report();
     r.family = a::Family::Other;
     r.identity.uid = "11223344";
@@ -5249,7 +5249,7 @@ void TestCoreLib::tagResetFlowRefuses()
     QVERIFY(isRefusal(f.ended(true, {}), "", ""));
 }
 
-// A board sends English, the app finds the text again
+// A board sends English; the app finds it
 void TestCoreLib::firmwareAddress_data()
 {
     QTest::addColumn<QString>("address");

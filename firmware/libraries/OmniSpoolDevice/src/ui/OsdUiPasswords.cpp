@@ -28,7 +28,7 @@ osc::Question keyQuestion()
     return q;
 }
 
-// The record was read, but nothing opens it now
+// The record was read; nothing opens it now
 bool isLocked(State state)
 {
     return state == State::NoKey || state == State::OtherKey || state == State::BadKey || state == State::Damaged;

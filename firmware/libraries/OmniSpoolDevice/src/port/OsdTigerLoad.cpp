@@ -43,13 +43,13 @@ std::atomic<unsigned> g_stackLeft{0};
 
 using Take = std::function<bool(const char *, std::size_t)>;
 
-// gzip, a twentieth of the bytes; the decoder is in the ROM
+// gzip, a twentieth of the bytes; ROM decoder
 class Unpacker
 {
 public:
     explicit Unpacker(const Take &take) : m_take(take) { tinfl_init(m_state.get()); }
 
-    // false: enough or broken; the caller checks the content
+    // false: enough or broken; callers check the content
     bool add(const std::uint8_t *data, std::size_t size)
     {
         if (!m_started) {
@@ -67,7 +67,7 @@ public:
 private:
     static constexpr std::size_t MaxHead = 4096, Window = TINFL_LZ_DICT_SIZE;
 
-    // RFC 1952; 0: not all of it there yet, npos: no gzip
+    // RFC 1952; 0: incomplete, npos: no gzip
     std::size_t headBytes() const
     {
         enum { HasSum = 2, HasExtra = 4, HasName = 8, HasComment = 16 };
@@ -119,7 +119,7 @@ private:
     bool m_started = false, m_done = false;
 };
 
-// All files over one connection: 170 of them, a second each
+// One connection: 170 files, a second each
 class Fetcher
 {
 public:

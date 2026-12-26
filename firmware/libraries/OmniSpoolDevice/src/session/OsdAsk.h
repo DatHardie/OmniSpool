@@ -3,7 +3,7 @@
 
 namespace osd {
 
-// A question waits this long, then counts as "no"
+// A question waits this long, then means "no"
 constexpr int AskMs = 120000;
 
 } // namespace osd

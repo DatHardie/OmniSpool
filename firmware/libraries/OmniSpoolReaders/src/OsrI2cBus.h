@@ -1,4 +1,4 @@
-// I2C register bus (Arduino), MFRC522 Rev. 3.9 section 8.1.4
+// I2C register bus (Arduino), MFRC522 Rev. 3.9, 8.1.4
 #ifndef OSR_I2C_BUS_H
 #define OSR_I2C_BUS_H
 
@@ -13,7 +13,7 @@ public:
   uint8_t addr() const { return addr_; }
   int8_t rst() const { return rst_; }
 
-  // Wire begin() with the pins is the caller's job
+  // The caller begins Wire with the pins
   bool begin() override { return osrHardReset(rst_); }
   void write(uint8_t reg, const uint8_t *data, uint8_t len) override {
     do {

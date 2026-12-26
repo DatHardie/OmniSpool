@@ -33,7 +33,7 @@ int main(int argc, char *argv[])
     FakeClassic classic(64);
     classic.block0Writable = true;
     classic.probesMagic = !unprobed;
-    // As from the factory: block 0 matches the UID
+    // As from factory: block 0 matches the UID
     classic.memory.replace(0, 16, QByteArray::fromHex("3A1C6DAEE5080400") + QByteArray(8, '\0'));
     FakeNtag ntag(kind == "ntag215"_L1 ? u"NTAG215"_s : u"NTAG213"_s);
     ntag.sig = u""_s;

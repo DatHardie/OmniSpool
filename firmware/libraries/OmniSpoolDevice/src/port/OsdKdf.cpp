@@ -42,7 +42,7 @@ bool start(const osc::Bytes &passphrase, const osc::Bytes &salt, osc::pwexport::
     g_salt = salt;
     g_cost = cost;
     g_stage = Stage::Running;
-    // Above the idle task, which takes half the time
+    // Above the idle task, which takes half
     // Below loop(): the reader stays in time
     if (xTaskCreatePinnedToCore(run, "kdf", StackBytes, nullptr, ReaderPriority - 1, nullptr, 1) != pdPASS) {
         osc::wipe(&g_passphrase);

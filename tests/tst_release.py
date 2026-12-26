@@ -21,7 +21,7 @@ import release_tests  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 CLI, FAKE, APP_TEST = sys.argv[1:4]
 FW = json.loads((ROOT / "firmware" / "images" / "OmniSpool-rp2040.json").read_text(encoding="utf-8"))["fw"]
-# Write commands that fail: each step, the password in sector 0 only (81), the clone, the passwords of the ICODE SLIX2
+# Failing writes: steps, sector 0 password, clone, SLIX2
 FAILURES = (("ntag213", 1), ("ntag213", 3), ("ntag213", 5), ("ntag213", 14), ("classic", 4), ("classic", 81), ("classic", 120),
             ("slix2", 20), ("slix2", 60), ("slix2", 67), ("slix2", 73), ("slix2", 75), ("slix2", 112))
 UIDS = {"ntag213": "04A1B2C3D4E5F6", "ntag215": "04A1B2C3D4E5F6", "classic": "3A1C6DAE", "slix2": "E0040108662F6FBC"}
@@ -68,7 +68,7 @@ class Rounds(unittest.TestCase):
         # Every format twice, in any order
         order = next(line for line in self.said if line.startswith("  order: ")).split()[1:]
         self.assertEqual(sorted(order), sorted(parts * 2))
-        # As announced; the endurance part: a write and a reset each, block 0 back after clones
+        # As announced; endurance: write, reset, block 0 back
         self.assertEqual(r.written, sum(release_round.WRITES[p] for p in parts) + 4 * len(parts) + ("bambu" in parts))
         self.assertEqual(r.empty()["tag"]["uid"], UIDS[kind])
         self.assertTrue(self.state()["open"])

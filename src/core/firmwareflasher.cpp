@@ -71,7 +71,7 @@ QString exeName(const QString &name)
 
 const auto Rp2040 = "rp2040"_L1;
 const auto Rp2350 = "rp2350"_L1;
-// Uno R4: Minima via DFU, WiFi via its ESP32-S3 bridge
+// Uno R4: Minima via DFU, WiFi via ESP32-S3
 const auto Ra4m1 = "ra4m1"_L1;
 const auto Ra4m1Wifi = "ra4m1_wifi"_L1;
 
@@ -99,7 +99,7 @@ const AvrBoard *findAvr(const QString &mcuId)
     return nullptr;
 }
 
-// avrdude like the Arduino cores; speed 0 = board default
+// avrdude as the Arduino cores; speed 0: default
 QStringList avrdudeArguments(const AvrBoard &b, const QString &port, const QString &file,
                              const QString &program, int speed)
 {
@@ -112,7 +112,7 @@ QStringList avrdudeArguments(const AvrBoard &b, const QString &port, const QStri
         args << u"-C"_s << conf;
     args << u"-p"_s << b.part << u"-c"_s << b.programmer << u"-P"_s << port << u"-b"_s
          << QString::number(speed > 0 ? speed : b.speed);
-    // Nano Every: erase, then the fuses of the core
+    // Nano Every: erase, then the core's fuses
     const bool every = b.id == "atmega4809"_L1;
     if (every)
         args << u"-e"_s;
@@ -368,7 +368,7 @@ QStringList FirmwareFlasher::missingFirmware(const QString &mcuId)
     return files;
 }
 
-// Shipped .bin or .uf2 with matching .json, else empty
+// Shipped .bin/.uf2 with matching .json, else empty
 FirmwareFlasher::Firmware FirmwareFlasher::bundledFirmware(const QString &mcuId)
 {
     if (!canFlash(mcuId))
@@ -426,7 +426,7 @@ QString FirmwareFlasher::preparation(const QString &mcuId, bool failed)
     if (mcuId.startsWith("rp2040_"_L1))
         return tr("If no drive appears: hold BOOT while connecting USB, or hold BOOT and "
                   "press RESET.");
-    // Boards without auto reset, or DTR/RTS not passed on
+    // No auto reset, or DTR/RTS not passed on
     if (tool(mcuId) == Tool::Esptool)
         return failed ? tr("Hold BOOT (FLASH on NodeMCU boards), press and release EN or RST, release BOOT "
                            "and flash again.")
@@ -488,7 +488,7 @@ QStringList FirmwareFlasher::arguments(const QString &mcuId, const QString &port
     return args << u"0x0"_s << file;
 }
 
-// The partition nvs is blank in the merged image
+// nvs is blank in the merged image
 QStringList FirmwareFlasher::keepSettings(const QString &mcuId, const QStringList &arguments, const QString &dir)
 {
     constexpr qsizetype NvsStart = 0x9000, NvsEnd = 0xe000;
@@ -516,7 +516,7 @@ QStringList FirmwareFlasher::keepSettings(const QString &mcuId, const QStringLis
 QStringList FirmwareFlasher::fallbackArguments(const QString &mcuId, const QString &port,
                                                const QString &file, const QString &program)
 {
-    // Nano with the old boot loader: 57600 baud (boards.txt)
+    // Nano, old boot loader: 57600 baud (boards.txt)
     if (mcuId != "avr"_L1 || port.isEmpty() || file.isEmpty())
         return {};
     return avrdudeArguments(*findAvr(mcuId), port, file, program, 57600);
@@ -738,7 +738,7 @@ void FirmwareFlasher::uf2Tick()
     case Uf2Step::WaitDrive: {
         QStringList drives = findUf2Drives(m_uf2Mcu);
         drives.removeIf([this](const QString &d) {
-            // Seen before it was mounted: by its device file
+            // Seen before mounting: by its device file
             return m_uf2OtherDrives.contains(d)
                    || m_uf2OtherDrives.contains(QString::fromLocal8Bit(QStorageInfo(d).device()));
         });
@@ -968,7 +968,7 @@ void FirmwareFlasher::portTick()
     }
 }
 
-// esptool is two processes; killed, the second goes on
+// esptool: two processes; killed, the second goes on
 void FirmwareFlasher::endProcess()
 {
 #ifdef Q_OS_WIN
@@ -1058,7 +1058,7 @@ bool FirmwareFlasher::start(const QString &program, const QStringList &arguments
                                          : m_lastLine;
         m_process->deleteLater();
         m_process = nullptr;
-        // Second try, e.g. Nano with the old boot loader
+        // Second try, e.g. Nano with old boot loader
         if (!ok && !m_cancelled && status == QProcess::NormalExit && !m_fallback.isEmpty()) {
             emit outputLine(tr("%1 failed (%2); trying the older boot loader settings.")
                                 .arg(name, error));

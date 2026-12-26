@@ -1014,7 +1014,7 @@ void TestDeviceSpoolman::linkMoveFails()
     QCOMPARE(s.server.spools[0].tags.size(), std::size_t(1));
 }
 
-// The authority is read once, before the first step
+// The authority is read once, before step one
 void TestDeviceSpoolman::linkMoveKeepsAuthority()
 {
     Setup s;

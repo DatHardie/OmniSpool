@@ -44,7 +44,7 @@ struct Report
     // MIFARE Classic
     QList<Sector> sectors;
     int block0Writable = -1; // -1 not checked
-    // Magic Classic tag whose block 0 claims another type
+    // Magic Classic whose block 0 claims another type
     QByteArray wrongTypeBlock0; // read with "anytype"
     QByteArray wrongTypeKey;
     bool wrongTypeKeyB = false;
@@ -53,7 +53,7 @@ struct Report
     ntag::TagInfo ntag;
     QByteArray ntagPassword; // verified PWD+PACK, if needed
     QList<QByteArray> ntagRefused; // saved ones the tag refused
-    // Other Type 2 tags: from page 0 on, as far as read
+    // Other Type 2: from page 0, as read
     QByteArray type2;
     // NFC-V
     type5::Memory type5;

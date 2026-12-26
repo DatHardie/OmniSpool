@@ -100,7 +100,7 @@ private:
     std::unique_ptr<FakeReaderV> m_reader;
     std::unique_ptr<PasswordStore> m_store;
     TestAsker m_asker;
-    // A wrong password: error 0Fh, or that answer is lost
+    // A wrong password: error 0Fh, or lost answer
     static void errorOrSilent()
     {
         QTest::addColumn<bool>("silent");
@@ -1875,7 +1875,7 @@ void TestOpenPrintTag::lockAbortEverywhere()
     }
 }
 
-// Noise in any one frame must not stop a write
+// Noise in one frame must not stop writes
 void TestOpenPrintTag::oneDisturbedFrame_data()
 {
     QTest::addColumn<bool>("dropped");
@@ -1922,7 +1922,7 @@ void TestOpenPrintTag::oneDisturbedFrame()
     }
 }
 
-// A value that cannot be set is not locked
+// A value that cannot be set stays unlocked
 void TestOpenPrintTag::unsetNotLocked_data()
 {
     QTest::addColumn<int>("deafTo");
@@ -1980,7 +1980,7 @@ void TestOpenPrintTag::writePasswordNotHeard()
     checkProtected(*tag, Pw);
 }
 
-// Lifted or without power at SET PASSWORD, put back
+// Lifted or unpowered at SET PASSWORD, put back
 void TestOpenPrintTag::liftedAtSetPassword_data()
 {
     QTest::addColumn<QString>("request");

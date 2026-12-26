@@ -67,7 +67,7 @@ bool ReaderWifi::canLoadFirmware(const ReaderInfo &info)
 
 QString ReaderWifi::joinRefusal(const ReaderInfo &info, const QString &port)
 {
-    // Over USB only a board with a screen lacks the entry
+    // Over USB only boards with screens lack it
     const bool screen = (hw::boardInfo(hw::boardImage(info.mcu(), info.board())).flags & hw::DisplayBoard)
         || (isSupported(info) && !NetworkReader::isPort(port));
     if (!NetworkReader::isPort(port))

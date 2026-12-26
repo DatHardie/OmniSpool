@@ -44,7 +44,7 @@ Begun begun(bool good)
     if (good)
         return Begun::Yes;
 #if defined(ESP8266)
-    // Its boot loader copies only after a real reset
+    // Its boot loader copies only after a reset
     const bool reset = Update.getError() == UPDATE_ERROR_BOOTSTRAP;
 #else
     const bool reset = false;

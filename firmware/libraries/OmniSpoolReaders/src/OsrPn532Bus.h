@@ -8,7 +8,7 @@
 
 #include "OsrPn532.h"
 
-// RSTPD_N pulse; reset takes up to 2 ms (DS Table 318)
+// RSTPD_N pulse; reset: max 2 ms (Table 318)
 inline bool osrPn532Reset(int8_t rst) {
   if (rst < 0) return false;
   pinMode(rst, OUTPUT);
@@ -35,7 +35,7 @@ public:
   void setPins(TwoWire &wire, int8_t rst) { wire_ = &wire; rst_ = rst; }
   static const uint8_t ADDR = 0x24;
 
-  // Wire begin() with the pins is the caller's job
+  // The caller begins Wire with the pins
   bool begin() override { return osrPn532Reset(rst_); }
   bool write(const uint8_t *frame, uint8_t len) override {
     wire_->beginTransmission(ADDR);
@@ -58,7 +58,7 @@ private:
   int8_t rst_;
 };
 
-// LSB first: bytes reversed, MSB first works on every core
+// LSB first: bytes reversed, works on every core
 class OsrPn532Spi : public OsrPn532Time {
 public:
   OsrPn532Spi(uint8_t ss, int8_t rst) : ss_(ss), rst_(rst) {}

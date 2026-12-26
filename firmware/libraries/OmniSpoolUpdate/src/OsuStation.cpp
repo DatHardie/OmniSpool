@@ -23,7 +23,7 @@ using Kind = Result::Kind;
 using osc::Online;
 
 constexpr unsigned long JoinMs = 30000;
-// Between two tries; the first one needs an address, too
+// Between two tries; the first needs an address
 constexpr unsigned long FirstPauseMs = 15000, LastPauseMs = 60000;
 
 bool g_wanted = false; // a network is stored

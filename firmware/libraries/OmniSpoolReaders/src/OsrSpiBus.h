@@ -1,4 +1,4 @@
-// SPI register bus (Arduino), MFRC522 Rev. 3.9 section 8.1.2
+// SPI register bus (Arduino), MFRC522 Rev. 3.9, 8.1.2
 #ifndef OSR_SPI_BUS_H
 #define OSR_SPI_BUS_H
 

@@ -36,7 +36,7 @@ QString typeForMaterial(const QString &material);
 bool typeFitsMaterial(const QString &type, const QString &material);
 // Empty: fits, or nothing to compare
 QString typeHint(const QString &type, const QString &material);
-// Best of materials for type, empty if none fits
+// Best material for the type, empty if none
 QString materialForType(const QString &type, const QStringList &materials);
 // Without product values: of the type, else 0
 bool fillTemperatures(const QString &type, int *minTemp, int *maxTemp);
@@ -47,7 +47,7 @@ OpenSpoolData fromCore(const osc::openspool::Data &data);
 QStringList validate(const OpenSpoolData &data);
 QJsonObject toJson(const OpenSpoolData &data);
 QByteArray toNdefMessage(const OpenSpoolData &data);
-// Bytes on the tag and the tags they fit
+// Bytes on the tag, and which tags fit
 QString sizeText(const OpenSpoolData &data);
 bool fromJson(const QJsonObject &json, OpenSpoolData *data, QString *error);
 bool fromNdefMessage(const QByteArray &message, OpenSpoolData *data, QString *error);

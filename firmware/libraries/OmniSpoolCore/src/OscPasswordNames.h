@@ -18,7 +18,7 @@ public:
     virtual void setForUid(const std::string &uid, const std::string &name) = 0;
     // Passwords of possibly stopped writes, likewise
     virtual std::vector<std::string> pendingForUid(const std::string &uid) const = 0;
-    // One more, until setForUid() or clearUid(); false: not stored
+    // One more until setForUid() or clearUid(); false: unsaved
     virtual bool addPendingForUid(const std::string &uid, const std::string &name) = 0;
     // Forgets all
     virtual void clearUid(const std::string &uid) = 0;

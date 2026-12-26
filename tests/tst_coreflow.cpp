@@ -451,7 +451,7 @@ Device::Handler magicTag(FakeClassic *tag)
 }
 Device magicDevice(FakeClassic *tag) { return Device(magicTag(tag)); }
 
-// Takes block 0 once, then looks like any tag
+// Takes block 0 once, then looks plain
 Device::Handler fuidTag(FakeClassic *tag)
 {
     tag->block0Writable = true;
@@ -1166,7 +1166,7 @@ void TestCoreFlow::ndefReaderErrors_data()
     QTest::newRow("directory, silent") << 0 << false << 2 << u"no_answer"_s << silent;
     QTest::newRow("blank check") << 1 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
     QTest::newRow("blank check, busy") << 1 << false << 3 << u"busy"_s << busy;
-    // The first write: only what reached the tag counts
+    // First write: only what reached the tag counts
     QTest::newRow("write") << 2 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
     QTest::newRow("write, silent") << 2 << false << 2 << u"write_failed"_s << silent;
     QTest::newRow("write, busy") << 2 << false << 3 << u"busy"_s << busy;
@@ -1595,7 +1595,7 @@ void TestCoreFlow::writeNtagPassword()
     QCOMPARE(other.writes, 1);
 }
 
-// The signature of a TigerTag+ goes with any write
+// A TigerTag+ signature goes with any write
 void TestCoreFlow::writeOverCertified()
 {
     osc::taganalysis::Report report;
@@ -1645,13 +1645,13 @@ void TestCoreFlow::writeOverCertified()
     q = ask(Protection::Lock, formatted, "");
     QCOMPARE(q.id, std::string("lock-permanent"));
     QVERIFY(has(q, "other data (TigerTag)") && has(q, "never be changed"));
-    // Own data, empty tags and what a stopped write left: no question
+    // Own data, empty tags, stopped writes: no question
     for (const osc::taganalysis::Content own : {osc::taganalysis::Content::Empty, osc::taganalysis::Content::OpenSpool,
                                                 osc::taganalysis::Content::Unknown}) {
         report.content = own;
         QVERIFY(ask(Protection::Keep, formatted, "").id.empty());
     }
-    // Other NDEF data: a record that is not ours
+    // Other NDEF data: a record not ours
     const auto holds = [&report](std::uint8_t tnf, const char *type, const char *payload) {
         osc::Bytes data = osc::ndef::wrapTlv(osc::ndef::encodeMessage({{tnf, type, payload}}));
         data.resize(504, '\0');
@@ -1661,7 +1661,7 @@ void TestCoreFlow::writeOverCertified()
     report.content = osc::taganalysis::Content::Ndef;
     holds(0x01, "U", "\x04" "example.org"); // a URI record
     QCOMPARE(ask(Protection::Keep, formatted, "").id, std::string("openspool-overwrite"));
-    // What a stopped write of ours left is none
+    // What our stopped write left is none
     holds(osc::ndef::TnfMimeMedia, "application/json", "{\"protocol\":\"openspool\",\"ty");
     QVERIFY(ask(Protection::Keep, formatted, "").id.empty());
     report.ntag.data = osc::Bytes(504, '\0');
@@ -1791,7 +1791,7 @@ void TestCoreFlow::writeQuestions()
     QVERIFY(c.write({data("ABS"), Protection::None, {}, false}));
     QCOMPARE(c.end.code, std::string("declined"));
     QVERIFY(has(c, named) && classic.memory == memory);
-    // Unknown here, also with a wrong one: no question
+    // Unknown here, also a wrong one: no question
     for (const char *name : {"", "two"}) {
         for (const Protection protection : {Protection::Keep, Protection::None, Protection::Lock}) {
             Device e(&classic);
@@ -2052,7 +2052,7 @@ void TestCoreFlow::factoryPasswordLeft()
         }
         tag.pwd = QByteArray(4, '\x77');
     }
-    // No saved password: not against a limit, known or not
+    // No saved password: never against a limit
     d.names.saved.clear();
     d.names.pending.clear();
     tag.pwd = QByteArray(4, '\xFF');
@@ -2479,7 +2479,7 @@ void TestCoreFlow::writeClassicLock()
     QVERIFY(!resetHint(f.end));
     third.sectorsLeft = -1;
     f.afterCheck = nullptr;
-    // Other data or no lock: refused before any write
+    // Other data or no lock: refused before writing
     const QByteArray before = third.memory;
     f.lines.clear();
     f.write({data("ABS"), Protection::Lock, {}, false});
@@ -2873,7 +2873,7 @@ void TestCoreFlow::cloneFuidStopped_data()
     QTest::newRow("only the last trailer missing") << 15 << 3;
 }
 
-// The UID is written: the same clone goes on
+// UID written: the same clone goes on
 void TestCoreFlow::cloneFuidStopped()
 {
     QFETCH(int, sectors);
@@ -2973,7 +2973,7 @@ void TestCoreFlow::cloneFuidNotFinished()
             QCOMPARE(tag.memory, data);
         }
     }
-    // The original lies there at last: its sectors stay closed
+    // The original lies there: its sectors stay closed
     FakeClassic tag(64), real(64);
     tag.uid = real.uid = u"11223344"_s;
     tag.memory.replace(0, 64, data.left(64));
@@ -2986,7 +2986,7 @@ void TestCoreFlow::cloneFuidNotFinished()
     QCOMPARE(real.memory, data);
 }
 
-// Another dump is chosen: the stopped clone keeps its own
+// Another dump chosen: the stopped clone keeps its
 void TestCoreFlow::cloneFuidOwnDump()
 {
     const osc::bambu::Dump mine = original("11223344"), chosen = original("55667788");
@@ -3021,7 +3021,7 @@ void TestCoreFlow::cloneFuidOwnDump()
     d.clone(chosen, own);
     QCOMPARE(d.end.code, std::string("refused"));
     QCOMPARE(tag.writes, 0);
-    // Then an empty magic tag: the chosen dump again
+    // Then an empty magic tag: the chosen dump
     FakeClassic blank(64);
     blank.memory.replace(0, 64, data.left(64));
     osc::bambu::CloneFlow flow({[] { return fullReader(); }, {}, corebridge::hmacSha256});
@@ -3288,7 +3288,7 @@ void TestCoreFlow::cloneInUse()
     QVERIFY(d.names.saved.empty()); // its password is gone
     QCOMPARE(count(d.lines, "ask"), 1);
     QCOMPARE(count(d.lines, KeepTag), 1);
-    // Block 0 is tested, then the hint, then the first write
+    // Block 0 test, then hint, then first write
     const auto first = [&](const std::string &start) {
         return std::find_if(d.lines.begin(), d.lines.end(),
                             [&](const std::string &line) { return line.rfind(start, 0) == 0; });
@@ -3318,14 +3318,14 @@ void TestCoreFlow::cloneInUseRefused()
     QCOMPARE(tag.writes + real.writes, 0);
 }
 
-// The original has the UID and keys of its clone
+// The original has its clone's UID and keys
 void TestCoreFlow::cloneInUseSwapped()
 {
     const osc::bambu::Dump dump = original();
     FakeClassic clone(64), real(64);
     clone.memory = real.memory = corebridge::toQByteArray(dump.data);
     clone.block0Writable = true;
-    // Its type is known, block 0 protected: asked for the type
+    // Type known, block 0 protected: asks the type
     clone.block0Writable = false;
     clone.extraMagic << u"gen2"_s;
     for (const char *when : {"never", "before the question", "at the question", "lifted"}) {
@@ -3392,7 +3392,7 @@ void TestCoreFlow::cloneInUseSwapped()
     QCOMPARE(clone.writes + real.writes, 0);
 }
 
-// Lifted while it is emptied, or right after: the next try goes on
+// Lifted during or after emptying: next goes on
 void TestCoreFlow::cloneInUseStopped()
 {
     for (const char *code : {"no_tag", "tag_mismatch", "busy"}) {
@@ -3401,7 +3401,7 @@ void TestCoreFlow::cloneInUseStopped()
         int probes = 0, commands = 0, waiting = 0;
         Device d([&](const QJsonObject &o) {
             const bool block0 = o.value(u"cmd"_s) == u"mfcwrite"_s && o.value(u"block"_s) == 0;
-            // A tag laid there meanwhile must not be the next
+            // A tag placed meanwhile must not be next
             if (o.value(u"cmd"_s) == u"select"_s)
                 probes = 0;
             else if (o.value(u"cmd"_s) == u"mfcwprobe"_s)
@@ -3583,7 +3583,7 @@ void TestCoreFlow::cloneFails()
     }
 }
 
-// A tag saves the block, its answer gets lost
+// A tag saves the block; its answer lost
 void TestCoreFlow::cloneAnswerLost_data()
 {
     QTest::addColumn<bool>("gen4");
@@ -3741,7 +3741,7 @@ void TestCoreFlow::cloneAmsAlone()
     const osc::bambu::Dump dump = original();
     FakeClassic tag(64);
     tag.memory = corebridge::toQByteArray(dump.data);
-    // A real tag: key B follows from the UID, too
+    // A real tag: key B follows from UID
     tag.memory.replace(3 * 16 + 10, 6, corebridge::toQByteArray(osc::bambu::Dump::deriveKeysB(hex("3A1C6DAE"), hmac)[0]));
     Device d = magicDevice(&tag);
     d.checkAms();
@@ -3814,7 +3814,7 @@ void TestCoreFlow::cloneInvalid()
     QVERIFY(d.cloner.start(dump, &none));
     COMPARE_LINES(d.lines, {"invalid: Dump 3A1C6DAE is incomplete or belongs to another UID.",
                             "invalid: Dump 3A1C6DAF is incomplete or belongs to another UID."});
-    // Wrong check byte: the raw frames would write it
+    // Wrong check byte: raw frames would write it
     d.lines.clear();
     dump = original();
     dump.data[4] = char(dump.data[4] ^ 1);
@@ -3836,7 +3836,7 @@ void TestCoreFlow::cloneInvalid()
     dump = original();
     dump.data.replace(5 * 64 + 48 + 6, 4, "\xFF\x07\x80\x00", 4);
     QVERIFY(d.cloner.start(dump, &none));
-    // Key A of another UID: reading back would fail
+    // Key A of another UID: reading back fails
     const std::string foreign = "The keys in dump 3A1C6DAE do not belong to its UID; a clone of it could not be checked.";
     d.lines.clear();
     dump = original();
@@ -3853,7 +3853,7 @@ void TestCoreFlow::cloneInvalid()
     QCOMPARE(none.render(), foreign);
 }
 
-// The reset itself forgets the password of the tag
+// The reset itself forgets the tag's password
 void TestCoreFlow::resetForgetsPassword()
 {
     using Flow = osc::tagreset::Flow;
@@ -3893,7 +3893,7 @@ void TestCoreFlow::resetForgetsPassword()
     QVERIFY(known());
 }
 
-// The original has the UID and keys of its clone
+// The original has its clone's UID and keys
 void TestCoreFlow::resetCloneSwapped()
 {
     const osc::bambu::Dump dump = original();
@@ -3955,7 +3955,7 @@ void TestCoreFlow::resetCloneSwapped()
         // Over: nothing goes on
         QVERIFY(flow.reply(reply("ok")).code.empty() && flow.ended(true, {}).code.empty());
     }
-    // An original can still be erased, after its own question
+    // An original can be erased after its question
     FakeClassic real(64);
     real.memory = data;
     Device d(&real);
@@ -4270,7 +4270,7 @@ void TestCoreFlow::openPrintTagLockResumed()
             return d.end.code == "refused" && count(d.lines, "ask") == 0 && tag->locked.size() == 30
                    && tag->writes == writes && tag->blocks == blocks;
         };
-        // Other data, or another ID named by the caller
+        // Other data, or another ID the caller names
         osc::opt::Request other = request;
         other.main["brand_name"] = osc::opt::textValue("Other");
         d.lines.clear();
@@ -4581,7 +4581,7 @@ void TestCoreFlow::openPrintTagPlans()
     QVERIFY(osc::opt::rangeErrors(wrong, {{"density", osc::opt::numberValue(1.24)}}).empty());
     QCOMPARE(osc::opt::rangeErrors(wrong, {{"max_print_temperature", osc::opt::integerValue(230)}}).size(), size_t(1));
     QVERIFY(osc::opt::rangeErrors(wrong, {{"max_print_temperature", {}}}).empty()); // removed
-    // Impossible values are refused before a tag is needed
+    // Impossible values are refused before a tag
     const auto errors = [&spec](const char *field, double value, const char *other = nullptr, int second = 0) {
         osc::opt::Request r;
         r.main = {{"material_class", osc::opt::textValue("FFF")}, {field, osc::opt::numberValue(value)}};

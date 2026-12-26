@@ -71,13 +71,13 @@ TigerUpdate *g_tigerUpdate = nullptr;
 std::atomic<std::uint32_t> g_waitsSince{0}; // for a tag, 0: does not
 Sounds g_sounds(audio::play, [](int sound, int volume) { audio::run(sound, volume); });
 bool g_confirmed = false;   // this firmware works
-// pwdsave: from loop() to the UI task and back
+// pwdsave: from loop() to the UI task, back
 std::mutex g_transferLock;
 std::unique_ptr<Transfer::Line> g_transferLine;
 std::unique_ptr<Transfer::Answer> g_transferAnswer;
 bool g_transferCancelled = false;
 bool g_transferDropped = false; // before the next line
-// Network and update: between loop() and the UI task
+// Network, update: between loop() and the UI task
 std::mutex g_joinedLock;
 Joined g_joined;
 std::atomic<bool> g_isJoined{false}, g_stopping{false}, g_stopped{false};
@@ -273,7 +273,7 @@ void tellJoined()
     g_isJoined = !g_joined.address.empty();
 }
 
-// Else the next start goes back to the version before
+// Else the next start restores the old version
 void confirm()
 {
     constexpr long long StableMs = 10000;
@@ -407,7 +407,7 @@ bool begin(int firmware, const char *board)
     UpdatePort port = updatePort(board);
     port.claim = hooks.claim;
     port.release = hooks.release;
-    // Asked again until the card is no longer used
+    // Asked again until the card is unused
     port.restart = [restart = port.restart] {
         g_tigerUpdate->cancel();
         if (!g_tigerUpdate->busy())

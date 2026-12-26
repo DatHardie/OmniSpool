@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <memory>
 
-// Copy of the panel's memory; only what differs is sent
+// Copy of the panel's memory; only differences go
 namespace osd::ui {
 
 class Sent
@@ -19,7 +19,7 @@ public:
         const std::uint16_t *pixels;
     };
     static constexpr int MaxRows = 8; // of one window
-    // The next rows from pixels, moved together there; false: unchanged
+    // Next rows from pixels, moved together; false: unchanged
     bool changed(int x1, int x2, int row, int rows, std::uint16_t *pixels, Window *window);
     // The panel may hold something else
     void forget();

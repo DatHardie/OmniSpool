@@ -353,7 +353,7 @@ BambuDumpStore::Pick BambuDumpStore::pickRandom(const QString &material, const Q
     if (list.isEmpty())
         return {u"not_found"_s,
                 text(QT_TRANSLATE_NOOP("BambuTab", "No dump available for this material and filament/color.")), {}};
-    // Not usable: the clone tells the reason of the last one
+    // Not usable: the clone tells the last reason
     BambuDump dump;
     QString last, chosen;
     osc::bambu::draw(

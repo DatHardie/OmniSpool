@@ -385,7 +385,7 @@ void TestTagReset::resetTrailerWrites()
     QVERIFY(reset(tagreset::plan(m_analyzer->report()), count));
     QCOMPARE(trailers, 0);
     QVERIFY(isTransport(blank));
-    // MAD 787788 and NDEF 7F0788: one write with key B
+    // MAD 787788, NDEF 7F0788: one key B write
     FakeClassic os(64);
     writeOpenSpool(os, mfc::Protection::None);
     current = &os;
@@ -395,7 +395,7 @@ void TestTagReset::resetTrailerWrites()
     QVERIFY2(reset(tagreset::plan(m_analyzer->report()), count, &error), qPrintable(error));
     QCOMPARE(trailers, 16);
     QVERIFY(isTransport(os));
-    // Bambu 878787: key B the bits, then key A the keys
+    // Bambu 878787: B writes bits, A the keys
     FakeClassic clone(64);
     makeBambuClone(clone);
     clone.block0Writable = true;
@@ -412,7 +412,7 @@ void TestTagReset::resetTagRemoved()
 {
     FakeClassic tag(64);
     writeOpenSpool(tag, mfc::Protection::None);
-    // The trailer of sector 1 fails; gone: the tag left
+    // Sector 1 trailer fails; gone: the tag left
     const auto failAt = [&tag](bool gone) {
         return [&tag, gone](const QJsonObject &c) {
             const QString cmd = c.value(u"cmd"_s).toString();
@@ -464,7 +464,7 @@ void TestTagReset::wrongTypeRescue()
     QVERIFY(analyze(serveTag));
     QCOMPARE(m_analyzer->report().family, Family::Classic);
     QVERIFY(!m_analyzer->report().wrongType());
-    // MAD in sector 0: key B writes block 0
+    // MAD in sector 0: B writes block 0
     tag.memory.replace(5, 3, h("004400"));
     tag.setTrailer(0, mfc::madKeyA(), h("787788"), 0xC1, mfc::transportKey());
     QVERIFY(analyze(serveTag));
@@ -479,7 +479,7 @@ void TestTagReset::wrongTypeRescue()
     QVERIFY(analyze(serveTag));
     QVERIFY2(reset(tagreset::plan(m_analyzer->report()), serveTag, &error), qPrintable(error));
     QCOMPARE(tag.block(0).mid(5, 3), h("080400"));
-    // Refused before writing: other key B, locked for good, block 0 read-only
+    // Refused first: other key B, locked, block 0
     tag.memory.replace(5, 3, h("004400"));
     const auto refused = [&] {
         const int writes = tag.writes;
@@ -890,7 +890,7 @@ void TestTagReset::writeCheckClassic()
     QCOMPARE(writecheck::openSpool(m_analyzer->report(), message),
              QStringList{u"OpenSpool needs a MIFARE Classic tag with 1K or 4K."_s});
 
-    // Blank sector beside the directory: only a reset helps
+    // Blank sector beside the directory: only a reset
     const QStringList partly{u"The tag is only partly formatted."_s};
     for (const int blocks : {64, 256}) {
         FakeClassic tag(blocks);
@@ -1052,7 +1052,7 @@ void TestTagReset::writeCheckBambuClone()
              QStringList{u"A Bambu Lab clone needs a MIFARE Classic 1K card."_s});
     QVERIFY(!writecheck::bambuClone(Report()).isEmpty());
 
-    // An older clone protects block 0 until a reset
+    // An older clone protects block 0 until reset
     FakeClassic cloned(64);
     cloned.block0Writable = true;
     cloned.block0Obeys = true;

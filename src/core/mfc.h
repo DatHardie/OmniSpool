@@ -15,7 +15,7 @@ using Conditions = osc::mfc::Conditions;
 QByteArray accessBytes(const Conditions &conditions);
 bool decodeAccess(const QByteArray &bytes, Conditions *conditions);
 
-// Trailer parts a key may write, MF1S50YYX_V1 Table 7
+// Writable trailer parts per key, MF1S50YYX_V1 Table 7
 using TrailerRights = osc::mfc::TrailerRights;
 TrailerRights trailerRights(quint8 trailerCondition, bool withKeyB);
 // Data blocks, MF1S50YYX_V1 Table 8

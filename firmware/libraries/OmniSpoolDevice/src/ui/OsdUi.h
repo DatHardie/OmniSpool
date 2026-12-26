@@ -29,7 +29,7 @@
 // Screens of the device, LVGL only
 namespace osd::ui {
 
-// Modes on offer; stored bits, keep them (8 is used up)
+// Modes on offer; stored bits, keep (8 taken)
 namespace mode {
 inline constexpr std::uint32_t OpenSpool = 1, Reset = 2, OpenPrintTag = 4, Spoolman = 16,
                                BambuClone = 32, TigerTag = 64;

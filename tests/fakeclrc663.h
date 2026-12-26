@@ -1,4 +1,4 @@
-// CLRC663 register model (data sheet Rev. 5.4) with the
+// CLRC663 register model (data sheet 5.4) with the
 // 14443-A tags of fakerc522.h; several tags collide.
 #ifndef FAKECLRC663_H
 #define FAKECLRC663_H
@@ -115,7 +115,7 @@ public:
                 m_fifo.push_back(v);
             break;
         case 0x06:
-        case 0x07: // bit 7 Set: 1 sets, 0 clears (section 9.5)
+        case 0x07: // bit 7 Set: 1 sets, 0 clears (9.5)
             if (v & 0x80)
                 m_regs[r] |= v & 0x7F;
             else
@@ -371,8 +371,8 @@ private:
         uint8_t error = nextError;
         nextError = 0;
         m_regs[0x34] |= 0x12;
-        // Measured with an ICODE SLIX2: weak half bits of one tag
-        // are a CollDet too; without CollLevel the EOF is a ProtErr
+        // Measured, ICODE SLIX2: weak half bits of one
+        // tag are CollDet; without CollLevel EOF is ProtErr
         const bool noLevel = (m_regs[0x38] & 0x03) == 0x03;
         if (!noLevel && (collisionBit || !m_collV))
             error |= 0x04; // CollDet

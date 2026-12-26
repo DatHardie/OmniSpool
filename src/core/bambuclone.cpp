@@ -148,7 +148,7 @@ void BambuClone::proceed(const osc::FlowNext &next)
     if (r.ams == Ams::Writable)
         emit amsWarning(corebridge::toQString(r.amsWarning));
     if (next.hint == osc::FlowNext::Hint::Reset)
-        emit hint({Hint::Kind::Reset, {}}); // block 0 may be written: old or new UID
+        emit hint({Hint::Kind::Reset, {}}); // block 0 may be written: either UID
     m_running = false;
     emit finished(next.kind == Kind::Finished);
 }

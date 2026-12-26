@@ -567,7 +567,7 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
     return nextStep();
 }
 
-// Answer garbled, tag still there: the tag tells itself
+// Answer garbled, tag still there: ask the tag
 bool WriteFlow::askWhatHappened(const Step &step, const std::string &error)
 {
     const std::uint8_t code = codeOf(step.data);
@@ -640,7 +640,7 @@ bool WriteFlow::tryNextPassword(const Step &step)
     const std::uint8_t id = step.passwordId;
     if (!step.knownPassword)
         return false;
-    // Without power the tag forgets the random number and
+    // Unpowered, the tag forgets its random number and
     // refuses the right one, too (measured): each twice
     const bool same = m_twice.emplace(id, m_try[id]).second;
     if (!same && m_try[id] + 1 >= candidates(id).size())
@@ -660,7 +660,7 @@ bool WriteFlow::tryNextPassword(const Step &step)
     return true;
 }
 
-// A value not set must not be locked for good
+// Never lock an unset value for good
 void WriteFlow::skipLock(std::uint8_t code)
 {
     const std::uint8_t lock = code == type5::WriteAfi     ? type5::LockAfi
@@ -690,7 +690,7 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
     if (code == "no_answer")
         reason = OSC_TR("CommandSequence", "The reader did not answer.");
     const bool notSent = notSentToTag(code) || code == SP_ERR_BUSY;
-    // Wrong password: error 0Fh, then the tag is mute (measured)
+    // Wrong password: error 0Fh, then mute (measured)
     if (step.passwordId && (code == SP_ERR_TAG_ERROR || code == SP_ERR_TAG_LOST)) {
         if (tryNextPassword(step))
             return nextStep();
@@ -714,7 +714,7 @@ FlowNext WriteFlow::failStep(const Step &step, const Reply &reply, const std::st
         return nextStep(); // switches the field off, then ends
     }
     if (m_request.erase) {
-        // Only the tag itself may keep AFI or DSFID
+        // Only the tag may keep AFI or DSFID
         const bool skips = code == SP_ERR_TAG_ERROR ? step.stage == Stage::Optional || step.stage == Stage::Last
                                                     : step.stage == Stage::Last && m_written;
         if (!skips)
@@ -834,7 +834,7 @@ void WriteFlow::log(const Text &text)
     m_log.push_back(text);
 }
 
-// For the command line: nothing to do in a GUI
+// For the command line; GUIs need nothing
 void WriteFlow::warn(const Text &text)
 {
     m_result.warnings.push_back(text);

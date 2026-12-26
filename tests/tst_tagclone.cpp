@@ -436,7 +436,7 @@ private slots:
         QCOMPARE(below.memory, before);
     }
 
-    // NFC-V blocks: a reset of an NTAG does not help
+    // NFC-V blocks: resetting an NTAG does not help
     void blockOntoNtag()
     {
         connectReader(QByteArray(FakeReaderV::identity()).replace("{\"device\"", "{\"status\":\"ready\",\"device\""));
@@ -485,7 +485,7 @@ private slots:
         }
         if (why > 2)
             to.extraMagic << (why == 3 || why == 5 ? u"gen3"_s : why == 6 ? u"gdm"_s : u"gen1b"_s);
-        // Used: only the analysis sees the writable block 0
+        // Used: only the analysis sees writable block 0
         if (why > 4)
             writeOpenSpool(to, mfc::Protection::None, u"PETG"_s);
         QVERIFY2(read(from), qPrintable(message()));
@@ -671,7 +671,7 @@ private slots:
         QCOMPARE(to.memory, from.memory);
     }
 
-    // Block 0 opens only through the new access bits
+    // Block 0 opens only by new access bits
     void uidWritableAfterwards()
     {
         FakeClassic from = card("11223344"), to = card("A1B2C3D4");
@@ -691,7 +691,7 @@ private slots:
         QCOMPARE(to.memory, from.memory);
     }
 
-    // A stopped clone can be written like a blank tag
+    // A stopped clone writes like a blank tag
     void stoppedCloneStaysUsable()
     {
         FakeClassic from = card("11223344"), to = card("A1B2C3D4");

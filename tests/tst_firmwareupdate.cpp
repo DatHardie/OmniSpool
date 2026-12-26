@@ -24,7 +24,7 @@
 using namespace Qt::StringLiterals;
 
 #ifdef Q_OS_LINUX
-// Reader behind a pseudo terminal, as a serial port
+// Reader behind a pseudo terminal as serial port
 class ReaderPort : public QObject
 {
     Q_OBJECT
@@ -203,7 +203,7 @@ void TestFirmwareUpdate::updatePartOfShippedImages()
         return;
     }
     QCOMPARE(int(qFromLittleEndian<quint16>(part.constData() + 12)), chip);
-    // The first slot starts next: the tool overrules an update
+    // The first slot starts next: the tool overrules
     QCOMPARE(image.sliced(0xe000, 4), QByteArray("\1\0\0\0", 4));
 }
 
@@ -300,7 +300,7 @@ void TestFirmwareUpdate::sendFails()
     QVERIFY(!connection.startAction(u"t"_s, u"t"_s, {{u"cmd"_s, u"raw"_s}, {u"data"_s, QString(1000, u'0')}}));
 }
 
-// The faster speed does not work on this board
+// The faster speed does not work here
 void TestFirmwareUpdate::slowAfterDeafReader()
 {
     FakeFwReader reader;
@@ -485,7 +485,7 @@ void TestFirmwareUpdate::readerTakesUpdate_data()
     QTest::newRow("not connected") << false;
 }
 
-// The boot loader does not answer: no BOOT button wired to USB
+// Boot loader silent: no BOOT button wired
 void TestFirmwareUpdate::readerTakesUpdate()
 {
     NEEDS_PORT;
@@ -589,7 +589,7 @@ void TestFirmwareUpdate::withoutTool()
     QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 1, 20000);
     QVERIFY2(run.finished.at(0).at(0).toBool(), qPrintable(run.log.join(u'\n')));
     QCOMPARE(run.update.result().readerFw, 43);
-    // A file that is no image: nothing is sent
+    // A file that is no image: nothing sent
     const int starts = reader.starts;
     QVERIFY(run.update.start(run.request(write(u"bad.bin"_s, "x"))));
     QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 2, 20000);
@@ -599,7 +599,7 @@ void TestFirmwareUpdate::withoutTool()
     QCOMPARE(reader.starts, starts);
 }
 
-// Old partition table: only the boot loader changes it
+// Old partition table: only the boot loader changes
 void TestFirmwareUpdate::noRoom()
 {
     NEEDS_PORT;
@@ -618,7 +618,7 @@ void TestFirmwareUpdate::noRoom()
     QVERIFY(run.update.start(run.request(file)));
     QTRY_COMPARE_WITH_TIMEOUT(run.finished.count(), 2, 20000);
     QCOMPARE(run.log.last(), text + u"esptool not found. Install esptool 5 or newer."_s);
-    // The next failure has another reason, without a code
+    // The next failure has another reason, no code
     reader.room = 0x1E0000;
     connect(&run.update, &FirmwareUpdate::progress, &run.update, [&] { run.connection.close(); });
     QVERIFY(run.update.start(run.request(write(u"fw.bin"_s, fakeImage(fakeApp(30000))))));
@@ -641,7 +641,7 @@ void TestFirmwareUpdate::badFile()
     QVERIFY(!run.connection.processes()->isActive());
 }
 
-// It did not start: the boot loader went back
+// It did not start: the boot loader returned
 void TestFirmwareUpdate::comesBackWithOldFirmware()
 {
     NEEDS_PORT;
@@ -699,7 +699,7 @@ void TestFirmwareUpdate::cancelWhileSending()
     QVERIFY(run.log.last().contains(u"may have no working firmware"_s));
 }
 
-// No boot loader, the running firmware does not answer yet
+// No boot loader, the running firmware silent yet
 void TestFirmwareUpdate::cancelWhileAsking()
 {
     NEEDS_PORT;

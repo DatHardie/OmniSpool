@@ -58,7 +58,7 @@ def build(options):
     text = step("configure", "cmake", "-S", source, "-B", OUT / "build", *defines)
     if text is None or step("build", "cmake", "--build", OUT / "build", "-j", options.jobs) is None:
         return False
-    # Warnings of the project's CMake files, and optional libraries
+    # Warnings of the project's CMake files, optional libraries
     missing = re.findall(r"^  (OmniSpool: .*)", text, re.M) + re.findall(r"^-- (OmniSpool: no .*)", text, re.M)
     result("build", "ok", f"commit {head[:7]}" + (f"; {'; '.join(missing)}" if missing else ""))
     return True
@@ -85,7 +85,7 @@ def firmware(options):
         return result("firmware", "not run", "no Arduino core")
     if step("firmware", "cmake", "--build", folder, "--target", "omnispool_firmware", "-j", min(options.jobs, 4)) is None:
         return None
-    # A firmware that does not compile is only a warning there
+    # A firmware not compiling only warns there
     tried = {p.name.removesuffix("-sketch") for p in (folder / "firmware-build").glob("*-sketch")}
     built = {p.stem for p in (folder / "firmware-build").glob("*.stamp")}
     boards = set(re.findall(r"^\s+(\w+) \w+:\w+:\S+$", (source / "cmake" / "firmware.cmake").read_text(encoding="utf-8"), re.M))
@@ -292,7 +292,7 @@ def main():
     if sys.version_info < (3, 12):
         p.error("needs Python 3.12 or newer")
     options = p.parse_args()
-    # The Python that runs this, not another one CMake finds first
+    # The Python running this, not CMake's first find
     options.define.insert(0, f"Python3_EXECUTABLE={Path(sys.executable).as_posix()}")
     if not options.reader and (options.flash or options.settings or options.endurance):
         p.error("--flash, --settings and --endurance need --reader")

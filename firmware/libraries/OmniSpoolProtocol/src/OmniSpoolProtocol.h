@@ -74,7 +74,7 @@ static const char SP_KEY_TOTAL[] SP_PROGMEM   = "total";   // progress: all step
 // select, mfcread, mfcwrite, mfcwprobe, raw, field
 static const char SP_KEY_COUNT[] SP_PROGMEM   = "count";   // number of pages or blocks
 static const char SP_KEY_BLOCK[] SP_PROGMEM   = "block";   // first MIFARE Classic block; error: failed block
-static const char SP_KEY_END[] SP_PROGMEM     = "end";     // mfcwrite, ntagwrite: last block or page of the whole write
+static const char SP_KEY_END[] SP_PROGMEM     = "end";     // mfcwrite, ntagwrite: last block or page overall
 static const char SP_KEY_KEYB[] SP_PROGMEM    = "keyb";    // true: authenticate with key B
 static const char SP_KEY_ATQA[] SP_PROGMEM    = "atqa";    // ISO 14443-A ATQA as hex
 static const char SP_KEY_SAK[] SP_PROGMEM     = "sak";     // ISO 14443-A SAK as hex
@@ -89,7 +89,7 @@ static const char SP_KEY_RAW[] SP_PROGMEM     = "raw";     // readers entry: raw
 static const char SP_KEY_ON[] SP_PROGMEM      = "on";      // field: RF field on or off
 static const char SP_KEY_WRITABLE[] SP_PROGMEM = "writable"; // mfcwprobe: block accepts WRITE
 static const char SP_KEY_BLOCK0[] SP_PROGMEM = "block0"; // mfcwrite: allow block 0 alone
-static const char SP_KEY_ANYTYPE[] SP_PROGMEM = "anytype"; // skip the MIFARE Classic type check (magic tag with a wrong SAK)
+static const char SP_KEY_ANYTYPE[] SP_PROGMEM = "anytype"; // skip the Classic type check (magic, wrong SAK)
 
 // i15inv, i15xfer
 static const char SP_KEY_TAGS[] SP_PROGMEM    = "tags";    // i15inv: list of uid and dsfid
@@ -98,7 +98,7 @@ static const char SP_KEY_FLAGS[] SP_PROGMEM   = "flags";   // i15xfer: option bi
 static const char SP_KEY_TAGCODE[] SP_PROGMEM = "tagcode"; // tag_error: the tag's error code as hex
 
 // cfgget/cfgset, reader bus
-static const char SP_KEY_NAME[] SP_PROGMEM  = "name";  // cfgget/cfgset: setting name; ping, wifiget: name in the network
+static const char SP_KEY_NAME[] SP_PROGMEM  = "name";  // cfgget/cfgset: setting name; ping, wifiget: network name
 static const char SP_KEY_VALUE[] SP_PROGMEM = "value"; // cfgget/cfgset: setting value
 static const char SP_KEY_INDEX[] SP_PROGMEM = "index"; // pwdsave: line of "count", from 0
 static const char SP_KEY_ADDED[] SP_PROGMEM = "added"; // pwdsave: new passwords
@@ -106,13 +106,13 @@ static const char SP_KEY_RENAMED[] SP_PROGMEM = "renamed"; // pwdsave: of them, 
 static const char SP_KEY_BUS[] SP_PROGMEM   = "bus";   // readers entry: SP_BUS_*
 static const char SP_KEY_SIZE[] SP_PROGMEM  = "size";  // fwupdate: bytes of the new firmware
 static const char SP_KEY_MD5[] SP_PROGMEM   = "md5";   // fwupdate: checksum of the new firmware as hex
-static const char SP_KEY_BAUD[] SP_PROGMEM  = "baud";  // fwupdate: speed of the serial port until the end
+static const char SP_KEY_BAUD[] SP_PROGMEM  = "baud";  // fwupdate: serial port speed until the end
 static const char SP_KEY_OFFSET[] SP_PROGMEM = "offset"; // fwupdate: position of the data; reply: next one
 static const char SP_KEY_URL[] SP_PROGMEM   = "url";   // fwcheck, fwload: address of a firmware file
 static const char SP_KEY_SSID[] SP_PROGMEM  = "ssid";  // wifiset, wifiget: name of the network
 static const char SP_KEY_PASSWORD[] SP_PROGMEM = "password"; // wifiset: of the network
 static const char SP_KEY_ADDRESS[] SP_PROGMEM = "address"; // ping, wifiset, wifiget: the board's address there
-static const char SP_KEY_PROTECTED[] SP_PROGMEM = "protected"; // wifiget, wifipwd: apps in the network need a password
+static const char SP_KEY_PROTECTED[] SP_PROGMEM = "protected"; // wifiget, wifipwd: network apps need a password
 static const char SP_KEY_SALT[] SP_PROGMEM  = "salt";  // wifipwd, login_needed: of the access key, hex
 static const char SP_KEY_ROUNDS[] SP_PROGMEM = "rounds"; // wifipwd, login_needed: PBKDF2 rounds of the key
 static const char SP_KEY_NONCE[] SP_PROGMEM = "nonce"; // login_needed: to be answered, once

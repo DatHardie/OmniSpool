@@ -99,7 +99,7 @@ void Sounds::tick(const View &view, long long nowMs, int waitedMs)
 {
     constexpr int GapMs = 200;   // shorter ones are not heard
     constexpr int StartMs = 250; // until the reader has looked for the tag
-    // Silent as soon as the tag may go or is gone
+    // Silent once the tag may go or went
     const bool works = view.state == View::State::Check || view.state == View::State::Write;
     if (works && !m_works) // after a question the tag may be away
         m_fromMs = nowMs + (view.state == View::State::Write ? StartMs : 0);
@@ -225,7 +225,7 @@ float Running::random()
     return static_cast<float>(m_random >> 8) / (1 << 24);
 }
 
-// Mains arc: strikes in each half wave, hisses, sparks
+// Mains arc: strikes each half wave, hisses, sparks
 float Running::arc()
 {
     if (m_at == 0) {

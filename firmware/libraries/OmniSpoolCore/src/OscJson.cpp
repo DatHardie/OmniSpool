@@ -77,7 +77,7 @@ int intAt(const JsonObject &object, const std::string &key, int fallback)
 
 void jsonInsert(JsonObject *object, const std::string &key, JsonValue value)
 {
-    // One entry per key afterwards, at the last place
+    // One entry per key, at its last place
     auto last = object->end();
     for (auto it = object->begin(); it != object->end(); ++it) {
         if (it->first == key)

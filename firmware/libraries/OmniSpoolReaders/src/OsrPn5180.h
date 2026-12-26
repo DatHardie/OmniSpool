@@ -1,4 +1,4 @@
-// PN5180, NXP data sheet Rev. 4.3; AN12650 Rev. 1.0
+// PN5180, NXP data sheet Rev. 4.3; AN12650 1.0
 #ifndef OSR_PN5180_H
 #define OSR_PN5180_H
 
@@ -8,7 +8,7 @@
 // 8-bit AVR: no PN5180 (flash)
 #if !defined(__AVR__)
 
-// Frame bus: write = instruction, ready = BUSY low
+// Frame bus: write sends instructions, BUSY low: ready
 class OsrPn5180 : public OsrFrameReader<OsrPn5180> {
   friend class OsrFrameReader<OsrPn5180>;
 

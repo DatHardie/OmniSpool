@@ -41,7 +41,7 @@ Text partlyFormatted(const Report &report)
     return OSC_TR("writecheck", "The tag is only partly formatted.");
 }
 
-// A permanent lock stopped; the same data finishes it
+// A lock stopped; the same data finishes it
 bool lockStopped(const Report &report, const Bytes &message)
 {
     bool found = false;
@@ -195,7 +195,7 @@ bool passwordUnknown(const Report &report)
         return report.ntag.isPasswordProtected() && report.ntagPassword.empty();
     if (report.family == Family::Type5)
         return report.type5.nxp.isProtected();
-    // The job tries the transport key and the passwords
+    // The job tries transport key and passwords
     return report.family == Family::Classic
            && std::any_of(report.sectors.begin(), report.sectors.end(), [](const Sector &s) {
                   return s.kind == SectorKind::Ndef && s.keyB.key != mfc::transportKey()

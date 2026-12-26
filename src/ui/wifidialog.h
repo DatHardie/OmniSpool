@@ -14,13 +14,13 @@ class QLineEdit;
 class QPushButton;
 class ReaderConnection;
 
-// Network of a reader, access password, firmware from the web
+// Reader network, access password, firmware from the web
 class WifiDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    // request: board and port; the dialog adds the version
+    // request: board and port; the dialog adds version
     WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, const FirmwareUpdate::Request &request,
                QWidget *parent = nullptr);
 

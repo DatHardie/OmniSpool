@@ -385,7 +385,7 @@ Plan planFor(const Spec &spec, const Report &report, const Request &request)
     return p;
 }
 
-// The wanted data is there, its lock stopped half way
+// The wanted data is there; its lock stopped
 bool finishesLock(const Spec &spec, const Report &report, Request *request)
 {
     if (request->protection != TagProtection::Lock || request->unprotectOnly || report.type5.lockedBlocks().empty())

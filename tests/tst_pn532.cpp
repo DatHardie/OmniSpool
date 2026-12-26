@@ -172,7 +172,7 @@ private slots:
         QVERIFY(!m_pn->several());
     }
 
-    // The first one is listed twice, hiding the second
+    // The first is listed twice, hiding the second
     void severalTagsListedTwice()
     {
         auto tag = ntag215();
@@ -200,7 +200,7 @@ private slots:
         QVERIFY(!m_pn->several());
     }
 
-    // Two 7-byte UIDs do not fit into a 32-byte Wire buffer
+    // Two 7-byte UIDs exceed a 32-byte Wire buffer
     void severalTagsSmallBuffer()
     {
         auto tag = ntag215();
@@ -216,7 +216,7 @@ private slots:
         QVERIFY(!m_pn->several());
     }
 
-    // The search for a second tag leaves the first asleep
+    // Searching a second tag leaves the first asleep
     void oneTagIsSelectedAgain_data()
     {
         QTest::addColumn<bool>("failSelect");
@@ -423,7 +423,7 @@ private slots:
 
     void magicFrames() { checks::magicFrames(*m_pn, m_bus.chip); }
 
-    // Write to a Gen 4 tag: 23 bytes and CRC
+    // Gen 4 write: 23 bytes and CRC
     void longFrame()
     {
         Bytes got;
@@ -439,7 +439,7 @@ private slots:
         uint8_t rx[4], n = sizeof(rx), bits = 0;
         QCOMPARE(m_pn->transceive(tx.data(), 23, 0, true, rx, &n, &bits, OSR_FRAME_MS), OSR_OK);
         QCOMPARE(got, fake::withCrc(tx));
-        // Does not fit a 32-byte Wire buffer, the next one does
+        // Exceeds a 32-byte Wire buffer; the next fits
         m_bus.chip.wireMax = 32;
         got.clear();
         n = sizeof(rx);

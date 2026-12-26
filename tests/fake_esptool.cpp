@@ -74,7 +74,7 @@ int main(int argc, char **argv)
         raise(SIGINT);
     }
 #endif
-    // Fails at 115200 baud only (Nano, old boot loader)
+    // Fails at 115200 baud only (Nano, old loader)
     if (mode && std::strcmp(mode, "fail-115200") == 0) {
         for (int i = 1; i < argc; ++i) {
             if (std::strcmp(argv[i], "115200") == 0) {

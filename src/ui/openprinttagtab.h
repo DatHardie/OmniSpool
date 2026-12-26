@@ -47,7 +47,7 @@ private:
     void onBrandChanged();
     void onMaterialChanged();
     void onNameChanged();
-    // Of the entered net weight; an own value stays
+    // Of the entered net weight; own values stay
     void fillEmptySpool();
     // Value of the picked product, 0: unknown
     void setFromDb(const QString &field, double value);

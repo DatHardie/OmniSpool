@@ -112,7 +112,7 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     m_cancel->setObjectName(u"wifiCancel"_s);
     buttons->addButton(QDialogButtonBox::Close);
     root->addWidget(buttons);
-    // Enter belongs to the field it is pressed in
+    // Enter belongs to the field in focus
     for (QPushButton *b : findChildren<QPushButton *>())
         b->setAutoDefault(false);
 

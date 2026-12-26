@@ -1,4 +1,4 @@
-// PN532, NXP UM0701-02 Rev. 02 (firmware V1.6) and PN532/C1 Rev. 3.6
+// PN532: NXP UM0701-02 (firmware V1.6), PN532/C1 Rev. 3.6
 #ifndef OSR_PN532_H
 #define OSR_PN532_H
 
@@ -7,14 +7,14 @@
 // 8-bit AVR: no PN532 (flash)
 #if !defined(__AVR__)
 
-// Host link of the PN532: whole frames (UM0701-02 6.2)
+// Host link of the PN532: whole frames (6.2)
 class OsrFrameBus {
 public:
   virtual bool begin() = 0; // true after a hard reset
   // false: not taken (I2C address NACK)
   virtual bool write(const uint8_t *frame, uint8_t len) = 0;
   virtual bool ready() = 0; // status byte, bit 0 RDY
-  // Bytes of the frame after RDY, without status byte
+  // Frame bytes after RDY, without status byte
   virtual void read(uint8_t *data, uint8_t len) = 0;
   virtual uint32_t ms() = 0;
   virtual void sleep(uint16_t ms) = 0; // 0: yield only
@@ -41,7 +41,7 @@ public:
   bool mfcWrite(uint8_t block, const uint8_t data[16]) override;
   // Not ulWrite: InDataExchange hides the NAK
 
-  // READ_SIG: status, 32 bytes, CRC. A 32-byte Wire buffer
+  // READ_SIG: status, 32 bytes, CRC. A 32-byte Wire
   // cuts it: OSR_ERROR
   static const uint8_t FRAME_MAX = 44;
 

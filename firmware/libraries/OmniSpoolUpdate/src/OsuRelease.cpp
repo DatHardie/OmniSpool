@@ -85,7 +85,7 @@ bool isApp(const std::uint8_t *, std::size_t)
     return true;
 }
 #else
-// Files as for a cable have boot loader and tables first
+// Cable files have boot loader and tables first
 constexpr std::uint32_t AppStart = 0x10000;
 bool isApp(const std::uint8_t *data, std::size_t size)
 {

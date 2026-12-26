@@ -278,7 +278,7 @@ void TestReaderWifi::accessCancelled()
     QCOMPARE(failed.size(), 1);
     QCOMPARE(failed.at(0).at(0).toString(), u"cancelled"_s);
     QVERIFY(!wifi.isRunning());
-    // The first key must not answer for the second
+    // The first key must not answer the second
     QVERIFY(wifi.protect(u"another password"_s));
     QTRY_COMPARE_WITH_TIMEOUT(network.size(), 1, 20000);
     QTest::qWait(1500);
@@ -541,7 +541,7 @@ void TestReaderWifi::installConnectionLost()
     QVERIFY(!m_connection->processes()->isActive());
 }
 
-// Reset while it loads: nothing was installed, or nobody knows
+// Reset while loading: nothing installed, or nobody knows
 void TestReaderWifi::installReset_data()
 {
     QTest::addColumn<int>("wanted");
@@ -634,7 +634,7 @@ void TestReaderWifi::dialogProtects()
     QTRY_VERIFY(!remove->isEnabled());
 }
 
-// Network on its screen, no firmware from the web
+// Network on its screen, no firmware from web
 void TestReaderWifi::dialogOfScreen()
 {
     m_reader->name = u"omnispool-1a2b3c"_s;

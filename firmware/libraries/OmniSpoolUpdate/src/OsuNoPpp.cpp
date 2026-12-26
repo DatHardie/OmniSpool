@@ -1,7 +1,7 @@
 #if defined(ARDUINO_ARCH_ESP32)
 #include "OsuStation.h"
 
-// lwIP and esp_netif bring PPP code with other licenses.
+// lwIP and esp_netif bring PPP, licensed otherwise.
 // Nothing here uses PPP: these keep it out.
 #if defined(OSU_STATION) || defined(OMNISPOOL_BOARD_ES3C40P)
 #include <cstddef>
