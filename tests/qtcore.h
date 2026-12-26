@@ -12,9 +12,9 @@
 #include "core/tagprotection.h"
 #include "core/tagreset.h"
 #include "core/type5.h"
-#include "core/writecheck.h"
 
 #include <OscNtagSig.h>
+#include <OscSectorScan.h>
 #include <OscWriteCheck.h>
 
 // Core functions with Qt types that only tests call
@@ -351,6 +351,11 @@ inline QStringList openSpool(const Report &report, const QByteArray &ndefMessage
 {
     return corebridge::toQStringList(
         osc::writecheck::openSpool(toCore(report), corebridge::toBytes(ndefMessage), protection));
+}
+
+inline QStringList sectorScan(const Report &report)
+{
+    return corebridge::toQStringList(osc::sectorscan::check(toCore(report)));
 }
 
 inline QStringList openSpoolUnprotect(const Report &report)

@@ -1,0 +1,28 @@
+#ifndef OSC_SECTORSCAN_H
+#define OSC_SECTORSCAN_H
+
+#include "OscBambu.h"
+#include "OscJson.h"
+#include "OscTagAnalysis.h"
+#include "OscText.h"
+
+#include <vector>
+
+// Tries keys on every sector of a MIFARE Classic tag
+namespace osc::sectorscan {
+
+// Why the analysed tag cannot be scanned
+std::vector<Text> check(const taganalysis::Report &report);
+
+struct Start
+{
+    JsonObject command;
+    bool keysSent = false; // Bambu keys go first
+    std::vector<Text> log;
+};
+// The scan writes blocks back: only on this tag
+Start start(const tagid::Identity &identity, const HmacSha256 &hmac);
+
+} // namespace osc::sectorscan
+
+#endif // OSC_SECTORSCAN_H

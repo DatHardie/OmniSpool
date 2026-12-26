@@ -39,7 +39,6 @@ signals:
 private:
     void onCleared();
     void onScanned(const QJsonObject &response);
-    bool sendScan(const QString &keys);
     void fail(const QJsonObject &response);
 
     ReaderConnection *m_connection;

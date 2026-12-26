@@ -6,6 +6,8 @@ Reader firmware 53, protocol 22, command line level 25. The program needs reader
 newer and offers the update after connecting.
 
 **2026-12-26**
+- **Clone tag**: block 0 of a Gen 3 or GDM tag is no longer written, as for a Bambu Lab clone; the content is
+  still copied
 - `omnispool-cli ports` leaves out serial ports without hardware behind them, as the app does
 
 **2026-12-25**

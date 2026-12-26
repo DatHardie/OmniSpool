@@ -4,11 +4,13 @@
 #include "commandsequence.h"
 #include "taganalysis.h"
 
+#include <OscTagClone.h>
+
 #include <QByteArray>
 #include <QList>
 #include <QStringList>
 
-// Clones one tag onto another, content not interpreted
+// Qt types for osc::tagclone
 namespace tagclone {
 
 // A tag as read, ready to write
@@ -29,13 +31,7 @@ struct Source
 };
 Source source(const taganalysis::Report &report);
 
-enum class Method {
-    Memory,  // UID stays
-    Cuid,    // Gen 2: block 0 like any block
-    Fuid,    // the same, UID only once
-    Gen1,    // backdoor 40/43, UFUID not sealed
-    Gen4Gtu, // CF commands
-};
+using Method = osc::tagclone::Method;
 
 // Only what the target lacks
 struct Plan
@@ -50,6 +46,11 @@ struct Plan
 };
 // withUid false: the UID may differ
 Plan plan(const Source &source, const taganalysis::Report &target, bool withUid = true);
+
+osc::tagclone::Source toCore(const Source &source);
+Source fromCore(const osc::tagclone::Source &source);
+osc::tagclone::Plan toCore(const Plan &plan);
+Plan fromCore(const osc::tagclone::Plan &plan);
 
 } // namespace tagclone
 

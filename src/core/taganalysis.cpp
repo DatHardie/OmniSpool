@@ -317,10 +317,4 @@ QString sectorList(const QList<int> &sectors)
     return corebridge::orNull(osc::taganalysis::sectorList(std::vector<int>(sectors.begin(), sectors.end())));
 }
 
-QString sectorText(const QList<int> &sectors, const QString &reason)
-{
-    return corebridge::toQString(osc::taganalysis::sectorText(std::vector<int>(sectors.begin(), sectors.end()),
-                                                              corebridge::shown(reason)));
-}
-
 } // namespace taganalysis

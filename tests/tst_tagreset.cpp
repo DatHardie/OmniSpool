@@ -7,7 +7,6 @@
 #include "core/taganalyzer.h"
 #include "core/tagreport.h"
 #include "core/tagreset.h"
-#include "core/writecheck.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
 #include "loopbackdevice.h"

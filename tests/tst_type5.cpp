@@ -7,7 +7,6 @@
 #include "core/tagreset.h"
 #include "core/type5.h"
 #include "core/type5write.h"
-#include "core/writecheck.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
 #include "qtcore.h"

@@ -52,18 +52,19 @@ private:
     bool begin(Step step);
     void onAnalysed(bool ok, const QString &error);
     void onCleared();
-    void write();
+    void write(const osc::FlowNext &next);
     void onWritten(bool ok, const QString &error);
-    void succeed(const QString &message);
-    void fail(const QString &code, const QString &message);
+    // Copies the result of the flow
+    void takeResult();
+    void end(const osc::FlowNext &next);
 
     ReaderConnection *m_connection;
     Asker *m_asker;
     TagAnalyzer *m_analyzer;
     WriteGate *m_gate;
     CommandSequence *m_sequence;
-    tagclone::Source m_source;
-    tagclone::Plan m_plan;
+    osc::tagclone::Flow m_flow;
+    tagclone::Source m_source; // of the flow, in Qt types
     Result m_result;
     Step m_step = Step::Idle;
 };

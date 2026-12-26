@@ -6767,13 +6767,13 @@ Jetzt Firmware v%2 für %3 schreiben?</translation>
 <context>
     <name>SectorScan</name>
     <message>
-        <location filename="../src/core/sectorscan.cpp" line="59"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSectorScan.cpp" line="32"/>
         <source>Trying the Bambu keys derived from UID %1 first.</source>
         <translation>Probiere zuerst die aus UID %1 abgeleiteten Bambu-Schlüssel.</translation>
     </message>
     <message>
         <location filename="../src/core/sectorscan.cpp" line="41"/>
-        <location filename="../src/core/sectorscan.cpp" line="76"/>
+        <location filename="../src/core/sectorscan.cpp" line="57"/>
         <source>Sector scan</source>
         <translation>Sektor-Scan</translation>
     </message>
@@ -7323,133 +7323,134 @@ Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeid
 <context>
     <name>TagCloneFlow</name>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="72"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="70"/>
         <source>Read the tag to clone</source>
         <translation>Quell-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="89"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="484"/>
         <source>Read the tag to clone first.</source>
         <translation>Zuerst das Quell-Tag lesen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="100"/>
+        <location filename="../src/core/tagcloneflow.cpp" line="98"/>
         <source>Clone</source>
         <translation>Klonen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="111"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="464"/>
         <source>The tag could not be read: %1</source>
         <translation>Das Tag ließ sich nicht lesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="118"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="469"/>
         <source>%1 cannot be cloned: %2</source>
         <extracomment>%1 = tag, %2 = reasons</extracomment>
         <translation>%1 lässt sich nicht klonen: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="122"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="473"/>
         <source>Ready to clone: %1.</source>
         <extracomment>%1 = tag</extracomment>
         <translation>Bereit zum Klonen: %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="134"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="563"/>
         <source>OK: clone written and compared, UID %1. A UFUID tag is not sealed by this; the Bambu Lab tab does that.</source>
+        <extracomment>%1 = UID</extracomment>
         <translation>OK: Klon geschrieben und verglichen, UID %1. Ein UFUID-Tag wird dabei nicht versiegelt; das macht der Tab Bambu Lab.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="136"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="566"/>
         <source>OK: clone written and compared, UID %1.</source>
         <translation>OK: Klon geschrieben und verglichen, UID %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="139"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="570"/>
         <source>The clone does not read back as written. Place the tag again and repeat writing; only what differs is written.</source>
         <translation>Der Klon liest sich nicht so zurück wie geschrieben. Tag neu auflegen und das Schreiben wiederholen; geschrieben wird nur, was abweicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="141"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="572"/>
         <source>The clone was written but could not be read back: %1</source>
         <translation>Der Klon wurde geschrieben, ließ sich aber nicht zurücklesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="156"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="501"/>
         <source>Tag %1 already holds exactly this content; nothing written. Is the tag you cloned still on the reader?</source>
         <extracomment>%1 = UID</extracomment>
         <translation>Tag %1 hat schon genau diesen Inhalt; nichts geschrieben. Liegt noch das Quell-Tag auf dem Reader?</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="167"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="514"/>
         <source>Cancelled; nothing written.</source>
         <translation>Abgebrochen; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="175"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="417"/>
         <source>Write the clone of %1 onto tag %2?</source>
         <extracomment>%1 = tag that was read, %2 = tag on the reader</extracomment>
         <translation>Den Klon von %1 auf Tag %2 schreiben?</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="179"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="425"/>
         <source>The tag is not empty (content: %1); it is overwritten.</source>
         <extracomment>%1 = content, e.g. OpenSpool</extracomment>
         <translation>Das Tag ist nicht leer (Inhalt: %1); es wird überschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="183"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="429"/>
         <source>The UID is copied, too: the tag gets UID %1.</source>
         <translation>Die UID kommt mit: Das Tag bekommt die UID %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="185"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="431"/>
         <source>Only the content is copied: the tag keeps its UID %1.</source>
         <translation>Nur der Inhalt wird kopiert: Das Tag behält seine UID %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="188"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="435"/>
         <source>A FUID tag takes the UID only once and keeps it for good.</source>
         <translation>Ein FUID-Tag nimmt die UID nur einmal an und behält sie für immer.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="190"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="437"/>
         <source>The AMS writes to block 0 of Gen 2 (CUID) tags and can make them unusable (Bambu Research Group RFID Tag Guide, issue #41).</source>
         <translation>Das AMS schreibt auf Block 0 von Gen-2-Tags (CUID) und kann sie unbrauchbar machen (Bambu Research Group RFID Tag Guide, Issue #41).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="193"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="441"/>
         <source>The AMS derives the keys from the UID, so it cannot read this clone.</source>
         <translation>Das AMS leitet die Schlüssel aus der UID ab und kann diesen Klon deshalb nicht lesen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="205"/>
-        <location filename="../src/core/tagcloneflow.cpp" line="214"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="452"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="518"/>
         <source>Clone tag</source>
         <translation>Tag klonen</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="207"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="454"/>
         <source>Write</source>
         <translation>Schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="215"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="527"/>
         <source>The reader did not accept the command.</source>
         <translation>Der Reader hat den Befehl nicht angenommen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="219"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="519"/>
         <source>Writing the clone onto tag %1 ...</source>
         <translation>Schreibe den Klon auf Tag %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="242"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="543"/>
         <source>Writing the clone stopped: %1 Place the tag again and repeat writing to continue.</source>
         <translation>Das Schreiben des Klons ist abgebrochen: %1 Zum Fortsetzen das Tag neu auflegen und noch einmal schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagcloneflow.cpp" line="248"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="550"/>
         <source>Compare the clone</source>
         <translation>Klon vergleichen</translation>
     </message>
@@ -8941,145 +8942,143 @@ Neu: %4</translation>
 <context>
     <name>tagclone</name>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="84"/>
-        <location filename="../src/core/tagclone.cpp" line="140"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="82"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="150"/>
         <source>no known key fits.</source>
         <translation>Kein bekannter Schlüssel passt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="86"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="84"/>
         <source>key A does not read the data.</source>
         <translation>Schlüssel A liest die Daten nicht.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="88"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="87"/>
         <source>key B is not known (a tag never returns it); the clone gets 000000000000.</source>
         <translation>Schlüssel B ist nicht bekannt (ein Tag gibt ihn nie heraus); der Klon bekommt 000000000000.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="91"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="90"/>
         <source>locked for good; the clone stays writable.</source>
         <translation>Dauerhaft gesperrt; der Klon bleibt beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="98"/>
-        <location filename="../src/core/tagclone.cpp" line="238"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="98"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="253"/>
         <source>The tag could not be read, not even with the saved passwords.</source>
         <translation>Das Tag ließ sich nicht lesen, auch nicht mit den gespeicherten Passwörtern.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="104"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="104"/>
         <source>The password protection is not copied (a tag never returns its password).</source>
         <translation>Der Passwortschutz kommt nicht mit (ein Tag gibt sein Passwort nie heraus).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="106"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="107"/>
         <source>The tag is locked for good; the clone stays writable.</source>
         <translation>Das Tag ist dauerhaft gesperrt; der Klon bleibt beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="114"/>
-        <location filename="../src/core/tagclone.cpp" line="306"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="115"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="320"/>
         <source>The memory of the tag could not be read.</source>
         <translation>Der Speicher des Tags konnte nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="117"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="118"/>
         <source>Blocks not readable (password protection): %1.</source>
         <extracomment>%1 = block list</extracomment>
         <translation>Nicht lesbare Blöcke (Passwortschutz): %1.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="119"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="122"/>
         <source>Blocks are locked for good; the clone stays writable.</source>
         <translation>Blöcke sind dauerhaft gesperrt; der Klon bleibt beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="143"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="153"/>
         <source>the access bits could not be read.</source>
         <translation>Die Zugriffsbits ließen sich nicht lesen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="160"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="170"/>
         <source>locked for good.</source>
         <translation>Dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="162"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="172"/>
         <source>key B is needed and not known (a tag never returns it).</source>
         <translation>Schlüssel B wird gebraucht und ist nicht bekannt (ein Tag gibt ihn nie heraus).</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="163"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="173"/>
         <source>the access bits do not allow writing.</source>
         <translation>Die Zugriffsbits erlauben kein Schreiben.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="181"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="190"/>
         <source>Block 0: write UID %1</source>
+        <extracomment>%1 = UID</extracomment>
         <translation>Block 0: UID %1 schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="191"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="199"/>
         <source>Write sector %1</source>
+        <extracomment>%1 = sector</extracomment>
         <translation>Sektor %1 schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="250"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="265"/>
         <source>The content does not fit on the %1: %2 bytes needed, %3 available.</source>
         <extracomment>%1 = tag type, %2 = needed bytes, %3 = available bytes</extracomment>
         <translation>Der Inhalt passt nicht auf das %1: %2 Byte nötig, %3 vorhanden.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="260"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="273"/>
         <source>The capability container %1 cannot be changed any more.</source>
         <extracomment>%1 = capability container, hex</extracomment>
         <translation>Der Capability Container %1 lässt sich nicht mehr ändern.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="266"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="280"/>
         <source>The tag is locked for good.</source>
         <translation>Das Tag ist dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="280"/>
-        <source>A password protects the tag, and OmniSpool does not know it.</source>
-        <translation>Ein Passwort schützt das Tag, und OmniSpool kennt es nicht.</translation>
-    </message>
-    <message>
-        <location filename="../src/core/tagclone.cpp" line="298"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="312"/>
         <source>Write the NTAG memory</source>
         <translation>NTAG-Speicher schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="311"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="325"/>
         <source>The clone needs %1 blocks of %2 bytes; this tag has %3 blocks of %4 bytes.</source>
         <extracomment>%1, %3 = blocks, %2, %4 = bytes per block</extracomment>
         <translation>Der Klon braucht %1 Blöcke zu %2 Byte; dieses Tag hat %3 Blöcke zu %4 Byte.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="337"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="351"/>
         <source>Write block %1</source>
+        <extracomment>%1 = block</extracomment>
         <translation>Block %1 schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="341"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="358"/>
         <source>Blocks that cannot be written: %1. %2</source>
         <extracomment>%1 = block list, %2 = first reason</extracomment>
         <translation>Nicht beschreibbare Blöcke: %1. %2</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="364"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="384"/>
         <source>Only MIFARE Classic, NTAG213/215/216 and NFC-V tags can be cloned.</source>
         <translation>Nur MIFARE-Classic-, NTAG213/215/216- und NFC-V-Tags lassen sich klonen.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="374"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="394"/>
         <source>No tag identified.</source>
         <translation>Kein Tag erkannt.</translation>
     </message>
     <message>
-        <location filename="../src/core/tagclone.cpp" line="380"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="399"/>
         <source>A clone of a %1 needs the same kind of tag, not a %2.</source>
         <extracomment>%1 = chip that was read, %2 = chip on the reader</extracomment>
         <translation>Ein Klon von %1 braucht ein Tag derselben Art, nicht %2.</translation>
@@ -9715,7 +9714,7 @@ Neu: %4</translation>
         <translation>Sektoren %1: %2</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="27"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSectorScan.cpp" line="12"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="25"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="164"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="369"/>
@@ -9770,7 +9769,7 @@ Neu: %4</translation>
         <translation>Block %1 ist durch ein Passwort geschützt.</translation>
     </message>
     <message>
-        <location filename="../src/core/writecheck.cpp" line="29"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSectorScan.cpp" line="14"/>
         <source>The sector scan needs a MIFARE Classic tag.</source>
         <translation>Der Sektor-Scan braucht ein MIFARE-Classic-Tag.</translation>
     </message>

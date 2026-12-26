@@ -81,7 +81,6 @@ qt_add_library(omnispool_core STATIC
     src/core/tagreset.cpp src/core/tagreset.h
     src/core/tagresetflow.cpp src/core/tagresetflow.h
     src/core/tagreport.cpp src/core/tagreport.h
-    src/core/writecheck.cpp src/core/writecheck.h
     src/core/writegate.cpp src/core/writegate.h
     src/core/frontend.h
     src/core/ndef.cpp src/core/ndef.h

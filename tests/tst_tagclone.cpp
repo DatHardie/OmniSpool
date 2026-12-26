@@ -11,7 +11,6 @@
 #include "core/tagcloneflow.h"
 #include "core/tagreset.h"
 #include "core/type5write.h"
-#include "core/writecheck.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
 #include "fakereaderv.h"
@@ -466,6 +465,9 @@ private slots:
         QTest::newRow("reader without magic check") << 2;
         QTest::newRow("Gen 3") << 3;
         QTest::newRow("Gen 1b") << 4;
+        // As for a Bambu Lab clone: not written
+        QTest::newRow("Gen 3, block 0 writable") << 5;
+        QTest::newRow("GDM, block 0 writable") << 6;
     }
     void uidStays()
     {
@@ -476,13 +478,16 @@ private slots:
             from.uid = u"04112233445566"_s;
         if (why == 1)
             from.memory[5] = '\0';
-        to.block0Writable = why < 2;
+        to.block0Writable = why < 2 || why > 4;
         if (why == 2) {
             to.gen4 = true;
             to.probesMagic = false;
         }
         if (why > 2)
-            to.extraMagic << (why == 3 ? u"gen3"_s : u"gen1b"_s);
+            to.extraMagic << (why == 3 || why == 5 ? u"gen3"_s : why == 6 ? u"gdm"_s : u"gen1b"_s);
+        // Used: only the analysis sees the writable block 0
+        if (why > 4)
+            writeOpenSpool(to, mfc::Protection::None, u"PETG"_s);
         QVERIFY2(read(from), qPrintable(message()));
         QVERIFY2(write(to), qPrintable(message()));
         QCOMPARE(m_flow->result().method, Method::Memory);

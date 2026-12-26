@@ -1,13 +1,13 @@
 #include "sectorscan.h"
 
-#include "bambudumpstore.h"
 #include "corebridge.h"
 #include "protocol.h"
 #include "readeraction.h"
 #include "readerconnection.h"
 #include "tagidentity.h"
-#include "writecheck.h"
 #include "writegate.h"
+
+#include <OscSectorScan.h>
 
 using namespace Qt::StringLiterals;
 
@@ -36,7 +36,7 @@ bool SectorScan::start()
         return false;
     m_result = Result();
     const auto check = [](const taganalysis::Report &report) {
-        return corebridge::shown(writecheck::sectorScan(report));
+        return osc::sectorscan::check(taganalysis::toCore(report));
     };
     if (!m_gate->start(tr("Sector scan"), check, [this] { onCleared(); }))
         return false;
@@ -48,32 +48,17 @@ void SectorScan::onCleared()
 {
     if (!m_running)
         return;
-    const tagid::Identity identity = m_gate->report().identity;
-    m_result.identity = identity;
-    QString keys;
-    // Bambu keys A of sectors 0-15: 1K tags only
-    const QByteArray uid = identity.classicBlocks() == 64 ? QByteArray::fromHex(identity.uid.toLatin1()) : QByteArray();
-    for (const QByteArray &k : BambuDump::deriveKeysA(uid))
-        keys += QString::fromLatin1(k.toHex().toUpper());
-    if (!keys.isEmpty())
-        emit logMessage(tr("Trying the Bambu keys derived from UID %1 first.").arg(identity.uid));
-    emit logMessage(WriteGate::keepTagHint());
-    if (!sendScan(keys)) {
+    m_result.identity = m_gate->report().identity;
+    const osc::sectorscan::Start scan =
+        osc::sectorscan::start(tagid::toCore(m_result.identity), corebridge::hmacSha256);
+    for (const osc::Text &line : scan.log)
+        emit logMessage(corebridge::toQString(line));
+    m_result.keysSent = scan.keysSent;
+    if (!m_scan->start(tr("Sector scan"), corebridge::toQJsonObject(scan.command))) {
         m_result.code = u"busy"_s;
         m_running = false;
         emit finished(false, {});
     }
-}
-
-bool SectorScan::sendScan(const QString &keys)
-{
-    // Writes blocks back: only on the checked tag
-    QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SCAN)},
-                    {proto::str(SP_KEY_UID), m_gate->report().identity.uid}};
-    if (!keys.isEmpty())
-        cmd.insert(proto::str(SP_KEY_KEYS), keys);
-    m_result.keysSent = !keys.isEmpty();
-    return m_scan->start(tr("Sector scan"), cmd);
 }
 
 void SectorScan::onScanned(const QJsonObject &response)
