@@ -44,6 +44,11 @@ struct Brand
     std::string name;
 };
 
+// Offered for a filament tag
+inline bool offered(const Material &m) { return m.type == tiger::TypeFilament; }
+inline bool offered(const Aspect &a) { return a.colors > 0; } // else: none
+inline bool offered(const Brand &b) { return b.filament; }
+
 // Products of one brand
 struct BrandFile
 {

@@ -13,6 +13,12 @@ namespace osd {
 enum class FirmwareNote : std::uint8_t { None, Checking, Worked, WentBack };
 
 // By the port; calls never wait
+// A download given up still runs
+inline osc::Text downloadStillEnds()
+{
+    return OSC_TR("OsdUpdate", "The last download still ends. Try again in a moment.");
+}
+
 struct UpdatePort
 {
     struct Reply

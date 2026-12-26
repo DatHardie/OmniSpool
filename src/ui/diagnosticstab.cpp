@@ -261,7 +261,7 @@ void DiagnosticsTab::onNfcVRead(bool ok, const QString &error)
     const taganalysis::Report &report = m_nfcVReader->report();
     if (report.family != taganalysis::Family::Type5) {
         m_toolsOut->appendPlainText(
-            tr("This is no NFC-V tag (ISO 15693): %1").arg(tagid::describe(report.identity)));
+            tagid::notNfcVText(report.identity));
         return;
     }
     m_toolsOut->appendPlainText(tagreport::type5Lines(report).join(u'\n'));
@@ -468,12 +468,9 @@ void DiagnosticsTab::resetFromLink(const QString &uid)
 
 bool DiagnosticsTab::readyForLink()
 {
-    if (!m_connection->isOpen()) {
-        emit logMessage(tr("Connect to the reader first."));
-        return false;
-    }
-    if (m_connection->isTaskRunning()) {
-        emit logMessage(tr("Another action is still running (%1).").arg(m_connection->runningTask()));
+    if (!m_connection->isOpen() || m_connection->isTaskRunning()) {
+        emit logMessage(m_connection->isOpen() ? m_connection->busyMessage()
+                                               : ReaderConnection::notConnectedMessage());
         return false;
     }
     return true;

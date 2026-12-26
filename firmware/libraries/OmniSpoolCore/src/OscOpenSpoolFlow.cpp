@@ -418,7 +418,7 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
     }
     case State::Write:
         if (ok) {
-            log(OSC_TR("OpenSpoolWrite", "OpenSpool data written."));
+            log(OSC_TR("OpenSpoolWrite", "OpenSpool data written.").as(Text::Meaning::Written));
             return sendProtectionStep();
         }
         if (code == SP_ERR_AUTH_FAILED)
@@ -614,7 +614,7 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
             m_names->clearUid(uid);
         log(outcome.keptMad.empty() ? OSC_TR("OpenSpoolWrite", "Password protection removed from the tag.") : kept);
     } else {
-        log(OSC_TR("OpenSpoolWrite", "OpenSpool data written."));
+        log(OSC_TR("OpenSpoolWrite", "OpenSpool data written.").as(Text::Meaning::Written));
         switch (m_request.protection) {
         case TagProtection::Keep:
             break;

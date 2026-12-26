@@ -1,7 +1,15 @@
 #ifndef OSD_ARBITER_H
 #define OSD_ARBITER_H
 
+#include <OmniSpoolCore.h>
+
 namespace osd {
+
+// The screens did not get the reader
+inline osc::Text pcUsesReader()
+{
+    return OSC_TR("OsdSession", "The PC is using the reader. Try again when it is done.");
+}
 
 // Reader use: first come, first served
 // Not locked: the caller does that

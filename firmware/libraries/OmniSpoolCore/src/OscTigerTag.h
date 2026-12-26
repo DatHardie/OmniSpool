@@ -16,6 +16,9 @@ inline constexpr std::size_t FieldBytes = 80; // pages 04-17
 inline constexpr std::size_t TagBytes = 144;  // with the signature, pages 04-27
 inline constexpr std::size_t MessageBytes = 28;
 inline constexpr std::uint32_t NoProduct = 0xFFFFFFFF; // TigerTag without catalog product
+// Own values: no maker, plain color
+inline constexpr std::uint16_t GenericBrand = 65535;
+inline constexpr std::uint8_t BasicAspect = 104;
 
 enum class Kind {
     None, // no TigerTag

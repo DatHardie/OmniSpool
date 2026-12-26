@@ -21,10 +21,10 @@ struct BambuDump
 
     bool isValid() const;
     QString text(int block) const;
-    QString material() const { return text(2); }
-    QString filamentName() const { return text(4); }
+    QString material() const;
+    QString filamentName() const;
     QString variantId() const; // block 1 bytes 0-7, RFID Tag Guide
-    QString productionDate() const { return text(12); }
+    QString productionDate() const;
     QString colorRgba() const;
     int addDerivedKeys();
 

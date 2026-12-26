@@ -96,7 +96,7 @@ QString aspectName(quint8 id, const TigerTagDb &db)
 {
     const auto *a = db.tables().aspect(id);
     // 0 and 255 stand for none
-    return a && a->colors > 0 ? corebridge::fromStd(a->name) : QString();
+    return a && osc::tigerdb::offered(*a) ? corebridge::fromStd(a->name) : QString();
 }
 
 QStringList colors(const Data &data, const TigerTagDb &db)
@@ -231,7 +231,7 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
         return bad(u"product"_s);
     } else {
         d.kind = tiger::Kind::Standard;
-        d.brand = 65535; // Generic
+        d.brand = tiger::GenericBrand;
         d.diameter = tiger::Diameter175;
     }
     const auto number = [&n](auto *out, qint64 largest) {
@@ -316,7 +316,7 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
          }},
         {u"message"_s, [&d](const QJsonValue &v) {
              d.message = corebridge::toStd(v.toString());
-             return v.isString() && d.message.size() <= tiger::MessageBytes && !v.toString().contains(QChar(0));
+             return v.isString() && !v.toString().contains(QChar(0));
          }},
     };
     for (auto it = o.begin(); it != o.end(); ++it) {
@@ -332,8 +332,6 @@ bool fromJson(const QJsonObject &o, const TigerTagDb &db, Data *data, QString *e
     }
     if (!hasRemaining)
         d.available = d.measure;
-    if (d.available > d.measure)
-        return bad(u"remaining"_s);
     *data = d;
     return true;
 }

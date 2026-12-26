@@ -568,19 +568,18 @@ void OpenPrintTagTab::onNameChanged()
             m_edits.value(it.key())->clear();
     }
     if (const ColorEntry *e = selectedEntry()) {
-        const auto set = [this](const QString &field, double value) {
-            if (value > 0)
-                setFromDb(field, value);
-        };
-        set(u"min_print_temperature"_s, e->minTemp);
-        set(u"max_print_temperature"_s, e->maxTemp);
-        set(u"min_bed_temperature"_s, e->minBed);
-        set(u"max_bed_temperature"_s, e->maxBed);
-        set(u"density"_s, e->density);
+        osc::opt::DbValues v;
+        v.minPrint = e->minTemp;
+        v.maxPrint = e->maxTemp;
+        v.minBed = e->minBed;
+        v.maxBed = e->maxBed;
+        v.density = e->density;
         if (e->diameters.size() == 1)
-            set(u"filament_diameter"_s, e->diameters.first());
+            v.diameter = e->diameters.first();
         if (e->weights.size() == 1)
-            set(u"nominal_netto_full_weight"_s, e->weights.first());
+            v.weight = e->weights.first();
+        for (const auto &[field, value] : osc::opt::dbFields(v))
+            setFromDb(QLatin1StringView(field), value);
     }
     fillEmptySpool();
     updateStatus();
@@ -588,11 +587,11 @@ void OpenPrintTagTab::onNameChanged()
 
 void OpenPrintTagTab::fillEmptySpool()
 {
-    const QString field = u"empty_container_weight"_s;
+    const QString field = QLatin1StringView(osc::opt::EmptySpoolField);
     if (m_edits.value(field)->text() != m_fromDb.value(field))
         return;
     const ColorEntry *e = selectedEntry();
-    const int weight = m_edits.value(u"nominal_netto_full_weight"_s)->text().toInt();
+    const int weight = m_edits.value(QLatin1StringView(osc::opt::WeightField))->text().toInt();
     setFromDb(field, e ? e->spoolWeights.value(weight) : 0);
 }
 

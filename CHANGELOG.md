@@ -5,6 +5,9 @@
 Reader firmware 53, protocol 22, command line level 25. The program needs reader firmware 32 or
 newer and offers the update after connecting.
 
+**2026-12-26**
+- `omnispool-cli ports` leaves out serial ports without hardware behind them, as the app does
+
 **2026-12-25**
 - OpenSpool on MIFARE Classic: a permanent lock that stopped half way can be finished, write the same data with the
   lock again (tried with simulated tags only). On the LCDWIKI ES3C40P from firmware 1041 on

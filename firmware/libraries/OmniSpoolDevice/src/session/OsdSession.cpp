@@ -1,6 +1,7 @@
 #include "OsdSession.h"
 
 #include "../data/OsdOpenPrintTag.h"
+#include "OsdArbiter.h"
 #include "OsdAsk.h"
 
 #include <OscProtocol.h>
@@ -426,7 +427,7 @@ void Session::begin(std::shared_ptr<Mode> mode, long long nowMs, const std::stri
     osc::FlowNext failed;
     if (!m_claimed) {
         failed.code = SP_ERR_BUSY;
-        failed.message = OSC_TR("OsdSession", "The PC is using the reader. Try again when it is done.");
+        failed.message = pcUsesReader();
         end(failed);
         return;
     }

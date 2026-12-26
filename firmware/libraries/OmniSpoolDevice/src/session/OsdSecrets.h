@@ -63,6 +63,8 @@ public:
     osc::Bytes random(std::size_t count) const { return m_hooks.random(count); } // empty: none now
     // Empty for Ok
     static osc::Text text(State state);
+    // Newer, where nothing is saved then
+    static osc::Text notSavedNewer();
 
 private:
     struct Key;

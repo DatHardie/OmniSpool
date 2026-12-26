@@ -70,8 +70,8 @@ void OpenSpoolRead::proceed(const osc::FlowNext &next)
     m_result.message = corebridge::orNull(next.message);
     const bool ok = next.kind == Kind::Finished;
     QString error;
-    if (ok) // again, for absent and empty fields
-        openspool::fromNdefMessage(corebridge::toQByteArray(r.message), &m_result.data, &error);
+    if (ok)
+        m_result.data = openspool::fromCore(r.data);
     else if (!next.readerError)
         error = m_result.message;
     m_running = false;

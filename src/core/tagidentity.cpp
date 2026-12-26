@@ -116,6 +116,16 @@ QString describe(const Identity &identity)
     return toQString(osc::tagid::describe(toCore(identity)));
 }
 
+QString notNfcVText(const Identity &identity)
+{
+    return toQString(osc::tagid::notNfcV(toCore(identity)));
+}
+
+QString unexpectedUidText()
+{
+    return toQString(osc::tagid::unexpectedUid());
+}
+
 QString originWarning(const Identity &identity)
 {
     return corebridge::orNull(osc::tagid::originWarning(toCore(identity)));

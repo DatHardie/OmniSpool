@@ -21,7 +21,7 @@ struct Filament
     bool typicalTemps = false; // of the type, not the product
     // Of TigerTag; 0: by the product's name
     std::uint16_t tigerMaterial = 0;
-    std::uint8_t tigerAspect = BasicAspect;
+    std::uint8_t tigerAspect = osc::tiger::BasicAspect;
 
     // Replaces all but the note
     void pickColor(const filaments::Table &table, int maker, int material, int color);

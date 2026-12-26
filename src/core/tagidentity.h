@@ -63,6 +63,8 @@ Identity fromCore(const osc::tagid::Identity &identity);
 // Typed with separators or 0x; empty: invalid
 QString typedUid(const QString &text);
 QString describe(const Identity &identity);
+QString notNfcVText(const Identity &identity);
+QString unexpectedUidText();
 QStringList magicDescriptions(const Identity &identity);
 // Empty unless NTAG or SLIX2 fails the check
 QString originWarning(const Identity &identity);

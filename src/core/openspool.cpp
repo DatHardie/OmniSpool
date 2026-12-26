@@ -12,28 +12,23 @@ namespace {
 using corebridge::fromStd;
 using corebridge::toStd;
 
-// Null where no string or number was read
-OpenSpoolData fromCore(const osc::openspool::Data &c, const QJsonObject &json)
+} // namespace
+
+OpenSpoolData fromCore(const osc::openspool::Data &c)
 {
-    const auto field = [&json](const char *key, const std::string &value) {
-        const QJsonValue v = json.value(QLatin1StringView(key));
-        return v.isString() || v.isDouble() ? fromStd(value) : QString();
-    };
     OpenSpoolData d;
-    d.type = field("type", c.type);
-    d.brand = field("brand", c.brand);
-    d.colorHex = corebridge::orNull(c.colorHex);
+    d.type = fromStd(c.type);
+    d.brand = fromStd(c.brand);
+    d.colorHex = fromStd(c.colorHex);
     d.minTemp = c.minTemp;
     d.maxTemp = c.maxTemp;
-    d.colorName = field("color_name", c.colorName);
-    d.material = field("material", c.material);
-    d.weight = field("weight", c.weight);
-    d.diameter = field("diameter", c.diameter);
-    d.note = field("note", c.note);
+    d.colorName = fromStd(c.colorName);
+    d.material = fromStd(c.material);
+    d.weight = fromStd(c.weight);
+    d.diameter = fromStd(c.diameter);
+    d.note = fromStd(c.note);
     return d;
 }
-
-} // namespace
 
 osc::openspool::Data toCore(const OpenSpoolData &d)
 {
@@ -124,28 +119,19 @@ bool fromJson(const QJsonObject &json, OpenSpoolData *d, QString *error)
         *error = corebridge::toQString(text);
         return false;
     }
-    *d = fromCore(core, json);
+    *d = fromCore(core);
     return true;
 }
 
 bool fromNdefMessage(const QByteArray &message, OpenSpoolData *d, QString *error)
 {
-    QJsonObject parsed; // for the null rule of fromCore
-    const auto parse = [&parsed](const osc::Bytes &json, osc::JsonObject *object) {
-        const QJsonDocument doc = QJsonDocument::fromJson(corebridge::toQByteArray(json));
-        if (!doc.isObject())
-            return false;
-        parsed = doc.object();
-        *object = corebridge::toJsonObject(parsed);
-        return true;
-    };
     osc::openspool::Data core;
     osc::Text text;
-    if (!osc::openspool::fromNdefMessage(corebridge::toBytes(message), parse, &core, &text)) {
+    if (!osc::openspool::fromNdefMessage(corebridge::toBytes(message), corebridge::parseJsonObject, &core, &text)) {
         *error = corebridge::toQString(text);
         return false;
     }
-    *d = fromCore(core, parsed);
+    *d = fromCore(core);
     return true;
 }
 

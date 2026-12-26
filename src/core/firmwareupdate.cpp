@@ -212,7 +212,7 @@ bool FirmwareUpdate::canStart(const QString &mcu, const QString &port)
         const bool open = m_connection->isOpen();
         m_result.code = open ? u"not_supported"_s : u"not_connected"_s;
         const QString text = open ? tr("The firmware of this reader takes no update over Wi-Fi; connect it over USB.")
-                                  : tr("Connect to the reader first.");
+                                  : ReaderConnection::notConnectedMessage();
         emit status(text);
         say(text);
         return false;
@@ -390,8 +390,7 @@ bool FirmwareUpdate::start(const Request &request)
 void FirmwareUpdate::run()
 {
     if (m_connection->isTaskRunning()) {
-        fail(u"busy"_s,
-             tr("Another action is still running (%1).").arg(m_connection->runningTask()));
+        fail(u"busy"_s, m_connection->busyMessage());
         return;
     }
     m_result.port = m_request.port;
@@ -414,7 +413,7 @@ void FirmwareUpdate::run()
     m_request.takesIt = !info.isValid() || FirmwareSender::canSend(info);
     const QString &path = m_request.firmware.path;
     if (NetworkReader::isPort(m_request.port) && !FirmwareSender::canSend(info)) {
-        fail(u"not_connected"_s, tr("Connect to the reader first."));
+        fail(u"not_connected"_s, ReaderConnection::notConnectedMessage());
         return;
     }
     if (m_program.isEmpty() && !FirmwareFlasher::isUf2(m_request.mcu)) {
@@ -487,7 +486,7 @@ void FirmwareUpdate::onFlashed(bool ok, const QString &error)
     QString openError;
     m_result.reopened = m_connection->open(m_result.port, &openError);
     if (!m_result.reopened) {
-        const QString text = tr("Could not open %1: %2").arg(m_result.port, openError);
+        const QString text = ReaderConnection::openFailedText(m_result.port, openError);
         emit status(text);
         say(text);
     } else if (FirmwareFlasher::tool(m_request.mcu) == FirmwareFlasher::Tool::Esptool) {

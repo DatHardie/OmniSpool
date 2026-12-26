@@ -68,7 +68,9 @@ bool OpenSpoolWrite::start(const Request &request)
     m_gate->setPassword(request.passwordName, m_fetch);
     if (!m_gate->start(u"OpenSpool"_s, check, [this] { proceed(m_flow.cleared()); })) {
         m_result.code = u"busy"_s; // the gate logged why
-        end(false);
+        m_running = false;
+        m_connection->processes()->end(m_task);
+        return false;
     }
     return true;
 }

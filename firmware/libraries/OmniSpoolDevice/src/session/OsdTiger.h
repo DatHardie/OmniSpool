@@ -13,10 +13,6 @@
 
 namespace osd {
 
-// Finish of a plain color
-inline constexpr std::uint8_t BasicAspect = 104;
-inline constexpr std::uint16_t GenericBrand = 65535;
-
 // TigerTag products on the microSD card, names also built in
 class TigerData
 {

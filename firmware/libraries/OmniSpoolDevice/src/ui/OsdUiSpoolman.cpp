@@ -278,7 +278,7 @@ void Ui::spoolmanResultScreen()
         text += '\n' + render(view.secret == Secrets::State::NoKey
             ? OSC_TR("OsdUi", "The server is not saved; it is needed again after the next start.")
             : view.secret == Secrets::State::Newer
-            ? OSC_TR("OsdWifi", "Not saved: the key file %1 is from a newer firmware.").arg(Secrets::KeyPath)
+            ? Secrets::notSavedNewer()
             : Secrets::text(view.secret));
     lv_obj_t *area = scrollArea(m_screen, 12, 212, 304, 188);
     lv_obj_set_style_text_align(label(area, 4, 0, 288, text, Size::Small, color::Text), LV_TEXT_ALIGN_CENTER, 0);

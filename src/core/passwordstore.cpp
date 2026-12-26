@@ -110,6 +110,26 @@ void PasswordStore::setNames(const QStringList &names)
     emit changed();
 }
 
+QString PasswordStore::nothingToExportText()
+{
+    return tr("No saved passwords to export.");
+}
+
+QString PasswordStore::exportedText(const QString &path)
+{
+    //: %1 = file
+    return tr("NTAG passwords exported (encrypted): %1").arg(path);
+}
+
+QString PasswordStore::importedText(int added, int renamed)
+{
+    if (renamed == 0)
+        //: %1 = new entries
+        return tr("NTAG passwords imported: %1 new.").arg(added);
+    //: %1 = new entries, %2 = of them renamed
+    return tr("NTAG passwords imported: %1 new, %2 of them renamed (name already used).").arg(added).arg(renamed);
+}
+
 void PasswordStore::add(const NtagPassword &password, Done done)
 {
     if (!password.isValid()) {

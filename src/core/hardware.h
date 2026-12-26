@@ -3,6 +3,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -98,6 +99,8 @@ struct BoardInfo
 };
 // Empty for boards without notes
 BoardInfo boardInfo(const QString &mcuId);
+// Wiring, supply and switches; pins: role to GPIO
+QStringList wiringNotes(const QString &mcuId, const QString &readerId, int bus, const QMap<QString, int> &pins);
 // Native USB boards that send only with DTR set
 bool needsDtr(quint16 usbVendorId, quint16 usbProductId);
 

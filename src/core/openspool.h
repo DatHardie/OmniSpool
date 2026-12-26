@@ -43,6 +43,7 @@ bool fillTemperatures(const QString &type, int *minTemp, int *maxTemp);
 QString normalizeHex(const QString &text);
 
 osc::openspool::Data toCore(const OpenSpoolData &data);
+OpenSpoolData fromCore(const osc::openspool::Data &data);
 QStringList validate(const OpenSpoolData &data);
 QJsonObject toJson(const OpenSpoolData &data);
 QByteArray toNdefMessage(const OpenSpoolData &data);

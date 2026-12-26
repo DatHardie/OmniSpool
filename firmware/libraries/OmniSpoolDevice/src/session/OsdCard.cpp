@@ -36,7 +36,7 @@ void addTiger(const osc::tiger::Data &d, const TigerData &tiger, Card *card)
     const osc::tigerdb::Aspect *aspect = names.aspect(d.aspect1);
     card->brand = brand ? brand->name : std::string();
     card->material = material ? material->name : std::string();
-    if (aspect && aspect->colors > 0 && d.aspect1 != BasicAspect)
+    if (aspect && osc::tigerdb::offered(*aspect) && d.aspect1 != osc::tiger::BasicAspect)
         card->material += (card->material.empty() ? "" : " ") + aspect->name;
     osc::tigerdb::Product product;
     if (d.kind == Kind::Plus && tiger.find(d.brand, d.product, &product)) {

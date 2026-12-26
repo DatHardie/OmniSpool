@@ -383,7 +383,7 @@ osc::Text wifiMessage(const WifiView &view)
     if (view.secret == Secrets::State::NoKey)
         return OSC_TR("OsdWifi", "The password is not saved; it is needed again after the next start.");
     if (view.secret == Secrets::State::Newer)
-        return OSC_TR("OsdWifi", "Not saved: the key file %1 is from a newer firmware.").arg(Secrets::KeyPath);
+        return Secrets::notSavedNewer();
     return Secrets::text(view.secret);
 }
 

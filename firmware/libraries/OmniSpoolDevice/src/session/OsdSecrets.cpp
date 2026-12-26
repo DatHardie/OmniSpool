@@ -245,16 +245,21 @@ Secrets::State Secrets::write(const char *name, const Fields &fields, bool creat
     return same ? State::Ok : State::NotStored;
 }
 
+osc::Text Secrets::notSavedNewer()
+{
+    //: %1 = file name
+    return OSC_TR("OsdWifi", "Not saved: the key file %1 is from a newer firmware.").arg(KeyPath);
+}
+
 osc::Text Secrets::text(State state)
 {
     switch (state) {
     case State::Ok:
         break;
     case State::NoCard:
-        return OSC_TR("OsdMode", "No microSD card found. Insert a card formatted with FAT32.");
+        return cardError(Storage::State::NoCard);
     case State::NoFileSystem:
-        return OSC_TR("OsdMode", "The microSD card cannot be read. This device needs FAT32; cards over 32 GB "
-                                 "come with exFAT.");
+        return cardError(Storage::State::NoFileSystem);
     case State::NoKey:
     case State::OtherKey:
         return OSC_TR("OsdSecrets", "This microSD card does not have the key of the saved password. Insert the right "

@@ -80,6 +80,8 @@ std::shared_ptr<Mode> openSpoolMode(osc::openspool::Data data, osc::TagProtectio
 // passwordTried: false: the chosen one may still fit
 std::vector<osc::Text> openSpoolReasons(const osc::taganalysis::Report &report, const osc::Bytes &ndefMessage,
                                         osc::TagProtection protection, bool passwordTried = true);
+// Button and check mark of a permanent lock
+void asksLock(osc::Question *question);
 // Says more than that OmniSpool does not know it
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text);
 // Would a saved password help against these reasons?

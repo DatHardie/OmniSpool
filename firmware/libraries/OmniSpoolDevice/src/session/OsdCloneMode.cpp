@@ -111,8 +111,7 @@ private:
             q.checkText = OSC_TR("OsdMode", "I know that the tag keeps this UID for good.");
         } else if (next.kind == osc::FlowNext::Kind::Ask && m_flow.result().path == ClonePath::Ufuid) {
             q.kind = osc::Question::Kind::Warning;
-            q.acceptText = OSC_TR("OsdMode", "Write and lock");
-            q.checkText = OSC_TR("OsdMode", "I know that this tag can never be changed again.");
+            asksLock(&q);
         } else if (next.kind == osc::FlowNext::Kind::Ask && q.acceptText.isEmpty()) {
             q.acceptText = OSC_TR("OpenSpoolTab", "Write tag");
         } else if (next.kind == osc::FlowNext::Kind::Finished && m_flow.result().ams == Ams::Writable) {

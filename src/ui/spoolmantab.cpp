@@ -2,6 +2,7 @@
 
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/tagidentity.h"
 #include "uihelpers.h"
 
 #include <QCheckBox>
@@ -335,7 +336,7 @@ bool SpoolmanTab::selectSpool(int id)
 void SpoolmanTab::readUid(const QString &actionId)
 {
     if (!m_connection->isOpen()) {
-        emit logMessage(tr("Connect to the reader first."));
+        emit logMessage(ReaderConnection::notConnectedMessage());
         return;
     }
     if (const QString reason = m_connection->notReadyMessage(); !reason.isEmpty()) {
@@ -357,7 +358,7 @@ void SpoolmanTab::onActionFinished(const QString &actionId, const QJsonObject &r
     const QString uid =
         SpoolmanClient::normalizeUid(response.value(proto::str(SP_KEY_UID)).toString());
     if (uid.isEmpty()) {
-        emit logMessage(tr("Unexpected answer from the reader (UID)."));
+        emit logMessage(tagid::unexpectedUidText());
         return;
     }
     m_uid = uid;

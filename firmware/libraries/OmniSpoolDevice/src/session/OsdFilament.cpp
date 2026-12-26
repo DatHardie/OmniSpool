@@ -51,7 +51,7 @@ void Filament::pickColor(const filaments::Table &table, int maker, int material,
     data.diameter = diameter ? diameterText(diameter) : std::string();
     materialType = materialTypeFor(data.material);
     tigerMaterial = 0;
-    tigerAspect = BasicAspect;
+    tigerAspect = osc::tiger::BasicAspect;
     pickType(table, osc::openspool::typeForMaterial(data.material));
 }
 
@@ -64,7 +64,7 @@ void Filament::pickOwn(const std::string &brand, const std::string &material, co
     }
     color = -1;
     tigerMaterial = 0;
-    tigerAspect = BasicAspect;
+    tigerAspect = osc::tiger::BasicAspect;
     data.brand = brand;
     data.material = material;
     data.colorHex = osc::openspool::normalizeHex(hex);
@@ -154,34 +154,30 @@ osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments:
         if (!value.empty())
             r.main[field] = osc::opt::textValue(value);
     };
-    const auto number = [&r](const char *field, double value) {
-        if (value > 0)
-            r.main[field] = osc::opt::numberValue(value);
-    };
     text("material_class", "FFF");
     text("brand_name", d.brand);
     text("material_name", d.colorName);
     text("material_type", filament.materialType);
     text("primary_color", d.colorHex.empty() ? std::string() : '#' + d.colorHex);
-    double diameter = 0;
-    osc::toDouble(d.diameter, &diameter);
-    number("filament_diameter", diameter);
+    osc::opt::DbValues n;
+    osc::toDouble(d.diameter, &n.diameter);
     const int weight = osc::toInt(d.weight);
-    number("nominal_netto_full_weight", weight);
+    n.weight = weight;
     if (!filament.typicalTemps) {
-        number("min_print_temperature", d.minTemp);
-        number("max_print_temperature", d.maxTemp);
+        n.minPrint = d.minTemp;
+        n.maxPrint = d.maxTemp;
     }
-    const filaments::Values *v = filaments::values(table, filament.color);
-    if (!v)
-        return r;
-    number("min_bed_temperature", v->minBed);
-    number("max_bed_temperature", v->maxBed);
-    number("density", v->density / 10000.0);
-    for (int i = 0; i < filaments::Values::MaxWeights; ++i) {
-        if (weight > 0 && v->weights[i] == weight)
-            number("empty_container_weight", v->spools[i] / 10.0);
+    if (const filaments::Values *v = filaments::values(table, filament.color)) {
+        n.minBed = v->minBed;
+        n.maxBed = v->maxBed;
+        n.density = v->density / 10000.0;
+        for (int i = 0; i < filaments::Values::MaxWeights; ++i) {
+            if (weight > 0 && v->weights[i] == weight)
+                n.emptySpool = v->spools[i] / 10.0;
+        }
     }
+    for (const auto &[field, value] : osc::opt::dbFields(n))
+        r.main[field] = osc::opt::numberValue(value);
     return r;
 }
 
@@ -200,7 +196,7 @@ osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &
     osc::tiger::Data t;
     t.kind = osc::tiger::Kind::Standard;
     const std::uint16_t brand = named(names.brands, osc::trimmed(d.brand));
-    t.brand = brand ? brand : GenericBrand;
+    t.brand = brand ? brand : osc::tiger::GenericBrand;
     t.material = filament.tigerMaterial;
     for (const std::string &name : {osc::trimmed(filament.product()), materialTypeFor(osc::trimmed(filament.product()))})
         t.material = t.material ? t.material : named(names.materials, name);

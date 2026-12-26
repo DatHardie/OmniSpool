@@ -11,6 +11,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QSerialPort>
+#include <QSerialPortInfo>
 #include <QTimer>
 
 class NetworkLink;
@@ -45,6 +46,15 @@ public:
     static QString notIdentifiedMessage();
     // Why tag commands cannot run; empty: ready
     QString notReadyMessage() const;
+    static QString notConnectedMessage();
+    // Serial ports a reader can be on
+    static QList<QSerialPortInfo> usablePorts();
+    //: %1 = port, %2 = reason
+    static QString openFailedText(const QString &port, const QString &error);
+    // Names the running task
+    QString busyMessage() const;
+    // Not open, busy or not ready; else empty
+    QString blockedMessage() const;
 
     // Serial port, or a reader in the network (NetworkReader::portOf)
     // Network: true at once, connectionChanged or openFailed follows

@@ -1,5 +1,7 @@
 #include "OsdUpdate.h"
 
+#include "OsdArbiter.h"
+
 #include <utility>
 
 namespace osd {
@@ -32,7 +34,7 @@ void Update::install()
     if (m_view.state != UpdateView::State::Found)
         return;
     if (!m_claimed && !m_port.claim())
-        return fail(OSC_TR("OsdUpdate", "The PC is using the reader. Try again when it is done."));
+        return fail(pcUsesReader());
     m_claimed = true;
     m_view.loaded = 0;
     to(UpdateView::State::Loading);

@@ -114,6 +114,21 @@ QString BambuDump::text(int block) const
     return orNull(toCore(*this).text(block));
 }
 
+QString BambuDump::material() const
+{
+    return orNull(toCore(*this).material());
+}
+
+QString BambuDump::filamentName() const
+{
+    return orNull(toCore(*this).filamentName());
+}
+
+QString BambuDump::productionDate() const
+{
+    return orNull(toCore(*this).productionDate());
+}
+
 QString BambuDump::variantId() const
 {
     return orNull(toCore(*this).variantId());

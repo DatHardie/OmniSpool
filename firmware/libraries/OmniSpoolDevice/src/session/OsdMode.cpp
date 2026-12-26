@@ -21,8 +21,7 @@ bool isUnknown(const osc::Text &reason)
 // "Done" says it already
 bool saysWritten(const osc::Text &line)
 {
-    const std::string text = line.source();
-    return text == "OpenSpool data written." || text == "OpenPrintTag data written.";
+    return line.meaning() == osc::Text::Meaning::Written;
 }
 
 bool hasEnded(const osc::FlowNext &next)
@@ -159,10 +158,8 @@ public:
     osc::FlowNext cleared() override
     {
         osc::FlowNext next = noted(m_flow.cleared());
-        if (next.question.id == "lock-permanent") {
-            next.question.acceptText = OSC_TR("OsdMode", "Write and lock");
-            next.question.checkText = OSC_TR("OsdMode", "I know that this tag can never be changed again.");
-        }
+        if (next.question.id == "lock-permanent")
+            asksLock(&next.question);
         return next;
     }
     osc::FlowNext answered(bool yes) override { return noted(m_flow.answered(yes)); }
@@ -518,6 +515,12 @@ bool needsPassword(const std::vector<osc::Text> &reasons, const osc::taganalysis
                || (reset && osc::writecheck::directoryPasswordUnknown(report)))
            && (report.family != osc::taganalysis::Family::Type5
                || std::any_of(reasons.begin(), reasons.end(), isUnknown));
+}
+
+void asksLock(osc::Question *question)
+{
+    question->acceptText = OSC_TR("OsdMode", "Write and lock");
+    question->checkText = OSC_TR("OsdMode", "I know that this tag can never be changed again.");
 }
 
 void replaceUnknown(std::vector<osc::Text> *reasons, const osc::Text &text)

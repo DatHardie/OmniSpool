@@ -36,6 +36,10 @@ class PasswordStore : public QObject
 
 public:
     using Done = std::function<void(bool ok, const QString &error)>;
+    // What export and import report
+    static QString nothingToExportText();
+    static QString exportedText(const QString &path);
+    static QString importedText(int added, int renamed);
     using Fetched = std::function<void(bool ok, const NtagPassword &password, const QString &error)>;
     // Password by name, also one of this session
     using Fetch = std::function<void(const QString &name, Fetched done)>;

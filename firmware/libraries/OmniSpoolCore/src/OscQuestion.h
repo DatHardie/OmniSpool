@@ -19,6 +19,17 @@ struct Question
     Text checkText;  // must be ticked before accepting
 };
 
+// Cannot be undone: a plain yes is not enough
+inline bool isFinal(const std::string &questionId)
+{
+    for (const char *id : {"lock-permanent", "magic-fuid", "magic-ufuid", "reset-unrecoverable", "ntag-cc",
+                           "tigertag-signed"}) {
+        if (questionId == id)
+            return true;
+    }
+    return false;
+}
+
 } // namespace osc
 
 #endif // OSC_QUESTION_H

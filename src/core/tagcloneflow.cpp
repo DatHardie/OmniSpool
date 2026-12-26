@@ -52,10 +52,8 @@ bool TagCloneFlow::begin(Step step)
         return false;
     m_result = Result();
     m_result.code = u"busy"_s;
-    if (!m_connection->isOpen())
-        m_result.message = tr("Connect to the reader first.");
-    else if (m_connection->isBusy())
-        m_result.message = tr("Another action is still running (%1).").arg(m_connection->currentAction());
+    if (!m_connection->isOpen() || m_connection->isBusy())
+        m_result.message = m_connection->blockedMessage();
     if (!m_result.message.isEmpty()) {
         emit logMessage(m_result.message);
         return false;
@@ -238,7 +236,7 @@ void TagCloneFlow::onWritten(bool ok, const QString &error)
             fail(code, busy || code == proto::str(SP_ERR_SEVERAL_TAGS)
                            ? ReaderConnection::errorText({{proto::str(SP_KEY_CODE), code}})
                        : code == proto::str(SP_ERR_NO_READER) ? error
-                           : tr("The tag changed after the check; nothing written."));
+                           : corebridge::toQString(osc::gate::tagChanged()));
             return;
         }
         fail(u"write_failed"_s, tr("Writing the clone stopped: %1 Place the tag again and repeat writing "

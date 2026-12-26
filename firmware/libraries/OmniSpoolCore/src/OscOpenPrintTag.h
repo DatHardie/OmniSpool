@@ -159,6 +159,18 @@ std::string summary(const Spec &spec, const Bytes &data);
 // Listed type in the name, else empty
 std::string materialTypeFor(const Spec &spec, const std::string &material);
 
+// Numbers of a filament database entry, 0: none
+struct DbValues
+{
+    double minPrint = 0, maxPrint = 0, minBed = 0, maxBed = 0;
+    double density = 0, diameter = 0;
+    double weight = 0, emptySpool = 0; // of the spool
+};
+inline constexpr char WeightField[] = "nominal_netto_full_weight";
+inline constexpr char EmptySpoolField[] = "empty_container_weight";
+// The fields they fill, zeros left out
+std::vector<std::pair<const char *, double>> dbFields(const DbValues &values);
+
 struct Layout
 {
     int capacity = 0; // bytes in the capability container

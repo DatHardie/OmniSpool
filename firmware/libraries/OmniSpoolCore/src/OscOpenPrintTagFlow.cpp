@@ -788,7 +788,7 @@ FlowNext WriteFlow::succeed()
                    : m_plan.resumesLock ? OSC_TR("OsdMode", "The data on the tag is now locked permanently.")
                    : m_steps.empty()
                        ? OSC_TR("OpenPrintTagWrite", "The tag already holds this data; nothing written.")
-                       : OSC_TR("OpenPrintTagWrite", "OpenPrintTag data written.");
+                       : OSC_TR("OpenPrintTagWrite", "OpenPrintTag data written.").as(Text::Meaning::Written);
     log(message);
     if (p.unprotect && !m_request.unprotectOnly) {
         log(removed);

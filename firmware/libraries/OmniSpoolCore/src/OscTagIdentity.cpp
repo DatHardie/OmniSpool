@@ -222,6 +222,17 @@ Text describe(const Identity &identity)
     return Text("", "%1%2").arg(text).arg(ats);
 }
 
+Text notNfcV(const Identity &identity)
+{
+    //: %1 = what the tag is
+    return OSC_TR("tagid", "This is no NFC-V tag (ISO 15693): %1").arg(describe(identity));
+}
+
+Text unexpectedUid()
+{
+    return OSC_TR("tagid", "Unexpected answer from the reader (UID).");
+}
+
 Text originWarning(const Identity &identity)
 {
     if (identity.origin() != ntagsig::Origin::Other)

@@ -84,6 +84,10 @@ std::string cleanUid(const std::string &uid);
 SelectReply selectReply(const Reply &reply);
 Identity fromReply(const SelectReply &reply);
 Text describe(const Identity &identity);
+// For commands that need an NFC-V tag
+Text notNfcV(const Identity &identity);
+// A select reply without a usable UID
+Text unexpectedUid();
 std::vector<Text> magicDescriptions(const Identity &identity);
 // Empty unless NTAG or SLIX2 fails the check
 Text originWarning(const Identity &identity);

@@ -211,6 +211,10 @@ public:
     bool turn()
     {
         session.tick(now);
+        // A final step never goes by one tap
+        const osd::View &view = session.view();
+        if (view.state == osd::View::State::Ask && osc::isFinal(view.question.id) && view.question.checkText.isEmpty())
+            QTest::qFail(("no check mark: " + view.question.id).c_str(), __FILE__, __LINE__);
         const std::string line = session.takeLine();
         if (line.empty()) {
             now += 50;

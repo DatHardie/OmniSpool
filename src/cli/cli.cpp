@@ -194,15 +194,6 @@ int exitFor(const QString &code)
     return reader.contains(code) ? ReaderProblem : Failed;
 }
 
-// Questions that never get a yes by prompt
-const QStringList &alwaysConfirm()
-{
-    static const QStringList ids{u"lock-permanent"_s, u"magic-fuid"_s, u"magic-ufuid"_s,
-                                 u"reset-unrecoverable"_s, u"reader-send"_s, u"ntag-cc"_s,
-                                 u"tigertag-signed"_s};
-    return ids;
-}
-
 // All question IDs, part of the interface
 const QStringList &questionIds()
 {
@@ -215,6 +206,21 @@ const QStringList &questionIds()
                                  u"protection-remove"_s, u"openprinttag-replace"_s,
                                  u"magic-overwrite"_s, u"tigertag-overwrite"_s,
                                  u"tigertag-signed"_s, u"openspool-overwrite"_s};
+    return ids;
+}
+
+// Questions that never get a yes by prompt
+const QStringList &alwaysConfirm()
+{
+    static const QStringList ids = [] {
+        QStringList final;
+        for (const QString &id : questionIds()) {
+            // A raw frame can do anything
+            if (osc::isFinal(id.toStdString()) || id == u"reader-send"_s)
+                final << id;
+        }
+        return final;
+    }();
     return ids;
 }
 
@@ -823,7 +829,7 @@ Outcome Runner::connectReader(bool anyFirmware)
         QString error;
         if (!m_conn.open(m_port, &error))
             return failure(ReaderProblem, u"connect_failed"_s,
-                           tr("Could not open %1: %2").arg(m_port, error));
+                           ReaderConnection::openFailedText(m_port, error));
     }
     // Identified and the subscription answered
     if (!waitUntil([this] { return m_conn.readerInfo().isValid() && !m_conn.isBusy(); },
@@ -978,7 +984,7 @@ Outcome Runner::ports()
 {
     QJsonArray list;
     Outcome o;
-    for (const QSerialPortInfo &p : QSerialPortInfo::availablePorts()) {
+    for (const QSerialPortInfo &p : ReaderConnection::usablePorts()) {
         const auto id = [](bool has, quint16 v) {
             return has ? QJsonValue(u"%1"_s.arg(v, 4, 16, QLatin1Char('0')).toUpper())
                        : QJsonValue(QJsonValue::Null);
@@ -1113,7 +1119,7 @@ Outcome Runner::type5Details()
     const tagid::Identity identity = tagid::fromResponse(selected);
     if (!identity.isNfcV())
         return failure(Failed, proto::str(SP_ERR_WRONG_TAG),
-                       tr("This is no NFC-V tag (ISO 15693): %1").arg(tagid::describe(identity)));
+                       tagid::notNfcVText(identity));
     m_conn.setExpectedUid(identity.uid);
     TagAnalyzer analyzer(&m_conn, nullptr);
     bool done = false;
@@ -1811,15 +1817,15 @@ Outcome Runner::tigerTagLists()
     QJsonArray materials, aspects, brands;
     Outcome o;
     for (const osc::tigerdb::Material &m : t.materials) {
-        if (m.type == osc::tiger::TypeFilament)
+        if (osc::tigerdb::offered(m))
             materials.append(corebridge::fromStd(m.name));
     }
     for (const osc::tigerdb::Aspect &a : t.aspects) {
-        if (a.colors > 0)
+        if (osc::tigerdb::offered(a))
             aspects.append(corebridge::fromStd(a.name));
     }
     for (const osc::tigerdb::Brand &b : t.brands) {
-        if (b.filament)
+        if (osc::tigerdb::offered(b))
             brands.append(QJsonObject{{u"name"_s, corebridge::fromStd(b.name)},
                                       {u"products"_s, t.file(b.id) ? t.file(b.id)->products : 0}});
     }
@@ -2104,7 +2110,7 @@ QString Runner::tagUid(Outcome *failed)
     const QString uid = SpoolmanClient::normalizeUid(r.value(proto::str(SP_KEY_UID)).toString());
     if (uid.isEmpty())
         *failed = failure(ReaderProblem, u"unexpected_reply"_s,
-                          tr("Unexpected answer from the reader (UID)."));
+                          tagid::unexpectedUidText());
     else
         log(tr("Tag UID read: %1").arg(uid));
     return uid;
@@ -2743,7 +2749,7 @@ Outcome Runner::passwordsExport()
     const QString path = m_args.value(0);
     PasswordStore store(systemSecrets());
     if (store.names().isEmpty())
-        return failure(Failed, u"no_passwords"_s, tr("No saved passwords to export."));
+        return failure(Failed, u"no_passwords"_s, PasswordStore::nothingToExportText());
     if (QFileInfo::exists(path))
         return failure(Usage, u"invalid_argument"_s, tr("%1 already exists.").arg(path));
     if (!m_values.contains(u"passphrase-stdin"_s))
@@ -2763,7 +2769,7 @@ Outcome Runner::passwordsExport()
         return failure(Failed, u"failed"_s, error);
     Outcome o;
     o.result = {{u"file"_s, path}, {u"count"_s, int(store.names().size())}};
-    o.lines << tr("NTAG passwords exported (encrypted): %1").arg(path);
+    o.lines << PasswordStore::exportedText(path);
     return o;
 }
 
@@ -2795,10 +2801,7 @@ Outcome Runner::passwordsImport()
         return failure(Failed, u"failed"_s, error);
     Outcome o;
     o.result = {{u"added"_s, added}, {u"renamed"_s, renamed}};
-    //: %1 = new entries, %2 = of them renamed
-    o.lines << tr("NTAG passwords imported: %1 new, %2 of them renamed (name already used).")
-                   .arg(added)
-                   .arg(renamed);
+    o.lines << PasswordStore::importedText(added, renamed);
     return o;
 }
 
@@ -2809,7 +2812,7 @@ Outcome Runner::passwordsSend()
     PasswordStore store(systemSecrets());
     const QStringList names = m_values.contains(u"all"_s) ? store.names() : QStringList{m_values.value(u"password"_s)};
     if (names.isEmpty())
-        return failure(Failed, u"no_passwords"_s, tr("No saved passwords to send."));
+        return failure(Failed, u"no_passwords"_s, PasswordTransfer::nothingToSendText());
     for (const QString &name : names) {
         if (!store.contains(name))
             return failure(Failed, u"not_found"_s, tr("Unknown password: %1").arg(name));
@@ -2849,10 +2852,7 @@ Outcome Runner::passwordsSend()
         return failure(exitFor(r.code), r.code, r.message);
     Outcome o;
     o.result = {{u"count"_s, r.count}, {u"added"_s, r.added}, {u"renamed"_s, r.renamed}};
-    //: %1 = new entries, %2 = of them renamed
-    o.lines << tr("Passwords saved on the device: %1 new, %2 of them renamed (name already used).")
-                   .arg(r.added)
-                   .arg(r.renamed);
+    o.lines << PasswordTransfer::savedText(r.added, r.renamed);
     return o;
 }
 

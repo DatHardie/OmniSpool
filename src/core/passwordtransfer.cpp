@@ -29,6 +29,22 @@ PasswordTransfer::PasswordTransfer(ReaderConnection *connection, PasswordStore *
     });
 }
 
+QString PasswordTransfer::nothingToSendText()
+{
+    return tr("No saved passwords to send.");
+}
+
+QString PasswordTransfer::savedText(int added, int renamed)
+{
+    if (renamed == 0)
+        //: %1 = new entries
+        return tr("Passwords saved on the device: %1 new.").arg(added);
+    //: %1 = new entries, %2 = of them renamed
+    return tr("Passwords saved on the device: %1 new, %2 of them renamed (name already used).")
+        .arg(added)
+        .arg(renamed);
+}
+
 bool PasswordTransfer::isSupported(const ReaderInfo &info)
 {
     return info.isSupported() && info.supports(proto::str(SP_CMD_PWD_SAVE));
@@ -49,13 +65,13 @@ bool PasswordTransfer::start(const QStringList &names, QString *error)
     if (names.isEmpty())
         return refuse(tr("No password selected."));
     if (!m_connection->isOpen())
-        return refuse(tr("Connect to the reader first."));
+        return refuse(ReaderConnection::notConnectedMessage());
     if (const QString reason = m_connection->notReadyMessage(); !reason.isEmpty())
         return refuse(reason);
     if (!isSupported(m_connection->readerInfo()))
         return refuse(notSupportedMessage());
     if (m_running || m_connection->isTaskRunning())
-        return refuse(tr("Another action is still running (%1).").arg(m_connection->runningTask()));
+        return refuse(m_connection->busyMessage());
     for (const QString &name : names) {
         if (const QString problem = PasswordStore::deviceNameProblem(name); !problem.isEmpty())
             return refuse(problem);

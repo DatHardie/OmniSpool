@@ -19,6 +19,9 @@ class PasswordTransfer : public QObject
     Q_OBJECT
 
 public:
+    static QString nothingToSendText();
+    static QString savedText(int added, int renamed);
+
     struct Result
     {
         QString code; // empty: saved

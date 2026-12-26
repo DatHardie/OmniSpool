@@ -32,9 +32,6 @@ namespace tigerdb = osc::tigerdb;
 
 namespace {
 
-constexpr int GenericBrand = 65535;
-constexpr int BasicAspect = 104;
-
 // Only listed entries; typing searches them
 QComboBox *searchCombo(QWidget *parent, const QString &objectName)
 {
@@ -272,15 +269,15 @@ void TigerTagTab::fillLists()
     };
     QList<std::pair<QString, int>> brands, materials, aspects;
     for (const tigerdb::Brand &b : t.brands) {
-        if (b.filament)
+        if (tigerdb::offered(b))
             brands.append({corebridge::fromStd(b.name), b.id});
     }
     for (const tigerdb::Material &m : t.materials) {
-        if (m.type == tiger::TypeFilament)
+        if (tigerdb::offered(m))
             materials.append({corebridge::fromStd(m.name), m.id});
     }
     for (const tigerdb::Aspect &a : t.aspects) {
-        if (a.colors > 0)
+        if (tigerdb::offered(a))
             aspects.append({corebridge::fromStd(a.name), a.id});
     }
     fill(m_brand, brands);
@@ -294,8 +291,8 @@ void TigerTagTab::fillLists()
     }
     const QSignalBlocker b1(m_material);
     select(m_material, -1);
-    select(m_aspect, BasicAspect);
-    select(m_brand, GenericBrand);
+    select(m_aspect, tiger::BasicAspect);
+    select(m_brand, tiger::GenericBrand);
     onBrandChanged();
     m_alpha = tigertag::Data().alpha;
     m_blank = data();
@@ -412,7 +409,7 @@ tigertag::Data TigerTagTab::data() const
 
 void TigerTagTab::setData(const tigertag::Data &d)
 {
-    const int brand = d.brand ? d.brand : GenericBrand;
+    const int brand = d.brand ? d.brand : tiger::GenericBrand;
     if (m_brand->findData(brand) < 0) {
         const QSignalBlocker blocker(m_brand);
         const QString name = tigertag::brandName(d, *m_db);
@@ -447,10 +444,6 @@ QStringList TigerTagTab::errors() const
             errors << tr("Enter the color as 6 hex digits, e.g. FF8800.");
     }
     errors.removeDuplicates();
-    if (d.message.size() > tiger::MessageBytes)
-        errors << tr("The message is too long.");
-    if (d.available > d.measure)
-        errors << tr("More is left than the spool weighs.");
     return errors;
 }
 

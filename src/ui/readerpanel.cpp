@@ -128,13 +128,6 @@ protected:
     }
 };
 
-// Linux names 32 ports even without the chip
-bool isUsable(const QSerialPortInfo &port)
-{
-    QFile type(u"/sys/class/tty/%1/type"_s.arg(port.portName()));
-    return !port.portName().startsWith(u"ttyS"_s) || !type.open(QIODevice::ReadOnly) || type.readAll().trimmed() != "0";
-}
-
 } // namespace
 
 ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
@@ -653,115 +646,10 @@ void ReaderPanel::savePin(const QString &role, int gpio)
 
 void ReaderPanel::updatePinNote()
 {
-    const QString mcu = selectedMcu();
-    const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader(), selectedBus());
-    QStringList lines;
-    QMap<int, QString> used;
-    for (const hw::PinRole &r : roles) {
-        const int gpio = pinGpio(r.role);
-        if (used.contains(gpio))
-            lines << tr("%1 and %2 use the same pin.").arg(used.value(gpio), r.role);
-        used.insert(gpio, r.role);
-        for (const hw::BoardPin &p : hw::boardPins(mcu)) {
-            if (p.gpio != gpio || r.fixed || gpio == r.defaultGpio) // the usual module fits
-                continue;
-            if (p.strap == 'L')
-                lines << tr("%1 is a boot pin and must be LOW at power-up.")
-                             .arg(hw::pinLabel(mcu, gpio));
-            else if (p.strap == 'H')
-                lines << tr("%1 is a boot pin and must be HIGH at power-up.")
-                             .arg(hw::pinLabel(mcu, gpio));
-        }
-    }
-    // ESP32-DevKitC V4 user guide, notes on J2 and J3
-    if (mcu == u"esp32"_s && !roles.isEmpty())
-        lines << tr("Leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free, otherwise the ESP32 does not "
-                    "start.");
-    const bool i2c = selectedBus() == hw::BusI2c;
-    // RP2040 Table 280: SDA 4n with SCL 4n+1, or 4n+2 with 4n+3
-    const int sda = pinGpio(u"SDA"_s), scl = pinGpio(u"SCL"_s);
-    if (i2c && (mcu == u"rp2040"_s || mcu == u"rp2350"_s) && (sda % 2 != 0 || scl % 4 != sda % 4 + 1))
-        lines << tr("SDA and SCL must belong to the same I\u00B2C block: SDA on GPIO 0, 4, 8 "
-                    "\u2026 with SCL on GPIO 1, 5, 9 \u2026, or SDA on GPIO 2, 6, 10 \u2026 with "
-                    "SCL on GPIO 3, 7, 11 \u2026");
-    if (i2c && selectedReader() == u"rc522"_s)
-        lines << tr("The usual RC522 module is wired for SPI; I\u00B2C needs changes on the "
-                    "module.");
-    // Elechouse PN532 V3 manual, interface switch
-    if (selectedReader() == u"pn532"_s && !roles.isEmpty()) {
-        lines << (i2c ? tr("PN532 module switches: 1 ON, 2 OFF for I\u00B2C.")
-                      : tr("PN532 module switches: 1 OFF, 2 ON for SPI."));
-        // ITEAD PN532 NFC module
-        lines << (i2c ? tr("Modules with the switches SET0 and SET1: SET0 on H, SET1 on L for I\u00B2C.")
-                      : tr("Modules with the switches SET0 and SET1: SET0 on L, SET1 on H for SPI."));
-        lines << tr("On boards with 3.3 V signals, supply the PN532 with 3.3 V.");
-    }
-    // Elechouse CLRC663 V1 manual and schematic
-    if (selectedReader() == u"clrc663"_s && !roles.isEmpty()) {
-        lines << (i2c ? tr("CLRC663 module switches: 1 ON, 2 ON for I\u00B2C; address 0x2B "
-                           "unless J1 or J2 is bridged.")
-                      : tr("CLRC663 module switches: 1 OFF, 2 OFF for SPI."));
-        lines << tr("Pin 3V3 of the CLRC663 module may be an output: connect only 5 V and measure it before wiring it.");
-        lines << tr("CLRC663 modules with a pin SD: connect SD to GND.");
-    }
-    // Toolhead boards: connector, supply, power
-    const hw::BoardInfo board = hw::boardInfo(mcu);
-    if ((board.flags & hw::DisplayBoard) && !roles.isEmpty()) {
-        if (!i2c)
-            lines << tr("The connector with IO2 to IO21 carries only signals: GND and 3.3 V are on the IIC "
-                        "connector.");
-        if (selectedReader() == u"rc522"_s)
-            lines << tr("Connect RST of the RC522 to 3.3 V.");
-    }
-    if (board.supplyMv == 5000)
-        lines << tr("The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.");
-    else if (board.supplyMv == 3300)
-        lines << tr("The connector supplies 3.3 V for the reader.");
-    else if (board.flags & hw::SolderPads)
-        lines << tr("The pads carry no supply voltage; take 5 V from another connector "
-                    "through a 3.3 V regulator.");
-    if (board.flags & hw::SolderPads)
-        lines << tr("The reader pins are solder pads without a connector.");
-    if (board.flags & hw::FanBoard)
-        lines << tr("The I\u00B2C pins are on the fan board header; remove the fan board "
-                    "first.");
-    if (board.flags & hw::Logic5V)
-        lines << tr("A level shifter on the board puts 5 V signals on the I\u00B2C "
-                    "connector.");
-    if (board.flags & hw::Needs24V)
-        lines << tr("The board runs only with 24 V at its power input; USB alone does not "
-                    "power it.");
-    else if (!board.usbJumper.isEmpty())
-        //: %1 = jumper name on the board, e.g. "JP3 VUSB"
-        lines << tr("Powered over USB only with the jumper %1 set.").arg(board.usbJumper);
-    // Elechouse ST25R3916B module data sheet, M5Stack U216 page
-    if (selectedReader() == u"st25r3916"_s && !roles.isEmpty()) {
-        lines << (i2c ? tr("ST25R3916 on I\u00B2C: M5Stack NFC Unit (5 V, no IRQ pin), or the "
-                           "Elechouse module with its solder pad I2C closed.")
-                      : tr("ST25R3916 on SPI: the Elechouse module as delivered."));
-        lines << tr("The Elechouse module needs 5 V; its signals are 3.3 V.");
-        lines << tr("IRQ may stay unconnected.");
-    }
-    // PN5180 data sheet Tables 124, 128
-    if (selectedReader() == u"pn5180"_s && !roles.isEmpty()) {
-        lines << tr("The PN5180 module needs 5 V (up to 250 mA) and 3.3 V (about 40 mA); its signals are 3.3 V.");
-        if (pinGpio(u"BUSY"_s) < 0)
-            lines << tr("Choose a free pin for BUSY.");
-    }
-    // Elechouse module schematics; UM10936, UM11495
-    const bool pn7150 = selectedReader() == u"pn7150"_s, pn7160 = selectedReader() == u"pn7160"_s;
-    if ((pn7150 || pn7160) && !roles.isEmpty()) {
-        lines << tr("IRQ and VEN must both be connected.");
-        if (pn7150)
-            lines << tr("PN7150 module: VBAT 3 to 5 V, PVDD 3.3 V.");
-        else
-            lines << tr("PN7160 module: VDD 3.3 V, VANT 3.3 V or 5 V, DWL left open. Before 5 V on VANT check that "
-                        "VDD and VANT are not connected (bridge R25).");
-        if (pn7160 && i2c)
-            lines << tr("The PN7160 module has no I\u00B2C pull-ups: 2.2 k\u03A9 from SDA and "
-                        "SCL to 3.3 V.");
-    }
-    m_pinNote->setText(lines.join(u'\n'));
+    QMap<QString, int> pins;
+    for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader(), selectedBus()))
+        pins.insert(r.role, pinGpio(r.role));
+    m_pinNote->setText(hw::wiringNotes(selectedMcu(), selectedReader(), selectedBus(), pins).join(u'\n'));
 }
 
 bool ReaderPanel::isWifi() const
@@ -833,9 +721,7 @@ void ReaderPanel::refreshPorts()
     if (m_port->count() == 0 || NetworkReader::isPort(wanted.toString()))
         wanted = QSettings().value(portKey(false));
     m_port->clear();
-    for (const QSerialPortInfo &info : QSerialPortInfo::availablePorts()) {
-        if (!isUsable(info))
-            continue;
+    for (const QSerialPortInfo &info : ReaderConnection::usablePorts()) {
         QString label = info.portName();
         if (!info.description().isEmpty())
             label = u"%1 - %2"_s.arg(info.portName(), info.description());
@@ -870,7 +756,7 @@ void ReaderPanel::toggleConnect()
     m_searchAgain->stop();
     QString error;
     if (!m_connection->open(port, &error)) {
-        m_status->setText(tr("Could not open %1: %2").arg(port, error));
+        m_status->setText(ReaderConnection::openFailedText(port, error));
         return;
     }
     QSettings().setValue(portKey(isWifi()), port);

@@ -78,7 +78,7 @@ Subject Ui::tigerSubject() const
 osc::Text Ui::tigerHint() const
 {
     const std::string &brand = m_filament.data.brand;
-    if (m_product || brand.empty() || osc::equalNoCase(brand, "Generic") || tigerData().brand != GenericBrand)
+    if (m_product || brand.empty() || osc::equalNoCase(brand, "Generic") || tigerData().brand != osc::tiger::GenericBrand)
         return {};
     return OSC_TR("OsdUi", "TigerTag does not know this manufacturer. Tag readers show \"Generic\".");
 }
@@ -127,7 +127,7 @@ void Ui::tigerForm()
             value(OSC_TR("OsdUi", "Manufacturer"), d.brand,
                   [this] { openInput(Page::OwnMaker, m_filament.data.brand, Keys::Layout::Letters); });
         value(OSC_TR("OsdUi", "Material"), material ? material->name : std::string(), [this] { open(Page::TigerMaterials); });
-        value(OSC_TR("OsdUi", "Finish"), finish && finish->colors > 0 ? finish->name : std::string(),
+        value(OSC_TR("OsdUi", "Finish"), finish && osc::tigerdb::offered(*finish) ? finish->name : std::string(),
               [this] { open(Page::TigerFinishes); });
         value(OSC_TR("OsdUi", "Nozzle temp."), temperatures(t.nozzleMin, t.nozzleMax), [this, t] {
             m_minBefore = m_filament.data.minTemp;
@@ -321,7 +321,7 @@ void Ui::tigerMaterialsScreen()
 {
     std::vector<std::pair<std::string, std::uint16_t>> entries;
     for (const osc::tigerdb::Material &m : m_hooks.tiger->names().materials) {
-        if (m.type == osc::tiger::TypeFilament)
+        if (osc::tigerdb::offered(m))
             entries.emplace_back(m.name, m.id);
     }
     std::sort(entries.begin(), entries.end());

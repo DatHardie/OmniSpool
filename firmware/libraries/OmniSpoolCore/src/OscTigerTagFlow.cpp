@@ -29,6 +29,10 @@ std::vector<Text> inputErrors(const tiger::Data &d)
         out.push_back(OSC_TR("TigerTagWrite", "The weight is too large."));
     if (d.td != 0 && (d.td < 10 || d.td > 1000))
         out.push_back(OSC_TR("TigerTagWrite", "The TD must be between 1 and 100."));
+    if (d.message.size() > tiger::MessageBytes)
+        out.push_back(OSC_TR("TigerTagWrite", "The message is too long."));
+    if (d.available > d.measure)
+        out.push_back(OSC_TR("TigerTagWrite", "More is left than the spool weighs."));
     return out;
 }
 

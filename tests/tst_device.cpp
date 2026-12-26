@@ -3730,7 +3730,7 @@ void TestDevice::tigerTagData()
     QVERIFY(d.kind == osc::tiger::Kind::Standard);
     QCOMPARE(int(d.brand), number(names.brands, "Bambu Lab"));
     QCOMPARE(int(d.material), number(names.materials, "PETG"));
-    QCOMPARE(int(d.aspect1), int(osd::BasicAspect));
+    QCOMPARE(int(d.aspect1), int(osc::tiger::BasicAspect));
     QVERIFY(d.color == (osc::tiger::Rgb{0x00, 0xFF, 0x00}));
     QCOMPARE(int(d.nozzleMin), 230);
     QCOMPARE(int(d.nozzleMax), 250);
@@ -3742,6 +3742,15 @@ void TestDevice::tigerTagData()
     QVERIFY(d.diameter == osc::tiger::Diameter175);
     QCOMPARE(d.timestamp, 0u);
     QVERIFY(osc::tigertag::inputErrors(d).empty());
+    // Limits of the tag, valid and not
+    osc::tiger::Data limits = d;
+    limits.message = std::string(osc::tiger::MessageBytes, 'm');
+    QVERIFY(osc::tigertag::inputErrors(limits).empty());
+    limits.message += 'm';
+    QCOMPARE(osc::tigertag::inputErrors(limits).front().render(), std::string("The message is too long."));
+    limits = d;
+    limits.available = limits.measure + 1;
+    QCOMPARE(osc::tigertag::inputErrors(limits).front().render(), std::string("More is left than the spool weighs."));
     // Chosen by the user
     f.tigerMaterial = 38219;
     f.tigerAspect = 21;
@@ -3758,7 +3767,7 @@ void TestDevice::tigerTagData()
     f.pickColor(t, 0, 1, 1);
     d = osd::tigerTagData(f, t, names);
     QVERIFY(int(d.material) != 38219);
-    QCOMPARE(int(d.aspect1), int(osd::BasicAspect));
+    QCOMPARE(int(d.aspect1), int(osc::tiger::BasicAspect));
     // The bed values of the chosen material
     f.pickColor(t, 0, 0, 0);
     QCOMPARE(int(osd::tigerTagData(f, t, names).bedMin), 60);
@@ -3782,10 +3791,10 @@ void TestDevice::tigerTagData()
     QVERIFY(osd::tigerTagData(own, t, names).diameter == osc::tiger::Diameter175);
     // Unknown to TigerTag
     f.data.brand = "Nobody";
-    QCOMPARE(int(osd::tigerTagData(f, t, names).brand), int(osd::GenericBrand));
+    QCOMPARE(int(osd::tigerTagData(f, t, names).brand), int(osc::tiger::GenericBrand));
     osd::Filament none;
     d = osd::tigerTagData(none, t, names);
-    QCOMPARE(int(d.brand), int(osd::GenericBrand));
+    QCOMPARE(int(d.brand), int(osc::tiger::GenericBrand));
     QCOMPARE(int(d.material), 0);
     QVERIFY(!osc::tigertag::inputErrors(d).empty());
     f.data.colorHex = "XYZ";
@@ -3799,8 +3808,8 @@ osc::tiger::Data tigerPla()
     osc::tiger::Data d;
     d.kind = osc::tiger::Kind::Standard;
     d.material = 38219;
-    d.brand = osd::GenericBrand;
-    d.aspect1 = osd::BasicAspect;
+    d.brand = osc::tiger::GenericBrand;
+    d.aspect1 = osc::tiger::BasicAspect;
     d.diameter = osc::tiger::Diameter175;
     d.color = {0x11, 0x22, 0x33};
     d.measure = d.available = 1000;

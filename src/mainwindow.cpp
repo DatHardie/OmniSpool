@@ -50,14 +50,8 @@ MainWindow::MainWindow(QWidget *parent)
         const PasswordTransfer::Result &r = m_passwordTransfer->result();
         if (!ok)
             appendLog(r.message);
-        else if (r.renamed == 0)
-            //: %1 = new entries
-            appendLog(tr("Passwords saved on the device: %1 new.").arg(r.added));
         else
-            //: %1 = new entries, %2 = of them renamed
-            appendLog(tr("Passwords saved on the device: %1 new, %2 of them renamed (name already used).")
-                          .arg(r.added)
-                          .arg(r.renamed));
+            appendLog(PasswordTransfer::savedText(r.added, r.renamed));
     });
     //: %1 = version number, e.g. 0.0.1
     setWindowTitle(tr("OmniSpool %1").arg(QCoreApplication::applicationVersion()));
@@ -189,7 +183,7 @@ void MainWindow::buildMenu()
 void MainWindow::exportPasswords()
 {
     if (m_passwords->names().isEmpty()) {
-        appendLog(tr("No saved passwords to export."));
+        appendLog(PasswordStore::nothingToExportText());
         return;
     }
     const QString path = QFileDialog::getSaveFileName(this, tr("Export NTAG passwords"),
@@ -203,7 +197,7 @@ void MainWindow::exportPasswords()
     QGuiApplication::setOverrideCursor(Qt::WaitCursor);
     m_passwords->exportTo(path, dialog.passphrase(), [this, path](bool ok, const QString &error) {
         QGuiApplication::restoreOverrideCursor();
-        appendLog(ok ? tr("NTAG passwords exported (encrypted): %1").arg(path) : error);
+        appendLog(ok ? PasswordStore::exportedText(path) : error);
     }, dialog.forDevice());
 }
 
@@ -222,22 +216,15 @@ void MainWindow::importPasswords()
                                 QGuiApplication::restoreOverrideCursor();
                                 if (!ok)
                                     appendLog(error);
-                                else if (renamed == 0)
-                                    //: %1 = new entries
-                                    appendLog(tr("NTAG passwords imported: %1 new.").arg(added));
                                 else
-                                    //: %1 = new entries, %2 = of them renamed
-                                    appendLog(tr("NTAG passwords imported: %1 new, %2 of them "
-                                                 "renamed (name already used).")
-                                                  .arg(added)
-                                                  .arg(renamed));
+                                    appendLog(PasswordStore::importedText(added, renamed));
                             });
 }
 
 void MainWindow::sendPasswords()
 {
     if (m_passwords->names().isEmpty()) {
-        appendLog(tr("No saved passwords to send."));
+        appendLog(PasswordTransfer::nothingToSendText());
         return;
     }
     SendPasswordsDialog dialog(m_passwords->names(), this);

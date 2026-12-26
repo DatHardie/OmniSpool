@@ -1,5 +1,7 @@
 #include "OsdTiger.h"
 
+#include "OsdUpdate.h"
+
 #include <algorithm>
 #include <utility>
 
@@ -172,7 +174,7 @@ void TigerUpdate::start(bool online)
     if (!online)
         return fail(osc::onlineText(osc::Online::NotConnected));
     if (m_port.busy())
-        return fail(OSC_TR("OsdUpdate", "The last download still ends. Try again in a moment."));
+        return fail(downloadStillEnds());
     m_data->load();
     to(TigerView::State::Loading);
     m_port.start(m_data->card());

@@ -262,8 +262,11 @@ QList<Field> summary(const Report &report)
                              .arg(first == last ? QString::number(first)
                                                 : u"%1–%2"_s.arg(first).arg(last));
             };
+            int last = int(m.blocks.size()) - 1;
+            if (osc::type5::isCounterBlock(report.identity.uid.toStdString(), last))
+                --last; // no page protects it
             page(0, nxp.pointer - 1, nxp.readProtectedL(), nxp.writeProtectedL());
-            page(nxp.pointer, int(m.blocks.size()) - 2, nxp.readProtectedH(), nxp.writeProtectedH());
+            page(nxp.pointer, last, nxp.readProtectedH(), nxp.writeProtectedH());
             if (pages.isEmpty())
                 pages << tr("none");
             if (nxp.protectionLocked())

@@ -121,7 +121,7 @@ void start(std::unique_ptr<Job> job)
     }
     g_reply = std::make_unique<UpdatePort::Reply>();
     if (g_running)
-        g_reply->error = OSC_TR("OsdUpdate", "The last download still ends. Try again in a moment.");
+        g_reply->error = downloadStillEnds();
     else
         g_reply->network = osc::onlineText(osc::Online::NoMemory);
 }

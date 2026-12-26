@@ -22,7 +22,7 @@ SectorScan::SectorScan(ReaderConnection *connection, QObject *parent)
         if (!m_running)
             return;
         // The reader's code for other tags
-        m_result.code = m_gate->code() == u"refused"_s ? proto::str(SP_ERR_WRONG_TAG) : m_gate->code();
+        m_result.code = m_gate->code() == QLatin1StringView(osc::gate::Refused) ? proto::str(SP_ERR_WRONG_TAG) : m_gate->code();
         m_result.message = text;
         m_running = false;
         emit finished(false, {});

@@ -2,9 +2,21 @@
 
 #include "protocol.h"
 
+#include <QCoreApplication>
+
 using namespace Qt::StringLiterals;
 
 namespace hw {
+
+namespace {
+
+// The sidebar shows them: its context
+struct Notes
+{
+    Q_DECLARE_TR_FUNCTIONS(ReaderPanel)
+};
+
+} // namespace
 
 namespace {
 // ESP32, RP2040, RP2350: one generic build per chip
@@ -572,6 +584,118 @@ BoardInfo boardInfo(const QString &mcuId)
 {
     const ConnectorBoard *m = findConnectorBoard(mcuId);
     return m ? m->info : BoardInfo();
+}
+
+QStringList wiringNotes(const QString &mcu, const QString &reader, int bus, const QMap<QString, int> &pins)
+{
+    const QList<PinRole> roles = readerPins(mcu, reader, bus);
+    QStringList lines;
+    QMap<int, QString> used;
+    for (const PinRole &r : roles) {
+        const int gpio = pins.value(r.role, -1);
+        if (used.contains(gpio))
+            lines << Notes::tr("%1 and %2 use the same pin.").arg(used.value(gpio), r.role);
+        used.insert(gpio, r.role);
+        for (const BoardPin &p : boardPins(mcu)) {
+            if (p.gpio != gpio || r.fixed || gpio == r.defaultGpio) // the usual module fits
+                continue;
+            if (p.strap == 'L')
+                lines << Notes::tr("%1 is a boot pin and must be LOW at power-up.")
+                             .arg(pinLabel(mcu, gpio));
+            else if (p.strap == 'H')
+                lines << Notes::tr("%1 is a boot pin and must be HIGH at power-up.")
+                             .arg(pinLabel(mcu, gpio));
+        }
+    }
+    // ESP32-DevKitC V4 user guide, notes on J2 and J3
+    if (mcu == u"esp32"_s && !roles.isEmpty())
+        lines << Notes::tr("Leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free, otherwise the ESP32 does not "
+                    "start.");
+    const bool i2c = bus == BusI2c;
+    // RP2040 Table 280: SDA 4n with SCL 4n+1, or 4n+2 with 4n+3
+    const int sda = pins.value(u"SDA"_s, -1), scl = pins.value(u"SCL"_s, -1);
+    if (i2c && (mcu == u"rp2040"_s || mcu == u"rp2350"_s) && (sda % 2 != 0 || scl % 4 != sda % 4 + 1))
+        lines << Notes::tr("SDA and SCL must belong to the same I\u00B2C block: SDA on GPIO 0, 4, 8 "
+                    "\u2026 with SCL on GPIO 1, 5, 9 \u2026, or SDA on GPIO 2, 6, 10 \u2026 with "
+                    "SCL on GPIO 3, 7, 11 \u2026");
+    if (i2c && reader == u"rc522"_s)
+        lines << Notes::tr("The usual RC522 module is wired for SPI; I\u00B2C needs changes on the "
+                    "module.");
+    // Elechouse PN532 V3 manual, interface switch
+    if (reader == u"pn532"_s && !roles.isEmpty()) {
+        lines << (i2c ? Notes::tr("PN532 module switches: 1 ON, 2 OFF for I\u00B2C.")
+                      : Notes::tr("PN532 module switches: 1 OFF, 2 ON for SPI."));
+        // ITEAD PN532 NFC module
+        lines << (i2c ? Notes::tr("Modules with the switches SET0 and SET1: SET0 on H, SET1 on L for I\u00B2C.")
+                      : Notes::tr("Modules with the switches SET0 and SET1: SET0 on L, SET1 on H for SPI."));
+        lines << Notes::tr("On boards with 3.3 V signals, supply the PN532 with 3.3 V.");
+    }
+    // Elechouse CLRC663 V1 manual and schematic
+    if (reader == u"clrc663"_s && !roles.isEmpty()) {
+        lines << (i2c ? Notes::tr("CLRC663 module switches: 1 ON, 2 ON for I\u00B2C; address 0x2B "
+                           "unless J1 or J2 is bridged.")
+                      : Notes::tr("CLRC663 module switches: 1 OFF, 2 OFF for SPI."));
+        lines << Notes::tr("Pin 3V3 of the CLRC663 module may be an output: connect only 5 V and measure it before wiring it.");
+        lines << Notes::tr("CLRC663 modules with a pin SD: connect SD to GND.");
+    }
+    // Toolhead boards: connector, supply, power
+    const BoardInfo board = boardInfo(mcu);
+    if ((board.flags & DisplayBoard) && !roles.isEmpty()) {
+        if (!i2c)
+            lines << Notes::tr("The connector with IO2 to IO21 carries only signals: GND and 3.3 V are on the IIC "
+                        "connector.");
+        if (reader == u"rc522"_s)
+            lines << Notes::tr("Connect RST of the RC522 to 3.3 V.");
+    }
+    if (board.supplyMv == 5000)
+        lines << Notes::tr("The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.");
+    else if (board.supplyMv == 3300)
+        lines << Notes::tr("The connector supplies 3.3 V for the reader.");
+    else if (board.flags & SolderPads)
+        lines << Notes::tr("The pads carry no supply voltage; take 5 V from another connector "
+                    "through a 3.3 V regulator.");
+    if (board.flags & SolderPads)
+        lines << Notes::tr("The reader pins are solder pads without a connector.");
+    if (board.flags & FanBoard)
+        lines << Notes::tr("The I\u00B2C pins are on the fan board header; remove the fan board "
+                    "first.");
+    if (board.flags & Logic5V)
+        lines << Notes::tr("A level shifter on the board puts 5 V signals on the I\u00B2C "
+                    "connector.");
+    if (board.flags & Needs24V)
+        lines << Notes::tr("The board runs only with 24 V at its power input; USB alone does not "
+                    "power it.");
+    else if (!board.usbJumper.isEmpty())
+        //: %1 = jumper name on the board, e.g. "JP3 VUSB"
+        lines << Notes::tr("Powered over USB only with the jumper %1 set.").arg(board.usbJumper);
+    // Elechouse ST25R3916B module data sheet, M5Stack U216 page
+    if (reader == u"st25r3916"_s && !roles.isEmpty()) {
+        lines << (i2c ? Notes::tr("ST25R3916 on I\u00B2C: M5Stack NFC Unit (5 V, no IRQ pin), or the "
+                           "Elechouse module with its solder pad I2C closed.")
+                      : Notes::tr("ST25R3916 on SPI: the Elechouse module as delivered."));
+        lines << Notes::tr("The Elechouse module needs 5 V; its signals are 3.3 V.");
+        lines << Notes::tr("IRQ may stay unconnected.");
+    }
+    // PN5180 data sheet Tables 124, 128
+    if (reader == u"pn5180"_s && !roles.isEmpty()) {
+        lines << Notes::tr("The PN5180 module needs 5 V (up to 250 mA) and 3.3 V (about 40 mA); its signals are 3.3 V.");
+        if (pins.value(u"BUSY"_s, -1) < 0)
+            lines << Notes::tr("Choose a free pin for BUSY.");
+    }
+    // Elechouse module schematics; UM10936, UM11495
+    const bool pn7150 = reader == u"pn7150"_s, pn7160 = reader == u"pn7160"_s;
+    if ((pn7150 || pn7160) && !roles.isEmpty()) {
+        lines << Notes::tr("IRQ and VEN must both be connected.");
+        if (pn7150)
+            lines << Notes::tr("PN7150 module: VBAT 3 to 5 V, PVDD 3.3 V.");
+        else
+            lines << Notes::tr("PN7160 module: VDD 3.3 V, VANT 3.3 V or 5 V, DWL left open. Before 5 V on VANT check that "
+                        "VDD and VANT are not connected (bridge R25).");
+        if (pn7160 && i2c)
+            lines << Notes::tr("The PN7160 module has no I\u00B2C pull-ups: 2.2 k\u03A9 from SDA and "
+                        "SCL to 3.3 V.");
+    }
+    return lines;
 }
 
 bool needsDtr(quint16 usbVendorId, quint16 usbProductId)

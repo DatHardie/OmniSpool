@@ -60,7 +60,7 @@ public:
 
     // What code has to recognize in a text
     // Stays: a reset does not change it
-    enum class Meaning { None, PasswordUnknown, NotProtected, Stays };
+    enum class Meaning { None, PasswordUnknown, NotProtected, Stays, Written };
     Text as(Meaning meaning) &&
     {
         m_meaning = meaning;

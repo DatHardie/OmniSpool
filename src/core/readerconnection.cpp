@@ -5,6 +5,7 @@
 #include "networklink.h"
 #include "protocol.h"
 
+#include <QFile>
 #include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -208,6 +209,40 @@ QString ReaderConnection::notReadyMessage() const
         .arg(ReaderInfo::MinFirmware);
 }
 
+QString ReaderConnection::notConnectedMessage()
+{
+    return tr("Connect to the reader first.");
+}
+
+QList<QSerialPortInfo> ReaderConnection::usablePorts()
+{
+    QList<QSerialPortInfo> ports;
+    for (const QSerialPortInfo &port : QSerialPortInfo::availablePorts()) {
+        // Linux names 32 ports even without the chip
+        QFile type(u"/sys/class/tty/%1/type"_s.arg(port.portName()));
+        if (!port.portName().startsWith(u"ttyS"_s) || !type.open(QIODevice::ReadOnly) || type.readAll().trimmed() != "0")
+            ports << port;
+    }
+    return ports;
+}
+
+QString ReaderConnection::openFailedText(const QString &port, const QString &error)
+{
+    return tr("Could not open %1: %2").arg(port, error);
+}
+
+QString ReaderConnection::busyMessage() const
+{
+    return tr("Another action is still running (%1).").arg(runningTask());
+}
+
+QString ReaderConnection::blockedMessage() const
+{
+    if (!isOpen())
+        return notConnectedMessage();
+    return isBusy() ? busyMessage() : notReadyMessage();
+}
+
 void ReaderConnection::setBaudRate(int baud)
 {
     if (m_serial)
@@ -307,12 +342,8 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
                                    const QJsonObject &command, int timeoutMs,
                                    const QStringList &quietErrors)
 {
-    if (!isOpen()) {
-        emit logMessage(tr("Connect to the reader first."));
-        return false;
-    }
-    if (isBusy()) {
-        emit logMessage(tr("Another action is still running (%1).").arg(m_actionDescription));
+    if (!isOpen() || isBusy()) {
+        emit logMessage(isOpen() ? busyMessage() : notConnectedMessage());
         return false;
     }
     // Older firmware: only the greeting, then the update
@@ -378,13 +409,9 @@ bool ReaderConnection::sendRequest(const QJsonObject &command, int timeoutMs)
 
 bool ReaderConnection::sendRaw(const QByteArray &line)
 {
-    if (!isOpen()) {
-        emit logMessage(tr("Connect to the reader first."));
-        return false;
-    }
     // Never between two steps of a write
-    if (isTaskRunning()) {
-        emit logMessage(tr("Another action is still running (%1).").arg(runningTask()));
+    if (!isOpen() || isTaskRunning()) {
+        emit logMessage(isOpen() ? busyMessage() : notConnectedMessage());
         return false;
     }
     m_addressTimer.stop(); // another line may withdraw this one

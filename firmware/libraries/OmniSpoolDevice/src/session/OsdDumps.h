@@ -39,7 +39,19 @@ struct Storage
 };
 
 // Why the card cannot be used; Ready: empty
-osc::Text cardError(Storage::State state);
+inline osc::Text cardError(Storage::State state)
+{
+    switch (state) {
+    case Storage::State::Ready:
+        break;
+    case Storage::State::NoCard:
+        return OSC_TR("OsdMode", "No microSD card found. Insert a card formatted with FAT32.");
+    case Storage::State::NoFileSystem:
+        return OSC_TR("OsdMode", "The microSD card cannot be read. This device needs FAT32; cards over 32 GB "
+                                 "come with exFAT.");
+    }
+    return {};
+}
 
 // Bambu Lab dumps in files of the app
 class Dumps

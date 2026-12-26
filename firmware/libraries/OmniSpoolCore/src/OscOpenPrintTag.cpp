@@ -227,11 +227,9 @@ Bytes encodeValue(const Spec &spec, const Field &f, const Value &v, Text *error)
         return out + '\xFF';
     }
     case Type::ColorRgba: {
-        std::string s = v.kind == Value::Kind::Text ? trimmed(v.text) : std::string();
-        if (!s.empty() && s[0] == '#')
-            s.erase(0, 1);
+        const std::string s = v.kind == Value::Kind::Text ? openspool::normalizeHex(v.text) : std::string();
         Bytes bytes;
-        if ((s.size() != 6 && s.size() != 8) || !fromHex(s, &bytes))
+        if (s.empty() || !fromHex(s, &bytes))
             return expects(OSC_TR("opt", "a color as #RRGGBB or #RRGGBBAA"));
         return cbor::head(2, bytes.size()) + bytes;
     }
@@ -854,6 +852,24 @@ std::string summary(const Spec &spec, const Bytes &data)
         const std::string text = v.kind == Value::Kind::Missing ? std::string() : valueText(v);
         if (!text.empty())
             out += (out.empty() ? "" : ", ") + text;
+    }
+    return out;
+}
+
+std::vector<std::pair<const char *, double>> dbFields(const DbValues &v)
+{
+    std::vector<std::pair<const char *, double>> out;
+    for (const auto &[field, value] : std::initializer_list<std::pair<const char *, double>>{
+             {"filament_diameter", v.diameter},
+             {WeightField, v.weight},
+             {"min_print_temperature", v.minPrint},
+             {"max_print_temperature", v.maxPrint},
+             {"min_bed_temperature", v.minBed},
+             {"max_bed_temperature", v.maxBed},
+             {"density", v.density},
+             {EmptySpoolField, v.emptySpool}}) {
+        if (value > 0)
+            out.emplace_back(field, value);
     }
     return out;
 }

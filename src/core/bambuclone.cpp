@@ -100,12 +100,7 @@ bool BambuClone::checkAms()
 // Before the AMS check, if any
 osc::Text BambuClone::blocked() const
 {
-    if (!m_connection->isOpen())
-        return OSC_TR("BambuClone", "Connect to the reader first.");
-    if (m_connection->isBusy())
-        return OSC_TR("BambuClone", "Another action is still running (%1).")
-            .arg(corebridge::toStd(m_connection->currentAction()));
-    return corebridge::shown(m_connection->notReadyMessage());
+    return corebridge::shown(m_connection->blockedMessage());
 }
 
 void BambuClone::proceed(const osc::FlowNext &next)

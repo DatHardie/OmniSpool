@@ -15,15 +15,7 @@ WriteGate::WriteGate(ReaderConnection *connection, PasswordStore *passwords, QOb
 
 bool WriteGate::start(const QString &mode, Check check, std::function<void()> cleared)
 {
-    if (!m_connection->isOpen()) {
-        emit logMessage(tr("Connect to the reader first."));
-        return false;
-    }
-    if (m_connection->isBusy()) {
-        emit logMessage(tr("Another action is still running (%1).").arg(m_connection->currentAction()));
-        return false;
-    }
-    if (const QString reason = m_connection->notReadyMessage(); !reason.isEmpty()) {
+    if (const QString reason = m_connection->blockedMessage(); !reason.isEmpty()) {
         emit logMessage(reason);
         return false;
     }
