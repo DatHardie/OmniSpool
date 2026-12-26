@@ -10,7 +10,7 @@ namespace {
 using corebridge::toBytes;
 using corebridge::toQByteArray;
 
-// Lenient hex as before, then cleaned
+// Lenient hex, then cleaned
 std::string cleanUid(const QString &uid)
 {
     return osc::toHex(toBytes(QByteArray::fromHex(uid.toLatin1())));

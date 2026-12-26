@@ -74,7 +74,7 @@ std::string latin1(const QString &s)
     return corebridge::toBytes(s.toLatin1());
 }
 
-// Null when empty, as before
+// Empty gives a null string
 QString orNull(const std::string &s)
 {
     return s.empty() ? QString() : QString::fromLatin1(s);

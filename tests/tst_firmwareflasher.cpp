@@ -1,3 +1,4 @@
+#include "cli/cli.h"
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
 #include "core/protocol.h"
@@ -88,6 +89,7 @@ private slots:
     void missingFirmware();
     void bundledFirmwareForEsp32();
     void repositoryImages();
+    void documentsNameTheVersions();
     void findEsptoolFromEnvironment();
     void flashSucceeds();
     void flashKeepsSettings();
@@ -1187,6 +1189,31 @@ void TestFirmwareFlasher::repositoryImages()
     QStringList texts = QDir(dir.filePath(u"licenses"_s)).entryList(QDir::Files);
     texts.sort();
     QCOMPARE(named, texts);
+}
+
+// Numbers the documents repeat from the code
+void TestFirmwareFlasher::documentsNameTheVersions()
+{
+    const QString root = QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES "/../..");
+    const auto text = [&](const QString &name) {
+        QFile f(root + u'/' + name);
+        return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()) : QString();
+    };
+    static const QRegularExpression version(u"FW_VERSION = (\\d+);"_s);
+    const QRegularExpressionMatch fw = version.match(text(u"firmware/OmniSpool/OmniSpool.ino"_s));
+    QVERIFY(fw.hasMatch());
+    const QString firmware = fw.captured(1);
+    const QString protocol = QString::number(SP_PROTOCOL_VERSION);
+    const QString level = QString::number(cli::Level);
+    const qsizetype boards = hw::mcus().size();
+    const qsizetype images = QDir(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES)).entryList({u"*.json"_s}, QDir::Files).size();
+    QVERIFY(text(u"docs/CLI.md"_s).contains(u"This document describes interface level %1."_s.arg(level)));
+    QVERIFY(text(u"firmware/PROTOCOL.md"_s)
+                .contains(u"This document describes **protocol %1** (firmware %2)."_s.arg(protocol, firmware)));
+    QVERIFY(text(u"CHANGELOG.md"_s)
+                .contains(u"Reader firmware %1, protocol %2, command line level %3."_s.arg(firmware, protocol, level)));
+    QVERIFY(text(u"README.md"_s).contains(u"firmware for %1 boards"_s.arg(boards)));
+    QVERIFY(text(u"docs/building.md"_s).contains(u"holds the firmware for %1 of the %2 boards"_s.arg(images).arg(boards)));
 }
 
 void TestFirmwareFlasher::findEsptoolFromEnvironment()

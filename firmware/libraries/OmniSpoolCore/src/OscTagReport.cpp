@@ -290,7 +290,7 @@ std::vector<Field> summary(const taganalysis::Report &report)
     } else if (report.type2.empty()) {
         out.push_back({OSC_TR("taganalysis", "Memory:"),
                        {OSC_TR("taganalysis", "Analysis of the memory is implemented for MIFARE "
-                                              "Classic and NTAG213/215/216.")}});
+                                              "Classic, NTAG213/215/216 and NFC-V tags.")}});
     }
     return out;
 }

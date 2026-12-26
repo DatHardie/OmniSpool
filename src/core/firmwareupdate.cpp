@@ -78,7 +78,6 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
     });
     connect(m_flasher, &FirmwareFlasher::finished, this, &FirmwareUpdate::onFlashed);
     connect(m_connection, &ReaderConnection::readerReady, this, &FirmwareUpdate::onReaderReady);
-    // Another reader later is not the flashed one
     // It heard a command: it keeps the firmware
     connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
         if (!busy && m_taking == Taking::Confirming)
@@ -103,7 +102,7 @@ FirmwareUpdate::FirmwareUpdate(ReaderConnection *connection, Asker *asker, QObje
         } else if (m_taking == Taking::Loading) {
             loadFailed(u"no_answer"_s, tr("The connection to the reader was lost."));
         } else {
-            m_checkPending = false;
+            m_checkPending = false; // a later reader is another one
         }
     });
 }

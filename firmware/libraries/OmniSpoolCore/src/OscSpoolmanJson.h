@@ -7,9 +7,9 @@
 #include <limits>
 
 // Spools and filaments from any JSON tree
-// Value has these functions:
-// isAbsent() (missing or null), isObject(), isArray(), isString()
-// isNumber(), isBool(), at(key), text(), number(), boolean()
+// Value kinds: isAbsent() (missing, null), isObject(), isArray()
+// Also isString(), isNumber(), isBool()
+// Reads: at(key), text(), number(), boolean()
 // each(function): stops at false
 namespace osc::spoolman::json {
 

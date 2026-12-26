@@ -9,8 +9,8 @@
 #include <string_view>
 #include <vector>
 
-// TigerTag database as OmniSpool stores it: lines of
-// tab-separated fields; one index, one file per brand
+// TigerTag database of OmniSpool: tab-separated lines
+// One index, one file per brand
 namespace osc::tigerdb {
 
 inline constexpr char IndexName[] = "index.tsv";

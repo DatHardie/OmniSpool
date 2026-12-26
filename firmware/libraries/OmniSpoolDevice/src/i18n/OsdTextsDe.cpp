@@ -869,7 +869,7 @@ const Entry German[] = {
     {"taganalysis", "%1, delivered as %2", "%1, ausgeliefert als %2"},
     {"taganalysis", "Access bits", "Zugriffsbits"},
     {"taganalysis", "Access bits:", "Zugriffsbits:"},
-    {"taganalysis", "Analysis of the memory is implemented for MIFARE Classic and NTAG213/215/216.", "Die Analyse des Speichers ist f\303\274r MIFARE Classic und NTAG213/215/216 umgesetzt."},
+    {"taganalysis", "Analysis of the memory is implemented for MIFARE Classic, NTAG213/215/216 and NFC-V tags.", "Die Analyse des Speichers ist f\303\274r MIFARE Classic, NTAG213/215/216 und NFC-V-Tags umgesetzt."},
     {"taganalysis", "Block 0:", "Block 0:"},
     {"taganalysis", "CC:", "CC:"},
     {"taganalysis", "Chip:", "Chip:"},

@@ -10,9 +10,9 @@
 #include <string>
 #include <vector>
 
-// OpenPrintTag: CBOR sections in one NDEF record.
-// prusa3d/OpenPrintTag @979482192cd3: docs_src/nfc_data_format.md,
-// docs_src/nfc_technical_details.md, utils/*.py
+// OpenPrintTag: CBOR sections in one NDEF record
+// Spec: prusa3d/OpenPrintTag @979482192cd3, docs_src/nfc_data_format.md
+// Also docs_src/nfc_technical_details.md, utils/*.py
 namespace osc::opt {
 
 // NDEF MIME type, docs_src/nfc_data_format.md section 2

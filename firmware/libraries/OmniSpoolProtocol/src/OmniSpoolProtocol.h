@@ -3,11 +3,11 @@
 // OmniSpool – serial JSON protocol for all platforms
 //
 // The ONLY source of the protocol names.
-// Every firmware platform and the app include it,
-// so both use the same names.
+// Every firmware platform and the app include it
+// So both use the same names
 //
-// One JSON object per line, ended by '\n',
-// USB serial at 115200 baud. See firmware/PROTOCOL.md.
+// One JSON object per line, ended by '\n'
+// USB serial at 115200 baud; see firmware/PROTOCOL.md
 // ---------------------------------------------------------------------------
 
 #define SP_PROTOCOL_VERSION 22

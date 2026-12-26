@@ -1,6 +1,6 @@
-// PN5180 instruction model (data sheet 4.3, AN12650) with
-// the 14443-A tags of fakerc522.h. What documents leave
-// open is modelled as the driver expects it.
+// PN5180 instruction model (data sheet 4.3, AN12650)
+// With the 14443-A tags of fakerc522.h
+// Undocumented parts: as the driver expects them
 #ifndef FAKEPN5180_H
 #define FAKEPN5180_H
 

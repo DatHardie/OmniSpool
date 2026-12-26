@@ -1,6 +1,6 @@
 // PN532 host link model (UM0701-02), tags of fakerc522.h.
-// Commands as documented; what is open is guessed
-// as the driver expects it and marked so.
+// Commands as documented
+// Open points: as the driver expects, marked
 #ifndef FAKEPN532_H
 #define FAKEPN532_H
 
@@ -270,8 +270,8 @@ private:
         return {0x10}; // invalid parameter
     }
 
-    // CRC and bits as CIU registers say (7.3.9);
-    // without a target, too (measured, firmware 1.6)
+    // CRC and bits as CIU registers say (7.3.9)
+    // Without a target, too (measured, firmware 1.6)
     Bytes thru(const Bytes &d)
     {
         Bytes f = d;

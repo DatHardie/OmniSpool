@@ -211,7 +211,7 @@ inline QByteArray tlv(const QByteArray &message, int capacity, QString *error)
 inline QByteArray dataArea(const QByteArray &blocks, int firstBlockNumber)
 {
     const osc::Bytes area = osc::mfc::dataArea(toBytes(blocks), firstBlockNumber);
-    return area.empty() ? QByteArray() : toQByteArray(area); // null, as before
+    return area.empty() ? QByteArray() : toQByteArray(area); // null when empty
 }
 
 inline bool protectionOf(const QByteArray &access, Protection *protection)
@@ -319,7 +319,7 @@ inline std::vector<osc::ndef::Record> toCore(const QList<Record> &records)
 inline QByteArray encodeMessage(const QList<Record> &records)
 {
     if (records.isEmpty())
-        return {}; // null, as before
+        return {}; // null when empty
     return toQByteArray(osc::ndef::encodeMessage(toCore(records)));
 }
 

@@ -26,10 +26,8 @@ struct NtagPassword
     QString digits() const; // PWD and PACK, 12 digits
 };
 
-/*
- * Named NTAG passwords: secrets in the system store,
- * names and UID -> name in QSettings; exports encrypted.
- */
+// Named tag passwords: secrets in the system keychain
+// Names and UID links in QSettings; exports encrypted
 class PasswordStore : public QObject
 {
     Q_OBJECT

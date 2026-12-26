@@ -17,8 +17,7 @@
 class QNetworkAccessManager;
 class QNetworkReply;
 
-// TigerTag products: data/tigertag of the program, or
-// the user's update of it if newer
+// TigerTag products: data/tigertag or the newer update
 class TigerTagDb : public QObject
 {
     Q_OBJECT

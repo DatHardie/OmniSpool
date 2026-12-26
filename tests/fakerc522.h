@@ -1,6 +1,5 @@
 // MFRC522 register model with ISO 14443-A tags.
-// Crypto1 is not computed: reader and tag
-// only have to agree on the auth state.
+// No Crypto1: only the auth state must agree
 #ifndef FAKERC522_H
 #define FAKERC522_H
 

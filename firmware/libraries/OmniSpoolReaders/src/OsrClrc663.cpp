@@ -20,17 +20,17 @@ enum : uint8_t {
 };
 // Protocols, Tables 47 and 48
 const uint8_t Proto14A = 0, Proto15693 = 10; // 106 kBd; 1 of 4, 26 kbit/s
-// 28h..39h for 14443-A, Table 278, less noise (measured):
-// carrier 1000 mV below TVDD, CwMax off (9.8.2);
+// 28h..39h for 14443-A (Table 278), measured
+// Carrier 1000 mV below TVDD, CwMax off (9.8.2)
 // MinLevel (Table 164) above the reader noise
-// and that of a saving tag (measured)
+// Above that of a saving tag, too (measured)
 const uint8_t Antenna14A[18] = {
   0x8E, 0xD2, 0x31, 0x0A, 0x18, 0x18, 0x08, 0x21, 0x00,
   0xC0, 0x12, 0xCF, 0x00, 0x04, 0x90, 0xCC, 0x12, 0x0A,
 };
 // Table 288; chip CRC off, RxForceCrcWrite (Table 143).
-// Measured: 51 dB, MinLevel above the noise, CollLevel
-// off, else one ICODE SLIX2 looks like several
+// Measured: 51 dB, MinLevel above the noise
+// CollLevel off: else one SLIX2 seems several
 const uint8_t Antenna15693[18] = {
   0x89, 0x10, 0x09, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
   0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0xC4, 0x13, 0x02,

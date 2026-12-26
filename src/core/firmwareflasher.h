@@ -67,7 +67,7 @@ public:
     static Port usbPort(const QString &port);
     static QStringList arguments(const QString &mcuId, const QString &port, const QString &file,
                                  const QString &program = {});
-    // Displays: keeps settings, parts in dir; empty: impossible
+    // ESP32: keeps settings, parts in dir; empty: impossible
     static QStringList keepSettings(const QString &mcuId, const QStringList &arguments, const QString &dir);
     // Second try (Nano, old boot loader), else empty
     static QStringList fallbackArguments(const QString &mcuId, const QString &port,

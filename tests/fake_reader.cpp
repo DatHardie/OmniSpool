@@ -12,13 +12,11 @@
 
 using namespace Qt::StringLiterals;
 
-/*
- * Reader in the network with one simulated tag, for tst_release.py:
- * fake_reader ntag213|ntag215|classic|unprobed|slix2 FIRMWARE [FAIL [COUNT]]
- * COUNT write commands from FAIL on (from 1) end with write_failed,
- * NFC-V: WRITE SINGLE BLOCK, WRITE PASSWORD, PROTECT PAGE.
- * "fakestate" answers what the test wants to know.
- */
+// Network reader with one tag, for tst_release.py
+// fake_reader ntag213|ntag215|classic|unprobed|slix2 FIRMWARE [FAIL [COUNT]]
+// COUNT writes fail from write FAIL (1-based)
+// NFC-V: block writes, WRITE PASSWORD, PROTECT PAGE count
+// "fakestate" answers what the test asks
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);

@@ -19,7 +19,7 @@ public:
     explicit FirmwareSender(ReaderConnection *connection, QObject *parent = nullptr);
 
     static bool canSend(const ReaderInfo &info);
-    // Without boot loader and tables; empty, error: none
+    // Part a reader installs itself; empty: none
     static QByteArray updatePart(const QString &mcuId, const QByteArray &image, QString *error = nullptr);
 
     bool start(const QByteArray &firmware);

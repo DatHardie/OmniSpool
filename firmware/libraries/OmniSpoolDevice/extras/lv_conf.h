@@ -31,7 +31,7 @@
 #define LV_FONT_MONTSERRAT_28 1
 #define LV_FONT_MONTSERRAT_36 1
 
-/* Only what the screens use: label, bar, plain objects */
+/* Only what the screens use: label, bar, objects */
 #define LV_USE_THEME_DEFAULT 0
 #define LV_USE_THEME_SIMPLE 0
 #define LV_USE_THEME_MONO 0

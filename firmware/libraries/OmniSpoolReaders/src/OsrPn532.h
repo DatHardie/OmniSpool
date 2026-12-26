@@ -41,8 +41,8 @@ public:
   bool mfcWrite(uint8_t block, const uint8_t data[16]) override;
   // Not ulWrite: InDataExchange hides the NAK
 
-  // READ_SIG: status, 32 bytes, CRC. A 32-byte Wire
-  // cuts it: OSR_ERROR
+  // READ_SIG: status, 32 bytes, CRC
+  // A 32-byte Wire cuts it: OSR_ERROR
   static const uint8_t FRAME_MAX = 44;
 
 private:

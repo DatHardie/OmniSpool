@@ -34,10 +34,7 @@ struct Manufacturer
     QList<ColorEntry> colors;
 };
 
-/*
- * Filament database: data/filament_db.json (from tools/update_sources.py),
- * optionally rebuilt from SpoolmanDB on the web.
- */
+// Filament database: shipped file or SpoolmanDB
 class FilamentDb : public QObject
 {
     Q_OBJECT

@@ -68,7 +68,7 @@ QString typeHint(const QString &type, const QString &material)
 
 QString materialForType(const QString &type, const QStringList &materials)
 {
-    // The list entry itself, as before
+    // The list entry itself, in its spelling
     const std::vector<std::string> list = corebridge::toStrings(materials);
     const std::string found = osc::openspool::materialForType(toStd(type), list);
     for (size_t i = 0; i < list.size(); ++i) {

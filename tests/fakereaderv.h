@@ -1,5 +1,5 @@
-// Firmware 43 with ISO 15693 tags: JSON of
-// handleI15Inv() and handleI15Xfer(), real request code
+// Firmware 43 with ISO 15693 tags
+// JSON of handleI15Inv(), handleI15Xfer(); real request code
 #ifndef FAKEREADERV_H
 #define FAKEREADERV_H
 

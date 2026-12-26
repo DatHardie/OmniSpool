@@ -204,9 +204,9 @@ bool isCounterBlock(const std::string &uid, int block)
     return block == 79 && icode(uid) == Icode::Slix2;
 }
 
-// Measured with an ICODE SLIX2. WRITE PASSWORD and
-// LOCK BLOCK are refused when repeated, SET PASSWORD
-// after a power loss: the random number went
+// Measured with an ICODE SLIX2
+// WRITE PASSWORD, LOCK BLOCK: refused when repeated
+// SET PASSWORD: refused after a power loss
 bool isRepeatable(const std::string &uid, const Bytes &data)
 {
     if (data.size() < 2)

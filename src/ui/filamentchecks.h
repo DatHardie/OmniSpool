@@ -15,12 +15,9 @@ class QLineEdit;
 class QTimer;
 class QWidget;
 
-/*
- * Consistency checks of a filament form, usable by every tag mode:
- * filament type vs material, color vs color code, own colors. Checks run
- * when the user commits a value, not on every keystroke. A missing field
- * (nullptr) switches its checks off.
- */
+// Checks of a filament form, for every mode
+// Run when a value is committed
+// A missing field switches its checks off
 class FilamentChecks : public QObject
 {
     Q_OBJECT

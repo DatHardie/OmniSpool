@@ -92,7 +92,7 @@ inline std::vector<osc::Text> shown(const QStringList &texts)
     return out;
 }
 
-// Null when empty, as before returned {}
+// Empty gives a null string, like {}
 inline QString orNull(const std::string &text)
 {
     return text.empty() ? QString() : fromStd(text);

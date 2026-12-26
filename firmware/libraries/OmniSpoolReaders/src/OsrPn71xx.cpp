@@ -20,8 +20,8 @@ const uint8_t GetTotal[] = { 0x20, 0x03, 0x02, 0x01, 0x00 }; // TOTAL_DURATION
 // MIFARE Classic needs TAG-CMD (UM10936 Table 27)
 const uint8_t Map[] = { 0x21, 0x00, 0x0A, 0x03, 0x02, 0x01, 0x01, 0x04, 0x01, 0x01,
                         0x80, 0x01, 0x80 };
-// Technology and mode, also the NCI 2.0 values:
-// Linux include/net/nfc/nci.h, NCI_NFC_V_PASSIVE_POLL_MODE
+// Technology and mode, with NCI 2.0 values
+// Source: Linux include/net/nfc/nci.h, NCI_NFC_V_PASSIVE_POLL_MODE
 const uint8_t PollA = 0x00, PollV = 0x06;
 const uint8_t ToIdle[] = { 0x21, 0x06, 0x01, 0x00 };
 const uint8_t ToSleep[] = { 0x21, 0x06, 0x01, 0x01 };

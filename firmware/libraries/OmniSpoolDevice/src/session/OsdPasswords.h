@@ -11,8 +11,8 @@
 namespace osd {
 
 // Tag passwords of the device, see Secrets
-// In RAM only between open() and close();
-// a process copies those of its tag
+// In RAM only between open() and close()
+// A process copies those of its tag
 class Passwords : public osc::PasswordNames
 {
 public:

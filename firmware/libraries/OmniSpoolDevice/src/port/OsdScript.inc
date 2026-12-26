@@ -38,10 +38,10 @@
 // !tiger cancel
 // !tiger each BRAND
 // !tiger find BRAND ID
-// !answer Y [Y2]: taps X 160 once the
-// next PC passwords show (0: no tap)
-// !away DELAY MS: from DELAY ms on
-// no tag is found, for MS ms
+// !answer Y [Y2]: taps X 160, 0 none
+// Taps once the next PC passwords show
+// !away DELAY MS: no tag after DELAY ms
+// That lasts MS ms
 // !tone state
 // !tone T V: tone, volume
 // !tone run S V MS: sound, volume
@@ -50,8 +50,8 @@
 // !ota add HEX: description
 // !ota size N
 // !ota fault none|404|503|hop|loop|away|flip|cut|long|stall|slow
-// Answers: !ok, !state ..., !more (next part),
-// !error, !request LINE
+// Answers: !ok, !state ..., !more (next part)
+// Also !error, !request LINE
 bool g_pcReader = false; // requests go to the PC
 char g_state[300] = "";
 std::uint32_t g_awayFrom = 0, g_awayMs = 0; // reader task only

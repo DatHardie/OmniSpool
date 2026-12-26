@@ -641,8 +641,8 @@ bool WriteFlow::tryNextPassword(const Step &step)
     const std::uint8_t id = step.passwordId;
     if (!step.knownPassword)
         return false;
-    // Unpowered, the tag forgets its random number and
-    // refuses the right one, too (measured): each twice
+    // Measured: unpowered, the random number is gone
+    // So every password is sent twice
     const bool same = m_twice.emplace(id, m_try[id]).second;
     if (!same && m_try[id] + 1 >= candidates(id).size())
         return false;

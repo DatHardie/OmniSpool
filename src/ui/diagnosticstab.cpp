@@ -510,7 +510,7 @@ void DiagnosticsTab::showAnalysis(QPlainTextEdit *out, const taganalysis::Report
 void DiagnosticsTab::onResetFinished(bool ok)
 {
     const TagResetFlow::Result &r = m_resetFlow->result();
-    // Where each outcome is shown, as before
+    // Where each outcome is shown
     if (ok || r.code == u"reset_failed"_s || r.code == u"tag_mismatch"_s) {
         m_toolsOut->appendPlainText(r.message);
         emit logMessage(r.message);

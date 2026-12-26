@@ -1,7 +1,7 @@
 // ISO/IEC 15693 tags on the air.
 // ST25DVxxKC: ST DS13519 Rev. 9, 7.6
-// ICODE SLIX2: NXP SL2S2602 Rev. 4.1, 9.5;
-// passwords and pages: Rev. 4.2, 9.5.3
+// ICODE SLIX2: NXP SL2S2602 Rev. 4.1, 9.5
+// Passwords and pages: Rev. 4.2, 9.5.3
 #ifndef FAKENFCV_H
 #define FAKENFCV_H
 

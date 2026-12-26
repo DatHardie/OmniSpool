@@ -3312,8 +3312,8 @@ void TestDevice::cloneBreaks()
 void TestDevice::cloneAgain_data()
 {
     QTest::addColumn<bool>("once"); // from the collection
-    // 0: no tag, 1: after block 0,
-    // 2: at block 0, 3: while sealing,
+    // 0: no tag, 1: after block 0
+    // 2: at block 0, 3: while sealing
     // 4: no magic at last, 5: while emptying
     QTest::addColumn<int>("stop");
     QTest::addColumn<bool>("other"); // another tag lies there now

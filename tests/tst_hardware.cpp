@@ -33,13 +33,11 @@
 
 using namespace Qt::StringLiterals;
 
-/*
- * Real reader, NTAG213/215/216 on it, content restored afterwards.
- * Only with OMNISPOOL_TEST_PORT, e.g. /dev/ttyUSB0.
- * With OMNISPOOL_TEST_UID only on this tag.
- * Permanent locking is not tested.
- * MIFARE Classic 1K/4K: stays NDEF formatted, key B FFFFFFFFFFFF.
- */
+// Real reader with an NTAG213/215/216; content restored
+// Only with OMNISPOOL_TEST_PORT, e.g. /dev/ttyUSB0
+// OMNISPOOL_TEST_UID: only on this tag
+// Permanent locking is not tested
+// MIFARE Classic stays NDEF formatted, key B FFFFFFFFFFFF
 class TestHardware : public QObject
 {
     Q_OBJECT

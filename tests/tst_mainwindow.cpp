@@ -332,8 +332,8 @@ private:
     // Answers name dialogs (null: both); label and suggestion
     static QStringList namesDuring(const std::function<void()> &action, const QStringList &names,
                                    int waitMs = 0);
-    // Answers every dialog: button text, "name:<text>", "key:Escape",
-    // "key:Return", else cancel
+    // Answers dialogs: button text, "name:<text>", "key:Escape", "key:Return"
+    // Else it cancels
     static QStringList dialogsDuring(const std::function<void()> &action, QStringList answers,
                                      int waitMs = 0);
     // Shown and active, like for a user

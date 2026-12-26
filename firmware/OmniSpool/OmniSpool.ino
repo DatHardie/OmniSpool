@@ -1,31 +1,31 @@
-/*
- * OmniSpool firmware: ESP8266 (LOLIN D1 mini / WEMOS), RC522.
- * ESP32 family, RP2040, RP2350 and Arduino boards too;
- * pins in ../../docs/hardware. 5 V boards: level shifter for the RC522.
- *
- * Serial bridge to the app, JSON, 115200 baud.
- * Names: library OmniSpoolProtocol (../PROTOCOL.md); other platforms: ../README.md.
- *
- *   ESP8266      RC522
- *   ------------------
- *   D5  (SCK) -> SCK
- *   D6  (MISO)-> MISO
- *   D7  (MOSI)-> MOSI
- *   D8  (SS)  -> SDA
- *   D3  (RST) -> RST
- *   3V3       -> 3.3V   (NEVER connect to 5V!)
- *   GND       -> GND
- *
- * RAM: one line buffer per port holds the request and, after
- * parsing, the tag data of the reply. Requests are parsed in
- * place, replies are written directly to the port.
- *
- * Reader drivers: ../libraries/OmniSpoolReaders; 32-bit boards
- * also find an MFRC522 on I2C (0x28), a PN532 on SPI or I2C
- * (0x24), a CLRC663 on SPI or I2C (0x28-0x2B) and take pins
- * by cfgset; a PN5180 (SPI, BUSY, RST) and a PN7150 or PN7160
- * (I2C, PN7160 also SPI; IRQ, VEN) only by cfgset.
- */
+// OmniSpool reader firmware: serial bridge to the app
+// JSON lines, 115200 baud: ../PROTOCOL.md
+// Names: library OmniSpoolProtocol
+// Boards and pins: ../../docs/hardware
+// 5 V boards: level shifter for the RC522
+// Other platforms: ../README.md
+//
+//   ESP8266      RC522
+//   ------------------
+//   D5  (SCK) -> SCK
+//   D6  (MISO)-> MISO
+//   D7  (MOSI)-> MOSI
+//   D8  (SS)  -> SDA
+//   D3  (RST) -> RST
+//   3V3       -> 3.3V   (NEVER connect to 5V!)
+//   GND       -> GND
+//
+// RAM: one line buffer per port
+// It holds the request, then the reply data
+// Requests are parsed in place
+// Replies are written directly to the port
+//
+// Reader drivers: ../libraries/OmniSpoolReaders
+// Found on 32-bit boards: MFRC522 on I2C (0x28)
+// Also PN532 on SPI or I2C (0x24)
+// Also CLRC663 on SPI or I2C (0x28-0x2B)
+// PN5180, PN7150, PN7160: only by cfgset
+// cfgset sets the pins of all of them
 
 #include <Arduino.h>
 #include <SPI.h>
@@ -972,7 +972,7 @@ static bool isNfcV() {
 }
 #endif
 
-// Five in a row: nearing tags answer cut
+// Up to five tries: nearing tags answer cut
 static bool selectSure() {
   for (byte i = 0; i < 5; i++) {
     if (selectCard()) return true;
@@ -1299,8 +1299,8 @@ static bool tryKeys(byte blockAddr, const byte *first) {
   return false;
 }
 
-// Halt, wake up and select the tag again:
-// many clones need it before another sector.
+// Halt, wake up and select the tag again
+// Many clones need it before another sector
 // Only the same UID counts
 static bool reselectCard() {
   const OsrTag before = g_tag;

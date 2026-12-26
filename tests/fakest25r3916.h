@@ -1,5 +1,5 @@
-// ST25R3916 / ST25R3916B model with ISO 14443-A tags,
-// after DS12484 Rev 8 and DS13541 Rev 11.
+// ST25R3916 and ST25R3916B model, ISO 14443-A tags
+// After DS12484 Rev 8 and DS13541 Rev 11
 // It counts what the host must never do.
 #ifndef FAKEST25R3916_H
 #define FAKEST25R3916_H
