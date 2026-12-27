@@ -350,6 +350,8 @@ private slots:
     void readerCommandNeedsPort();
     void notIdentified();
     void goneBeforeStart();
+    void oneFailure_data();
+    void oneFailure();
     void bambuKeys_data();
     void bambuKeys();
     void info();
@@ -1195,6 +1197,69 @@ void TestCli::notIdentified()
     verifyError(r, cli::ReaderProblem, u"not_identified"_s);
 }
 
+void TestCli::oneFailure_data()
+{
+    QTest::addColumn<QStringList>("args");
+    QTest::addColumn<bool>("nfcV");
+    QTest::newRow("analysis") << QStringList{u"tag"_s, u"analyse"_s} << false;
+    QTest::newRow("OpenSpool") << QStringList{u"openspool"_s, u"unprotect"_s} << false;
+    QTest::newRow("reset") << QStringList{u"tag"_s, u"reset"_s, u"--confirm"_s, u"reset"_s} << false;
+    QTest::newRow("scan") << QStringList{u"classic"_s, u"scan"_s, u"--confirm"_s, u"sector-scan"_s} << false;
+    QTest::newRow("type 5") << QStringList{u"type5"_s, u"write"_s, u"--block"_s, u"5"_s, u"--hex"_s, u"CAFE0123"_s,
+                                           u"--confirm"_s, u"block-write"_s} << true;
+}
+
+// tst_coreflow fails every command; here the connection
+void TestCli::oneFailure()
+{
+    QFETCH(QStringList, args);
+    QFETCH(bool, nfcV);
+    const char *const codes[] = {"no_tag", "tag_lost"};
+    int failAt = -1, sent = 0;
+    const char *code = "";
+    QByteArray content;
+    const auto attempt = [&] {
+        FakeClassic classic = openSpoolCard();
+        const auto slix = fake::slix2();
+        useNfcV({slix});
+        const auto handle = m_reader->tag;
+        sent = 0;
+        m_reader->tag = [&](const QJsonObject &cmd) {
+            const QString name = cmd.value(u"cmd"_s).toString();
+            const bool looks = name == u"select"_s; // searches all the time itself
+            const bool searches = name == u"i15inv"_s;
+            if (sent++ == failAt && !looks && (!searches || code == codes[0]) && name != u"mfcwrite"_s)
+                return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, QString::fromLatin1(code)}, {u"message"_s, u"Once"_s}};
+            return nfcV ? handle(cmd) : classic.handle(cmd);
+        };
+        if (!nfcV)
+            m_reader->identity = object(Fw32);
+        const Run r = run(QStringList{u"--json"_s} + args);
+        content = classic.memory;
+        for (const fake::Bytes &block : slix->blocks)
+            content.append(reinterpret_cast<const char *>(block.data()), qsizetype(block.size()));
+        return r;
+    };
+    const Run whole = attempt();
+    const QByteArray expected = content;
+    const int commands = sent;
+    // Each command once, the codes in turn
+    for (failAt = 0; failAt < commands; failAt += commands > 40 ? 5 : 1) {
+        code = codes[failAt % 2];
+        const Run r = attempt();
+        const QByteArray where = QByteArray::number(failAt) + '/' + QByteArray::number(commands) + ' ' + code + ": " + r.out.toUtf8();
+        QVERIFY2(r.exit == whole.exit && r.json == whole.json && content == expected, where.constData());
+        QVERIFY2(!r.err.contains(u"Once"_s), qPrintable(r.err)); // nobody needs to know
+    }
+    // As it is: the reader's own answer
+    failAt = 0;
+    code = codes[0];
+    args = {u"reader"_s, u"send"_s, uR"({"cmd":"ntagread"})"_s, u"--confirm"_s, u"reader-send"_s};
+    const Run raw = attempt();
+    QCOMPARE(raw.json.value(u"result"_s).toObject().value(u"reply"_s).toObject().value(u"code"_s).toString(), u"no_tag"_s);
+    QCOMPARE(sent, 1);
+}
+
 // Gone after the greeting, before the first command
 void TestCli::goneBeforeStart()
 {
@@ -1654,7 +1719,9 @@ void TestCli::ntagWriteStops()
                        u"Acme"_s, u"--color-hex"_s, u"112233"_s, u"--min-temp"_s, u"190"_s,
                        u"--max-temp"_s, u"220"_s, u"--note"_s, QString(u"n"_s).repeated(100)});
     verifyError(r, code == u"tag_mismatch"_s ? cli::Refused : cli::Failed, code);
-    QCOMPARE(parts, goodParts + 1);
+    // Once more, unless that cannot help
+    const bool again = QStringList{u"no_tag"_s, u"tag_lost"_s, u"write_failed"_s, u"verify_failed"_s}.contains(reader);
+    QCOMPARE(parts, goodParts + (again ? 2 : 1));
     QCOMPARE(tag.data != before, goodParts > 0);
 }
 

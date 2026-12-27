@@ -27,6 +27,14 @@ bool isNumber(const JsonObject &object, const char *key)
     return jsonValue(object, key).kind == JsonValue::Kind::Number;
 }
 
+// Line with the short wait of osc::Repeat
+int timedSize(JsonObject command)
+{
+    if (!isNumber(command, SP_KEY_TIMEOUT))
+        jsonInsert(&command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+    return lineSize(std::move(command));
+}
+
 // Pieces of write data; empty if impossible
 // Only what one command could carry
 std::vector<JsonObject> splitWrite(const JsonObject &command, int maxLine, int unit, const char *posKey,
@@ -42,7 +50,7 @@ std::vector<JsonObject> splitWrite(const JsonObject &command, int maxLine, int u
     // Every piece names the whole range (firmware 36)
     jsonInsert(&empty, SP_KEY_END, jsonNumber(start + int(data.size()) / unit - 1));
     jsonInsert(&empty, SP_KEY_DATA, jsonString(std::string()));
-    const int room = maxLine - lineSize(empty) - 8; // longer position number
+    const int room = maxLine - timedSize(empty) - 8; // longer position number
     const int units = std::min(room / (2 * unit), mfc::MaxBlocks);
     if (units < 1)
         return {};
@@ -56,7 +64,96 @@ std::vector<JsonObject> splitWrite(const JsonObject &command, int maxLine, int u
     return pieces;
 }
 
+// The same result, or nothing was sent
+// Never "select": the reader searches all the time
+bool mayRepeat(const JsonObject &command, const std::string &code)
+{
+    const std::string cmd = stringAt(command, SP_KEY_CMD);
+    const Bytes data = looseHex(stringAt(command, SP_KEY_DATA));
+    const bool noTag = code == SP_ERR_NO_TAG, lost = code == SP_ERR_TAG_LOST;
+    const bool isSure = code == SP_ERR_READ_FAILED || code == SP_ERR_WRITE_FAILED || code == SP_ERR_VERIFY_FAILED
+                        || code == SP_ERR_WRONG_TAG; // no lost answer to a password
+    const bool timed = isNumber(command, SP_KEY_TIMEOUT);
+    // A flow that waits shorter repeats itself
+    if (cmd != SP_CMD_RAW && intAt(command, SP_KEY_TIMEOUT, Splitter::TagWaitMs) < type5::AgainMs)
+        return false;
+    if (cmd == SP_CMD_MFC_READ || cmd == SP_CMD_MFC_WPROBE || cmd == SP_CMD_SCAN)
+        return noTag || lost;
+    if (cmd == SP_CMD_MFC_WRITE) { // the jobs repeat the rest
+        const mfc::Write write{intAt(command, SP_KEY_BLOCK), data};
+        return noTag && write.block != 0 && !mfc::isFinal(write);
+    }
+    // Tags may count wrong passwords
+    if (cmd == SP_CMD_NTAG_READ || (cmd == SP_CMD_NTAG_WRITE && intAt(command, SP_KEY_PAGE) > 3))
+        return noTag || isSure || (lost && stringAt(command, SP_KEY_PWD).empty());
+    if (cmd == SP_CMD_NTAG_PROTECT || cmd == SP_CMD_NTAG_UNPROTECT)
+        return noTag || code == SP_ERR_WRONG_TAG;
+    if (cmd == SP_CMD_RAW)
+        return noTag && data.compare(0, 1, "\x30") == 0;
+    if (cmd != SP_CMD_I15_XFER || data.empty())
+        return false;
+    const std::uint8_t request = std::uint8_t(data[0]);
+    const bool same = type5::isRepeatable(stringAt(command, SP_KEY_UID), data)
+                      || (!type5::changesTag(request) && request != type5::SetPassword);
+    // The random number ends with the field.
+    // findTag(), analysis and OpenPrintTag flow repeat reads themselves
+    const bool own = timed || request == type5::GetRandomNumber || request == type5::SystemInformation;
+    return same && (noTag || (!own && (lost || code == SP_ERR_READ_FAILED)));
+}
+
+// The first try may have changed the tag
+bool maybeChanged(const JsonObject &command, const std::string &code)
+{
+    const Bytes data = looseHex(stringAt(command, SP_KEY_DATA));
+    const bool changes = stringAt(command, SP_KEY_CMD) == SP_CMD_NTAG_WRITE
+                         || (!data.empty() && stringAt(command, SP_KEY_CMD) == SP_CMD_I15_XFER
+                             && type5::changesTag(std::uint8_t(data[0])));
+    return changes && (maybeWritten(code) || code == SP_ERR_READ_FAILED);
+}
+
 } // namespace
+
+void Repeat::sent(const JsonObject &command, int maxLine)
+{
+    wipe();
+    m_command = command;
+    m_first = {};
+    m_maxLine = maxLine;
+}
+
+bool Repeat::wants(const Reply &reply)
+{
+    if (reply.isOk() || !m_first.message.empty() || !mayRepeat(m_command, reply.code()))
+        return false;
+    m_first = reply;
+    // "raw" waits for the answer, not a tag
+    if (stringAt(m_command, SP_KEY_CMD) == SP_CMD_RAW)
+        return true;
+    JsonObject timed = m_command;
+    jsonInsert(&timed, SP_KEY_TIMEOUT,
+               jsonNumber(std::min<long long>(intAt(m_command, SP_KEY_TIMEOUT, type5::AgainMs), type5::AgainMs)));
+    if (lineSize(timed) <= m_maxLine)
+        std::swap(m_command, timed);
+    osc::wipe(&timed);
+    return true;
+}
+
+const Reply &Repeat::counting(const Reply &reply) const
+{
+    const std::string first = m_first.code();
+    if (first.empty() || first == SP_ERR_NO_TAG || reply.isOk())
+        return reply;
+    // "no_tag" would mean nothing was sent
+    // The same goes for a refusal before writing
+    const bool earlier = maybeChanged(m_command, first) && !maybeChanged(m_command, reply.code());
+    return earlier || notSentToTag(reply.code()) ? m_first : reply;
+}
+
+void Repeat::wipe()
+{
+    osc::wipe(&m_command);
+    m_first = {};
+}
 
 int lineSize(JsonObject command)
 {
@@ -131,11 +228,16 @@ Splitter::Plan Splitter::plan(const JsonObject &command, const ReaderInfo &reade
             s.pending.push_back(std::move(piece));
         }
         s.total = int(s.pending.size());
-    } else if ((mfcWrite || cmd == SP_CMD_NTAG_WRITE) && lineSize(command) > reader.maxLine) {
+    } else if ((mfcWrite && lineSize(command) > reader.maxLine)
+               || (cmd == SP_CMD_NTAG_WRITE && timedSize(command) > reader.maxLine)) {
         s.kind = Kind::Write;
         s.pending = mfcWrite
                         ? splitWrite(command, reader.maxLine, 16, SP_KEY_BLOCK, mfc::MaxBlocks * 16)
                         : splitWrite(command, reader.maxLine, 4, SP_KEY_PAGE, NtagMaxBytes);
+        if (s.pending.empty() && lineSize(command) <= reader.maxLine) {
+            m_s.command = std::move(s.command);
+            return Plan::Whole;
+        }
         if (s.pending.empty()) {
             *error = tooLong(std::size_t(lineSize(command)), reader.maxLine);
             return Plan::Refused;

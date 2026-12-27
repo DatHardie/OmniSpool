@@ -3,6 +3,7 @@
 
 #include "OscGate.h"
 #include "OscProtocol.h"
+#include "OscSplitter.h"
 #include "OscType5.h"
 #include "OscWriteCheck.h"
 
@@ -274,6 +275,9 @@ void WriteFlow::wipePasswords()
             wipe(&password);
         list->clear();
     }
+    for (auto &given : m_given)
+        wipe(&given.second);
+    m_given.clear();
     wipe(&m_new);
     for (Step &step : m_steps) {
         wipe(&step.data);
@@ -480,6 +484,9 @@ FlowNext WriteFlow::nextStep()
             s.data = nxpRequest(type5::SetPassword, byte(s.passwordId) + x);
         }
         out.command = type5::request(m_uid, s.data, s.checkLock >= 0);
+        // A lost tag forgot them: loginAgain()
+        if (!m_given.empty() || s.lost)
+            jsonInsert(&out.command, SP_KEY_TIMEOUT, jsonNumber(s.lost ? type5::AgainMs : Splitter::TagWaitMs));
         return out;
     }
     return succeed();
@@ -512,22 +519,29 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
         return {}; // no command is out
     const Step s = m_steps[m_step - 1];
     if (s.fieldOff) {
-        m_authed.clear();
+        m_given.clear();
+        m_isMute = false;
         return nextStep();
     }
     const std::uint8_t code = codeOf(s.data);
     const Bytes data = looseHex(stringAt(reply.message, SP_KEY_DATA));
-    if (failure.empty() && askWhatHappened(s, reply.code()))
+    if (failure.empty() && (loginAgain(s, reply) || askWhatHappened(s, reply.code())))
         return nextStep();
+    const bool isMute = s.passwordId && (reply.code() == SP_ERR_TAG_LOST || reply.code() == SP_ERR_TAG_ERROR);
+    if (failure.empty() && s.lost && (isMute || notSentToTag(reply.code()))) { // the tag is still gone
+        m_isMute = isMute;
+        if (isMute)
+            addFieldOff(m_step);
+        return failStep(m_lostStep, m_lost, m_lost.code());
+    }
     if (!failure.empty() || !reply.isOk() || (code == type5::GetRandomNumber && data.size() != 2))
         return failStep(s, reply, failure.empty() ? reply.code() : failure);
     if (code == type5::GetRandomNumber)
         m_random = data;
-    if (s.knownPassword)
-        addOnce(&m_authed, s.passwordId);
+    if (s.passwordId)
+        m_given[s.passwordId] = s.knownPassword ? candidates(s.passwordId)[m_try[s.passwordId]] : s.password;
     if (code == type5::WritePassword) // now the new one
-        m_authed.erase(std::remove(m_authed.begin(), m_authed.end(), static_cast<std::uint8_t>(s.data[2])),
-                       m_authed.end());
+        m_given.erase(static_cast<std::uint8_t>(s.data[2]));
     m_written = m_written || type5::changesTag(code);
     if (code == type5::WriteSingle)
         ++m_result.blocksWritten;
@@ -598,7 +612,7 @@ bool WriteFlow::askWhatHappened(const Step &step, const std::string &error)
     } else if (code == type5::WritePassword) {
         // The new password fits only if written
         const std::uint8_t id = static_cast<std::uint8_t>(step.data[2]);
-        m_authed.erase(std::remove(m_authed.begin(), m_authed.end(), id), m_authed.end());
+        m_given.erase(id); // which one is unknown now
         addAuth(id, step.data.substr(3), step.stage);
         m_steps.back().afterWrite = true;
     } else if (code == type5::LockBlock) {
@@ -618,6 +632,30 @@ bool WriteFlow::lockAgain(const Step &check)
         return false;
     const std::vector<Step> rest = takeRest();
     addStep(check.text, request(type5::LockBlock, byte(check.checkLock)), check.stage);
+    m_steps.insert(m_steps.end(), rest.begin(), rest.end());
+    return true;
+}
+
+// Without power the tag forgot the passwords given
+bool WriteFlow::loginAgain(const Step &step, const Reply &reply)
+{
+    const std::uint8_t code = codeOf(step.data);
+    const bool same = code == type5::GetRandomNumber || code == type5::NxpSystemInformation || code == type5::ProtectPage
+                      || code == type5::WriteSingle || code == type5::WriteAfi || code == type5::WriteDsfid
+                      || step.verifyFirst >= 0;
+    if (!same || step.lost || reply.code() != SP_ERR_TAG_LOST)
+        return false;
+    m_lost = reply;
+    m_lostStep = step;
+    m_written = m_written || type5::changesTag(code);
+    const std::vector<Step> rest = takeRest();
+    const std::size_t from = m_steps.size();
+    addFieldOff(from);
+    for (const auto &[id, password] : m_given)
+        addAuth(id, password, step.stage);
+    m_steps.push_back(step);
+    for (std::size_t i = from; i < m_steps.size(); ++i)
+        m_steps[i].lost = true;
     m_steps.insert(m_steps.end(), rest.begin(), rest.end());
     return true;
 }
@@ -647,10 +685,16 @@ bool WriteFlow::tryNextPassword(const Step &step)
     const std::vector<Step> rest = takeRest();
     addFieldOff(m_step);
     // The field reset forgets all passwords given
-    std::vector<std::uint8_t> again = m_authed;
-    again.push_back(id);
-    for (const std::uint8_t one : again)
-        addKnownAuth(one, step.stage);
+    for (const auto &[one, password] : m_given) {
+        const std::vector<Bytes> &known = candidates(one);
+        if (one == id)
+            continue;
+        if (m_try[one] < known.size() && known[m_try[one]] == password)
+            addKnownAuth(one, step.stage); // may be tried twice
+        else
+            addAuth(one, password, step.stage);
+    }
+    addKnownAuth(id, step.stage);
     m_steps.insert(m_steps.end(), rest.begin(), rest.end());
     if (!same)
         log(OSC_TR("OpenPrintTagWrite", "The password does not fit; trying the next known one."));
@@ -799,6 +843,13 @@ FlowNext WriteFlow::succeed()
 
 FlowNext WriteFlow::fail(const std::string &code, const Text &text, bool analyse)
 {
+    if (std::exchange(m_isMute, false)) {
+        m_steps.resize(m_step + 1); // the field goes off
+        m_endCode = code;
+        m_endText = text;
+        m_endAnalyse = analyse;
+        return nextStep();
+    }
     m_state = State::Idle;
     if (!text.isEmpty())
         log(text);

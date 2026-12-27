@@ -381,6 +381,17 @@ bool writableWithKeyA(const Bytes &access)
     return decodeAccess(access, &c) && c == Conditions{0, 0, 0, 1};
 }
 
+bool isFinal(const Write &write)
+{
+    for (size_t i = 0; i + 16 <= write.data.size(); i += 16) {
+        Conditions c;
+        if (isTrailer(write.block + int(i / 16)) && decodeAccess(write.data.substr(i + 6, 3), &c)
+            && !trailerRights(c[3], false).any() && !trailerRights(c[3], true).any())
+            return true;
+    }
+    return false;
+}
+
 bool startAt(Write *write, int block)
 {
     if (block < write->block || size_t(block - write->block) * 16 > write->data.size())

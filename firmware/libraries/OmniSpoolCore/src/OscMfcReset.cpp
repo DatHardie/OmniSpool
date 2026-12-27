@@ -1,9 +1,11 @@
 #include "OscMfcReset.h"
 #include "OscFeatures.h"
 
+#include "OscGate.h"
 #include "OscMfc.h"
 #include "OscProtocol.h"
 #include "OscStrings.h"
+#include "OscType5.h"
 
 #include <utility>
 
@@ -11,7 +13,7 @@ namespace osc::mfcreset {
 
 namespace {
 
-constexpr int CloneMs = 300; // for the tag, per command
+constexpr int CloneMs = 300; // for the tag, per command; osc::Repeat leaves it
 
 bool validKeys(const std::vector<std::vector<Bytes>> &keys, int sectors, bool allowEmpty)
 {
@@ -67,7 +69,9 @@ JobNext Job::send(State state, JsonObject command)
     if (m_request.isClone)
         jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(CloneMs));
     // Refused keys are tried in turn
-    next.quiet = {SP_ERR_AUTH_FAILED, SP_ERR_WRITE_FAILED};
+    next.quiet = {SP_ERR_AUTH_FAILED, SP_ERR_WRITE_FAILED, SP_ERR_TAG_LOST, SP_ERR_VERIFY_FAILED};
+    if (m_request.isClone) // probe() follows
+        next.quiet.push_back(SP_ERR_NO_TAG);
     next.step = stepText(state);
     return next;
 }
@@ -97,6 +101,7 @@ Text Job::stepText(State state) const
         //: %1 = sector
         return OSC_TR("MfcResetJob", "Sector %1: check the transport state").arg(m_sector);
     case State::Present:
+    case State::Probe:
         return OSC_TR("MfcResetJob", "Check whether the tag is still on the reader");
     case State::Idle:
         break;
@@ -116,23 +121,55 @@ JobNext Job::write(State state, int block, const Bytes &data, const Bytes &key, 
                    {SP_KEY_KEY, jsonString(toHex(key))}};
     if (keyB)
         jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
-    m_repeated = false;
+    m_repeated = m_wasProbed = false;
     return send(state, std::move(cmd));
 }
 
 JobNext Job::again(bool repeated)
 {
+    const bool wasProbed = m_wasProbed;
     JobNext next = m_state == State::Trailer  ? writeTrailer()
                    : m_state == State::Bits   ? writeKeyB()
                    : m_state == State::Unlock ? writeKeys()
                    : m_state == State::Data   ? writeDataBlocks()
                                               : readTrailer(m_state);
     m_repeated = repeated;
+    m_wasProbed = wasProbed;
     return next;
+}
+
+// Its original looks alike, but refuses block 0
+JobNext Job::probe()
+{
+    const std::vector<Bytes> &keysA = m_request.keysA.front();
+    const bool isOpen = m_sector > 0 || m_probeKey >= keysA.size(); // sector 0 is reset
+    mfcreset::Request clone;
+    clone.uid = m_request.uid;
+    clone.keysA = {{isOpen ? mfc::transportKey() : keysA[m_probeKey]}};
+    JobNext next = send(State::Probe, gate::block0Probe(clone));
+    clone.wipeKeys();
+    return next;
+}
+
+JobNext Job::onProbe(const Reply &reply)
+{
+    const gate::Block0 block0 = gate::block0Answer(reply, &m_logins);
+    if (block0 == gate::Block0::Again)
+        return probe();
+    if (reply.code() == SP_ERR_AUTH_FAILED && m_sector == 0 && m_probeKey < m_request.keysA.front().size()) {
+        ++m_probeKey;
+        return probe();
+    }
+    m_state = m_probed;
+    if (block0 == gate::Block0::Writable)
+        return again(m_repeated || m_gone.code() == SP_ERR_TAG_LOST);
+    const Text error = errorText(m_gone.message);
+    return m_state == State::Check ? fail(error) : failChecked(error);
 }
 
 JobNext Job::readTrailer(State state)
 {
+    m_wasProbed = false;
     return send(state, {{SP_KEY_CMD, jsonString(SP_CMD_MFC_READ)},
                         {SP_KEY_BLOCK, jsonNumber(mfc::trailerBlock(m_sector))},
                         {SP_KEY_COUNT, jsonNumber(1)},
@@ -211,7 +248,7 @@ JobNext Job::nextKeyB(const Reply &last)
 JobNext Job::tryKeyB(const Reply &last)
 {
     if (m_keyB >= m_request.keysB[size_t(m_sector)].size()) {
-        if (last.code() == SP_ERR_WRITE_FAILED) // the key opened the sector
+        if (maybeWritten(last.code())) // the key opened the sector
             return failChecked(errorText(last.message));
         //: %1 = sector number
         const Text error = OSC_TR("MfcResetJob", "Sector %1: the key for changing the protection is not known. A tag "
@@ -223,10 +260,13 @@ JobNext Job::tryKeyB(const Reply &last)
 
 JobNext Job::reply(const Reply &reply)
 {
+    if (m_state == State::Probe)
+        return onProbe(reply);
     const bool ok = reply.isOk();
     const std::string code = reply.code();
     const bool authFailed = code == SP_ERR_AUTH_FAILED;
-    const bool writeFailed = code == SP_ERR_WRITE_FAILED;
+    const bool writes = m_state == State::Data || (m_state > State::Idle && m_state < State::Look);
+    const bool writeFailed = writes && maybeWritten(code);
     if (m_state != State::Idle && m_state != State::Present) {
         m_code = code;
         // Refused keys and a missing tag change nothing
@@ -236,11 +276,28 @@ JobNext Job::reply(const Reply &reply)
     if ((authFailed || readFailed) && m_state != State::Idle && m_state != State::Present && m_logins.refused())
         return again(m_repeated);
     m_logins.restart();
+    if (m_request.isClone && !m_wasProbed && (code == SP_ERR_NO_TAG || code == SP_ERR_TAG_LOST)
+        && m_state != State::Idle && m_state != State::Present) {
+        m_gone = reply;
+        if (writeFailed)
+            m_refusal = reply;
+        m_probed = m_state;
+        m_probeKey = 0;
+        m_wasProbed = true;
+        return probe();
+    }
     // A lost answer is no refusal
-    if (writeFailed && m_state != State::Idle && m_state != State::Present) {
+    if (writeFailed) {
         m_refusal = reply;
-        if (!m_repeated)
-            return again(true);
+        const bool isLost = code == SP_ERR_TAG_LOST;
+        if (!m_repeated && !(isLost && m_request.isClone)) {
+            JobNext next = again(true);
+            if (isLost) // or it is gone
+                jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+            return next;
+        }
+        if (isLost)
+            return failChecked(errorText(reply.message));
     }
 
     switch (m_state) {
@@ -311,6 +368,8 @@ JobNext Job::reply(const Reply &reply)
         next.total = sectors;
         return next;
     }
+    case State::Probe: // answered above
+        break;
     case State::Present: {
         if (ok && equalNoCase(stringAt(reply.message, SP_KEY_UID), m_request.uid))
             return fail(m_pendingError);

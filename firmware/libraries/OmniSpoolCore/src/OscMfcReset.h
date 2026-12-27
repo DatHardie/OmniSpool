@@ -49,7 +49,7 @@ public:
     void wipeKeys() { m_request.wipeKeys(); }
 
 private:
-    enum class State { Idle, Trailer, Bits, Unlock, Look, Data, Check, Present };
+    enum class State { Idle, Trailer, Bits, Unlock, Look, Data, Check, Present, Probe };
 
     JobNext send(State state, JsonObject command);
     Text stepText(State state) const;
@@ -65,6 +65,9 @@ private:
     JobNext writeDataBlocks();
     JobNext tryKeyB(const Reply &last);
     JobNext nextKeyB(const Reply &last);
+    // After a gap: is it still the clone?
+    JobNext probe();
+    JobNext onProbe(const Reply &reply);
     // Asks whether the tag is still there
     JobNext failChecked(const Text &error);
     JobNext fail(const Text &error);
@@ -78,6 +81,10 @@ private:
     bool m_repeated = false; // the write that is out
     bool m_unsure = false;   // key B write failed, perhaps stored
     Reply m_refusal;         // last write_failed
+    Reply m_gone;            // why probe() runs
+    State m_probed = State::Idle; // its command is repeated after probe()
+    size_t m_probeKey = 0;
+    bool m_wasProbed = false; // once per command
     bool m_written = false; // or it may be
     std::string m_code;     // failure while nothing is written
     Text m_pendingError; // shown if the tag is still there

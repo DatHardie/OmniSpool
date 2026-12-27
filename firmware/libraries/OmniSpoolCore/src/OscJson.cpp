@@ -52,6 +52,13 @@ void appendString(std::string &out, const std::string &s)
 
 } // namespace
 
+void wipe(JsonObject *object)
+{
+    for (auto &member : *object)
+        wipe(&member.second.text);
+    object->clear();
+}
+
 JsonValue jsonValue(const JsonObject &object, const std::string &key)
 {
     for (auto it = object.rbegin(); it != object.rend(); ++it) {

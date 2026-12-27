@@ -47,6 +47,8 @@ void jsonInsert(JsonObject *object, const std::string &key, JsonValue value);
 void jsonRemove(JsonObject *object, const std::string &key);
 // Compact, keys sorted; skips Missing and Other
 std::string compactJson(const JsonObject &object);
+// Commands may hold passwords
+void wipe(JsonObject *object);
 // String literal as QJsonDocument writes it
 std::string jsonQuoted(const std::string &text);
 // Compact text, keys sorted, like QJsonDocument

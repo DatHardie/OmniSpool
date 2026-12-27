@@ -351,9 +351,13 @@ FlowNext WriteFlow::next(Kind kind)
 FlowNext WriteFlow::send(State state, const Text &description, JsonObject command)
 {
     m_state = state;
-    FlowNext out = next(Kind::Send);
-    out.description = description;
-    out.command = std::move(command);
+    m_again.restart();
+    m_sent = {};
+    m_sent.kind = Kind::Send;
+    m_sent.description = description;
+    m_sent.command = std::move(command);
+    FlowNext out = m_sent;
+    out.log = std::exchange(m_log, {});
     return out;
 }
 
@@ -394,11 +398,22 @@ void WriteFlow::wipePasswords()
         wipe(&key.second);
     m_keys.clear();
     m_job.wipeKeys();
+    wipe(&m_sent.command);
+    m_sent = {};
+    m_again.wipe();
 }
 
 FlowNext WriteFlow::reply(const Reply &reply)
 {
-    return handle(reply, true);
+    // Some tags count passwords that do not fit
+    const bool limited = m_tag.limitsPasswords();
+    const bool untried = m_verified.empty() && m_state != State::Protect
+                         && (reply.code() == SP_ERR_AUTH_FAILED || reply.code() == SP_ERR_TAG_LOST);
+    const bool mayRepeat = m_state == State::Inspect || m_state == State::Write || m_state == State::Protect
+                           || m_state == State::Unprotect;
+    if (mayRepeat && !(limited && untried) && m_again.wants(reply, limited, &m_sent.command))
+        return m_sent;
+    return handle(m_again.counting(reply), true);
 }
 
 FlowNext WriteFlow::handle(const Reply &reply, bool answer)

@@ -54,6 +54,25 @@ WritePlan planArea(const TagInfo &tag, int size);
 WritePlan planWrite(const TagInfo &tag, const Bytes &ndefMessage);
 // A lock stopped; the same data finishes it
 bool lockStopped(const TagInfo &tag, const Bytes &ndefMessage);
+// Commands with a password that fits: once more.
+// "ntagprotect" may have stored the new one
+class Again
+{
+public:
+    void restart() { wipe(); }
+    // limited: wrong passwords lock the tag for good
+    // true: send command, which may be changed
+    bool wants(const Reply &reply, bool limited, JsonObject *command);
+    // Which one counts after wants()
+    const Reply &counting(const Reply &reply) const { return m_tries > 0 && !reply.isOk() ? m_first : reply; }
+    // After the end: it may hold a password
+    void wipe();
+
+private:
+    int m_tries = 0;
+    std::string m_next; // password to try then
+    Reply m_first; // or a later one that may have written
+};
 #if OSC_FEATURE_TAG_REPORT
 Text describe(const TagInfo &tag);
 #endif

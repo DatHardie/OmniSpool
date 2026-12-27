@@ -418,6 +418,7 @@ bool ReaderConnection::startAction(const QString &actionId, const QString &descr
         return false;
     }
     beginAction(actionId, description, quietErrors);
+    m_repeat.sent(corebridge::toJsonObject(request), m_info.maxLine());
     sendRequest(request, timeoutMs);
     return true;
 }
@@ -526,6 +527,15 @@ void ReaderConnection::processLine(const QByteArray &line)
     if (reply && isOtherTag(message)) {
         message = otherTag(message);
         status = proto::str(SP_ST_ERROR);
+    }
+    if (reply && status == proto::str(SP_ST_ERROR)) {
+        const osc::Reply failed = corebridge::toReply(message);
+        if (m_repeat.wants(failed)) {
+            sendRequest(corebridge::toQJsonObject(m_repeat.command()), m_timer.interval());
+            return;
+        }
+        if (const osc::Reply &counting = m_repeat.counting(failed); &counting != &failed)
+            message = corebridge::toQJsonObject(counting, {});
     }
     const bool split = reply && m_splitter.isActive();
     // Rest of a cut line before the ping
@@ -685,10 +695,12 @@ void ReaderConnection::proceedSplit(const osc::Splitter::Next &next)
     }
     if (finished != m_finished) // closed meanwhile
         return;
-    if (next.send)
-        sendRequest(corebridge::toQJsonObject(next.command), m_splitTimeoutMs);
-    else
+    if (!next.send) {
         finishSplit(corebridge::toQJsonObject(next.reply, next.error));
+        return;
+    }
+    m_repeat.sent(next.command, m_info.maxLine());
+    sendRequest(corebridge::toQJsonObject(next.command), m_splitTimeoutMs);
 }
 
 void ReaderConnection::finishSplit(const QJsonObject &response)
@@ -706,6 +718,7 @@ void ReaderConnection::finishAction()
 {
     ++m_finished;
     m_splitter.reset();
+    m_repeat.wipe();
     m_timer.stop();
     m_actionId.clear();
     m_actionDescription.clear();

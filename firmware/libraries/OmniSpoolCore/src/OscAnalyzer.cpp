@@ -5,6 +5,7 @@
 #include "OscMfc.h"
 #include "OscNtag.h"
 #include "OscProtocol.h"
+#include "OscSplitter.h"
 #include "OscStrings.h"
 #include "OscTagIdentity.h"
 #include "OscType5.h"
@@ -105,8 +106,11 @@ Analyzer::Next Analyzer::send(State state, JsonObject command)
     next.kind = Next::Kind::Send;
     if (state != State::Select && state != State::Type2Read) // raw takes no UID
         jsonInsert(&command, SP_KEY_UID, jsonString(m_report.identity.uid));
-    if (isType5(state))
+    if (isType5(state)) { // readAgain() repeats them, not osc::Repeat
+        if (jsonValue(command, SP_KEY_TIMEOUT).kind == JsonValue::Kind::Missing)
+            jsonInsert(&command, SP_KEY_TIMEOUT, jsonNumber(Splitter::TagWaitMs));
         m_sent = command;
+    }
     next.command = std::move(command);
     m_state = state;
     next.step = stepText(state);
@@ -506,6 +510,12 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     if (reply.code() == SP_ERR_WRONG_TAG && ++m_readTries < SigTries)
         return readNtag();
     m_readTries = 0;
+    const bool unlimited = m_password >= 0 && m_report.ntag.isValid() && !m_report.ntag.limitsPasswords();
+    if (unlimited && reply.code() == SP_ERR_TAG_LOST && m_logins.refused()) {
+        Next next = readNtag();
+        jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs)); // or it is gone
+        return next;
+    }
     // Taken away: no password is wrong
     if (isLost(reply.code()))
         return fail(errorText(reply.message), reply.code());
@@ -527,6 +537,12 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     const bool tryPassword = !ok || m_report.ntag.isPasswordProtected();
     if (tryPassword && m_password + 1 < int(m_keys.ntagPasswords.size())) {
         ++m_password;
+        return readNtag();
+    }
+    // One failed login is no wrong password
+    if (unlimited && reply.code() == SP_ERR_AUTH_FAILED && m_logins.refused()) {
+        m_report.ntagRefused.clear();
+        m_password = 0;
         return readNtag();
     }
     if (!ok && !m_report.ntag.isValid())

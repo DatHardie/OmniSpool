@@ -170,6 +170,8 @@ private:
     std::vector<std::string> m_toFetch; // names left
     std::map<std::string, Bytes> m_keys;
     mfcndef::Request m_job;
+    FlowNext m_sent; // last command
+    ntag::Again m_again;
     std::string m_readerError; // text of the last error reply
     std::vector<Text> m_log;
     Text m_last;

@@ -59,6 +59,7 @@ private:
     void send(osc::JsonObject command, long long nowMs);
 
     osc::Splitter m_splitter;
+    osc::Repeat m_repeat; // of every command
     Render m_render;
     osc::ReaderInfo m_info;
     std::string m_line;

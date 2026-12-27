@@ -179,6 +179,7 @@ private:
     bool m_subscribePending = false;
     bool m_identifyPending = false;
     osc::Splitter m_splitter; // one caller action as several commands
+    osc::Repeat m_repeat;     // of each of them
     QElapsedTimer m_splitClock;
     int m_splitTimeoutMs = 0;
     int m_finished = 0; // actions so far, tells old from new

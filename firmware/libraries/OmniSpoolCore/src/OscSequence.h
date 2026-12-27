@@ -4,6 +4,7 @@
 #include "OscJob.h"
 #include "OscJson.h"
 #include "OscMfc.h"
+#include "OscNtag.h"
 #include "OscReply.h"
 #include "OscText.h"
 
@@ -26,6 +27,7 @@ struct Step
     // Bad answer: again from so many steps before
     // -1: stop
     int back = -1;
+    bool limited = false; // NTAG that counts wrong passwords
 };
 
 // Runs steps, stops at the first failure
@@ -73,6 +75,7 @@ private:
     bool m_dataOpen = false; // data blocks failed after their check
     bool m_shortened = false; // mfcwrite: from a failed sector on
     mfc::Logins m_logins;     // of its first sector
+    ntag::Again m_ntag;
     int m_rewritten = -1;   // sector written a second time
     Reply m_refusal;        // why it was
     int m_failedStep = -1;

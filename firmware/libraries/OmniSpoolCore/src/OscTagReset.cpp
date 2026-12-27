@@ -191,7 +191,7 @@ void planNtag(const Report &report, Plan *p)
                                          {SP_KEY_NEWPWD, jsonString("FFFFFFFF")},
                                          {SP_KEY_PACK, jsonString("0000")},
                                          {SP_KEY_AUTH0, jsonNumber(255)}}),
-                               {}, 0, Text(), {}});
+                               {}, 0, Text(), {}, -1, tag.limitsPasswords()});
         if (protectedTag)
             p->steps.push_back(OSC_TR("tagreset", "Removes the password."));
     }

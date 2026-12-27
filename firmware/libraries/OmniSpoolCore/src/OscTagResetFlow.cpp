@@ -64,10 +64,8 @@ void Flow::wipePasswords()
 {
     m_type5.wipePasswords();
     m_plan.classic.wipeKeys();
-    for (Step &step : m_plan.sequence) {
-        for (auto &member : step.command)
-            wipe(&member.second.text);
-    }
+    for (Step &step : m_plan.sequence)
+        wipe(&step.command);
     m_plan = {};
 }
 

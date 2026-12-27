@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1045 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1046 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -219,7 +219,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 55;
+static const int FW_VERSION = 56;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -1008,10 +1008,12 @@ static bool waitForCard(unsigned long timeoutMs) {
   g_several = OSR_ONE;
   fieldOn();
   const uint32_t start = millis();
-  while (!g_several && millis() - start < timeoutMs && !isAppGone()) {
+  for (byte misses = 1; !g_several && millis() - start < timeoutMs && !isAppGone(); misses++) {
     if (selectSure()) { tagWait(false); return true; }
     tagWait(true);
-    delay(30);
+    // A silent tag, or settings no check covers
+    if (misses % 3 == 0 && !g_several) fieldReset();
+    else delay(30);
   }
   // No tagWait(false): the screens search on
 #if WITH_CFG
@@ -2224,7 +2226,12 @@ static void handleRaw() {
   bool wupa = reqBool(RK_WUPA, false);
   if (wupa) {
     rdr->halt();
-    if (!selectSure()) { sendNoTag(); return; }
+    bool found = selectSure();
+    if (!found && !g_several) {
+      fieldReset(); // nothing is sent yet
+      found = selectSure();
+    }
+    if (!found) { sendNoTag(); return; }
   }
   if (crc) {
     osrCrcA(tx, len, tx + len);

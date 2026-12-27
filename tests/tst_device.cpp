@@ -47,6 +47,7 @@ private slots:
     void movingTag();
     void severalTags();
     void shortWaitForReads();
+    void oneFailure();
     void pcUsesReader();
     void busyReply();
     void silentReader();
@@ -482,9 +483,11 @@ void TestDevice::movingTag()
         losses = 1000;
         d.tag = moving;
         QVERIFY(d.until(Tag::Failed));
-        QCOMPARE(losses, 997);
+        // Three analyses; a lost read is repeated
+        const int left = code == QByteArray("tag_mismatch") ? 997 : 994;
+        QCOMPARE(losses, left);
         d.run(5000);
-        QCOMPARE(losses, 997);
+        QCOMPARE(losses, left);
         // In a process: wait for it
         losses = 2;
         d.session.begin(osd::resetMode({}, d.passwords), d.now);
@@ -493,6 +496,48 @@ void TestDevice::movingTag()
         QVERIFY(d.until([&] { return d.session.view().state >= State::Ask; }));
         QCOMPARE(d.session.view().state, State::Ask);
     }
+}
+
+// Any one failed command changes no result
+void TestDevice::oneFailure()
+{
+    const auto reset = [](int failAt, const QByteArray &code, QString *failed) {
+        Device d;
+        FakeClassic a(64);
+        writeOpenSpool(&a);
+        int n = 0;
+        d.tag = [&](const QJsonObject &o) {
+            const QString cmd = o.value(u"cmd"_s).toString();
+            // "select" and the write know fewer codes
+            const bool known = cmd != "select"_L1 || code == "no_tag";
+            const bool fails = cmd == "mfcwrite"_L1 ? code != "read_failed" : code != "write_failed";
+            if (n++ != failAt || !known || !fails)
+                return a.handle(o);
+            *failed = cmd;
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, QString::fromLatin1(code)}, {u"block"_s, o.value(u"block"_s)}};
+        };
+        d.session.begin(osd::resetMode({}, d.passwords), d.now);
+        if (d.until(State::Ask))
+            d.session.answer(true, d.now);
+        d.until([&] { return ended(d); });
+        return std::tuple(d.session.view().state, a.memory, n);
+    };
+    QString failed;
+    const auto [state, memory, commands] = reset(-1, "", &failed);
+    QCOMPARE(state, State::Done);
+    QVERIFY(commands > 30);
+    QSet<QString> all;
+    for (int k = 0; k < commands; ++k) {
+        for (const char *code : {"no_tag", "tag_lost", "auth_failed", "read_failed", "write_failed"}) {
+            failed.clear();
+            const auto [end, content, sent] = reset(k, code, &failed);
+            const QByteArray where = QByteArray::number(k) + ' ' + failed.toLatin1() + ' ' + code;
+            QVERIFY2(end == State::Done && content == memory, where.constData());
+            QVERIFY2(sent <= commands + 10, where.constData());
+            all << failed;
+        }
+    }
+    QVERIFY(all.contains(u"select"_s) && all.contains(u"mfcread"_s) && all.contains(u"mfcwrite"_s));
 }
 
 void TestDevice::shortWaitForReads()

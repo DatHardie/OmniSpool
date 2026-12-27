@@ -35,11 +35,14 @@ Step raw(const Bytes &data, int bits, bool crc, const std::string &expect, const
 // Field reset, Gen 1 unlock 40/43
 std::vector<Step> unlock()
 {
-    return {field(false), field(true),
+    std::vector<Step> steps{field(false), field(true),
             raw(Bytes(1, char(0x40)), 7, false, Ack, OSC_STEP("magicclone", "Unlock the tag (Gen 1, command 40)")),
             raw(Bytes(1, char(0x43)), 0, false, Ack, OSC_STEP("magicclone", "Unlock the tag (Gen 1, command 43)")),
             // ReadBlock0: boundTo() names the UID
             raw(Bytes("\x30\x00", 2), 0, true, {}, OSC_STEP("magicclone", "Check that the same tag is on the reader"))};
+    for (int i = 2; i < int(steps.size()); ++i)
+        steps[size_t(i)].back = i; // nothing is written yet
+    return steps;
 }
 
 } // namespace

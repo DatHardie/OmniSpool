@@ -180,6 +180,34 @@ public:
     std::map<Bytes, Bytes> answers, unselected; // as on the air
 };
 
+// Answers nothing until its field was off
+template <class Tag>
+class SilentTag : public Tag
+{
+public:
+    using Tag::Tag;
+    fake::Reply handle(const Bytes &frame, uint8_t txBits, bool readerCrypto) override
+    {
+        return silent ? std::nullopt : Tag::handle(frame, txBits, readerCrypto);
+    }
+    fake::Reply command(const Bytes &frame, bool authed) override
+    {
+        commands << frame;
+        return Tag::command(frame, authed);
+    }
+    void onPower() override
+    {
+        Tag::onPower();
+        powers++;
+        silent = silent && dead;
+    }
+
+    bool silent = false;
+    bool dead = false; // the field changes nothing
+    int powers = 0;    // field switched on or off
+    QList<Bytes> commands;
+};
+
 // Keys of one request as PROTOCOL.md lists them
 struct Request
 {
@@ -1588,12 +1616,123 @@ private slots:
         QVERIFY(sim::ms() - before >= 10000 && sim::ms() - before < 10500);
     }
 
+    // The search itself wakes it
+    void silentTag_data() { wirings(); }
+    void silentTag()
+    {
+        startRow();
+        if (QTest::currentTestFailed())
+            return;
+        const auto tag = std::make_shared<SilentTag<fake::Mfc1k>>(bytes(MfcUid), true);
+        m_module.put(tag);
+        const QString plain = u"00112233445566778899AABBCCDDEEFF"_s, trailer = u"FFFFFFFFFFFFFF078069FFFFFFFFFFFF"_s;
+        const QJsonObject base{{u"uid"_s, MfcUid}, {u"key"_s, QString(12, u'F')}};
+        const auto with = [&base](QJsonObject more) {
+            for (auto it = base.begin(); it != base.end(); ++it)
+                more.insert(it.key(), it.value());
+            return more;
+        };
+        const auto quick = [&](const QString &cmd, const QJsonObject &args) {
+            sim::us += 5000000; // PN71xx: a recent activation needs no check
+            tag->silent = true;
+            const uint32_t before = sim::ms();
+            const QString got = code(request(cmd, args));
+            return sim::ms() - before < 3000 ? got : u"slow"_s;
+        };
+        QCOMPARE(quick(u"select"_s, {}), u"ok"_s);
+        QCOMPARE(quick(u"mfcread"_s, with({{u"block"_s, 4}, {u"count"_s, 4}})), u"ok"_s);
+        QCOMPARE(quick(u"mfcread"_s, with({{u"block"_s, 4}, {u"count"_s, 4}, {u"timeout"_s, 300}})), u"ok"_s);
+        QCOMPARE(quick(u"mfcwrite"_s, with({{u"block"_s, 4}, {u"data"_s, plain.repeated(3) + trailer}})), u"ok"_s);
+        QCOMPARE(hex(tag->blocks, 64, 64), plain.repeated(3) + trailer);
+        QCOMPARE(quick(u"mfcwrite"_s, with({{u"block"_s, 0}, {u"block0"_s, true}, {u"data"_s, u"DEADBEEF220804006263646566676869"_s}})),
+                 u"ok"_s);
+        const auto ultra = std::make_shared<SilentTag<fake::Ntag>>(bytes(NtagUid), uint8_t(0x83), uint8_t(0x11));
+        m_module.put(ultra);
+        ultra->silent = true;
+        QCOMPARE(code(request(u"ntagread"_s, {{u"page"_s, 4}, {u"count"_s, 4}})), u"ok"_s);
+        sim::us += 5000000;
+        ultra->silent = true;
+        QCOMPARE(code(request(u"ntagwrite"_s, requests()[u"ntagwrite"_s].required)), u"ok"_s);
+        QCOMPARE(hex(ultra->pages, 16, 4), u"01020304"_s);
+        sim::us += 5000000;
+        ultra->silent = true;
+        ultra->commands.clear();
+        const QJsonObject raw = request(u"raw"_s, {{u"data"_s, u"3000"_s}, {u"crc"_s, true}, {u"wupa"_s, true}});
+        QCOMPARE(code(raw), u"ok"_s);
+        QCOMPARE(raw["data"_L1].toString().size(), 36);
+        QCOMPARE(ultra->commands.count(fake::withCrc({0x30, 0x00})), 1);
+        // Silent for good: nothing sent, same wait
+        m_module.put(tag);
+        tag->dead = tag->silent = true;
+        const Bytes stored = tag->blocks;
+        const int writes = tag->writes;
+        const uint32_t before = sim::ms();
+        QCOMPARE(code(request(u"mfcwrite"_s, with({{u"block"_s, 4}, {u"data"_s, trailer}, {u"timeout"_s, 2000}}))), u"no_tag"_s);
+        QVERIFY(sim::ms() - before >= 2000 && sim::ms() - before < 2600);
+        const uint32_t start = sim::ms();
+        QCOMPARE(code(request(u"raw"_s, {{u"data"_s, u"3000"_s}, {u"crc"_s, true}, {u"wupa"_s, true}})), u"no_tag"_s);
+        QVERIFY2(sim::ms() - start < 2500, qPrintable(QString::number(sim::ms() - start)));
+        QVERIFY(tag->blocks == stored && tag->writes == writes);
+    }
+
+    // Another tag may answer after the field change
+    void silentTagSwapped()
+    {
+        const auto tag = std::make_shared<SilentTag<fake::Mfc1k>>(bytes(MfcUid));
+        const auto other = std::make_shared<SilentTag<fake::Mfc1k>>(Bytes{0xDE, 0xAD, 0x11, 0x22});
+        rc()->bus.chip.setTag(tag);
+        rc()->bus.chip.addTag(other);
+        const Bytes before = other->blocks;
+        for (const bool both : {false, true}) {
+            tag->silent = other->silent = true;
+            tag->dead = !both;
+            QCOMPARE(code(request(u"mfcwrite"_s, requests()[u"mfcwrite"_s].required)), both ? u"several_tags"_s : u"tag_mismatch"_s);
+        }
+        QVERIFY(other->blocks == before);
+        QCOMPARE(tag->writes + other->writes, 0);
+    }
+
+    // Lost settings that no check covers
+    void protocolLost()
+    {
+        start(Wirings[4]);
+        classic();
+        const QJsonObject read = requests()[u"mfcread"_s].required;
+        QCOMPARE(code(request(u"mfcread"_s, read)), u"ok"_s);
+        std::static_pointer_cast<fake::Clrc663Spi>(m_module.wires)->bus.chip.rxProto = 5;
+        QCOMPARE(code(request(u"mfcread"_s, read)), u"ok"_s);
+    }
+
+    // An open session or password needs the field
+    void fieldStaysOn()
+    {
+        const auto tag = std::make_shared<SilentTag<fake::Mfc1k>>(bytes(MfcUid));
+        m_module.put(tag);
+        QCOMPARE(code(request(u"field"_s, {{u"on"_s, true}})), u"ok"_s);
+        tag->silent = true;
+        const int powers = tag->powers;
+        for (int i = 0; i < 4; i++)
+            QCOMPARE(request(u"raw"_s, {{u"data"_s, u"40"_s}, {u"bits"_s, 7}})["data"_L1].toString(), QString());
+        QCOMPARE(tag->powers, powers);
+        QVERIFY(tag->silent);
+        start(Wirings[4]);
+        const auto slix = fake::slix2();
+        m_module.putV(slix);
+        QCOMPARE(code(request(u"i15xfer"_s, {{u"uid"_s, VUid}, {u"data"_s, u"2005"_s}})), u"ok"_s);
+        slix->authed.insert(1);
+        slix->deafTo = 0x20;
+        QCOMPARE(code(request(u"i15xfer"_s, {{u"uid"_s, VUid}, {u"data"_s, u"2005"_s}})), u"read_failed"_s);
+        slix->gone = true;
+        QCOMPARE(code(request(u"i15xfer"_s, {{u"uid"_s, VUid}, {u"data"_s, u"2005"_s}, {u"timeout"_s, 500}})), u"no_tag"_s);
+        QVERIFY(slix->authed.count(1));
+    }
+
     void chipDropsOut()
     {
         ntag();
         QCOMPARE(code(request(u"select"_s)), u"ok"_s);
         rc()->bus.absent = true;
-        sim::us += 10000000;
+        sim::us += 50000000;
         QCOMPARE(code(request(u"select"_s, {{u"timeout"_s, 500}})), u"no_reader"_s);
         QCOMPARE(request(u"ping"_s)["readers"_L1].toArray(), (QJsonArray{QJsonObject()}));
         rc()->bus.absent = false;

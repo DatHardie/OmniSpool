@@ -359,6 +359,11 @@ void TestReaderConnection::quietErrors()
     QSignalSpy done(m_conn, &ReaderConnection::actionFinished);
     QVERIFY(m_conn->startAction(u"a"_s, u"Test"_s, json(R"({"cmd":"mfcread"})"), 0, quiet));
     m_device->feed(reply + '\n');
+    if (reply.contains("no_tag")) { // once more, and nothing to tell yet
+        QVERIFY(m_log->isEmpty() || !logContains(u"No tag on the reader."_s));
+        QCOMPARE(done.count(), 0);
+        m_device->feed(QByteArray(reply).replace("\"id\":1", "\"id\":2") + '\n');
+    }
     QCOMPARE(logContains(u"Reader error: Auth"_s) || logContains(u"No tag on the reader."_s), logged);
     QCOMPARE(done.count(), finished);
 }
@@ -892,7 +897,7 @@ void TestReaderConnection::noSubscription()
 void TestReaderConnection::subscriptionWaitsForRunningAction()
 {
     m_conn->attachDevice(m_device);
-    QVERIFY(m_conn->startAction(u"a"_s, u"User"_s, json(R"({"cmd":"scan"})")));
+    QVERIFY(m_conn->startAction(u"a"_s, u"User"_s, json(R"({"cmd":"select"})")));
     m_device->takeWritten();
     // Reader reset during the action
     m_device->feed(R"({"status":"ready","proto":16,"cmds":["subscribe"],"events":["progress"]})"
@@ -1305,7 +1310,10 @@ void TestReaderConnection::splitWriteStopsHalfWay()
             return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, code},
                                {u"message"_s, u"Reason"_s}, {u"page"_s, 9}};
         });
-        QCOMPARE(lines.size(), goodParts + 1);
+        // Failed twice, unless a repetition cannot help
+        const bool ntag = cmd.value(u"cmd"_s) == u"ntagwrite"_s;
+        const bool twice = code == u"no_tag"_s || (ntag && code != u"tag_mismatch"_s && code != u"auth_failed"_s);
+        QCOMPARE(lines.size(), goodParts + (twice ? 2 : 1));
         QCOMPARE(finished.count(), 1);
         const QJsonObject reply = finished.first().at(1).toJsonObject();
         QCOMPARE(reply.value(u"status"_s).toString(), u"error"_s);
@@ -1797,6 +1805,14 @@ void TestReaderConnection::tagWait()
         m_conn->startAction(u"a"_s, u"Test"_s, json(command));
         const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
         m_device->feedReply(R"({"status":"error","code":"no_tag"})");
+        // Repeated once, with a short wait; never "select"
+        if (cmd.value(u"cmd"_s) == u"select"_s && !m_device->takeWritten().isEmpty())
+            return QJsonValue(u"searched again"_s);
+        if (const QJsonObject again = QJsonDocument::fromJson(m_device->takeWritten()).object(); !again.isEmpty()) {
+            if (again.value(u"cmd"_s) != cmd.value(u"cmd"_s) || again.value(u"timeout"_s).toInt() > 1000)
+                return QJsonValue(u"other repetition"_s);
+            m_device->feedReply(R"({"status":"error","code":"no_tag"})");
+        }
         return cmd.value(u"timeout"_s);
     };
     QVERIFY(sent(R"({"cmd":"select"})").isUndefined());

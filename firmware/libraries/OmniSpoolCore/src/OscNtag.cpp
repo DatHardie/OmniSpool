@@ -3,9 +3,11 @@
 #include "OscProtocol.h"
 
 #include "OscNdef.h"
+#include "OscType5.h"
 
 #include <algorithm>
 #include <cstdint>
+#include <utility>
 
 namespace osc::ntag {
 
@@ -148,6 +150,53 @@ bool lockStopped(const TagInfo &tag, const Bytes &ndefMessage)
         return false;
     bool found = false;
     return ndef::findTlvMessage(tag.data, &found) == ndefMessage && found;
+}
+
+bool Again::wants(const Reply &reply, bool limited, JsonObject *command)
+{
+    const std::string cmd = stringAt(*command, SP_KEY_CMD), code = reply.code();
+    const bool refused = code == SP_ERR_AUTH_FAILED;
+    const std::string pwd = stringAt(*command, SP_KEY_PWD), newPwd = stringAt(*command, SP_KEY_NEWPWD);
+    const bool changes = cmd == SP_CMD_NTAG_PROTECT || cmd == SP_CMD_NTAG_UNPROTECT;
+    if (reply.isOk())
+        return false;
+    if (m_tries > 0) {
+        // "auth_failed" would mean nothing was written
+        const auto written = [&](const std::string &c) {
+            return (changes || cmd == SP_CMD_NTAG_WRITE) && (maybeWritten(c) || c == SP_ERR_READ_FAILED);
+        };
+        if (written(code) && !written(m_first.code()))
+            m_first = reply;
+        const bool tries = (refused || pwd.empty()) && !m_next.empty();
+        if (tries)
+            jsonInsert(command, SP_KEY_PWD, jsonString(m_next));
+        osc::wipe(&m_next);
+        return tries;
+    }
+    // Bits up to page 3 are final
+    const bool writes = changes || (cmd == SP_CMD_NTAG_WRITE && intAt(*command, SP_KEY_PAGE) > 3 && !pwd.empty());
+    const bool reads = changes || (cmd == SP_CMD_NTAG_READ && !pwd.empty());
+    const bool fits = (writes && maybeWritten(code)) || ((writes || reads) && (refused || code == SP_ERR_TAG_LOST))
+                      || (changes && code == SP_ERR_READ_FAILED);
+    if (!fits || (limited && !pwd.empty() && !newPwd.empty() && !refused))
+        return false;
+    ++m_tries;
+    m_first = reply;
+    if (!limited && !newPwd.empty() && newPwd != pwd) {
+        const bool likelyStored = !refused && !pwd.empty();
+        m_next = likelyStored ? pwd : newPwd;
+        if (likelyStored)
+            jsonInsert(command, SP_KEY_PWD, jsonString(newPwd));
+    }
+    jsonInsert(command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+    return true;
+}
+
+void Again::wipe()
+{
+    m_tries = 0;
+    osc::wipe(&m_next);
+    m_first = {};
 }
 
 #if OSC_FEATURE_TAG_REPORT

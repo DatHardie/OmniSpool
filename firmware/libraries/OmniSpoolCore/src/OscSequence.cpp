@@ -2,6 +2,7 @@
 
 #include "OscProtocol.h"
 #include "OscStrings.h"
+#include "OscType5.h"
 
 #include <algorithm>
 #include <utility>
@@ -17,6 +18,7 @@ JobNext Sequence::start(std::vector<Step> steps)
     m_repeats = 0;
     m_checking = m_looking = m_shortened = false;
     m_logins.restart();
+    m_ntag.restart();
     m_rewritten = -1;
     if (m_steps.empty())
         return notSent();
@@ -34,7 +36,8 @@ JobNext Sequence::send() const
     next.timeoutMs = step.timeoutMs;
     next.step = step.text;
     // May be repeated, else fail() tells it
-    next.quiet = {SP_ERR_READ_FAILED, SP_ERR_WRITE_FAILED, SP_ERR_AUTH_FAILED};
+    next.quiet = {SP_ERR_READ_FAILED, SP_ERR_WRITE_FAILED, SP_ERR_AUTH_FAILED,
+                  SP_ERR_TAG_LOST,    SP_ERR_VERIFY_FAILED, SP_ERR_NO_TAG};
     return next;
 }
 
@@ -82,7 +85,7 @@ JobNext Sequence::writeAgain(const Reply &reply)
     if (stringAt(command, SP_KEY_CMD) != SP_CMD_MFC_WRITE || write.block < 0 || block < 0)
         return {};
     const int sector = mfc::sectorOf(block);
-    const bool failed = reply.code() == SP_ERR_WRITE_FAILED;
+    const bool failed = maybeWritten(reply.code());
     // Some tags take block 0 only once
     if (write.block == 0)
         return !failed && m_logins.refused() ? send() : JobNext();
@@ -93,6 +96,8 @@ JobNext Sequence::writeAgain(const Reply &reply)
     if ((!failed && !login && m_rewritten != sector) || !mfc::startAt(&write, from) || write.data.empty())
         return {};
     setWrite(&command, write);
+    if (reply.code() == SP_ERR_TAG_LOST) // or it is gone
+        jsonInsert(&command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
     m_shortened = true;
     if (login)
         return send();
@@ -188,23 +193,34 @@ JobNext Sequence::reply(const Reply &reply)
         return next;
     }
     if (!reply.isOk()) {
-        if (reply.code() == SP_ERR_READ_FAILED) {
-            const JobNext next = again();
-            if (next.kind == JobNext::Kind::Send)
+        const std::string code = reply.code();
+        if (code == SP_ERR_READ_FAILED || code == SP_ERR_NO_TAG) {
+            JobNext next = again();
+            if (next.kind == JobNext::Kind::Send) {
+                if (m_checking && code == SP_ERR_NO_TAG) // or it is gone
+                    jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
                 return next;
+            }
         }
-        if (reply.code() == SP_ERR_WRITE_FAILED || reply.code() == SP_ERR_AUTH_FAILED) {
+        if (maybeWritten(code) || code == SP_ERR_AUTH_FAILED) {
             const JobNext next = writeAgain(reply);
             if (next.kind == JobNext::Kind::Send)
                 return next;
         }
-        return fail(shownError(reply.message), reply.code());
+        if (m_ntag.wants(reply, step.limited, &m_steps[size_t(m_index)].command))
+            return send();
+        const Reply &counting = m_ntag.counting(reply);
+        return fail(shownError(counting.message), counting.code());
     }
     const std::string data = upperAscii(stringAt(reply.message, SP_KEY_DATA));
     std::string uid = stringAt(reply.message, SP_KEY_UID);
     if (!step.uids.empty() && stringAt(step.command, SP_KEY_DATA) == ReadBlock0) {
-        if (data.size() != 36) // 16 bytes and CRC_A
-            return fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
+        if (data.size() != 36) { // 16 bytes and CRC_A
+            const JobNext next = again();
+            return next.kind == JobNext::Kind::Send
+                       ? next
+                       : fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
+        }
         uid = data.substr(0, step.uids.front().size());
     }
     if (const Text other = otherTag(step, uid); !other.isEmpty())
@@ -223,6 +239,7 @@ JobNext Sequence::nextStep()
     m_rewritten = -1;
     m_shortened = false;
     m_logins.restart();
+    m_ntag.restart();
     const int total = int(m_steps.size());
     if (++m_index > m_reached) {
         m_reached = m_index;
@@ -252,11 +269,10 @@ JobNext Sequence::noAnswer()
 
 void Sequence::wipeCommands()
 {
-    for (Step &step : m_steps) {
-        for (auto &member : step.command)
-            wipe(&member.second.text);
-    }
+    for (Step &step : m_steps)
+        wipe(&step.command);
     m_steps.clear();
+    m_ntag.wipe();
 }
 
 JobNext Sequence::fail(const Text &error, const std::string &code)

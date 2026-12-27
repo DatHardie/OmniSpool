@@ -3,6 +3,7 @@
 
 #include "OscNdef.h"
 #include "OscProtocol.h"
+#include "OscType5.h"
 
 #include <algorithm>
 #include <utility>
@@ -26,12 +27,6 @@ Bytes accessOf(const Bytes &blocks, size_t at = 0)
 Text lockedForGood()
 {
     return OSC_TR("MfcNdefJob", "The tag is locked (read-only) for good.");
-}
-
-// A lost tag or answer is no refusal
-bool maybeWritten(const std::string &code)
-{
-    return code == SP_ERR_WRITE_FAILED || code == SP_ERR_VERIFY_FAILED || code == SP_ERR_TAG_LOST;
 }
 
 } // namespace
@@ -702,7 +697,10 @@ JobNext Job::writeAgain(int block)
     const Key stored{w.data.substr(w.data.size() - 6), true};
     if (mfc::isTrailer(w.block + int(w.data.size() / 16) - 1) && !contains(m_keys, stored))
         m_keys.push_back(stored);
-    return writeNext();
+    JobNext next = writeNext();
+    if (m_replyCode == SP_ERR_TAG_LOST) // or it is gone
+        jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+    return next;
 }
 
 JobNext Job::fail(const Text &error, const std::string &code)

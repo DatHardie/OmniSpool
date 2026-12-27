@@ -34,6 +34,8 @@ inline constexpr char Failed[] = "failed";
 
 // None, several or another: no command sent
 bool notSentToTag(const std::string &code);
+// Writing failed, or only its answer
+bool maybeWritten(const std::string &code);
 #if OSC_FEATURE_PC_EXTRAS
 // Reader command after which the tag may differ
 bool changesTag(const JsonObject &command);

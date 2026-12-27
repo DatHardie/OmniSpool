@@ -185,7 +185,7 @@ public:
         osc::Analyzer::Next n = a.start({});
         while (n.kind == A::Send || n.kind == A::Passwords) {
             if (n.kind == A::Send) {
-                n = a.reply(corebridge::toReply(m_tag(corebridge::toQJsonObject(n.command))));
+                n = a.reply(hosted ? answer(n.command) : sendWhole(n.command));
                 continue;
             }
             std::vector<osc::Bytes> passwords;
@@ -301,6 +301,7 @@ public:
     bool yes = true;            // answer to questions
     int failAt = -1;            // job command without good answer
     bool splits = false;        // long commands, as for real readers
+    bool hosted = false;        // all as app, CLI and display send it
     bool linkedOnly = false;    // analysis as in the app
     std::string chosen;         // likewise: one more to try
     std::string uid;            // for tests that link passwords
@@ -311,7 +312,6 @@ public:
     Protection protection = Protection::Keep;
     int commands = 0;
 
-private:
     // Gate, flow, and a late reply
     template <typename Flow>
     void gated(Flow *f)
@@ -325,9 +325,10 @@ private:
             lines.push_back("flow still runs");
     }
 
-    osc::Reply sendWhole(const osc::JsonObject &command) { return corebridge::toReply(m_tag(corebridge::toQJsonObject(command))); }
     osc::Reply answer(const osc::JsonObject &command)
     {
+        if (hosted)
+            return hostAnswer(command);
         if (!splits)
             return sendWhole(command);
         osc::ReaderInfo info = fullReader();
@@ -339,6 +340,35 @@ private:
         osc::Splitter::Next n = splitter.first(0);
         while (n.send)
             n = splitter.reply(sendWhole(n.command), {}, 0);
+        return n.reply;
+    }
+
+private:
+    osc::Reply sendWhole(const osc::JsonObject &command) { return corebridge::toReply(m_tag(corebridge::toQJsonObject(command))); }
+    // ReaderConnection and osd::Reader without the wire
+    osc::Reply hostAnswer(const osc::JsonObject &command)
+    {
+        osc::Splitter splitter(hmac);
+        osc::Repeat repeat;
+        osc::Text error;
+        const auto send = [&](const osc::JsonObject &one) {
+            repeat.sent(one, reader.maxLine);
+            m_nowMs += 50;
+            osc::Reply r = sendWhole(one);
+            if (repeat.wants(r))
+                r = sendWhole(repeat.command());
+            return repeat.counting(r);
+        };
+        const osc::Splitter::Plan plan = splitter.plan(command, reader, 0, &error);
+        if (plan == osc::Splitter::Plan::Refused)
+            return ::reply("error", "too_long");
+        if (plan == osc::Splitter::Plan::Whole)
+            return send(splitter.command());
+        osc::Splitter::Next n = splitter.first(m_nowMs);
+        while (n.send)
+            n = splitter.reply(send(n.command), {}, m_nowMs);
+        if (!n.error.isEmpty())
+            osc::jsonInsert(&n.reply.message, "message", osc::jsonString(n.error.render()));
         return n.reply;
     }
 
@@ -374,6 +404,11 @@ private:
     static osc::FlowNext missing(Flow *) { return {}; }
     static osc::FlowNext missing(osc::openspool::WriteFlow *flow) { return flow->notFetched(raw("Password unknown.")); }
     static osc::FlowNext missing(osc::opt::WriteFlow *flow) { return flow->notFetched(raw("Password unknown.")); }
+    static osc::FlowNext missing(osc::tagreset::Flow *flow) { return flow->notFetched(raw("Password unknown.")); }
+    static osc::FlowNext got(osc::tagreset::Flow *flow, const std::pair<osc::Bytes, osc::Bytes> &s)
+    {
+        return flow->fetched(s.first, s.second);
+    }
     template <typename Flow>
     static osc::FlowNext got(Flow *, const std::pair<osc::Bytes, osc::Bytes> &) { return {}; }
     static osc::FlowNext got(osc::openspool::WriteFlow *flow, const std::pair<osc::Bytes, osc::Bytes> &s)
@@ -390,12 +425,25 @@ private:
     static osc::FlowNext answered(osc::bambu::CloneFlow *flow, bool yes) { return flow->answered(yes); }
     static osc::FlowNext answered(osc::opt::WriteFlow *flow, bool yes) { return flow->answered(yes); }
     static osc::FlowNext answered(osc::type5::WriteFlow *flow, bool yes) { return flow->answered(yes); }
+    static osc::FlowNext answered(osc::tigertag::WriteFlow *flow, bool yes) { return flow->answered(yes); }
+    static osc::FlowNext answered(osc::tagreset::Flow *flow, bool yes) { return flow->answered(yes); }
     template <typename Flow>
     osc::FlowNext runJob(Flow *flow) { return flow->ended(run(flow->request())); }
     osc::FlowNext runJob(osc::bambu::ReadFlow *) { return {}; }
     osc::FlowNext runJob(osc::ntag::ReadFlow *) { return {}; }
     osc::FlowNext runJob(osc::opt::WriteFlow *) { return {}; }
     osc::FlowNext runJob(osc::type5::WriteFlow *) { return {}; }
+    osc::FlowNext runJob(osc::tigertag::WriteFlow *) { return {}; }
+    osc::FlowNext runJob(osc::tagreset::Flow *flow)
+    {
+        osc::tagreset::Job erase;
+        osc::JobNext n = erase.start(flow->plan());
+        while (n.kind == JobDo::Send) {
+            lines.push_back(command(n.command));
+            n = erase.reply(answer(n.command));
+        }
+        return flow->ended(n.kind == JobDo::Finished, n.error, n.code);
+    }
     osc::FlowNext runJob(osc::bambu::CloneFlow *flow)
     {
         osc::Sequence sequence;
@@ -455,6 +503,7 @@ private:
     }
 
     Handler m_tag;
+    long long m_nowMs = 0;
 };
 
 QJsonObject loginFailed(int block)
@@ -601,6 +650,618 @@ void setMad(FakeClassic *tag, int at, const QByteArray &bytes)
     tag->memory[16] = char(osc::mfc::madCrc(corebridge::toBytes(tag->memory.mid(17, 31))));
 }
 
+// One wrong reply of the reader
+struct Failure
+{
+    QString code;        // "": answer without data (raw)
+    bool stored = false; // the command was done all the same
+    int at = -1;         // mfcwrite, ntagwrite: block or page
+    QString text() const
+    {
+        return (code.isEmpty() ? u"no data"_s : code) + (stored ? u", stored"_s : QString())
+               + (at < 0 ? QString() : u" at %1"_s.arg(at));
+    }
+};
+
+quint8 requestCode(const QJsonObject &cmd)
+{
+    return quint8(QByteArray::fromHex(cmd.value(u"data"_s).toString().left(2).toLatin1()).append('\0').at(0));
+}
+
+// What the firmware can report for this command
+QList<Failure> failuresOf(const QJsonObject &cmd)
+{
+    const QString name = cmd.value(u"cmd"_s).toString(), data = cmd.value(u"data"_s).toString();
+    QList<Failure> out;
+    const auto add = [&out](std::initializer_list<const char *> codes, bool stored = false, int at = -1) {
+        for (const char *code : codes)
+            out << Failure{QString::fromLatin1(code), stored, at};
+    };
+    if (name == u"field"_s)
+        return out;
+    if (name != u"raw"_s || cmd.value(u"wupa"_s).toBool())
+        add({"no_tag"});
+    if (name == u"mfcread"_s) {
+        add({"auth_failed", "read_failed", "tag_lost"});
+    } else if (name == u"mfcwprobe"_s) {
+        add({"auth_failed", "tag_lost"});
+    } else if (name == u"scan"_s) {
+        add({"tag_lost"});
+    } else if (name == u"mfcwrite"_s) {
+        const int first = cmd.value(u"block"_s).toInt();
+        for (int b = first; b < first + int(data.size()) / 32; ++b) {
+            if (b == first || mfc::sectorOf(b) != mfc::sectorOf(b - 1))
+                add({"auth_failed"}, false, b);
+            for (const bool stored : {false, true})
+                add({"write_failed", "tag_lost"}, stored, b);
+            if (!mfc::isTrailer(b))
+                add({"verify_failed"}, true, b);
+        }
+    } else if (name.startsWith(u"ntag"_s)) {
+        add({"wrong_tag", "tag_lost", "read_failed"});
+        if (cmd.contains(u"pwd"_s))
+            add({"auth_failed"});
+        const int first = cmd.value(u"page"_s).toInt(), last = first + int(data.size()) / 8 - 1;
+        if (name == u"ntagwrite"_s) {
+            for (const int p : std::set<int>{first, (first + last) / 2, last}) {
+                for (const bool stored : {false, true})
+                    add({"write_failed", "tag_lost"}, stored, p);
+                add({"verify_failed", "read_failed"}, true, p);
+            }
+        } else if (name != u"ntagread"_s) {
+            add({"write_failed"});
+            add({"write_failed", "tag_lost", "verify_failed"}, true);
+        }
+    } else if (name == u"raw"_s) {
+        add({"read_failed", ""});
+        add({"read_failed", ""}, true);
+    } else if (name == u"i15xfer"_s) {
+        const quint8 code = requestCode(cmd);
+        add({"tag_lost"});
+        add({osrI15ReadOnly(code) ? "read_failed" : "write_failed"});
+        if (!osrI15ReadOnly(code))
+            add({"write_failed", "tag_lost"}, true);
+    }
+    return out;
+}
+
+// Final, block 0, NFC-V password: never sent twice.
+// Except raw block 0, see cloneAnswerLost()
+QString neverRepeated(const QJsonObject &cmd)
+{
+    const QString name = cmd.value(u"cmd"_s).toString(), data = cmd.value(u"data"_s).toString();
+    const int first = cmd.value(u"block"_s).toInt();
+    if (name == u"mfcwrite"_s) {
+        if (first == 0)
+            return u"block 0"_s;
+        return osc::mfc::isFinal({first, corebridge::toBytes(QByteArray::fromHex(data.toLatin1()))}) ? u"lock"_s : QString();
+    }
+    if (name == u"ntaglock"_s)
+        return u"lock"_s;
+    if (name == u"ntagwrite"_s && cmd.value(u"page"_s).toInt() == 3)
+        return u"container"_s;
+    if (name == u"raw"_s && (data == u"E100"_s || data.startsWith(u"85000000"_s)))
+        return u"seal"_s;
+    if (name != u"i15xfer"_s)
+        return {};
+    const quint8 code = requestCode(cmd);
+    if (code == 0xB3 || code == 0xB4)
+        return u"password"_s;
+    return QList<quint8>{0x22, 0x28, 0x2A, 0xA4}.contains(code) ? u"lock"_s : QString();
+}
+
+// Tag on the reader, some replies fail
+struct Air
+{
+    Device::Handler tag;
+    std::function<void()> powerLost = [] {};
+    std::map<int, Failure> failures; // by command
+    QList<QJsonObject> sent;
+
+    QJsonObject handle(const QJsonObject &cmd)
+    {
+        const auto found = failures.find(int(sent.size()));
+        sent << cmd;
+        if (found == failures.end())
+            return tag(cmd);
+        const Failure &failure = found->second;
+        if (failure.stored || failure.at >= 0) {
+            if (const QJsonObject part = done(cmd, failure); !part.isEmpty())
+                tag(part);
+        }
+        if (failure.code == u"tag_lost"_s)
+            powerLost();
+        if (failure.code.isEmpty())
+            return {{u"status"_s, u"ok"_s}, {u"data"_s, QString()}, {u"uid"_s, cmd.value(u"wupa"_s).toBool() ? uid() : QString()}};
+        QJsonObject r{{u"status"_s, u"error"_s}, {u"code"_s, failure.code}, {u"message"_s, failure.code}};
+        const QString name = cmd.value(u"cmd"_s).toString();
+        const bool named = failure.code != u"no_tag"_s && failure.code != u"wrong_tag"_s;
+        if (named && name.startsWith(u"mfc"_s))
+            r.insert(u"block"_s, failure.at >= 0 ? failure.at : cmd.value(u"block"_s).toInt());
+        if (named && failure.at >= 0 && name.startsWith(u"ntag"_s))
+            r.insert(u"page"_s, failure.at);
+        return r;
+    }
+
+private:
+    QString uid() { return tag({{u"cmd"_s, u"select"_s}}).value(u"uid"_s).toString(); }
+    // Part of a write that reached the tag
+    static QJsonObject done(const QJsonObject &cmd, const Failure &failure)
+    {
+        const bool classic = cmd.value(u"cmd"_s) == u"mfcwrite"_s;
+        if (failure.at < 0)
+            return cmd;
+        const QString key = classic ? u"block"_s : u"page"_s;
+        const int unit = classic ? 32 : 8, first = cmd.value(key).toInt();
+        const int count = failure.at - first + (failure.stored ? 1 : 0);
+        QJsonObject part = cmd;
+        part.insert(u"data"_s, cmd.value(u"data"_s).toString().left(count * unit));
+        return count > 0 ? part : QJsonObject();
+    }
+};
+
+// Exit code 3 of omnispool-cli, or in words
+bool saysUnchanged(const osc::FlowNext &end)
+{
+    if (end.kind != Do::Failed)
+        return false;
+    const QString text = QString::fromStdString(end.message.render());
+    return QStringList{u"password_needed"_s, u"refused"_s, u"declined"_s, u"tag_mismatch"_s, u"not_possible"_s,
+                       u"not_protected"_s}.contains(QString::fromStdString(end.code))
+           || text.contains(u"nothing written"_s) || text.contains(u"nothing was"_s) || text.contains(u"not changed"_s);
+}
+
+// Repeating command k waits 10 s again
+bool waitsLong(const QList<QJsonObject> &sent, int k, const Failure &f)
+{
+    if ((f.code != u"no_tag"_s && f.code != u"tag_lost"_s) || k + 1 >= int(sent.size()))
+        return false;
+    const auto bare = [](QJsonObject cmd) {
+        cmd.remove(u"timeout"_s);
+        return cmd;
+    };
+    const QJsonObject cmd = bare(sent.at(k)), next = sent.at(k + 1);
+    const QString name = cmd.value(u"cmd"_s).toString();
+    return name != u"raw"_s && name != u"i15inv"_s && bare(next) == cmd && next.value(u"timeout"_s).toInt(10000) > 1000;
+}
+
+// One mode, run on a fresh tag
+struct Scene
+{
+    std::shared_ptr<void> tags;
+    Air air;
+    std::function<QString(Device *)> run; // result, as text
+    std::function<QByteArray()> content;  // of the tag
+    osc::ReaderInfo reader = fullReader();
+    std::map<std::string, std::string> saved; // passwords linked to the tag
+    std::map<std::string, std::vector<std::string>> pending; // or perhaps set by a stopped run
+
+    QString go()
+    {
+        Device d([this](const QJsonObject &o) { return air.handle(o); });
+        d.hosted = true;
+        d.reader = reader;
+        d.names.saved = saved;
+        d.names.pending = pending;
+        const QString out = run(&d);
+        end = d.end;
+        lines = d.lines;
+        return out;
+    }
+    Lines lines;
+    osc::FlowNext end;
+};
+
+QString ended(const Device &d)
+{
+    QString out = d.end.kind == Do::Finished ? u"finished "_s : u"failed "_s;
+    out += QString::fromStdString(d.end.code + ": " + d.end.message.render());
+    for (const auto &[uid, name] : d.names.saved)
+        out += QString::fromStdString("; " + uid + " " + name);
+    for (const auto &[uid, names] : d.names.pending)
+        out += QString::fromStdString("; pending " + uid);
+    return out;
+}
+
+QString described(const osc::taganalysis::Report &r)
+{
+    QStringList out;
+    for (const std::string &line : osc::tagreport::describe(r, {}, {}))
+        out << QString::fromStdString(line);
+    return out.join(u'\n');
+}
+
+Scene classicScene(const std::shared_ptr<FakeClassic> &tag, std::function<QString(Device *)> run)
+{
+    Scene s;
+    s.tags = tag;
+    s.air.tag = magicTag(tag.get());
+    s.reader.maxLine = s.reader.maxData = 300; // OmniSpool.ino
+    s.run = std::move(run);
+    s.content = [t = tag.get()] { return t->memory + t->uid.toLatin1(); };
+    return s;
+}
+
+Scene ntagScene(const std::shared_ptr<FakeNtag> &tag, std::function<QString(Device *)> run)
+{
+    Scene s;
+    s.tags = tag;
+    s.air.tag = [t = tag.get()](const QJsonObject &o) { return t->handle(o); };
+    s.reader.maxLine = s.reader.maxData = tag->replyLimit = 300;
+    s.run = std::move(run);
+    s.content = [t = tag.get()] {
+        return t->data + '|' + t->cc + '|' + t->lock + '|' + QByteArray::number(t->auth0) + '|'
+               + QByteArray::number(t->access) + '|' + t->pwd + t->pack;
+    };
+    return s;
+}
+
+Scene nfcVScene(const std::shared_ptr<fake::TagV> &tag, std::function<QString(Device *)> run)
+{
+    Scene s;
+    const auto reader = std::make_shared<FakeReaderV>(std::vector<std::shared_ptr<fake::TagV>>{tag});
+    s.tags = reader;
+    s.air.tag = [r = reader.get()](const QJsonObject &o) { return r->handle(o); };
+    s.air.powerLost = [r = reader.get()] {
+        r->air.field(false);
+        r->air.field(true);
+    };
+    s.reader = osc::json::readInfo(corebridge::Value(QJsonDocument::fromJson(FakeReaderV::identity()).object()));
+    s.run = std::move(run);
+    s.content = [tag] {
+        QByteArray out = corebridge::toQByteArray(memory(*tag));
+        for (const auto &[id, key] : tag->passwords)
+            out += '|' + QByteArray(1, char(id)) + QByteArray(reinterpret_cast<const char *>(key.data()), qsizetype(key.size()));
+        out += '|' + QByteArray::number(tag->pointer) + ',' + QByteArray::number(tag->conditions);
+        for (const int block : tag->locked)
+            out += ",L" + QByteArray::number(block);
+        return out + ',' + QByteArray::number(tag->afi) + ',' + QByteArray::number(tag->dsfid)
+               + (tag->afiLocked ? ",AFI" : "") + (tag->dsfidLocked ? ",DSFID" : "") + (tag->easLocked ? ",EAS" : "");
+    };
+    return s;
+}
+
+QString analysed(Device *d) { return described(d->analyze()); }
+
+osc::openspool::WriteRequest spool(Protection protection, const char *password = "", const char *type = "PETG")
+{
+    osc::openspool::WriteRequest r;
+    r.data = data(type);
+    r.protection = protection;
+    r.passwordName = password;
+    return r;
+}
+
+osc::openspool::WriteRequest unprotect()
+{
+    osc::openspool::WriteRequest r;
+    r.removeOnly = true;
+    return r;
+}
+
+std::function<QString(Device *)> spoolWrite(const osc::openspool::WriteRequest &request)
+{
+    return [request](Device *d) { return d->write(request) ? ended(*d) : u"invalid"_s; };
+}
+
+std::function<QString(Device *)> bambuClone()
+{
+    return [](Device *d) {
+        d->clone(original("11223344"));
+        return ended(*d) + (d->cloner.result().verified ? u" verified"_s : QString());
+    };
+}
+
+QString resetTag(Device *d)
+{
+    osc::tagreset::Flow flow(&d->names);
+    flow.start({});
+    d->gated(&flow);
+    return ended(*d);
+}
+
+// As TagCloneFlow
+std::function<QString(Device *)> cloneOf(const osc::taganalysis::Report &source)
+{
+    return [source](Device *d) {
+        osc::tagclone::Flow flow;
+        flow.sourceRead(true, source, {}, {});
+        d->end = flow.begin();
+        const osc::taganalysis::Report target = d->analyze();
+        const std::vector<osc::Text> reasons = flow.check(target);
+        if (!reasons.empty())
+            return u"refused: "_s + QString::fromStdString(reasons.front().render());
+        d->end = flow.cleared(target);
+        if (d->end.kind == Do::Ask)
+            d->end = flow.answered(true);
+        if (d->end.kind == Do::Run && !flow.isVerifying()) {
+            osc::Sequence sequence;
+            osc::JobNext n = sequence.start(flow.steps());
+            while (n.kind == JobDo::Send)
+                n = sequence.reply(d->answer(n.command));
+            d->end = flow.ended(n.kind == JobDo::Finished, n.error, n.code, sequence.failedStep());
+        }
+        if (d->end.kind == Do::Run)
+            d->end = flow.verified(true, d->analyze(), {});
+        return ended(*d) + (flow.result().verified ? u" verified"_s : QString());
+    };
+}
+
+osc::tiger::Data tigerData()
+{
+    osc::tiger::Data d;
+    d.kind = osc::tiger::Kind::Standard;
+    d.material = 38219;
+    d.diameter = osc::tiger::Diameter175;
+    d.brand = 65535;
+    d.color = {0x12, 0x34, 0x56};
+    d.measure = d.available = 1000;
+    return d;
+}
+
+QString tigerWrite(Device *d)
+{
+    osc::tigertag::WriteFlow flow;
+    osc::Text error;
+    if (!flow.start(tigerData(), &error))
+        return QString::fromStdString(error.render());
+    d->gated(&flow);
+    return ended(*d);
+}
+
+QString tigerRead(Device *d)
+{
+    const osc::taganalysis::Report r = d->analyze();
+    return QString::fromStdString(osc::tigertag::read(r).code) + described(r);
+}
+
+QString bambuRead(Device *d)
+{
+    osc::bambu::ReadFlow flow(hmac);
+    d->end = d->read(&flow);
+    return ended(*d) + QString::fromStdString(osc::toHex(flow.dump().data));
+}
+
+QString ntagRead(Device *d)
+{
+    osc::ntag::ReadFlow flow;
+    d->end = d->read(&flow);
+    return ended(*d) + QString::fromStdString(osc::toHex(flow.tag().data));
+}
+
+// As SectorScan
+QString sectorScan(Device *d)
+{
+    const osc::taganalysis::Report r = d->analyze();
+    if (!osc::sectorscan::check(r).empty())
+        return u"refused"_s;
+    const osc::Reply reply = d->answer(osc::sectorscan::start(r.identity, hmac).command);
+    return QString::fromStdString(osc::compactJson(reply.message));
+}
+
+std::function<QString(Device *)> printTagWrite(const osc::opt::Request &request, const char *password = "")
+{
+    return [request, password](Device *d) {
+        if (!d->write(request, password))
+            return u"invalid"_s;
+        QString out = ended(*d) + u" protection %1"_s.arg(int(d->openPrintTag.result().protection));
+        for (const osc::Text &t : d->openPrintTag.result().warnings)
+            out += u"; "_s + QString::fromStdString(t.render());
+        return out;
+    };
+}
+
+QString printTagRead(Device *d)
+{
+    const osc::taganalysis::Report r = d->analyze();
+    return QString::fromStdString(osc::opt::read(opt::Spec::shipped().core(), r).code) + described(r);
+}
+
+QString blockWrite(Device *d)
+{
+    d->writeBlock(5, hex("CAFE0123"));
+    return ended(*d);
+}
+
+// What an earlier run left on the tag
+template <typename Prepare>
+std::map<std::string, std::string> prepared(const Scene &scene, Prepare prepare)
+{
+    Device d(scene.air.tag);
+    d.hosted = true;
+    d.reader = scene.reader;
+    prepare(&d);
+    if (d.end.kind != Do::Finished)
+        qFatal("scene not prepared: %s", d.lines.back().c_str());
+    return d.names.saved;
+}
+
+struct Mode
+{
+    const char *name;
+    std::function<Scene()> scene;
+    bool countsPasswords = false; // AUTHLIM: a failed one may be the last
+};
+
+std::vector<Mode> allModes()
+{
+    using Run = std::function<QString(Device *)>;
+    const auto classic = [](const Run &run, const std::function<void(FakeClassic *)> &setup = {}, const Run &before = {}) {
+        return [=] {
+            const auto tag = std::make_shared<FakeClassic>(64);
+            if (setup)
+                setup(tag.get());
+            Scene s = classicScene(tag, run);
+            if (before)
+                s.saved = prepared(s, before);
+            return s;
+        };
+    };
+    const auto ntag = [](const char *type, const Run &run, const std::function<void(FakeNtag *)> &setup = {},
+                         const Run &before = {}) {
+        return [=] {
+            const auto tag = std::make_shared<FakeNtag>(QString::fromLatin1(type));
+            if (setup)
+                setup(tag.get());
+            Scene s = ntagScene(tag, run);
+            if (before)
+                s.saved = prepared(s, before);
+            return s;
+        };
+    };
+    const auto nfcV = [](const Run &run, const Run &before = {}, bool st = false) {
+        return [=] {
+            Scene s = nfcVScene(st ? fake::st25dv() : fake::slix2(), run);
+            if (before)
+                s.saved = prepared(s, before);
+            return s;
+        };
+    };
+    // Only the second saved password fits
+    const auto secondFits = [nfcV](const Run &run, const Run &before) {
+        return [=] {
+            Scene s = nfcV(run, before)();
+            for (auto &[uid, name] : s.saved) {
+                s.pending[uid] = {name};
+                name = "two";
+            }
+            return s;
+        };
+    };
+    // The original's dump gives the keys
+    const auto stoppedClone = [](const std::function<void(FakeClassic *)> &setup) {
+        return [=] {
+            const auto tag = std::make_shared<FakeClassic>(64);
+            setup(tag.get());
+            Scene s = classicScene(tag, [](Device *d) {
+                d->saved = original("11223344");
+                return resetTag(d);
+            });
+            prepared(s, bambuClone());
+            return s;
+        };
+    };
+    const auto cuid = [](FakeClassic *t) { t->block0Writable = true; };
+    const auto gen1 = [](FakeClassic *t) { t->gen1a = true; };
+    const auto ufuid = [](FakeClassic *t) {
+        t->gen1a = true;
+        t->extraMagic = QStringList{u"uscuid"_s};
+    };
+    const auto gen4 = [](FakeClassic *t) { t->gen4 = true; };
+    const auto bambu = [](FakeClassic *t) { t->memory = corebridge::toQByteArray(original().data); };
+    const auto counts = [](FakeNtag *t) { t->access = 0x07; };
+    const auto blankCc = [](FakeNtag *t) { t->cc = QByteArray(4, '\0'); };
+    osc::openspool::WriteRequest small = spool(Protection::Password, "one");
+    small.data.brand = "Ab";
+    const Run plain = spoolWrite(spool(Protection::Keep)), locks = spoolWrite(spool(Protection::Lock)),
+              one = spoolWrite(spool(Protection::Password, "one")), two = spoolWrite(spool(Protection::Password, "two", "ABS")),
+              open = spoolWrite(unprotect());
+    osc::opt::Request withPassword = pla(), withLock = pla(), withoutPassword;
+    osc::opt::Request changed = pla();
+    changed.main["brand_name"] = osc::opt::textValue("Other");
+    changed.main["material_type"] = osc::opt::textValue("PETG");
+    osc::opt::Request changedPassword = changed;
+    changedPassword.protection = Protection::Password;
+    withPassword.protection = Protection::Password;
+    withLock.protection = Protection::Lock;
+    withoutPassword.unprotectOnly = true;
+    const Run print = printTagWrite(pla()), printOne = printTagWrite(withPassword, "one"),
+              printTwo = printTagWrite(changedPassword, "two"), printLock = printTagWrite(withLock),
+              printOpen = printTagWrite(withoutPassword, "one");
+
+    // Sources of the clones
+    FakeClassic used(64);
+    used.uid = u"11223344"_s;
+    used.memory.replace(0, 5, QByteArray::fromHex("1122334444"));
+    used.memory[5] = 0x08;
+    used.memory.replace(16, 16, QByteArray(16, 'd'));
+    used.memory.replace(40 * 16, 16, QByteArray(16, 'e'));
+    const osc::taganalysis::Report classicSource = Device(&used).analyze();
+    FakeNtag ntagUsed(u"NTAG215"_s);
+    ntagUsed.uid = u"04112233445566"_s;
+    ntagUsed.data.replace(0, 8, QByteArray::fromHex("0304D1010000FE00"));
+    const osc::taganalysis::Report ntagSource = Device(&ntagUsed).analyze();
+    const TagV slixUsed = fake::slix2({0xE0, 0x04, 0x01, 0x08, 0x11, 0x22, 0x33, 0x44});
+    slixUsed->blocks[0] = {0xE1, 0x40, 0x27, 0x01};
+    slixUsed->blocks[9] = {9, 8, 7, 6};
+    FakeReaderV slixReader({slixUsed});
+    const osc::taganalysis::Report slixSource = nfcVDevice(&slixReader).analyze();
+
+    return {
+        {"Classic, analysis", classic(analysed)},
+        {"Classic, analysis with password", classic(analysed, {}, one)},
+        {"Classic, analysis of a Bambu tag", classic(analysed, bambu)},
+        {"CUID, analysis", classic(analysed, cuid)},
+        {"Gen 1, analysis", classic(analysed, gen1)},
+        {"UFUID, analysis", classic(analysed, ufuid)},
+        {"Gen 4, analysis", classic(analysed, gen4)},
+        {"Classic, OpenSpool write", classic(plain)},
+        {"Classic, OpenSpool rewrite", classic(plain, {}, one)},
+        {"Classic, OpenSpool password", classic(one)},
+        {"Classic, OpenSpool new password", classic(two, {}, one)},
+        {"Classic, OpenSpool unprotect", classic(open, {}, one)},
+        {"Classic, OpenSpool lock", classic(locks)},
+        {"Classic, Bambu read", classic(bambuRead, bambu)},
+        {"CUID, Bambu clone", classic(bambuClone(), cuid)},
+        {"CUID, Bambu clone of a used tag", classic(bambuClone(), cuid, one)},
+        {"FUID, Bambu clone", [classic] {
+            const auto tag = std::make_shared<FakeClassic>(64);
+            Scene s = classicScene(tag, bambuClone());
+            s.air.tag = fuidTag(tag.get());
+            return s;
+        }},
+        {"UFUID, Bambu clone", classic(bambuClone(), ufuid)},
+        {"Gen 4, Bambu clone", classic(bambuClone(), gen4)},
+        {"Classic, reset", classic(resetTag, {}, one)},
+        {"CUID, reset of a clone", stoppedClone(cuid)},
+        {"Gen 4, reset of a clone", stoppedClone(gen4)},
+        {"UFUID, tag clone", classic(cloneOf(classicSource), ufuid)},
+        {"FUID, tag clone", [cloneOf = cloneOf(classicSource)] {
+            const auto tag = std::make_shared<FakeClassic>(64);
+            Scene s = classicScene(tag, cloneOf);
+            s.air.tag = fuidTag(tag.get());
+            return s;
+        }},
+        {"Classic, tag clone", classic(cloneOf(classicSource))},
+        {"CUID, tag clone", classic(cloneOf(classicSource), cuid)},
+        {"Gen 1, tag clone", classic(cloneOf(classicSource), gen1)},
+        {"Gen 4, tag clone", classic(cloneOf(classicSource), gen4)},
+        {"Classic, sector scan", classic(sectorScan)},
+        {"NTAG, analysis", ntag("NTAG216", analysed)},
+        {"NTAG, analysis with password", ntag("NTAG215", analysed, {}, one)},
+        {"NTAG, read", ntag("NTAG216", ntagRead)},
+        {"NTAG, OpenSpool write", ntag("NTAG215", plain)},
+        {"NTAG, OpenSpool write, no container", ntag("NTAG215", plain, blankCc)},
+        {"NTAG, OpenSpool rewrite", ntag("NTAG215", plain, {}, one)},
+        {"NTAG, OpenSpool password", ntag("NTAG213", spoolWrite(small))},
+        {"NTAG, OpenSpool new password", ntag("NTAG215", two, {}, one)},
+        {"NTAG, OpenSpool unprotect", ntag("NTAG215", open, {}, one)},
+        {"NTAG, OpenSpool lock", ntag("NTAG215", locks)},
+        {"NTAG with limit, OpenSpool password", ntag("NTAG215", one, counts), true},
+        {"NTAG with limit, OpenSpool rewrite", ntag("NTAG215", plain, counts, one), true},
+        {"NTAG with limit, OpenSpool unprotect", ntag("NTAG215", open, counts, one), true},
+        {"NTAG, reset", ntag("NTAG215", resetTag, {}, one)},
+        {"NTAG, tag clone", ntag("NTAG215", cloneOf(ntagSource))},
+        {"NTAG, TigerTag write", ntag("NTAG213", tigerWrite)},
+        {"NTAG, TigerTag read", ntag("NTAG213", tigerRead, {}, tigerWrite)},
+        {"NFC-V, analysis", nfcV(analysed)},
+        {"NFC-V, block write", nfcV(blockWrite)},
+        {"ST25DV, block write", nfcV(blockWrite, {}, true)},
+        {"NFC-V, OpenPrintTag write", nfcV(print)},
+        {"ST25DV, OpenPrintTag write", nfcV(print, {}, true)},
+        {"NFC-V, OpenPrintTag read", nfcV(printTagRead, print)},
+        {"NFC-V, OpenPrintTag password", nfcV(printOne)},
+        {"NFC-V, OpenPrintTag rewrite", nfcV(printTagWrite(changed), printOne)},
+        {"NFC-V, OpenPrintTag new password", nfcV(printTwo, printOne)},
+        {"NFC-V, OpenPrintTag unprotect", nfcV(printOpen, printOne)},
+        {"NFC-V, OpenPrintTag unprotect, two passwords", secondFits(printOpen, printOne)},
+        {"NFC-V, OpenPrintTag new password, two passwords", secondFits(printTwo, printOne)},
+        {"NFC-V, OpenPrintTag lock", nfcV(printLock)},
+        {"NFC-V, reset", nfcV(resetTag, printOne)},
+        {"NFC-V, tag clone", nfcV(cloneOf(slixSource))},
+    };
+}
+
 const char KeyOne[] = "010203040506";
 const char KeyTwo[] = "112233445566";
 
@@ -701,6 +1362,12 @@ private slots:
     void bambuSectorFails();
     void bambuEverySectorFailsOnce();
     void cloneCheckFailsOnce();
+    void oneFailure_data();
+    void oneFailure();
+    void twoFailures_data() { oneFailure_data(); }
+    void twoFailures();
+    void twoFailuresTold_data();
+    void twoFailuresTold();
     void ntagRead();
     void ntagReadFails_data();
     void ntagReadFails();
@@ -735,6 +1402,7 @@ private slots:
     void cloneInvalid();
     void resetForgetsPassword();
     void resetCloneSwapped();
+    void resetCloneLifted();
     void cloneOutOfOrder();
     void tagCloneOutOfOrder();
     void openPrintTagWrite();
@@ -3977,6 +4645,203 @@ void TestCoreFlow::cloneCheckFailsOnce()
     }
 }
 
+// One failure at every command of every mode
+void TestCoreFlow::oneFailure_data()
+{
+    QTest::addColumn<int>("mode");
+    const std::vector<Mode> modes = allModes();
+    for (size_t i = 0; i < modes.size(); ++i)
+        QTest::newRow(modes[i].name) << int(i);
+}
+
+void TestCoreFlow::oneFailure()
+{
+    static const std::vector<Mode> modes = allModes();
+    QFETCH(int, mode);
+    const Mode &m = modes[size_t(mode)];
+    Scene whole = m.scene();
+    const QString result = whole.go();
+    const QByteArray content = whole.content();
+    QVERIFY2(!result.startsWith(u"failed"_s) && !result.startsWith(u"refused"_s) && !result.startsWith(u"invalid"_s),
+             qPrintable(result));
+    const int commands = int(whole.air.sent.size());
+    const auto times = [](const Scene &s, QJsonObject cmd) {
+        cmd.remove(u"timeout"_s);
+        return std::count_if(s.air.sent.begin(), s.air.sent.end(), [&cmd](QJsonObject one) {
+            one.remove(u"timeout"_s);
+            return one == cmd;
+        });
+    };
+    const QByteArray before = m.scene().content();
+    int failures = 0, ends = 0;
+    QStringList gaps;
+    std::map<QString, int> stopped;
+    for (int k = 0; k < commands; ++k) {
+        const QJsonObject cmd = whole.air.sent.at(k);
+        const QString kind = neverRepeated(cmd);
+        for (const Failure &f : failuresOf(cmd)) {
+            Scene s = m.scene();
+            s.air.failures = {{k, f}};
+            const QString got = s.go();
+            ++failures;
+            const bool same = got == result && s.content() == content;
+            const QString where = u"%1/%2 %3: %4"_s.arg(k).arg(commands).arg(
+                QString::fromUtf8(QJsonDocument(cmd).toJson(QJsonDocument::Compact)).left(110), f.text());
+            // A refused login sent no write.
+            // write_failed: the OpenPrintTag flow asks the tag
+            const bool asks = cmd.value(u"cmd"_s) == u"i15xfer"_s && f.code == u"write_failed"_s;
+            if (!kind.isEmpty() && f.code != u"auth_failed"_s && !asks && times(s, cmd) > times(whole, cmd))
+                gaps << where + u" -> sent again ("_s + kind + u')';
+            if (waitsLong(s.air.sent, k, f))
+                gaps << where + u" -> waits long"_s;
+            if (saysUnchanged(s.end) && s.content() != before)
+                gaps << where + u" -> changed, but "_s + got.left(200);
+            if (same)
+                continue;
+            // The reader has searched all the time
+            const bool told = (got.startsWith(u"failed "_s) && !got.startsWith(u"failed :"_s)) || got.startsWith(u"refused"_s)
+                              || got.contains(u"No tag identified"_s);
+            if (cmd.value(u"cmd"_s) == u"select"_s && told) {
+                ++ends;
+                ++stopped[u"search"_s];
+                continue;
+            }
+            // Old privacy password, or open AFI, DSFID, EAS
+            const bool warned = (kind == u"password"_s || kind == u"lock"_s) && got.count(u"; "_s) > result.count(u"; "_s)
+                                && got.startsWith(result.section(u'.', 0, 0));
+            const bool counted = m.countsPasswords && (cmd.contains(u"pwd"_s) || cmd.contains(u"newpwd"_s));
+            if ((kind.isEmpty() && !counted)
+                || (!warned && (!got.startsWith(u"failed "_s) || got.startsWith(u"failed :"_s)))) {
+                gaps << where + u" -> "_s + (got == result ? u"other content"_s : got.left(200));
+                continue;
+            }
+            ++ends;
+            ++stopped[kind.isEmpty() ? u"password limit"_s : kind];
+        }
+    }
+    QString kinds;
+    for (const auto &[kind, n] : stopped)
+        kinds += u" %1 %2"_s.arg(kind).arg(n);
+    qInfo("%d commands, %d failures, %d stop:%s", commands, failures, ends, qPrintable(kinds));
+    QVERIFY2(gaps.isEmpty(), qPrintable(u"%1 gaps\n"_s.arg(gaps.size()) + gaps.mid(0, 60).join(u'\n')));
+}
+
+// The next command fails too: told right?
+void TestCoreFlow::twoFailures()
+{
+    static const std::vector<Mode> modes = allModes();
+    QFETCH(int, mode);
+    const Mode &m = modes[size_t(mode)];
+    Scene whole = m.scene();
+    const QByteArray before = whole.content();
+    whole.go();
+    int failures = 0;
+    QStringList wrong;
+    for (int k = 0; k < int(whole.air.sent.size()); ++k) {
+        const QJsonObject cmd = whole.air.sent.at(k);
+        if (!osc::changesTag(corebridge::toJsonObject(cmd)))
+            continue;
+        const bool nfcV = cmd.value(u"cmd"_s) == u"i15xfer"_s;
+        const QList<Failure> firsts = failuresOf(cmd);
+        for (const Failure &f : firsts) {
+            if (f.at >= 0 && f.at != firsts.last().at && f.stored) // oneFailure() has every block
+                continue;
+            Scene one = m.scene();
+            one.air.failures = {{k, f}};
+            one.go();
+            // NFC-V: field off, random number, password, command
+            const int last = std::min(k + (nfcV ? 4 : 1), int(one.air.sent.size()) - 1);
+            for (int next = k + 1; next <= last; ++next) {
+                std::map<QString, Failure> all; // per code the one that changes most
+                for (const Failure &g : failuresOf(one.air.sent.at(next)))
+                    all[g.code] = g;
+                if (nfcV)
+                    all[u"tag_error"_s] = {u"tag_error"_s};
+                for (const auto &[code, g] : all) {
+                    Scene s = m.scene();
+                    s.air.failures = {{k, f}, {next, g}};
+                    const QString got = s.go();
+                    ++failures;
+                    if (saysUnchanged(s.end) && s.content() != before)
+                        wrong << u"%1 %2: %3, then %4: %5 -> %6"_s.arg(k).arg(
+                            QString::fromUtf8(QJsonDocument(cmd).toJson(QJsonDocument::Compact)).left(90), f.text()).arg(next)
+                                     .arg(g.text(), got.left(160));
+                }
+            }
+        }
+    }
+    qInfo("%d pairs", failures);
+    QVERIFY2(wrong.isEmpty(), qPrintable(u"%1 wrong\n"_s.arg(wrong.size()) + wrong.mid(0, 40).join(u'\n')));
+}
+
+void TestCoreFlow::twoFailuresTold_data()
+{
+    QTest::addColumn<QString>("mode");
+    QTest::addColumn<QString>("cmd");
+    QTest::addColumn<QString>("request"); // NFC-V: starts with
+    QTest::addColumn<QStringList>("codes");
+    QTest::addColumn<QString>("second"); // request of the second one
+    QTest::addColumn<QString>("end");
+    const auto row = [](const char *name, const char *mode, const char *cmd, const char *request, const QStringList &codes,
+                        const char *second, const char *end) {
+        QTest::newRow(name) << QString::fromLatin1(mode) << QString::fromLatin1(cmd) << QString::fromLatin1(request) << codes
+                            << QString::fromLatin1(second) << QString::fromLatin1(end);
+    };
+    row("write, login then lost", "NTAG, OpenSpool rewrite", "ntagwrite", "", {u"auth_failed"_s, u"tag_lost"_s}, "", "write_failed");
+    row("unprotect, login then lost", "NTAG, OpenSpool unprotect", "ntagunprotect", "", {u"auth_failed"_s, u"tag_lost"_s}, "",
+        "write_failed");
+    row("TigerTag, lost then no answer to its model", "NTAG, TigerTag write", "ntagwrite", "", {u"tag_lost"_s, u"wrong_tag"_s}, "",
+        "tag_lost");
+    for (const char *code : {"tag_lost", "tag_error"}) {
+        const QStringList codes{u"tag_lost"_s, QString::fromLatin1(code)};
+        row(QByteArray("SLIX2, data then password ").append(code), "NFC-V, OpenPrintTag rewrite", "i15xfer", "21", codes, "B3", "write_failed");
+        row(QByteArray("SLIX2, new password, data then password ").append(code), "NFC-V, OpenPrintTag new password", "i15xfer", "21",
+            codes, "B3", "write_failed");
+    }
+}
+
+void TestCoreFlow::twoFailuresTold()
+{
+    QFETCH(QString, mode);
+    QFETCH(QString, cmd);
+    QFETCH(QString, request);
+    QFETCH(QStringList, codes);
+    QFETCH(QString, second);
+    QFETCH(QString, end);
+    const std::vector<Mode> modes = allModes();
+    const auto m = std::find_if(modes.begin(), modes.end(), [&mode](const Mode &one) { return mode == QLatin1String(one.name); });
+    QVERIFY(m != modes.end());
+    const auto find = [&cmd](const Scene &s, const QString &start, int from) {
+        for (int i = from; i < int(s.air.sent.size()); ++i) {
+            const QJsonObject c = s.air.sent.at(i);
+            if (c.value(u"cmd"_s) == cmd && (start.isEmpty() || c.value(u"data"_s).toString().startsWith(start)))
+                return i;
+        }
+        return -1;
+    };
+    Scene s = m->scene();
+    s.go();
+    const int first = find(s, request, 0);
+    QVERIFY(first >= 0);
+    s = m->scene();
+    s.air.failures = {{first, {codes.at(0)}}};
+    s.go();
+    QVERIFY(s.end.kind == Do::Finished);
+    const int next = find(s, second, first + 1);
+    QVERIFY(next > first);
+    s = m->scene();
+    s.air.failures = {{first, {codes.at(0)}}, {next, {codes.at(1)}}};
+    const QString got = s.go();
+    QVERIFY(s.end.kind == Do::Failed);
+    QVERIFY2(QString::fromStdString(s.end.code) == end, qPrintable(got));
+    QVERIFY(!got.contains(u"password"_s) && !saysUnchanged(s.end));
+    if (cmd == u"i15xfer"_s) { // not left mute
+        QCOMPARE(s.air.sent.last().value(u"cmd"_s).toString(), u"field"_s);
+        QVERIFY(!s.air.sent.last().value(u"on"_s).toBool(true));
+        QVERIFY(s.end.hint == osc::FlowNext::Hint::Analyse);
+    }
+}
+
 void TestCoreFlow::ntagRead()
 {
     FakeNtag tag(u"NTAG215"_s);
@@ -4156,7 +5021,8 @@ void TestCoreFlow::cloneFuidStopped()
     FakeClassic tag(64);
     int allowed = sectors; // -1: no break
     Device d([&, h = fuidTag(&tag)](const QJsonObject &o) {
-        if (allowed >= 0 && o.value(u"cmd"_s) == u"mfcwrite"_s && o.value(u"block"_s).toInt() != 0)
+        // Once lifted it stays away
+        if (allowed >= 0 && tag.sectorsLeft < 0 && o.value(u"cmd"_s) == u"mfcwrite"_s && o.value(u"block"_s).toInt() != 0)
             tag.sectorsLeft = allowed;
         return h(o);
     });
@@ -4943,7 +5809,8 @@ void TestCoreFlow::cloneFails()
     tag.gen4 = true;
     int left = -1;
     Device d([&](const QJsonObject &o) {
-        if (left >= 0 && o.value(u"cmd"_s) == cmd && left-- == 0)
+        // Block writes are repeated: the tag stays away
+        if (left >= 0 && o.value(u"cmd"_s) == cmd && (cmd == u"raw"_s && left == 0 ? true : left-- == 0))
             return QJsonDocument::fromJson(answer).object();
         return o.value(u"cmd"_s) == u"bamburead"_s ? readBambu(&tag) : tag.handle(o);
     });
@@ -4992,8 +5859,10 @@ void TestCoreFlow::cloneAnswerLost_data()
     QTest::newRow("UFUID, twice") << false << block5 << u"?"_s << 2 << 0 << true;
     QTest::newRow("UFUID, always") << false << block5 << u"?"_s << 99 << 0 << false;
     QTest::newRow("UFUID, write command") << false << u"A005"_s << u"?"_s << 1 << 0 << true;
-    QTest::newRow("UFUID, unlock 40") << false << u"40"_s << u"?"_s << 1 << 0 << false;
-    QTest::newRow("UFUID, unlock 43") << false << u"43"_s << QString() << 1 << 0 << false;
+    QTest::newRow("UFUID, unlock 40") << false << u"40"_s << u"?"_s << 1 << 0 << true;
+    QTest::newRow("UFUID, unlock 43") << false << u"43"_s << QString() << 1 << 0 << true;
+    QTest::newRow("UFUID, unlock 40 always") << false << u"40"_s << u"?"_s << 99 << 0 << false;
+    QTest::newRow("UFUID, unlock 43 always") << false << u"43"_s << QString() << 99 << 0 << false;
     QTest::newRow("Gen 4, block 0") << true << u"CF00000000CD00"_s << u"?"_s << 1 << 0 << true;
     QTest::newRow("Gen 4, block 63") << true << u"CF00000000CD3F"_s << QString() << 1 << 1 << true;
     QTest::newRow("Gen 4, always") << true << u"CF00000000CD05"_s << u"?"_s << 99 << 0 << false;
@@ -5385,6 +6254,47 @@ void TestCoreFlow::resetCloneSwapped()
     QVERIFY(flow.answered(true).kind == Do::Run);
     osc::tagreset::Job job;
     QVERIFY(osc::jsonValue(job.start(flow.plan()).command, SP_KEY_TIMEOUT).kind == osc::JsonValue::Kind::Missing);
+}
+
+// Lifted at any command, then its original
+void TestCoreFlow::resetCloneLifted()
+{
+    const osc::bambu::Dump dump = original();
+    const QByteArray data = corebridge::toQByteArray(dump.data);
+    for (const char *code : {"no_tag", "tag_lost"}) {
+        for (const int gap : {0, 300, 450, 700, 5000}) {
+            if (gap == 0 && code == std::string("no_tag"))
+                continue; // no time to notice
+            int k = 0;
+            for (bool reached = true; reached; ++k) {
+                FakeClassic clone(64), real(64);
+                clone.memory = real.memory = data;
+                clone.block0Writable = true;
+                int sent = -1, waited = -1;
+                Device d([&](const QJsonObject &o) {
+                    if (sent >= 0 || o.value(u"cmd"_s) == u"mfcwrite"_s)
+                        ++sent;
+                    if (sent < k)
+                        return clone.handle(o);
+                    const int wait = o.value(u"timeout"_s).toInt(10000);
+                    const bool lost = waited < 0 && code == std::string("tag_lost");
+                    waited = std::max(waited, 0);
+                    if (!lost && waited + wait > gap)
+                        return real.handle(o);
+                    waited += lost ? 0 : wait;
+                    return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, QString::fromLatin1(lost ? "tag_lost" : "no_tag")}};
+                });
+                d.hosted = true;
+                d.saved = dump;
+                resetTag(&d);
+                reached = sent >= k;
+                const QByteArray where = QByteArray(code) + ", " + QByteArray::number(gap) + " ms, command " + QByteArray::number(k);
+                QVERIFY2(real.writes == 0 && real.memory == data, where.constData());
+                QVERIFY2(d.end.kind == (reached ? Do::Failed : Do::Finished), where.constData());
+            }
+            QVERIFY(k > 60);
+        }
+    }
 }
 
 // NFC-V: the reader stops halfway

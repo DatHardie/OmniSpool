@@ -81,6 +81,7 @@ private:
         int checkLock = -1;      // did LOCK BLOCK reach this block?
         bool again = false;      // sent once more
         bool afterWrite = false; // did WRITE PASSWORD reach the tag?
+        bool lost = false;       // part of loginAgain()
     };
 
     void log(const Text &text);
@@ -102,6 +103,7 @@ private:
     void skipLock(std::uint8_t code);
     bool askWhatHappened(const Step &step, const std::string &error);
     bool lockAgain(const Step &check);
+    bool loginAgain(const Step &step, const Reply &reply);
     std::vector<Step> takeRest();
     Text stageText(const Step &step) const;
     FlowNext nextStep();
@@ -129,7 +131,9 @@ private:
     std::vector<Bytes> m_privacyKnown;
     std::map<std::uint8_t, std::size_t> m_try; // index into the lists
     std::set<std::pair<std::uint8_t, std::size_t>> m_twice; // tried again already
-    std::vector<std::uint8_t> m_authed;        // known passwords given since field on
+    std::map<std::uint8_t, Bytes> m_given;     // passwords given since field on
+    Reply m_lost;                              // why loginAgain() runs
+    Step m_lostStep;
     std::vector<Step> m_steps;
     std::size_t m_step = 0; // running one plus 1
     Bytes m_random;
@@ -138,6 +142,7 @@ private:
     int m_lockAgain = 0;    // LOCK BLOCK sent once more
     bool m_restores = false; // erase: sets known passwords back
     bool m_skipLast = false;
+    bool m_isMute = false; // after SET PASSWORD: field off at the end
     std::string m_endCode; // failed, but the field goes off first
     Text m_endText;
     bool m_endAnalyse = false;

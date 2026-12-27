@@ -20,6 +20,27 @@ inline constexpr char KeyBlocks[] = "blocks"; // its reply: 64 hex blocks
 // Line with the longest id the sender adds
 int lineSize(JsonObject command);
 
+// One single failure ends no command.
+// Never final steps, block 0, NFC-V passwords
+class Repeat
+{
+public:
+    // Every command as it goes out
+    void sent(const JsonObject &command, int maxLine);
+    // true: send command() once more
+    bool wants(const Reply &reply);
+    const JsonObject &command() const { return m_command; }
+    // Which one counts after wants()
+    const Reply &counting(const Reply &reply) const;
+    // After the end: it may hold a password
+    void wipe();
+
+private:
+    JsonObject m_command;
+    Reply m_first; // failure that led to the repetition
+    int m_maxLine = 0;
+};
+
 // One caller command as several reader commands
 class Splitter
 {

@@ -422,6 +422,8 @@ private:
     // Store with hex-UID dumps, new window
     void writeHexDumps();
     void reply(const QJsonObject &cmd, QJsonObject answer);
+    // Also to its one repetition
+    void failTwice(const QJsonObject &cmd, const QJsonObject &answer);
     void answerSelect(const char *uid, const char *type, const char *sak, const char *magic);
     // First the select with cardUid
     QJsonObject answerMagicSteps(int *answered, QString cardUid = {});
@@ -807,6 +809,14 @@ void TestMainWindow::reply(const QJsonObject &cmd, QJsonObject answer)
 {
     answer.insert(u"id"_s, cmd.value(u"id"_s));
     m_device->feed(QJsonDocument(answer).toJson(QJsonDocument::Compact) + '\n');
+}
+
+void TestMainWindow::failTwice(const QJsonObject &cmd, const QJsonObject &answer)
+{
+    reply(cmd, answer);
+    const QJsonObject again = sent();
+    QCOMPARE(again.value(u"cmd"_s), cmd.value(u"cmd"_s));
+    reply(again, answer);
 }
 
 void TestMainWindow::answerSelect(const char *uid, const char *type, const char *sak, const char *magic)
@@ -3773,7 +3783,7 @@ void TestMainWindow::bambuCloneFuidGoesOn()
     m_device->feed(QJsonDocument(card.handle(sent())).toJson(QJsonDocument::Compact) + '\n');
     const QString uid = card.uid;
     QCOMPARE(clonedUid(), uid);
-    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected"_s}});
+    failTwice(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected"_s}});
     QVERIFY(m_device->takeWritten().isEmpty());
     // From now on it looks like any tag
     card.extraMagic.clear();
@@ -3963,8 +3973,8 @@ void TestMainWindow::bambuAmsCheckButton()
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"block"_s, 0}, {u"writable"_s, false}});
     const QJsonObject probeB = sent();
     QVERIFY(probeB.value(u"keyb"_s).toBool());
-    reply(probeB, {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s},
-                   {u"message"_s, u"No valid answer to the write probe"_s}, {u"block"_s, 0}});
+    failTwice(probeB, {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s},
+                       {u"message"_s, u"No valid answer to the write probe"_s}, {u"block"_s, 0}});
     QVERIFY(logText().contains(u"AMS check without result."_s));
     QVERIFY(!logText().contains(u"The AMS cannot overwrite this tag."_s));
 
@@ -6195,8 +6205,8 @@ void TestMainWindow::openSpoolWriteFailuresPointToReset()
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
     const QJsonObject write = sent();
     QCOMPARE(write.value(u"cmd"_s).toString(), u"ntagwrite"_s);
-    reply(write, {{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s},
-                  {u"message"_s, u"Write failed at page 4"_s}});
+    failTwice(write, {{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s},
+                      {u"message"_s, u"Write failed at page 4"_s}});
     QVERIFY(logText().contains(u"Writing failed."_s));
     QCOMPARE(logText().count(hint), 1);
     QCOMPARE(logLinks().last(), u"omnispool:reset?uid=04AABBCCDDEEFF"_s);
@@ -7416,8 +7426,8 @@ void TestMainWindow::bambuErrorsPointToReset()
     answerNextMessageBox(QMessageBox::Yes);
     answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"bytes"_s, 16}});
-    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
-                   {u"message"_s, u"No tag detected"_s}});
+    failTwice(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
+                       {u"message"_s, u"No tag detected"_s}});
     QCOMPARE(logText().count(hint), 2);
     // UID of tag or dump: any tag
     QCOMPARE(logLinks().last(), u"omnispool:reset"_s);
@@ -7623,8 +7633,7 @@ void TestMainWindow::savedPasswordOfReadTag()
     // Lost after it was identified
     read([&] {
         answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
-        m_device->takeWritten();
-        m_device->feedReply(R"({"status":"error","code":"tag_lost"})");
+        failTwice(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}});
     });
     QCOMPARE(box->selectedName(), u"Shelf"_s);
     QVERIFY2(logText().contains(told), qPrintable(logText()));
@@ -7635,8 +7644,7 @@ void TestMainWindow::savedPasswordOfReadTag()
     store->setPasswordForUid(uid, u"Gone"_s);
     read([&] {
         answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
-        m_device->takeWritten();
-        m_device->feedReply(R"({"status":"error","code":"tag_lost"})");
+        failTwice(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}});
     });
     QCOMPARE(box->selectedName(), u"Box"_s);
     QVERIFY(!logText().contains(u"Saved password"_s));

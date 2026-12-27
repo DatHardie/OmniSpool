@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes the
 names of commands, keys or status values as string literals.
 
-This document describes **protocol 23** (firmware 55).
+This document describes **protocol 23** (firmware 56).
 
 ## Contents
 
@@ -102,7 +102,7 @@ Readers send upper case.
 `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-RP2040","fw":55,"proto":23,
+{"status":"ready","device":"OmniSpool-RP2040","fw":56,"proto":23,
  "mcu":"RP2040","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
@@ -503,6 +503,7 @@ sequences (e.g. magic card backdoor writes).
   `bits` 0, otherwise `invalid_argument`.
 - `wupa`: `true` first sends HLTA, WUPA, anticollision and select; the
   reply then contains `uid`. Without a tag: `no_tag`, with several: `several_tags`; `data` is not sent then.
+  If none answers, the field goes off and on once and the search is repeated (firmware 56).
 - The reply `data` contains every received byte including a CRC_A, `bits`
   the valid bits of the last byte (0 = 8). A PN532 receives up to 35 bytes;
   a longer answer is `read_failed`. No answer is not an error:

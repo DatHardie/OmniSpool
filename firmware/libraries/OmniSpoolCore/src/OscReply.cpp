@@ -29,6 +29,11 @@ bool notSentToTag(const std::string &code)
            || code == SP_ERR_NO_READER;
 }
 
+bool maybeWritten(const std::string &code)
+{
+    return code == SP_ERR_WRITE_FAILED || code == SP_ERR_VERIFY_FAILED || code == SP_ERR_TAG_LOST;
+}
+
 #if OSC_FEATURE_PC_EXTRAS
 bool changesTag(const JsonObject &command)
 {

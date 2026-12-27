@@ -528,9 +528,12 @@ void TestTagIdentity::sequenceStopsOnWrongAnswer()
     CommandSequence seq(m_conn);
     QSignalSpy finished(&seq, &CommandSequence::finished);
     QVERIFY(seq.start(u"Write"_s, magicclone::ufuidWrite(QByteArray(64 * 16, '\0'))));
-    for (int i = 0; i < 2; ++i)
-        answer(takeCommand(), R"("status":"ok","on":true)");
-    answer(takeCommand(), R"("status":"ok","data":"","bits":0)"); // no answer to 40
+    for (int tries = 0; tries < 3; ++tries) { // unlocked twice more
+        QCOMPARE(finished.size(), 0);
+        for (int i = 0; i < 2; ++i)
+            answer(takeCommand(), R"("status":"ok","on":true)");
+        answer(takeCommand(), R"("status":"ok","data":"","bits":0)"); // no answer to 40
+    }
     QCOMPARE(finished.size(), 1);
     QCOMPARE(finished.first().at(0).toBool(), false);
     QVERIFY(finished.first().at(1).toString().contains(u"The tag gave an unexpected answer."_s));
@@ -542,7 +545,10 @@ void TestTagIdentity::sequenceStopsOnReaderError()
     CommandSequence seq(m_conn);
     QSignalSpy finished(&seq, &CommandSequence::finished);
     QVERIFY(seq.start(u"Write"_s, magicclone::gtuWrite(QByteArray(32, '\0'))));
-    answer(takeCommand(), R"("status":"error","code":"no_tag","message":"No tag detected")");
+    for (int tries = 0; tries < 3; ++tries) { // the same block twice more
+        QCOMPARE(finished.size(), 0);
+        answer(takeCommand(), R"("status":"error","code":"no_tag","message":"No tag detected")");
+    }
     QCOMPARE(finished.size(), 1);
     QVERIFY(finished.first().at(1).toString().contains(u"No tag on the reader."_s));
     QVERIFY(m_device->takeWritten().isEmpty());

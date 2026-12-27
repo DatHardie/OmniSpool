@@ -26,12 +26,14 @@ bool Reader::start(const osc::JsonObject &command, int tagWaitMs, long long nowM
             return false;
         m_done = next.done;
         m_total = next.total;
+        m_repeat.sent(next.command, m_info.maxLine);
         send(next.command, nowMs);
         return true;
     }
     case Plan::Whole:
         break;
     }
+    m_repeat.sent(m_splitter.command(), m_info.maxLine);
     send(m_splitter.command(), nowMs);
     *error = osc::Splitter::tooLong(m_line.size(), m_info.maxLine);
     if (error->isEmpty())
@@ -70,14 +72,21 @@ std::optional<osc::Reply> Reader::received(const Incoming &message, long long no
         m_line = m_sent;
         return {};
     }
+    if (m_repeat.wants(message.reply)) {
+        send(m_repeat.command(), nowMs);
+        return {};
+    }
+    const osc::Reply reply = m_repeat.counting(message.reply);
     if (!m_splitter.isActive()) {
         m_id = 0;
-        return message.reply;
+        m_repeat.wipe();
+        return reply;
     }
-    osc::Splitter::Next next = m_splitter.reply(message.reply, {}, nowMs);
+    osc::Splitter::Next next = m_splitter.reply(reply, {}, nowMs);
     m_done = next.done;
     m_total = next.total;
     if (next.send) {
+        m_repeat.sent(next.command, m_info.maxLine);
         send(next.command, nowMs);
         return {};
     }
@@ -98,6 +107,7 @@ bool Reader::timedOut(long long nowMs)
 void Reader::abandon()
 {
     m_splitter.reset();
+    m_repeat.wipe();
     m_line.clear();
     m_sent.clear();
     m_id = 0;

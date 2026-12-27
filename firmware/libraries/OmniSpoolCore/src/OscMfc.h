@@ -111,6 +111,8 @@ struct Write
     int block = 0;
     Bytes data;
 };
+// Holds a trailer that no key can change
+bool isFinal(const Write &write);
 // Drops the blocks before; false: not in it
 bool startAt(Write *write, int block);
 
