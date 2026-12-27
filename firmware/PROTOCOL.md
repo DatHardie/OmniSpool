@@ -102,7 +102,7 @@ Readers send upper case.
 `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-RP2040","fw":54,"proto":23,
+{"status":"ready","device":"OmniSpool-RP2040","fw":55,"proto":23,
  "mcu":"RP2040","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
