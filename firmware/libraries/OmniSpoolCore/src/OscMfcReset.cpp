@@ -282,7 +282,8 @@ JobNext Job::reply(const Reply &reply)
     case State::Look: // the second write may be stored
         if (isTransport(reply))
             return writeDataBlocks();
-        return m_unsure ? nextKeyB(m_refusal) : failChecked(errorText(m_refusal.message));
+        // Other failures tell nothing about the trailer
+        return m_unsure && (ok || authFailed) ? nextKeyB(m_refusal) : failChecked(errorText(m_refusal.message));
     case State::Data:
         if (m_unsure && authFailed)
             return nextKeyB(m_refusal);

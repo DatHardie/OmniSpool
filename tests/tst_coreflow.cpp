@@ -623,6 +623,7 @@ private slots:
     void ndefPartGetsNoTag_data();
     void ndefPartGetsNoTag();
     void ndefFirstLoginRefused();
+    void ndefRepeatStartsWithFirstKey();
     void ndefWriteRefused();
     void ndefRepeatStops_data();
     void ndefRepeatStops();
@@ -1147,6 +1148,38 @@ void TestCoreFlow::ndefFirstLoginRefused()
     }
 }
 
+// A readable key B logs in, nothing more
+void TestCoreFlow::ndefRepeatStartsWithFirstKey()
+{
+    FakeClassic start(64);
+    start.sectorsLeft = 4;
+    QVERIFY(!Device(&start).run(request(osc::mfcndef::Kind::Write)).ok);
+    start.sectorsLeft = -1;
+    QCOMPARE(start.keyA(8), mfc::transportKey());
+    FakeClassic whole = start;
+    QVERIFY(Device(&whole).run(request(osc::mfcndef::Kind::Write)).ok);
+    for (const bool forGood : {false, true}) {
+        FakeClassic tag = start;
+        int refused = 0, others = 0;
+        Device d([&](const QJsonObject &o) {
+            const int first = o.value(u"block"_s).toInt();
+            if (o.value(u"cmd"_s) != u"mfcwrite"_s || first != 20)
+                return tag.handle(o);
+            if (o.value(u"keyb"_s).toBool()) {
+                ++others;
+                return tag.handle(o);
+            }
+            return forGood || refused < 2 ? (++refused, loginFailed(first)) : tag.handle(o);
+        });
+        const osc::mfcndef::Outcome o = d.run(request(osc::mfcndef::Kind::Write));
+        QVERIFY(others > 0);
+        QCOMPARE(refused, forGood ? 4 : 2);
+        QVERIFY2(o.ok == !forGood, d.lines.back().c_str());
+        QCOMPARE(tag.memory == whole.memory, !forGood);
+        QVERIFY(!forGood || o.code == "write_failed");
+    }
+}
+
 void TestCoreFlow::ndefWriteRefused()
 {
     for (const bool stored : {false, true}) {
@@ -1175,7 +1208,7 @@ void TestCoreFlow::ndefWriteRefused()
         for (int s = 0; s < 16; ++s)
             QCOMPARE(tag.keyB(s), mfc::transportKey());
     }
-    // A final trailer is sent once
+    // The job never repeats a final trailer
     for (const auto &code : {u"write_failed"_s, u"verify_failed"_s, u"tag_lost"_s}) {
         FakeClassic tag(64);
         Device d(&tag);
@@ -1509,7 +1542,7 @@ void TestCoreFlow::cloneWriteFailsOnce()
             QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
         }
     }
-    // Refused for good; block 0 is written once
+    // Refused for good; block 0 not written twice
     for (const auto &[block, code] : {std::pair(0, u"write_failed"_s), {5, u"write_failed"_s}, {7, u"write_failed"_s},
                                       {0, u"auth_failed"_s}}) {
         const bool login = code == u"auth_failed"_s;
@@ -1527,7 +1560,9 @@ void TestCoreFlow::cloneWriteFailsOnce()
                                {u"message"_s, login ? u"Refused"_s : u"Write failed"_s}};
         });
         d.clone(dump);
-        QCOMPARE(d.end.code, std::string("write_failed"));
+        QCOMPARE(d.end.code, std::string(login ? "auth_failed" : "write_failed"));
+        QCOMPARE(resetHint(d.end), !login); // nothing written
+        QCOMPARE(d.end.uidMayDiffer, !login);
         QCOMPARE(d.end.message.render(), std::string(login ? "Writing the clone failed: Refused"
                                                            : "Writing the clone failed: Writing failed."));
         QCOMPARE(sent, block == 0 && !login ? 1 : 2);
@@ -3224,7 +3259,7 @@ void TestCoreFlow::removeNtagPassword()
     QCOMPARE(d.lines.back(), std::string("failed write_failed: Writing failed. The tag may be partly written; write it again."));
     // Wrong password, locked, lost
     const std::vector<std::tuple<const char *, const char *, bool>> cases{
-        {"auth_failed", "password_needed", false}, {"locked", "locked", true}, {"tag_lost", "write_failed", true},
+        {"auth_failed", "password_needed", false}, {"locked", "locked", false}, {"write_failed", "write_failed", true}, {"tag_lost", "write_failed", true},
         {"no_tag", "no_tag", false}, {"several_tags", "several_tags", false}, {"tag_mismatch", "tag_mismatch", false},
         {"busy", "busy", false}};
     for (const auto &c : cases) {
@@ -3429,7 +3464,7 @@ void TestCoreFlow::writeClassicFails()
     QVERIFY(!resetHint(n));
     // Nothing changed yet: no reset
     for (const std::string code : {"no_answer", "busy", "tag_lost", "no_reader", "no_tag", "several_tags", "tag_mismatch",
-                                   "read_failed", "write_failed"}) {
+                                   "read_failed", "auth_failed", "password_needed", "write_failed", "not_possible"}) {
         run();
         osc::mfcndef::Outcome o;
         o.code = code;
@@ -3438,7 +3473,25 @@ void TestCoreFlow::writeClassicFails()
         QVERIFY(n.kind == Do::Failed);
         QCOMPARE(n.code, o.code);
         QCOMPARE(n.message.render(), std::string("Why"));
-        QCOMPARE(resetHint(n), code == "read_failed" || code == "write_failed");
+        QCOMPARE(resetHint(n), code == "write_failed" || code == "not_possible" || code == "password_needed");
+    }
+    // Every login refused, before and after a write
+    for (const int block : {4, 20}) {
+        FakeClassic other(64);
+        Device e([&](const QJsonObject &o) {
+            const int first = o.value(u"block"_s).toInt();
+            const int blocks = int(o.value(u"data"_s).toString().size() / 32);
+            if (o.value(u"cmd"_s) != u"mfcwrite"_s || block < first || block >= first + blocks)
+                return other.handle(o);
+            QJsonObject before = o;
+            before[u"data"_s] = o.value(u"data"_s).toString().left((block - first) * 32);
+            return block > first && !other.handle(before).isEmpty() ? loginFailed(block) : loginFailed(first);
+        });
+        const QByteArray blank = other.memory;
+        QVERIFY(e.write({data(), Protection::Keep, {}, false}));
+        QCOMPARE(e.end.code, std::string(block == 4 ? "auth_failed" : "write_failed"));
+        QCOMPARE(other.memory == blank, block == 4);
+        QCOMPARE(resetHint(e.end), block != 4);
     }
     // Directory of another program: a reset refuses, too
     QVERIFY(d.write({data(), Protection::Keep, {}, false}));

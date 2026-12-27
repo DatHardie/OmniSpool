@@ -263,7 +263,7 @@ JobNext Job::reply(const Reply &reply)
         }
         if (block >= 0 && (authFailed || maybeWritten(m_replyCode)) && !isWriting(block))
             return writeFailed(OSC_TR("MfcNdefJob", "The reader reported an unexpected block."));
-        // A final trailer is sent once
+        // The job never repeats a final trailer
         if (maybeWritten(m_replyCode) && !m_locking && !m_repeated)
             return writeAgain(block);
         return authFailed && block >= 0 ? onWriteAuthFailed(block) : writeFailed(errorText(reply.message));
@@ -672,6 +672,7 @@ JobNext Job::onWriteAuthFailed(int block)
 JobNext Job::writeAgain(int block)
 {
     m_repeated = true;
+    m_key = 0;
     m_tried = 0;
     m_logins.restart();
     const auto at = m_writes.begin() + std::ptrdiff_t(m_write);

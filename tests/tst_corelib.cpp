@@ -5360,8 +5360,52 @@ void TestCoreLib::sequenceStops()
         s.start({{sectors, {}, 0, {}, {}}});
         s.reply(failsAt("write_failed", first));
         QCOMPARE(line(s.reply(failsAt("write_failed", second))), std::string("mfcread 11 FFFFFFFFFFFF"));
-        QCOMPARE(line(s.reply(readable)), std::string("finished"));
+        n = s.reply(readable);
+        if (second == 9) { // the first check is outdated
+            QCOMPARE(line(n), std::string("mfcread 8 FFFFFFFFFFFF"));
+            QCOMPARE(osc::intAt(n.command, "count"), 3);
+            n = s.reply(dataReply(osc::Bytes(48, '\x11')));
+        }
+        QCOMPARE(line(n), std::string("finished"));
     }
+    // Its data blocks: same bytes, or it stops
+    const osc::Reply same = dataReply(osc::Bytes(48, '\x11'));
+    const auto openData = [&](const std::string &trailer) {
+        const std::string data = std::string(96, '1') + trailer;
+        osc::JsonObject command = sectors;
+        osc::jsonInsert(&command, "data", osc::jsonString(data + data));
+        s.start({{command, {}, 0, {}, {}}});
+        s.reply(failsAt("write_failed", 7));
+        s.reply(failsAt("write_failed", 5));
+        if (trailer == TransportTrailer)
+            return s.reply(readable);
+        s.reply(dataReply(hex("0000000000007F078840000000000000")));
+        return s.reply(dataReply(hex("0000000000007F078840000000000000")));
+    };
+    QCOMPARE(line(openData(TransportTrailer)), std::string("mfcread 4 FFFFFFFFFFFF"));
+    QCOMPARE(line(s.reply(same)), "mfcwrite 8 FFFFFFFFFFFF " + two); // the rest
+    QCOMPARE(line(openData("D3F7D3F7D3F77F078840010203040506")), std::string("mfcread 4 D3F7D3F7D3F7"));
+    QVERIFY(s.reply(same).kind == JobKind::Send);
+    for (const char *code : {"read_failed", "auth_failed"}) {
+        openData(TransportTrailer);
+        QCOMPARE(line(s.reply(failsAt(code, 4))), std::string("mfcread 4 FFFFFFFFFFFF"));
+        QCOMPARE(line(s.reply(same)), "mfcwrite 8 FFFFFFFFFFFF " + two);
+        openData(TransportTrailer);
+        s.reply(failsAt(code, 4));
+        n = s.reply(failsAt(code, 4));
+        QCOMPARE(std::make_pair(n.kind, n.code), std::make_pair(JobKind::Failed, std::string("write_failed")));
+    }
+    for (const osc::Bytes &other : {osc::Bytes(), osc::Bytes(32, '\x11'), osc::Bytes(47, '\x11') + '\x10'}) {
+        openData(TransportTrailer);
+        n = s.reply(dataReply(other));
+        QCOMPARE(std::make_pair(n.kind, n.code), std::make_pair(JobKind::Failed, std::string("write_failed")));
+    }
+    // The old key fails: the check holds
+    s.start({{sectors, {}, 0, {}, {}}});
+    s.reply(failsAt("write_failed", 11));
+    s.reply(failsAt("auth_failed", 8));
+    QCOMPARE(line(s.reply(failsAt("auth_failed", 8))), std::string("mfcread 11 FFFFFFFFFFFF"));
+    QCOMPARE(line(s.reply(readable)), std::string("finished"));
     s.start({{sectors, {}, 0, {}, {}}});
     s.reply(failsAt("write_failed", 9)); // trailer never sent
     QCOMPARE(s.reply(failsAt("write_failed", 10)).kind, JobKind::Failed);
@@ -5650,6 +5694,29 @@ void TestCoreLib::mfcResetLooks()
         job.reply(lost);
         QCOMPARE(line(job.reply(lost)), read);
         QCOMPARE(line(job.reply(good)), data);
+    }
+    // First step unsure: only the trailer leads on
+    for (const char *code : {"", "auth_failed", "read_failed", "no_tag", "several_tags", "tag_mismatch", "tag_lost", "no_reader", "busy"}) {
+        osc::mfcreset::Request r = resetRequest(20, std::vector<Write>(5, Write::KeyBThenKeyA));
+        r.keysB[0].push_back(hex("C0C1C2C3C4C5"));
+        job.start(r);
+        for (int i = 0; i < 3; ++i)
+            job.reply(lost);
+        QCOMPARE(line(job.reply(lost)), read);
+        const std::string answer = code;
+        osc::JobNext n = job.reply(answer.empty() ? dataReply(hex("000000000000FF078069B0B1B2B3B4B5")) : error(code));
+        if (answer == "read_failed" || answer == "auth_failed") {
+            QCOMPARE(line(n), read);
+            n = job.reply(error(code));
+        }
+        const bool next = answer.empty() || answer == "auth_failed";
+        QCOMPARE(osc::stringAt(n.command, "cmd"), std::string(next ? "mfcwrite" : "select"));
+        QCOMPARE(osc::stringAt(n.command, "key"), std::string(next ? "C0C1C2C3C4C5" : ""));
+        if (!next) {
+            n = job.reply(error("no_tag"));
+            QCOMPARE(line(n), std::string("failed: Tag 3A1C6DAE was removed during the reset."));
+            QCOMPARE(n.code, std::string("write_failed"));
+        }
     }
     // One failed read says nothing
     for (const char *code : {"read_failed", "auth_failed"}) {

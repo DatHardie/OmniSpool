@@ -7372,6 +7372,14 @@ void TestMainWindow::bambuErrorsPointToReset()
     QCOMPARE(again.value(u"data"_s), clone.value(u"data"_s));
     QCOMPARE(logText().count(hint), 0);
     reply(again, refused);
+    QCOMPARE(logText().count(hint), 0); // nothing written
+    // A failed write may have changed it
+    QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerCheck(card);
+    answerNextMessageBox(QMessageBox::Yes);
+    answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s},
+                   {u"message"_s, u"Write failed"_s}, {u"block"_s, 0}});
     QCOMPARE(logText().count(hint), 1);
 
     // Empty and no magic tag: no reset helps

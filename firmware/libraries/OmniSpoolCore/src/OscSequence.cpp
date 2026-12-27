@@ -106,20 +106,23 @@ JobNext Sequence::writeAgain(const Reply &reply)
     if (!reached || !mfc::startAt(&write, trailer))
         return {}; // its keys stay
     m_logins.restart();
-    return look(false);
+    m_dataOpen = failed && block != trailer;
+    return look(Look::TrailerA);
 }
 
-JobNext Sequence::look(bool keyB)
+JobNext Sequence::look(Look what)
 {
     const JsonObject &command = m_steps[size_t(m_index)].command;
     mfc::Write write = writeOf(command);
-    mfc::startAt(&write, mfc::trailerBlock(m_rewritten));
+    const int first = write.block, trailer = mfc::trailerBlock(m_rewritten);
+    mfc::startAt(&write, trailer);
     m_looking = true;
-    m_lookB = keyB;
+    m_look = what;
+    const bool keyB = what == Look::TrailerB;
     JobNext next = send();
     next.command = {{SP_KEY_CMD, jsonString(SP_CMD_MFC_READ)},
-                    {SP_KEY_BLOCK, jsonNumber(write.block)},
-                    {SP_KEY_COUNT, jsonNumber(1)},
+                    {SP_KEY_BLOCK, jsonNumber(what == Look::Data ? first : trailer)},
+                    {SP_KEY_COUNT, jsonNumber(what == Look::Data ? trailer - first : 1)},
                     {SP_KEY_KEY, jsonString(toHex(write.data.substr(keyB ? 10 : 0, 6)))},
                     {SP_KEY_UID, jsonString(stringAt(command, SP_KEY_UID))}};
     if (keyB)
@@ -127,23 +130,28 @@ JobNext Sequence::look(bool keyB)
     return next;
 }
 
-JobNext Sequence::onTrailer(const Reply &reply)
+JobNext Sequence::onLook(const Reply &reply)
 {
     if ((reply.code() == SP_ERR_AUTH_FAILED || reply.code() == SP_ERR_READ_FAILED) && m_logins.refused())
-        return look(m_lookB);
+        return look(m_look);
     JsonObject &command = m_steps[size_t(m_index)].command;
     mfc::Write write = writeOf(command);
+    const Bytes data = write.data.substr(0, size_t(mfc::trailerBlock(m_rewritten) - write.block) * 16);
     mfc::startAt(&write, mfc::trailerBlock(m_rewritten));
-    const Bytes trailer = looseHex(stringAt(reply.message, SP_KEY_DATA));
+    const Bytes read = looseHex(stringAt(reply.message, SP_KEY_DATA));
     mfc::Conditions c;
     // A hidden key B shows by its login
     const bool hidden = mfc::decodeAccess(write.data.substr(6, 3), &c) && !mfc::keyBReadable(c[3]);
-    if (!reply.isOk() || trailer.size() != 16 || trailer.compare(6, 4, write.data, 6, 4) != 0
-        || (!hidden && trailer.compare(10, 6, write.data, 10, 6) != 0))
+    const bool isData = m_look == Look::Data;
+    if (!reply.isOk() || (isData && read != data)
+        || (!isData && (read.size() != 16 || read.compare(6, 4, write.data, 6, 4) != 0
+                        || (!hidden && read.compare(10, 6, write.data, 10, 6) != 0))))
         return fail(shownError(m_refusal.message), m_refusal.code());
     m_logins.restart();
-    if (hidden && !m_lookB)
-        return look(true);
+    if (hidden && m_look == Look::TrailerA)
+        return look(Look::TrailerB);
+    if (m_dataOpen && !isData)
+        return look(Look::Data);
     mfc::startAt(&write, write.block + 1);
     if (write.data.empty())
         return nextStep();
@@ -168,7 +176,7 @@ JobNext Sequence::reply(const Reply &reply)
     if (m_index < 0)
         return {}; // no command is out
     if (std::exchange(m_looking, false))
-        return onTrailer(reply);
+        return onLook(reply);
     const Step &step = m_steps[size_t(m_index)];
     if (std::exchange(m_checking, false)) {
         const Text other = reply.isOk() ? otherTag(step, stringAt(reply.message, SP_KEY_UID)) : shownError(reply.message);

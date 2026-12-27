@@ -56,9 +56,10 @@ private:
     JobNext nextStep();
     // mfcwrite: the sector of the failed block again
     JobNext writeAgain(const Reply &reply);
-    // Reads the trailer with a new key
-    JobNext look(bool keyB);
-    JobNext onTrailer(const Reply &reply);
+    // Reads what may be stored, with new keys
+    enum class Look { TrailerA, TrailerB, Data };
+    JobNext look(Look what);
+    JobNext onLook(const Reply &reply);
     // Empty: a tag this step may write to
     Text otherTag(const Step &step, const std::string &uid) const;
 
@@ -67,8 +68,9 @@ private:
     int m_reached = 0; // farthest step
     int m_repeats = 0; // since then
     bool m_checking = false;
-    bool m_looking = false; // mfcwrite: is the trailer stored
-    bool m_lookB = false;   // with key B
+    bool m_looking = false; // mfcwrite: is the sector stored
+    Look m_look = Look::TrailerA;
+    bool m_dataOpen = false; // data blocks failed after their check
     bool m_shortened = false; // mfcwrite: from a failed sector on
     mfc::Logins m_logins;     // of its first sector
     int m_rewritten = -1;   // sector written a second time

@@ -479,7 +479,8 @@ FlowNext WriteFlow::handle(const Reply &reply, bool answer)
         if (!ok) {
             // Sent: the tag may be half changed
             const bool open = !answer || code == SP_ERR_TAG_LOST;
-            return failReader(open ? SP_ERR_WRITE_FAILED : code, answer, !notSent);
+            // Locked: refused before the first write
+            return failReader(open ? SP_ERR_WRITE_FAILED : code, answer, !notSent && code != SP_ERR_LOCKED);
         }
         m_names->clearUid(m_tag.uid);
         m_protection = m_state == State::Lock ? TagProtection::Lock : TagProtection::None;
@@ -627,9 +628,9 @@ FlowNext WriteFlow::ended(const mfcndef::Outcome &outcome)
             return failProtection(outcome.error, false);
         // Once a write was sent: write_failed
         const std::string &code = outcome.code;
-        const bool unchanged = code == code::NoAnswer || code == SP_ERR_BUSY || code == SP_ERR_TAG_LOST
-                               || notSentToTag(code);
-        return outcome.silent ? failReader(code, false, !unchanged) : fail(code, outcome.error, !unchanged);
+        // A reset may lift the last two
+        const bool resetHint = code == SP_ERR_WRITE_FAILED || code == "not_possible" || code == "password_needed";
+        return outcome.silent ? failReader(code, false, resetHint) : fail(code, outcome.error, resetHint);
     }
     // Directory kept: a hidden linked password stays
     const bool untried = !outcome.keptMad.empty() && m_names->namesForTag(m_identity.uid).empty();

@@ -529,8 +529,11 @@ FlowNext CloneFlow::ended(bool ok, const Text &error, const std::string &code, i
     if (m_state != State::Write)
         return {};
     if (!ok) {
+        // The first step writes at most block 0
+        const bool refused = failedStep == 0 && code == SP_ERR_AUTH_FAILED;
         const bool nothing = !m_isInUse && m_rest.empty()
-                             && magicclone::nothingWritten(m_result.path == tagid::ClonePath::Ufuid, failedStep, code);
+                             && (refused
+                                 || magicclone::nothingWritten(m_result.path == tagid::ClonePath::Ufuid, failedStep, code));
         return fail(nothing ? code : SP_ERR_WRITE_FAILED,
                     OSC_TR("BambuClone", "Writing the clone failed: %1").arg(error), !nothing);
     }
