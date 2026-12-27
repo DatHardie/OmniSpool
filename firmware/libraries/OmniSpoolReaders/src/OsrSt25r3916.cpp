@@ -263,13 +263,13 @@ bool OsrSt25r3916::selectLevel(uint8_t level, uint8_t buf[9]) {
   buf[1] = 0x20; // no UID bits known
   uint8_t n = 5, bits = 0;
   // antcl: collisions are no framing error (Table 71)
-  OsrStatus st = xfer(buf, 16, 0x01, 0, true, buf + 2, &n, &bits, OSR_FRAME_MS);
+  OsrStatus st = xfer(buf, 16, 0x01, 0, true, buf + 2, &n, &bits, OSR_SELECT_MS);
   if (!complete(st, n, bits, 5)) return false;
   if ((uint8_t)(buf[2] ^ buf[3] ^ buf[4] ^ buf[5]) != buf[6]) return false; // BCC
   buf[1] = 0x70; // SELECT
   osrCrcA(buf, 7, buf + 7);
   n = 3;
-  st = xfer(buf, 72, 0x00, 0, true, buf + 6, &n, &bits, OSR_FRAME_MS);
+  st = xfer(buf, 72, 0x00, 0, true, buf + 6, &n, &bits, OSR_SELECT_MS);
   if (!complete(st, n, bits, 3)) return false;
   uint8_t c[2];
   osrCrcA(buf + 6, 1, c);
@@ -281,7 +281,7 @@ bool OsrSt25r3916::wakeup(OsrTag &tag) {
   mfcStop();
   // Direct command; antcl for a collided ATQA
   uint8_t n = 2, bits = 0;
-  const OsrStatus st = xfer(nullptr, 0, 0x01, Wupa, true, tag.atqa, &n, &bits, OSR_FRAME_MS);
+  const OsrStatus st = xfer(nullptr, 0, 0x01, Wupa, true, tag.atqa, &n, &bits, OSR_SELECT_MS);
   if (!complete(st, n, bits, 2)) return false;
   uint8_t buf[9];
   for (uint8_t level = 0; level < 3; level++) {
@@ -318,9 +318,9 @@ bool OsrSt25r3916::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const
       e[i] = (uint8_t)(auth[i] ^ c1_.step8(0, false));
       par[i] = (uint8_t)(osrOddParity(auth[i]) ^ c1_.peek());
     }
-    st = stream(e, par, 4, 0, false, rx, &n, &bits, OSR_FRAME_MS);
+    st = stream(e, par, 4, 0, false, rx, &n, &bits, OSR_SELECT_MS);
   } else {
-    st = xfer(auth, 32, 0x00, 0, true, rx, &n, &bits, OSR_FRAME_MS);
+    st = xfer(auth, 32, 0x00, 0, true, rx, &n, &bits, OSR_SELECT_MS);
   }
   crypto_ = false;
   if (st != OSR_OK || n != 4 || bits) return false;
@@ -344,7 +344,7 @@ bool OsrSt25r3916::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const
     par[4 + i] = (uint8_t)(osrOddParity(ar[i]) ^ c1_.peek());
   }
   n = sizeof(rx);
-  if (stream(e, par, 8, 0, false, rx, &n, &bits, OSR_FRAME_MS) != OSR_OK || n != 4 || bits)
+  if (stream(e, par, 8, 0, false, rx, &n, &bits, OSR_SELECT_MS) != OSR_OK || n != 4 || bits)
     return false;
   for (uint8_t i = 0; i < 4; i++) {
     if ((uint8_t)(rx[i] ^ c1_.step8(0, false)) != at[i]) return false;

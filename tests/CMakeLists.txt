@@ -58,9 +58,6 @@ foreach(_re "enum PiccType [^\n]*" "struct NtagModel {[^}]*}[^\n]*"
 endforeach()
 file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/sketch/sketchtables.h CONTENT "${_ino_code}")
 target_include_directories(tst_corelib PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sketch)
-omnispool_add_test(tst_coreflow)
-target_sources(tst_coreflow PRIVATE fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
-target_include_directories(tst_coreflow PRIVATE ${_osr})
 # Session of the display boards, without LVGL
 set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
 omnispool_add_test(tst_device)
@@ -195,13 +192,16 @@ set(_osrall ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp ${_osr}/OsrMfrc522.cpp ${_o
     ${_osr}/OsrPn5180.cpp ${_osr}/OsrPn71xx.cpp ${_osr}/OsrCrypto1.cpp ${_osr}/OsrSt25r3916.cpp)
 function(omnispool_add_sketch_test name)
     omnispool_add_test(${name})
-    target_sources(${name} PRIVATE sketchboard.h fakewires.h readerchecks.h arduino/sim.h arduino/sketch.cpp ${_osrall})
+    target_sources(${name} PRIVATE sketchboard.h fakewires.h noise.h readerchecks.h arduino/sim.h arduino/sketch.cpp ${_osrall})
     target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/arduino
         ${PROJECT_SOURCE_DIR}/firmware/OmniSpool ${_osr})
     target_compile_definitions(${name} PRIVATE
         OMNISPOOL_PROTOCOL_MD="${PROJECT_SOURCE_DIR}/firmware/PROTOCOL.md")
 endfunction()
 omnispool_add_sketch_test(tst_sketch)
+# The flows, also through this sketch
+omnispool_add_sketch_test(tst_coreflow)
+target_sources(tst_coreflow PRIVATE fakenfcv.h fakereaderv.h noisyreader.h noisyreader.cpp)
 if(NOT MSVC) # OmniSpoolUpdate.cpp uses strcasecmp
     # As ESP32, with its network, updates and USB
     set(_osu ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolUpdate/src)

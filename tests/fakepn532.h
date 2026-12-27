@@ -21,6 +21,7 @@ public:
         m_other = nullptr;
     }
     void setOther(std::shared_ptr<Tag14A> tag) { m_other = std::move(tag); }
+    void swapTags() { std::swap(m_tag, m_other); } // the other one is target 1
 
     // Host writes one frame
     void receive(const Bytes &f)
@@ -168,7 +169,8 @@ private:
     }
 
     // Anticollision, select: SENS_RES, SEL_RES, NFCID1
-    std::optional<Bytes> activate(Tag14A *tag, uint8_t wake)
+    // stored: only this UID gets the SELECT
+    std::optional<Bytes> activate(Tag14A *tag, uint8_t wake, const Bytes *stored = nullptr)
     {
         const Reply atqa = tagFrame(tag, {wake}, 7);
         if (!atqa || atqa->bytes.size() != 2)
@@ -179,6 +181,10 @@ private:
         for (int lvl = 0; lvl < 3; lvl++) {
             const Reply part = tagFrame(tag, {sel[lvl], 0x20}, 0);
             if (!part || part->bytes.size() != 5)
+                return std::nullopt;
+            const bool more = part->bytes[0] == 0x88;
+            if (stored && (stored->size() < uid.size() + (more ? 3 : 4)
+                           || !std::equal(part->bytes.begin() + more, part->bytes.begin() + 4, stored->begin() + long(uid.size()))))
                 return std::nullopt;
             Bytes s{sel[lvl], 0x70};
             s.insert(s.end(), part->bytes.begin(), part->bytes.end());
@@ -212,6 +218,7 @@ private:
                 out.push_back(++out[0]);
                 out.insert(out.end(), found->begin(), found->end());
                 m_known = true;
+                m_uid = Bytes(found->begin() + 4, found->end());
                 m_target = out[0] == maxTags && t == m_tag.get();
                 if (out[0] < maxTags && missesHalt)
                     t->toIdle();
@@ -337,7 +344,7 @@ private:
                 return {0x01};
             }
             if (!m_target)
-                m_target = bool(activate(m_tag.get(), 0x52));
+                m_target = bool(activate(m_tag.get(), 0x52, &m_uid)); // UM0701-02 Table 25
             return {uint8_t(m_target ? 0x00 : 0x01)};
         case 0x06: {
             Bytes out;
@@ -356,6 +363,7 @@ private:
 
     std::deque<Bytes> m_out;
     std::shared_ptr<Tag14A> m_tag, m_other; // target 1, a second tag
+    Bytes m_uid; // of the last one listed
     bool m_known = false, m_target = false, m_never = false; // target 1: listed, selected
     int m_busy = 0;
     uint32_t m_offAt = 0, m_respAt = 0;

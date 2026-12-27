@@ -24,6 +24,8 @@ class OsrPn532 : public OsrReader {
 public:
   explicit OsrPn532(OsrFrameBus *bus) : bus_(bus) {}
   void setBus(OsrFrameBus *bus) { bus_ = bus; }
+  uint32_t now() override { return bus_->ms(); }
+  uint16_t searchMs() const override { return 250; } // the chip repeats too
 
   bool begin() override;
   uint8_t version() override { return ver_; }

@@ -396,7 +396,8 @@ JobNext Job::noAnswer()
 {
     if (m_state == State::Idle)
         return {}; // no command is out
-    m_written = m_written || m_state != State::Present; // it may have reached the tag
+    // Select and probe write nothing
+    m_written = m_written || (m_state != State::Present && m_state != State::Probe);
     m_code = code::NoAnswer;
     return fail(noAnswerText());
 }

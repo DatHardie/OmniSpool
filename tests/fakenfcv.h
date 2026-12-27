@@ -53,6 +53,8 @@ public:
     {
     }
 
+    virtual ~TagV() = default;
+
     void powerOn() { state = Ready; }
     void powerOff()
     {
@@ -63,7 +65,7 @@ public:
     }
 
     // Request and answer with CRC
-    std::optional<Bytes> handle(const Bytes &frame)
+    virtual std::optional<Bytes> handle(const Bytes &frame)
     {
         if (state == Off || gone || mute)
             return std::nullopt;

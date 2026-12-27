@@ -266,6 +266,7 @@ private slots:
     void liftedAtSetPassword_data();
     void liftedAtSetPassword();
     void answerLostAtSetPassword();
+    void lostAgainAtLogin();
     void invalidKeptOnReadTagOnly();
     void readerWithoutNfcV();
     void unchangedOutOfRange();
@@ -2136,6 +2137,46 @@ void TestOpenPrintTag::answerLostAtSetPassword()
     QVERIFY(!tag->mute);
     newSession(*tag);
     QVERIFY2(write(change, &r), qPrintable(r.message));
+}
+
+// Gone, and again at the repeated login
+void TestOpenPrintTag::lostAgainAtLogin()
+{
+    auto tag = fake::slix2();
+    connectReader({tag});
+    m_store->clearUid(Uid);
+    opt::Request request = pla();
+    request.protection = TagProtection::Password;
+    OpenPrintTagWrite::Result r;
+    QVERIFY(write(request, &r, u"P1"_s));
+    for (const QString &code : {u"tag_lost"_s, u"no_tag"_s}) {
+        newSession(*tag);
+        tag->afi = 0x07;
+        std::fill(tag->blocks[0].begin(), tag->blocks[0].end(), uint8_t(0)); // to be set up again
+        QStringList sent;
+        m_inject = [&](const QJsonObject &cmd) -> std::optional<QJsonObject> {
+            const QString data = cmd.value(u"cmd"_s).toString() == u"field"_s ? u"field"_s : cmd.value(u"data"_s).toString();
+            sent << data.left(4);
+            const int afi = int(sent.indexOf(u"2700"_s));
+            const bool atAfi = data == u"2700"_s && sent.count(u"2700"_s) == 1;
+            const bool atLogin = data.startsWith(u"B304"_s) && afi >= 0 && sent.mid(afi).count(u"B304"_s) == 1;
+            if (!atAfi && !atLogin)
+                return std::nullopt;
+            newSession(*tag);
+            const QString error = atAfi ? u"tag_lost"_s : code;
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, error}, {u"message"_s, error}};
+        };
+        QVERIFY(!write(request, &r, u"P1"_s));
+        m_inject = nullptr;
+        QVERIFY2(!sent.isEmpty() && !r.warnings.isEmpty(), qPrintable(r.message + sent.join(u' ')));
+        QCOMPARE(r.warnings.filter(u"Set AFI"_s).size(), 1);
+        // One number, one password
+        for (qsizetype i = 0; i < sent.size(); ++i)
+            QVERIFY2(!sent[i].startsWith(u"B304"_s) || sent[i - 1].startsWith(u"B204"_s), qPrintable(sent.join(u' ')));
+        QCOMPARE(sent.count(u"2700"_s), 1);
+        QVERIFY2(sent.count(u"B304"_s) >= 3, qPrintable(sent.join(u' ')));
+        QVERIFY(!tag->mute);
+    }
 }
 
 // Invalid raw values stay on the read tag

@@ -153,5 +153,6 @@ void OpenPrintTagWrite::proceed(const osc::FlowNext &next)
 void OpenPrintTagWrite::stop()
 {
     m_running = false;
+    m_flow.wipePasswords();
     m_connection->processes()->end(m_task);
 }

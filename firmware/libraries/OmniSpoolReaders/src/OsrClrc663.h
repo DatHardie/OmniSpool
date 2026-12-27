@@ -13,6 +13,7 @@ class OsrClrc663 : public OsrFrameReader<OsrClrc663> {
 public:
   explicit OsrClrc663(OsrRegBus *bus) : bus_(bus) {}
   void setBus(OsrRegBus *bus) { bus_ = bus; }
+  uint32_t now() override { return bus_->ms(); }
 
   bool begin() override;
   uint8_t version() override;

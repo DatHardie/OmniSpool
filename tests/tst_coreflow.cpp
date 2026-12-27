@@ -5,6 +5,7 @@
 #include "fakeclassic.h"
 #include "fakentag.h"
 #include "fakereaderv.h"
+#include "noisyreader.h"
 
 #include <OmniSpoolCore.h>
 
@@ -1368,6 +1369,8 @@ private slots:
     void twoFailures();
     void twoFailuresTold_data();
     void twoFailuresTold();
+    void noisyAir_data();
+    void noisyAir();
     void ntagRead();
     void ntagReadFails_data();
     void ntagReadFails();
@@ -4724,6 +4727,153 @@ void TestCoreFlow::oneFailure()
         kinds += u" %1 %2"_s.arg(kind).arg(n);
     qInfo("%d commands, %d failures, %d stop:%s", commands, failures, ends, qPrintable(kinds));
     QVERIFY2(gaps.isEmpty(), qPrintable(u"%1 gaps\n"_s.arg(gaps.size()) + gaps.mid(0, 60).join(u'\n')));
+}
+
+// Badly placed tag: whole flows through the firmware
+void TestCoreFlow::noisyAir_data()
+{
+    QTest::addColumn<int>("percent");
+    QTest::newRow("10 %") << 10;
+    QTest::newRow("17 %") << 17;
+}
+
+void TestCoreFlow::noisyAir()
+{
+    QFETCH(int, percent);
+    using Run = std::function<QString(Device *)>;
+    using Chip = NoisyReader::Chip;
+    enum class Tag { Ntag213, Ntag215, Limited, Classic, Cuid, Bambu, Slix2 };
+    struct Flow
+    {
+        const char *name;
+        Tag tag;
+        Run run, before;
+        int most; // failures in percent
+    };
+    osc::openspool::WriteRequest small = spool(Protection::Password, "one");
+    small.data.brand = "Ab";
+    const Run plain = spoolWrite(spool(Protection::Keep)), one = spoolWrite(spool(Protection::Password, "one")),
+              two = spoolWrite(spool(Protection::Password, "two", "ABS")), open = spoolWrite(unprotect());
+    osc::opt::Request withPassword = pla();
+    withPassword.protection = Protection::Password;
+    // More than 1 %: no further tries for
+    // block 0, a counting tag and NFC-V
+    const std::vector<Flow> flows{
+        {"NTAG, analysis", Tag::Ntag215, ::analysed, {}, 1},
+        {"NTAG, read", Tag::Ntag215, ::ntagRead, plain, 1},
+        {"NTAG, OpenSpool write", Tag::Ntag215, plain, {}, 1},
+        {"NTAG, OpenSpool rewrite", Tag::Ntag215, plain, one, 1},
+        {"NTAG, OpenSpool password", Tag::Ntag215, one, {}, 1},
+        {"NTAG, OpenSpool new password", Tag::Ntag215, two, one, 1},
+        {"NTAG, OpenSpool unprotect", Tag::Ntag215, open, one, 1},
+        {"NTAG, reset", Tag::Ntag215, ::resetTag, one, 1},
+        {"NTAG with limit, OpenSpool password", Tag::Limited, one, {}, 30},
+        {"NTAG, TigerTag write", Tag::Ntag213, ::tigerWrite, {}, 1},
+        {"NTAG, TigerTag read", Tag::Ntag213, ::tigerRead, ::tigerWrite, 1},
+        {"Classic, analysis", Tag::Classic, ::analysed, one, 1},
+        {"Classic, OpenSpool write", Tag::Classic, plain, {}, 1},
+        {"Classic, OpenSpool password", Tag::Classic, one, {}, 1},
+        {"Classic, OpenSpool new password", Tag::Classic, two, one, 1},
+        {"Classic, OpenSpool unprotect", Tag::Classic, open, one, 1},
+        {"Classic, reset", Tag::Classic, ::resetTag, one, 1},
+        {"Bambu, analysis", Tag::Bambu, ::analysed, {}, 1},
+        {"Bambu, read", Tag::Bambu, ::bambuRead, {}, 1},
+        {"CUID, analysis", Tag::Cuid, ::analysed, {}, 3},
+        {"CUID, Bambu clone", Tag::Cuid, ::bambuClone(), {}, 12},
+        {"NFC-V, analysis", Tag::Slix2, ::analysed, {}, 1},
+        {"NFC-V, OpenPrintTag write", Tag::Slix2, ::printTagWrite(pla()), {}, 15},
+        {"NFC-V, OpenPrintTag password", Tag::Slix2, ::printTagWrite(withPassword, "one"), {}, 45},
+    };
+    constexpr int Runs = 30;
+    QStringList wrong;
+    for (const Flow &flow : flows) {
+        int failed = 0, sent = 0, commands = 0;
+        std::map<QString, int> reasons;
+        for (const Chip chip : {Chip::Mfrc522, Chip::Clrc663, Chip::Pn532}) {
+            if (flow.tag == Tag::Slix2 && chip != Chip::Clrc663)
+                continue;
+            QString expected;
+            QByteArray content;
+            // The first one without noise
+            for (int run = 0; run <= Runs; ++run) {
+                NoisyReader reader(chip);
+                std::function<QByteArray()> memory;
+                const auto put = [&](auto tag, auto bytes) {
+                    reader.put(tag);
+                    memory = [tag, bytes] {
+                        const auto &all = bytes(*tag);
+                        return QByteArray(reinterpret_cast<const char *>(all.data()), qsizetype(all.size()));
+                    };
+                };
+                const auto pages = [](const fake::Ntag &t) { return t.pages; };
+                const auto blocks = [](const fake::Mfc1k &t) { return t.blocks; };
+                const fake::Bytes uid7{0x04, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, uid4{0x55, 0x66, 0x77, 0x88};
+                std::shared_ptr<fake::NoisyTag<fake::Ntag>> ntag;
+                if (flow.tag == Tag::Slix2) {
+                    const auto tag = std::make_shared<fake::NoisyTagV>(&reader.noise, *fake::slix2());
+                    reader.put(std::static_pointer_cast<fake::TagV>(tag));
+                    memory = [tag] {
+                        return corebridge::toQByteArray(::memory(*tag)) + QByteArray::number(tag->pointer) + ','
+                               + QByteArray::number(tag->conditions) + ',' + QByteArray::number(tag->afi);
+                    };
+                } else if (flow.tag == Tag::Ntag213 || flow.tag == Tag::Ntag215 || flow.tag == Tag::Limited) {
+                    const bool small = flow.tag == Tag::Ntag213;
+                    ntag = std::make_shared<fake::NoisyTag<fake::Ntag>>(&reader.noise, uid7, uint8_t(small ? 0x29 : 0x83),
+                                                                       uint8_t(small ? 0x0F : 0x11));
+                    ntag->pages[14] = small ? 0x12 : 0x3E;
+                    if (flow.tag == Tag::Limited)
+                        ntag->pages[0x84 * 4] = 0x07;
+                    put(ntag, pages);
+                } else {
+                    const auto tag = std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&reader.noise, uid4, flow.tag == Tag::Cuid);
+                    if (flow.tag == Tag::Bambu) {
+                        const osc::Bytes dump = original("55667788").data;
+                        std::copy(dump.begin(), dump.end(), tag->blocks.begin());
+                    }
+                    put(tag, blocks);
+                }
+                Scene s;
+                s.air.tag = [&reader](const QJsonObject &o) { return reader.request(o); };
+                s.reader = osc::json::readInfo(corebridge::Value(reader.request({{u"cmd"_s, u"ping"_s}})));
+                s.run = flow.run;
+                if (flow.before)
+                    s.saved = prepared(s, flow.before);
+                const QByteArray before = memory();
+                if (run)
+                    reader.noise.start(percent, uint32_t(run + 1000 * int(chip)));
+                const QString got = s.go();
+                reader.noise.stop();
+                commands += int(s.air.sent.size());
+                if (!run) {
+                    expected = got;
+                    content = memory();
+                    QVERIFY2(!got.startsWith(u"failed"_s) && !got.startsWith(u"refused"_s) && !got.startsWith(u"invalid"_s),
+                             qPrintable(QString::fromLatin1(flow.name) + got));
+                    continue;
+                }
+                ++sent;
+                const bool same = got == expected && memory() == content;
+                const QString where = u"%1, reader %2, run %3: "_s.arg(QString::fromLatin1(flow.name)).arg(int(chip)).arg(run);
+                if (saysUnchanged(s.end) && memory() != before)
+                    wrong << where + u"changed, but "_s + got.left(200);
+                if (ntag && ntag->refusedPwds)
+                    wrong << where + u"password counted"_s;
+                if (same)
+                    continue;
+                ++failed;
+                ++reasons[got.left(110)];
+                if (got.startsWith(u"finished"_s) && s.end.kind == Do::Finished && got == expected)
+                    wrong << where + u"other content"_s;
+            }
+        }
+        QString line = u"%1 of %2 failed: %3 (%4 commands)"_s.arg(failed).arg(sent).arg(QString::fromLatin1(flow.name)).arg(commands);
+        for (const auto &[reason, n] : reasons)
+            line += u"\n      %1x %2"_s.arg(n).arg(QString(reason).replace(u'\n', u' '));
+        qInfo("%s", qPrintable(line));
+        if (failed * 100 > flow.most * sent)
+            wrong << line;
+    }
+    QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(u'\n')));
 }
 
 // The next command fails too: told right?

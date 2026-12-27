@@ -22,6 +22,7 @@ class OsrSt25r3916 : public OsrReader {
 public:
   explicit OsrSt25r3916(OsrSt25rBus *bus) : bus_(bus) {}
   void setBus(OsrSt25rBus *bus) { bus_ = bus; }
+  uint32_t now() override { return bus_->ms(); }
 
   bool begin() override;
   // IC identity: 2Ah ST25R3916, 31h ST25R3916B

@@ -49,16 +49,28 @@ OsrStatus OsrReader::stripCrcA(uint8_t *rx, uint8_t *rxLen, uint8_t rxBits) {
 bool OsrReader::read16(uint8_t addr, uint8_t out[16]) {
   const uint8_t cmd[2] = { 0x30, addr };
   uint8_t rx[18], n = sizeof(rx), bits = 0;
+#if defined(__AVR__)
   if (transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS) != OSR_OK || n != 16 || bits)
     return false;
+#else
+  const OsrStatus st = transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS);
+  refused_ = st == OSR_OK && isRefusal(rx, n, bits);
+  if (st != OSR_OK || n != 16 || bits) return false;
+#endif
   memcpy(out, rx, 16);
   return true;
 }
 
 int8_t OsrReader::ack(const uint8_t *tx, uint8_t len) {
   uint8_t rx[4], n = sizeof(rx), bits = 0;
+#if defined(__AVR__)
   if (transceive(tx, len, 0, true, rx, &n, &bits, OSR_FRAME_MS) != OSR_OK || n != 1 || bits != 4)
     return -1;
+#else
+  const OsrStatus st = transceive(tx, len, 0, true, rx, &n, &bits, OSR_FRAME_MS);
+  refused_ = st == OSR_OK && isRefusal(rx, n, bits);
+  if (st != OSR_OK || n != 1 || bits != 4) return -1;
+#endif
   return (rx[0] & 0x0F) == 0x0A ? 1 : 0;
 }
 
@@ -69,53 +81,95 @@ bool OsrReader::mfcWrite(uint8_t block, const uint8_t data[16]) {
 }
 
 #if !defined(__AVR__)
-// Many clones need the halt before another login
-bool OsrReader::mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag) {
-  // A tag still saving misses the first try
-  for (uint8_t tries = 2; tries--;) {
-    OsrTag now;
-    halt();
-    mfcStop();
-    if (wakeup(now) && now.uidLen == tag.uidLen && memcmp(now.uid, tag.uid, tag.uidLen) == 0
-        && mfcAuth(block, key, keyB, now))
-      return true;
+namespace {
+bool isTrailer(uint8_t block) { return block < 128 ? block % 4 == 3 : block % 16 == 15; }
+
+// No key changes it (MF1S50YYX_V1 Table 7)
+bool isFinal(const uint8_t trailer[16]) {
+  const bool c1 = trailer[7] & 0x80, c2 = trailer[8] & 0x08, c3 = trailer[8] & 0x80;
+  return c2 && (c1 || !c3);
+}
+} // namespace
+
+// Garbled frames are repeated, another tag ends it
+bool OsrReader::find(const OsrTag &tag, Wait wait) {
+  halt();
+  const uint32_t start = now();
+  for (uint8_t tries = 0; tries < 2 || (tries < 40 && now() - start < searchMs()); tries++) {
+    OsrTag found;
+    if (wakeup(found)) {
+      if (found.uidLen == tag.uidLen && memcmp(found.uid, tag.uid, tag.uidLen) == 0) return true;
+      break;
+    }
+    if (several_) halt();
   }
+  // Another tag may have missed the HLTA
+  field(false);
+  wait(10);
+  field(true);
+  wait(10);
   return false;
 }
 
-bool OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
-                          const OsrTag &tag) {
-  const bool trailer = block < 128 ? block % 4 == 3 : block % 16 == 15;
+// Many clones need the halt before another login
+int8_t OsrReader::mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag, Wait wait,
+                          uint8_t tries) {
+  while (tries--) {
+    if (!find(tag, wait)) return -1;
+    if (mfcAuth(block, key, keyB, tag)) return 1;
+  }
+  return 0;
+}
+
+int8_t OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
+                            const OsrTag &tag, Wait wait, uint8_t tries) {
+  const bool trailer = isTrailer(block);
   OsrTag t = tag;
   if (block == 0) memcpy(t.uid, data, 4); // the tag has the new UID
   uint8_t now[16];
   const uint8_t *with = trailer ? data : key;
   const bool b = !trailer && keyB;
-  if (!mfcOpen(block, with, b, t)) return false;
-  // One garbled answer is no refusal
-  if (!read16(block, now) && !(mfcOpen(block, with, b, t) && read16(block, now))) return false;
+  // A garbled answer is no refusal
+  for (uint8_t reads = tries;;) {
+    const int8_t open = mfcOpen(block, with, b, t, wait, tries);
+    if (open != 1) return open;
+    if (read16(block, now)) break;
+    if (!--reads) return 0;
+  }
   if (!trailer) return memcmp(now, data, 16) == 0;
-  if (memcmp(now + 6, data + 6, 4) != 0) return false;
+  if (memcmp(now + 6, data + 6, 4) != 0) return 0;
   static const uint8_t hidden[6] = {}; // how a key B reads
   if (memcmp(now + 10, hidden, 6) != 0) return memcmp(now + 10, data + 10, 6) == 0;
-  return mfcOpen(block, data + 10, true, t);
+  return mfcOpen(block, data + 10, true, t, wait);
 }
 
 // A saving tag disturbs its own answer
 bool OsrReader::mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
-                              const OsrTag &tag, void (*wait)(uint16_t ms)) {
-  wait(OSR_FRAME_MS); // until the tag is done
-  if (mfcStored(block, data, key, keyB, tag)
-      || (mfcOpen(block, key, keyB, tag) && mfcWrite(block, data)))
-    return true;
-  wait(OSR_FRAME_MS);
-  return mfcStored(block, data, key, keyB, tag);
+                              const OsrTag &tag, Wait wait) {
+  // Block 0 and final trailers: once more only
+  uint8_t writes = block == 0 || (isTrailer(block) && isFinal(data)) ? 1 : OSR_TRIES - 1;
+  for (uint8_t refusals = 0;; writes--) {
+    const bool refused = refused_;
+    refusals += refused;
+    const bool last = !writes || refusals == OSR_REFUSALS;
+    wait(OSR_FRAME_MS); // until the tag is done
+    // Refused: hardly stored, few tries
+    const int8_t stored = mfcStored(block, data, key, keyB, tag, wait, !refused ? OSR_TRIES : last ? 3 : 1);
+    // Block 0 not stored: still the old UID
+    if (stored > 0 || (stored < 0 && block != 0)) return stored > 0;
+    if (last) return false;
+    const int8_t open = mfcOpen(block, key, keyB, tag, wait);
+    // Old key or UID fails: stored after all?
+    if (open < 0 && block != 0) return false;
+    if (open != 1) return refused && mfcStored(block, data, key, keyB, tag, wait) > 0;
+    if (mfcWrite(block, data)) return true;
+  }
 }
 
-bool OsrReader::ulWriteSure(uint8_t page, const uint8_t data[4], void (*wait)(uint16_t ms)) {
-  if (ulWrite(page, data)) return true;
-  wait(OSR_FRAME_MS); // until the tag is done
-  return ulWrite(page, data);
+bool OsrReader::ulWriteSure(uint8_t page, const uint8_t data[4], bool (*again)(uint16_t ms), uint8_t tries) {
+  while (!ulWrite(page, data))
+    if (!--tries || !again(OSR_FRAME_MS)) return false; // until the tag is done
+  return true;
 }
 #endif
 

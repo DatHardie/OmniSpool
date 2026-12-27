@@ -129,6 +129,7 @@ void OpenSpoolWrite::proceed(const osc::FlowNext &next)
 void OpenSpoolWrite::end(bool ok)
 {
     m_running = false;
+    m_flow.wipePasswords();
     m_connection->processes()->end(m_task);
     emit finished(ok);
 }

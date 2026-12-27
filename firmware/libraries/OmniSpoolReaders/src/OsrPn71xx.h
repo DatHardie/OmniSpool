@@ -13,6 +13,7 @@ class OsrPn71xx : public OsrReader {
 public:
   explicit OsrPn71xx(OsrFrameBus *bus) : bus_(bus) {}
   void setBus(OsrFrameBus *bus) { bus_ = bus; }
+  uint32_t now() override { return bus_->ms(); }
 
   bool begin() override;
   uint8_t version() override { return ver_; }

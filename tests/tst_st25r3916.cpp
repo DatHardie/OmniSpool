@@ -550,10 +550,10 @@ private slots:
         const uint32_t before = m_bus.now;
         QVERIFY(!m_rc->wakeup(t));
         QCOMPARE(chip().frames, 1);
-        QCOMPARE(chip().nrtMs(), 26); // 25 ms and the timer start
+        QCOMPARE(chip().nrtMs(), OSR_SELECT_MS + 1); // and the timer start
         const uint32_t took = m_bus.now - before;
         // Line: ends with I_nre; bus: by time
-        QVERIFY2(line ? took <= 30 : (took >= 37 && took <= 40), qPrintable(QString::number(took)));
+        QVERIFY2(line ? took <= 10 : (took >= 17 && took <= 20), qPrintable(QString::number(took)));
     }
 
     void wakeupHaltedTag()
@@ -934,11 +934,13 @@ private slots:
         QFETCH(bool, line);
         lineMode(line);
         auto tag = mfc(true);
-        chip().answerDelayMs = delay;
         QVERIFY(m_rc->begin());
         OsrTag t;
+        // At most 1 ms here (MF1S50YYX_V1 12.1)
+        chip().answerDelayMs = std::min(delay, 4);
         QVERIFY(m_rc->wakeup(t));
         QVERIFY(m_rc->mfcAuth(4, ffKey(), false, t));
+        chip().answerDelayMs = delay;
         uint8_t block[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}, out[16];
         QVERIFY(m_rc->mfcWrite(4, block));
         QVERIFY(m_rc->read16(4, out));

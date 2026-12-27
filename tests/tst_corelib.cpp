@@ -5993,6 +5993,13 @@ void TestCoreLib::mfcResetCloneProbes()
         QCOMPARE(osc::intAt(n.command, "timeout", -1), 300);
         n = job.reply(writable);
         QCOMPARE(osc::compactJson(n.command), write);
+        // The probe writes nothing either
+        job.start(request);
+        job.reply(error(code));
+        QCOMPARE(job.noAnswer().code, std::string(code == std::string("no_tag") ? "no_answer" : "write_failed"));
+        job.start(request);
+        job.reply(error(code));
+        n = job.reply(writable);
         // Once only
         n = job.reply(error("tag_lost"));
         QCOMPARE(cmd(n), std::string("select"));

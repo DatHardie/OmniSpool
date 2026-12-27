@@ -14,6 +14,7 @@ class OsrPn5180 : public OsrFrameReader<OsrPn5180> {
 
 public:
   explicit OsrPn5180(OsrFrameBus *bus) : bus_(bus) {}
+  uint32_t now() override { return bus_->ms(); }
 
   bool begin() override;
   uint8_t version() override { return ver_; }

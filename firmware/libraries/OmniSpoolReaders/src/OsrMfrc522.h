@@ -10,6 +10,9 @@ class OsrMfrc522 : public OsrFrameReader<OsrMfrc522> {
 public:
   explicit OsrMfrc522(OsrRegBus *bus) : bus_(bus) {}
   void setBus(OsrRegBus *bus) { bus_ = bus; }
+#if !defined(__AVR__)
+  uint32_t now() override { return bus_->ms(); }
+#endif
 
   bool begin() override;
   uint8_t version() override;

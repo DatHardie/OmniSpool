@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1046 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1047 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -219,7 +219,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 56;
+static const int FW_VERSION = 57;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -392,6 +392,7 @@ static const byte NTAG_PWD_AUTH = 0x1B;
 static const byte NTAG_READ_SIG = 0x3C;
 static const byte NTAG_ACCESS_PROT = 0x80;
 static const byte NTAG_ACCESS_CFGLCK = 0x40;
+static const byte NTAG_ACCESS_AUTHLIM = 0x07;
 static const int NTAG_MAX_BYTES = 892; // CC + 888 user bytes
 
 // ---------------------------------------------------------------
@@ -458,6 +459,17 @@ static bool g_foundKeyIsB = false;
 static bool g_session = false; // authenticated since the last select
 static bool g_lost = false;    // no or another tag after a reselect
 static OsrSeveral g_several = OSR_ONE; // of the last selection
+#if !defined(__AVR__)
+static bool g_garbled = false; // a selection had to be repeated
+static byte g_missed = 0;      // probes without the tag, per round
+// Bad contact: commands left with more logins
+static byte g_shaky = 0;
+static OsrTag g_lastTag;
+static bool g_refused = false; // an NTAG sent an intact NAK
+static byte g_pwd[4];          // NTAG password the tag took
+static bool g_loggedIn = false; // with it, in this command
+static bool g_keyFits = false; // MIFARE key of this command
+#endif
 
 // ---------------------------------------------------------------------------
 // Read a serial line
@@ -960,13 +972,44 @@ static bool isNfcV() {
 }
 #endif
 
+#if defined(__AVR__)
 // Up to five tries: nearing tags answer cut
-static bool selectSure() {
+static bool selectSure(uint16_t = 0) {
   for (byte i = 0; i < 5; i++) {
     if (selectCard()) return true;
     if (g_several != OSR_MAYBE_SEVERAL) return false;
     delay(20);
   }
+#else
+// Garbled frames are repeated; nearing tags answer cut
+// silentMs: how long a tag may miss them
+static bool selectSure(uint16_t silentMs = 100) {
+  const uint32_t start = millis();
+  OsrTag first;
+  bool seen = false;
+  for (byte cut = 0; cut < 16;) {
+    if (selectCard()) {
+      // One of several may have missed the WUPA
+      if (!cut || (seen && isTag(first))) return true;
+      if (seen) {
+        g_several = OSR_SEVERAL;
+        return false;
+      }
+      first = g_tag;
+      seen = true;
+      rdr->halt();
+      continue;
+    }
+    g_garbled = true;
+    if (g_several == OSR_SEVERAL) return false;
+    if (g_several) {
+      cut++;
+      delay(10);
+    } else if (millis() - start >= silentMs) {
+      return false;
+    }
+  }
+#endif
 #if WITH_CFG
   if (isNfcV()) g_several = OSR_ONE;
 #endif
@@ -975,7 +1018,16 @@ static bool selectSure() {
 
 // After a field reset; 08: new random UID
 static bool selectProbe(const OsrTag &tag) {
+#if defined(__AVR__)
   if (g_several || !selectSure()) return false;
+#else
+  if (g_several || g_lost) return false;
+  if (!selectSure(150)) {
+    // Twice: no search at further probes
+    if (++g_missed == 2) g_lost = true;
+    return false;
+  }
+#endif
   if (tag.uid[0] != 0x08 && !isTag(tag)) g_several = OSR_SEVERAL;
   return !g_several;
 }
@@ -1009,7 +1061,15 @@ static bool waitForCard(unsigned long timeoutMs) {
   fieldOn();
   const uint32_t start = millis();
   for (byte misses = 1; !g_several && millis() - start < timeoutMs && !isAppGone(); misses++) {
-    if (selectSure()) { tagWait(false); return true; }
+    if (selectSure(0)) {
+      tagWait(false);
+#if !defined(__AVR__)
+      if (!isTag(g_lastTag)) g_shaky = 0;
+      else if (g_shaky) g_shaky--;
+      g_lastTag = g_tag;
+#endif
+      return true;
+    }
     tagWait(true);
     // A silent tag, or settings no check covers
     if (misses % 3 == 0 && !g_several) fieldReset();
@@ -1252,8 +1312,16 @@ static void addIdentity() {
 // ---------------------------------------------------------------------------
 // Authentication
 // ---------------------------------------------------------------------------
+#if defined(__AVR__)
+#define TO_TAG(send) (send)
+#else
+// Every write, lock, password and key frame
+// None goes out once the tag was lost
+#define TO_TAG(send) (!g_lost && (send))
+#endif
+
 static bool authWithKey(byte blockAddr, const byte *k, bool useKeyB = false) {
-  if (!rdr->mfcAuth(blockAddr, k, useKeyB, g_tag)) { rdr->mfcStop(); return false; }
+  if (!TO_TAG(rdr->mfcAuth(blockAddr, k, useKeyB, g_tag))) { rdr->mfcStop(); return false; }
   memcpy(g_foundKey, k, 6);
   g_foundKeyIsB = useKeyB;
   g_session = true;
@@ -1289,6 +1357,13 @@ static bool tryKeys(byte blockAddr, const byte *first) {
   return false;
 }
 
+#if !defined(__AVR__)
+static void noteGarbled() {
+  g_garbled = true;
+  g_shaky = 40;
+}
+#endif
+
 // Halt, wake up and select the tag again
 // Many clones need it before another sector
 // Only the same UID counts
@@ -1300,15 +1375,18 @@ static bool reselectCard() {
   if (selectCard() && isTag(before)) return true;
 #else
   // One garbled frame is no lost tag
-  for (byte tries = 3; tries--;) {
-    rdr->halt();
-    rdr->mfcStop();
+  const uint32_t start = millis();
+  rdr->halt();
+  for (uint16_t tries = 0; tries < 3 || millis() - start < rdr->searchMs(); tries++) {
     if (selectCard()) {
       if (isTag(before)) return true;
       break;
     }
+    noteGarbled();
     fieldOn(); // repairs garbled settings
   }
+  // Another tag may have missed the HLTA
+  fieldReset();
 #endif
   g_tag = before;
   g_lost = true;
@@ -1346,13 +1424,13 @@ static bool probeBlock(byte blockAddr, const byte *first, bool *readOk, bool *wr
     byte b[16];
     if (rdr->read16(blockAddr, b)) {
       *readOk = true;
-      *writeOk = rdr->mfcWrite(blockAddr, b);
+      *writeOk = TO_TAG(rdr->mfcWrite(blockAddr, b));
 #if !defined(__AVR__)
       if (!*writeOk) { // the answer may be lost only
         byte key[6];
         memcpy(key, g_foundKey, 6);
         delay(OSR_FRAME_MS);
-        *writeOk = reselectCard() && authWithKey(blockAddr, key, g_foundKeyIsB) && rdr->mfcWrite(blockAddr, b);
+        *writeOk = reselectCard() && authWithKey(blockAddr, key, g_foundKeyIsB) && TO_TAG(rdr->mfcWrite(blockAddr, b));
       }
 #endif
       resetAuth();
@@ -1450,9 +1528,15 @@ static bool parseHex(const char *hex, byte *out, size_t len) {
 // Sends with CRC, returns the answer without
 static bool ntagTransceive(const byte *cmd, byte len, byte *resp, byte respLen) {
   byte back[16], n = sizeof(back), bits = 0;
+#if defined(__AVR__)
   if (rdr->transceive(cmd, len, 0, true, back, &n, &bits, OSR_FRAME_MS) != OSR_OK || bits
       || n != respLen)
     return false;
+#else
+  const OsrStatus st = rdr->transceive(cmd, len, 0, true, back, &n, &bits, OSR_FRAME_MS);
+  g_refused = st == OSR_OK && OsrReader::isRefusal(back, n, bits);
+  if (st != OSR_OK || bits || n != respLen) return false;
+#endif
   memcpy(resp, back, respLen);
   return true;
 }
@@ -1460,7 +1544,12 @@ static bool ntagTransceive(const byte *cmd, byte len, byte *resp, byte respLen) 
 static const NtagModel *ntagDetect() {
   byte cmd = NTAG_GET_VERSION;
   byte v[8];
+#if defined(__AVR__)
   if (!ntagTransceive(&cmd, 1, v, sizeof(v))) return nullptr;
+#else
+  for (byte tries = OSR_TRIES; !ntagTransceive(&cmd, 1, v, sizeof(v));)
+    if (!--tries || !reselectCard()) return nullptr;
+#endif
   if ((v[2] & 0x0F) != 0x04) return nullptr; // NTAG, any vendor (AN10833 Table 1)
   for (const NtagModel &m : NTAG_MODELS)
     if (m.storage == v[6]) return &m;
@@ -1469,18 +1558,49 @@ static const NtagModel *ntagDetect() {
 
 static bool ntagAuth(const byte pwd[4], byte pack[2]) {
   byte cmd[5] = { NTAG_PWD_AUTH, pwd[0], pwd[1], pwd[2], pwd[3] };
-  return ntagTransceive(cmd, sizeof(cmd), pack, 2);
+  return TO_TAG(ntagTransceive(cmd, sizeof(cmd), pack, 2));
 }
 
-static bool ntagRead16(byte page, byte *buf) {
-  if (rdr->read16(page, buf)) return true;
 #if defined(__AVR__)
-  return false;
+static bool ntagRead16(byte page, byte *buf) { return rdr->read16(page, buf); }
 #else
-  // The answer was garbled, or the command
-  return rdr->read16(page, buf) || (reselectCard() && rdr->read16(page, buf));
-#endif
+// A garbled frame ends selection and login
+// (data sheet 8.4.4, 8.4.5)
+static bool ntagAgain() {
+  byte pack[2];
+  for (byte tries = OSR_TRIES; tries--;) {
+    if (!reselectCard()) return false;
+    if (!g_loggedIn || ntagAuth(g_pwd, pack)) return true;
+  }
+  return false;
 }
+
+static bool ntagAgainIn(uint16_t ms) {
+  delay(ms);
+  return ntagAgain();
+}
+
+static bool ntagRead16(byte page, byte *buf, byte tries = OSR_TRIES) {
+  while (!rdr->read16(page, buf))
+    if (!ntagAgain() || !--tries) return false;
+  return true;
+}
+
+// Repeated only if the tag counts no failures
+// Two NAKs: 4 bits carry no checksum
+static bool ntagLogin(const NtagModel *m, const byte pwd[4]) {
+  byte cfg[16], pack[2];
+  const bool counts = !ntagRead16(m->cfg0, cfg, 3) || (cfg[4] & NTAG_ACCESS_AUTHLIM);
+  byte refusals = 0;
+  for (byte tries = counts ? 1 : OSR_LOGINS; !ntagAuth(pwd, pack);) {
+    refusals += g_refused;
+    if (!--tries || refusals == 2 || !reselectCard()) return false;
+  }
+  memcpy(g_pwd, pwd, sizeof(g_pwd));
+  g_loggedIn = true;
+  return true;
+}
+#endif
 
 // READ always returns 4 pages
 static bool ntagReadPages(byte start, int count, byte *out) {
@@ -1495,9 +1615,9 @@ static bool ntagReadPages(byte start, int count, byte *out) {
 
 static bool ntagWritePage(byte page, const byte *data) {
 #if defined(__AVR__)
-  return rdr->ulWrite(page, data);
+  return TO_TAG(rdr->ulWrite(page, data));
 #else
-  return rdr->ulWriteSure(page, data, [](uint16_t ms) { delay(ms); });
+  return TO_TAG(rdr->ulWriteSure(page, data, ntagAgainIn, OSR_TRIES));
 #endif
 }
 
@@ -1556,18 +1676,32 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
   if (!waitForCard(g_cardTimeoutMs)) { sendNoTag(); return nullptr; }
 
   const NtagModel *m = nullptr;
+#if !defined(__AVR__)
+  g_loggedIn = false;
+#endif
   if (piccType(g_tag.sak) == PT_UL) m = ntagDetect();
+#if !defined(__AVR__)
+  if (g_lost) return ntagFail(nullptr, nullptr);
+#endif
   if (!m && !reselectCard()) return ntagFail(nullptr, nullptr);
   if (!m) { sendError(SP_ERR_WRONG_TAG, F("Not an NTAG213/215/216 tag"), true); rdr->halt(); return nullptr; }
   if (wrongUid()) return nullptr;
+#if defined(__AVR__)
   byte pack[2];
-  if (hasPwd && !ntagAuth(pwd, pack)) return ntagFail(SP_ERR_AUTH_FAILED, F("Password authentication failed"));
+  if (hasPwd && !ntagAuth(pwd, pack))
+#else
+  if (hasPwd && !ntagLogin(m, pwd))
+#endif
+    return ntagFail(SP_ERR_AUTH_FAILED, F("Password authentication failed"));
   return m;
 }
 
 // Some tags apply a configuration after power-up only
 static bool ntagRestart() {
   fieldReset();
+#if !defined(__AVR__)
+  g_loggedIn = false;
+#endif
   if (reselectCard()) return true;
   ntagFail(nullptr, nullptr);
   return false;
@@ -1712,6 +1846,25 @@ static bool ntagConfigure(const NtagStep *s, byte n) {
   return bad < 0;
 }
 
+#if !defined(__AVR__)
+// Behind AUTH0 FFh: off after a field reset.
+// Never logs in: the password may have changed
+static bool ntagWriteOpen(const NtagModel *m, const NtagStep &s) {
+  for (byte tries = OSR_TRIES; !TO_TAG(rdr->ulWrite(s.page, s.data));) {
+    if (g_lost || !--tries) return false;
+    delay(OSR_FRAME_MS); // until the tag is done
+    fieldReset();
+    g_loggedIn = false;
+    if (!reselectCard()) return false;
+    // The new AUTH0 refuses a second write
+    byte now[16];
+    if (s.page == m->cfg0 && ntagRead16(s.page, now) && now[0] == s.data[0] && now[2] == s.data[2] && now[3] == s.data[3])
+      return true;
+  }
+  return true;
+}
+#endif
+
 // PWD, PACK first, AUTH0 last (data sheet 8.8)
 static void handleNtagProtect() {
   if (!need(RK_NEWPWD) || !need(RK_PACK) || !need(RK_AUTH0)) return;
@@ -1734,21 +1887,42 @@ static void handleNtagProtect() {
   byte off[4] = { cfg[0], 0, cfg[2], 0xFF };
   const NtagStep steps[5] = { { m->cfg0, off }, { (byte)(m->cfg0 + 2), newPwd },
                               { (byte)(m->cfg0 + 3), packPage }, { (byte)(m->cfg0 + 1), cfg1 }, { m->cfg0, cfg0 } };
+#if defined(__AVR__)
   if (!ntagConfigure(steps, 5)) return;
+#else
+  if (!ntagConfigure(steps, 1)) return;
+  for (byte i = 1; i < 5; i++) {
+    if (ntagWriteOpen(m, steps[i])) continue;
+    ntagFailAt(SP_ERR_WRITE_FAILED, F("Writing the configuration failed"), steps[i].page);
+    return;
+  }
+#endif
   if (!ntagRestart()) return;
   // Without password the tag must refuse
   const int test = auth0 < 4 ? 4 : auth0;
   if (test <= m->lastUser) {
     byte same[4];
     if (!ntagReadPages(test, 1, same)) { ntagFail(SP_ERR_READ_FAILED, F("Read failed")); return; }
+#if defined(__AVR__)
     if (ntagWritePage(test, same)) {
+#else
+    if (TO_TAG(rdr->ulWriteSure(test, same, ntagAgainIn, 3))) {
+#endif
       ntagFail(SP_ERR_VERIFY_FAILED, F("Password protection has no effect"));
       return;
     }
   }
   // Verify: select again, test password and PACK
   byte answer[2];
-  if (!reselectCard() || !ntagAuth(newPwd, answer) || answer[0] != pack[0] || answer[1] != pack[1]) {
+#if defined(__AVR__)
+  const bool fits = reselectCard() && ntagAuth(newPwd, answer);
+#else
+  // As in ntagLogin()
+  bool fits = false;
+  for (byte tries = (cfg[4] & NTAG_ACCESS_AUTHLIM) ? 1 : OSR_LOGINS; tries-- && !fits && reselectCard();)
+    fits = ntagAuth(newPwd, answer);
+#endif
+  if (!fits || answer[0] != pack[0] || answer[1] != pack[1]) {
     ntagFail(SP_ERR_VERIFY_FAILED, F("Verification of the new password failed"));
     return;
   }
@@ -1774,6 +1948,23 @@ static bool ntagLockBitsSet(const NtagModel *m) {
       && dyn[0] == m->dynBits[0] && dyn[1] == m->dynBits[1] && dyn[2] == m->dynBits[2];
 }
 
+#if !defined(__AVR__)
+static bool ntagHasBits(const NtagStep &s) {
+  byte now[16];
+  if (!ntagRead16(s.page, now)) return false;
+  for (byte i = 0; i < 4; i++)
+    if ((now[i] & s.data[i]) != s.data[i]) return false;
+  return true;
+}
+
+// Written twice at most, then read
+static bool ntagLockPage(const NtagStep &s) {
+  const bool had = ntagHasBits(s);
+  if (TO_TAG(rdr->ulWriteSure(s.page, s.data, ntagAgainIn))) return true;
+  return !had && ntagAgain() && ntagHasBits(s);
+}
+#endif
+
 // Permanent: CC read-only, lock bits, CFGLCK
 static void handleNtagLock() {
   const NtagModel *m = ntagBegin(true, false);
@@ -1789,13 +1980,14 @@ static void handleNtagLock() {
   byte n = 4;
   // Set by a stopped lock: CFG1 is read-only
   if (cfg[4] & NTAG_ACCESS_CFGLCK) steps[2] = steps[--n];
-  const int bad = ntagSteps(steps, n);
 #if defined(__AVR__)
-  if (bad >= 0) {
+  const int bad = ntagSteps(steps, n);
 #else
-  // Last step without an answer: the read-back decides
-  if (bad >= 0 && (bad != 2 || !reselectCard() || !ntagLockBitsSet(m))) {
+  int bad = -1;
+  for (byte i = 0; i < n && bad < 0; i++)
+    if (!ntagLockPage(steps[i])) bad = steps[i].page;
 #endif
+  if (bad >= 0) {
     ntagFailAt(SP_ERR_WRITE_FAILED, F("Locking failed (password protected?)"), bad);
     return;
   }
@@ -1859,9 +2051,16 @@ static void handleSelect() {
   // Results first, the reply comes last
   byte getver[8];
   bool hasGetver = false;
+#if !defined(__AVR__)
+  g_garbled = false;
+#endif
   if (type2) {
     byte cmd = NTAG_GET_VERSION;
     hasGetver = ntagTransceive(&cmd, 1, getver, sizeof(getver));
+#if !defined(__AVR__)
+    for (byte tries = OSR_TRIES - 1; tries && !hasGetver && reselectCard(); tries--)
+      hasGetver = ntagTransceive(&cmd, 1, getver, sizeof(getver));
+#endif
   }
 #if WITH_CFG
   // NTAG: originality signature (data sheet 8.9)
@@ -1869,8 +2068,14 @@ static void handleSelect() {
   bool ntag = hasGetver && (getver[2] & 0x0F) == 0x04;
   if (ntag) {
     const byte cmd[2] = { NTAG_READ_SIG, 0x00 };
+    // Clones have none: fewer tries
+    OsrStatus st = OSR_ERROR;
+    for (byte tries = OSR_LOGINS; tries && (st != OSR_OK || sigLen != 32); tries--) {
+      if (tries < OSR_LOGINS && !reselectCard()) break;
+      sigLen = sizeof(sig);
+      st = rdr->transceive(cmd, 2, 0, true, sig, &sigLen, &sigBits, OSR_FRAME_MS);
+    }
     // Broken answer: unknown, not "no answer"
-    const OsrStatus st = rdr->transceive(cmd, 2, 0, true, sig, &sigLen, &sigBits, OSR_FRAME_MS);
     ntag = st == OSR_OK || st == OSR_TIMEOUT;
   }
 #endif
@@ -1881,26 +2086,44 @@ static void handleSelect() {
   int atsLen = 0;
   const bool probe = fullRaw(); // else no "magic" in the reply
 
+#if defined(__AVR__)
+#define found(name) magic[magicCount++] = (name)
+#else
+  const auto found = [&magic, &magicCount](const char *name) {
+    for (byte i = 0; i < magicCount; i++) {
+      // Gen 1b was Gen 1a, half heard
+      if (magic[i] == name || (magic[i] == SP_MAGIC_GEN1A && name == SP_MAGIC_GEN1B)) return;
+      if (magic[i] == SP_MAGIC_GEN1B && name == SP_MAGIC_GEN1A) { magic[i] = name; return; }
+    }
+    magic[magicCount++] = name;
+  };
+#endif
   // Gen1 backdoor, without select
   if (probe) {
+  bool gen2 = false;
+#if !defined(__AVR__)
+  bool whole = false; // a round without a missed probe
+  // Bad contact hides a magic tag: ask again
+  for (byte round = 0; round < (g_garbled && !g_lost ? OSR_LOGINS : 1); round++) {
+  g_missed = 0;
+#endif
   fieldReset();
   if (probeAck(0x40, 7)) {
-    magic[magicCount++] = probeAck(0x43, 0) ? SP_MAGIC_GEN1A : SP_MAGIC_GEN1B;
+    found(probeAck(0x43, 0) ? SP_MAGIC_GEN1A : SP_MAGIC_GEN1B);
     static const byte readCfg[] = { 0xE0, 0x00 };
-    if (probeFrame(readCfg, 2, rx, sizeof(rx)) > 1) magic[magicCount++] = SP_MAGIC_USCUID;
+    if (probeFrame(readCfg, 2, rx, sizeof(rx)) > 1) found(SP_MAGIC_USCUID);
   }
   // Gen4 GTU: CC instead of C6
   fieldReset();
   if (selectProbe(tag)) {
     static const byte gtuVersion[] = { 0xCF, 0x00, 0x00, 0x00, 0x00, 0xCC };
-    if (probeFrame(gtuVersion, sizeof(gtuVersion), rx, sizeof(rx)) >= 1) magic[magicCount++] = SP_MAGIC_GEN4GTU;
+    if (probeFrame(gtuVersion, sizeof(gtuVersion), rx, sizeof(rx)) >= 1) found(SP_MAGIC_GEN4GTU);
   }
   // RATS: write-once UID and known Gen 2 ATS
-  bool gen2 = false;
   fieldReset();
   if (selectProbe(tag)) {
     static const byte unfused[] = { 0xAA, 0x55, 0xC3, 0x96 };
-    if (g_tag.uidLen == 4 && memcmp(g_tag.uid, unfused, 4) == 0) magic[magicCount++] = SP_MAGIC_FUID;
+    if (g_tag.uidLen == 4 && memcmp(g_tag.uid, unfused, 4) == 0) found(SP_MAGIC_FUID);
     static const byte rats[] = { 0xE0, 0x50 };
     int n = probeFrame(rats, 2, rx, sizeof(rx));
     if (n > 0) {
@@ -1913,12 +2136,12 @@ static void handleSelect() {
   if (type2) {
     fieldReset();
     static const byte readF0[] = { 0x30, 0xF0 };
-    if (selectProbe(tag) && probeFrame(readF0, 2, rx, sizeof(rx)) == 16) magic[magicCount++] = SP_MAGIC_NTAG21X;
+    if (selectProbe(tag) && probeFrame(readF0, 2, rx, sizeof(rx)) == 16) found(SP_MAGIC_NTAG21X);
   }
   if (classic) {
     static const byte read0[] = { 0x30, 0x00 };
     fieldReset();
-    if (selectProbe(tag) && probeFrame(read0, 2, rx, sizeof(rx)) == 16) magic[magicCount++] = SP_MAGIC_GEN3;
+    if (selectProbe(tag) && probeFrame(read0, 2, rx, sizeof(rx)) == 16) found(SP_MAGIC_GEN3);
     static const byte gdmAuth[] = { 0x80, 0x00 };
     fieldReset();
     if (selectProbe(tag)) {
@@ -1926,28 +2149,49 @@ static void handleSelect() {
       byte tx[4] = { gdmAuth[0], gdmAuth[1], 0, 0 };
       osrCrcA(tx, 2, tx + 2);
       if (rawTransceive(tx, 4, 0, nonce, &len, &bits, PROBE_MS) && len == 4)
-        magic[magicCount++] = SP_MAGIC_GDM;
+        found(SP_MAGIC_GDM);
     }
     // CUID: half WRITE on block 0, field off
     if (!gen2) {
       static const byte k[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+#if defined(__AVR__)
       for (int useB = 0; useB < 2 && !gen2; useB++) {
+#else
+      // Bad contact: twice each key, or two NAKs
+      byte refused = 0;
+      for (int i = 0; i < (g_shaky || g_garbled ? 4 : 2) && refused < 2 && !gen2; i++) {
+        const int useB = i % 2;
+#endif
         fieldReset();
         if (!selectProbe(tag) || !authWithKey(0, k, useB == 1)) continue;
         static const byte cmd[2] = { 0xA0, 0x00 };
         int8_t answer = rdr->ack(cmd, 2);
         rdr->field(false); // no data part is ever sent
         if (answer == 1) gen2 = true;
+#if !defined(__AVR__)
+        if (answer < 0) g_garbled = true; // other tags send a NAK
+        refused += answer == 0;
+#endif
         resetAuth();
       }
     }
   }
-  if (gen2) magic[magicCount++] = SP_MAGIC_GEN2;
+#if !defined(__AVR__)
+  whole = whole || !g_missed;
+  }
+  if (!whole) g_lost = true;
+#endif
+  if (gen2) found(SP_MAGIC_GEN2);
   }
   resetAuth();
   fieldReset();
   // The probes may have met another tag
   if (g_several) { sendNoTag(); return; }
+#if !defined(__AVR__)
+  if (g_garbled) g_shaky = 40;
+  // Skipped probes would read as "no features"
+  if (g_lost) { sendError(SP_ERR_TAG_LOST, F("Tag lost")); return; }
+#endif
 
   jBegin(SP_ST_OK);
   jUid(tag);
@@ -2012,6 +2256,9 @@ static bool mfcBegin(MfcRequest &r, int count, bool needUid = false, bool withEn
   if (wrongUid()) return false;
   if (last >= mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); rdr->halt(); return false; }
   resetAuth();
+#if !defined(__AVR__)
+  g_keyFits = false;
+#endif
   return true;
 }
 
@@ -2022,20 +2269,34 @@ static bool mfcAuth(const MfcRequest &r, int block) {
   return reselectCard() && authWithKey(block, r.key, r.keyB);
 }
 #else
-static const byte WPROBE_TRIES = 2; // 4 bits carry no checksum
-// Goes on in the session, else two tries
+static const byte WPROBE_TRIES = OSR_TRIES;
+// Goes on in the session, else new tries
 static bool mfcAuth(const MfcRequest &r, int block) {
-  for (bool last = false;;) {
+  for (byte tries = 1;; tries++) {
     const bool used = g_session;
-    if (authWithKey(block, r.key, r.keyB)) return true;
-    if (last || !reselectCard()) return false;
-    last = !used;
+    if (authWithKey(block, r.key, r.keyB)) {
+      if (tries > 1) noteGarbled();
+      return g_keyFits = true;
+    }
+    if (used) tries--;
+    // Good contact: two refusals mean a wrong key
+    if (tries >= (g_keyFits ? 2 * OSR_LOGINS : g_shaky ? OSR_LOGINS : 2) || !reselectCard()) return false;
   }
 }
 #endif
 // A garbled answer is no refusal
 static bool mfcReadSure(const MfcRequest &r, int block, byte *buf) {
+#if defined(__AVR__)
   return rdr->read16(block, buf) || (mfcAuth(r, block) && rdr->read16(block, buf));
+#else
+  byte refusals = 0;
+  for (byte tries = OSR_TRIES; !rdr->read16(block, buf);) {
+    if (rdr->isRefused()) refusals++;
+    else noteGarbled();
+    if (!--tries || refusals == OSR_REFUSALS || !reselectCard() || !mfcAuth(r, block)) return false;
+  }
+  return true;
+#endif
 }
 
 static int sectorsIn(int block, int count) {
@@ -2086,12 +2347,21 @@ static void handleMfcWProbe() {
   if (!mfcBegin(r, 1)) return;
   byte cmd[2] = { 0xA0, (byte)r.block };
   int8_t answer = 0;
+#if defined(__AVR__)
   for (byte tries = WPROBE_TRIES; tries-- && answer != 1;) {
+#else
+  // Three NAKs: 4 bits carry no checksum
+  byte refused = 0;
+  for (byte tries = WPROBE_TRIES; tries-- && answer != 1 && refused < 3;) {
+#endif
     if (!mfcAuth(r, r.block)) { mfcFail(SP_ERR_AUTH_FAILED, F("Authentication failed"), r.block); return; }
     answer = rdr->ack(cmd, 2);
     rdr->field(false); // no data part is ever sent
     resetAuth();
     fieldReset();
+#if !defined(__AVR__)
+    refused += answer == 0;
+#endif
   }
   if (answer < 0) {
     sendErrorAt(SP_ERR_TAG_LOST, F("No valid answer to the write probe"), r.block);
@@ -2107,13 +2377,35 @@ static void handleMfcWProbe() {
 
 // A lost answer is no refusal
 static bool mfcWriteSure(const MfcRequest &r, int block, const byte *data) {
-  if (rdr->mfcWrite(block, data)) return true;
+  if (TO_TAG(rdr->mfcWrite(block, data))) return true;
 #if defined(__AVR__)
   (void)r;
   return false; // no flash left
 #else
-  return rdr->mfcWriteAgain(block, data, r.key, r.keyB, g_tag, [](uint16_t ms) { delay(ms); });
+  return TO_TAG(rdr->mfcWriteAgain(block, data, r.key, r.keyB, g_tag, [](uint16_t ms) { delay(ms); }));
 #endif
+}
+
+// Block 0 may have changed the UID
+static bool mfcReadBack(const MfcRequest &r, int block, const byte *data, byte *buf) {
+#if !defined(__AVR__)
+  if (block == 0 && !rdr->read16(0, buf)) {
+    const OsrTag old = g_tag;
+    memcpy(g_tag.uid, data, 4);
+    if (reselectCard() && mfcAuth(r, 0) && mfcReadSure(r, 0, buf)) {
+      g_tag = old; // the reply names the tag asked for
+      return true;
+    }
+    if (!g_lost) return false;
+    g_lost = false;
+    g_tag = old;
+    return reselectCard() && mfcAuth(r, 0) && mfcReadSure(r, 0, buf);
+  }
+  if (block == 0) return true;
+#else
+  (void)data;
+#endif
+  return mfcReadSure(r, block, buf);
 }
 
 // Per sector: data blocks, read-back, then trailer
@@ -2178,7 +2470,7 @@ static void handleMfcWrite() {
       int b = r.block + j;
       if (j == trailer) continue;
       byte buf[16];
-      if (!mfcReadSure(r, b, buf) || memcmp(buf, data + j * 16, 16) != 0) {
+      if (!mfcReadBack(r, b, data + j * 16, buf) || memcmp(buf, data + j * 16, 16) != 0) {
         mfcFail(SP_ERR_VERIFY_FAILED, F("Verification failed"), b);
         return;
       }
@@ -2384,7 +2676,7 @@ static void handleI15Xfer() {
   byte n;
   OsrStatus st = OSR_ERROR;
   // Only reading is repeated
-  for (byte i = 0; i < (readOnly ? 3 : 1) && st != OSR_OK; i++) {
+  for (byte i = 0; i < (readOnly ? OSR_TRIES : 1) && st != OSR_OK; i++) {
     n = 255;
     st = osrI15Request(*rdr, uid, tx, (byte)len, flags != 0, rx, &n);
   }

@@ -270,33 +270,36 @@ void OsrPn71xx::field(bool on) {
 // First poll: one period late (UM10936 9.6.2)
 void OsrPn71xx::waitFirstPoll() {
   uint8_t p[PKT];
+  const uint32_t start = tStart_; // restart() sets a new one
   for (uint8_t guard = 0; guard < 16 && st_ == Disc; guard++) {
-    const uint32_t age = bus_->ms() - tStart_;
+    const uint32_t age = bus_->ms() - start;
     if (age >= tFirst_) return;
     const int8_t r = recv(p, (uint16_t)(tFirst_ - age));
     if (r < 0) return;
     if (r > 0) async(p);
+    if (failed_ && st_ == Disc) restart(); // a tag, garbled: no whole period
   }
 }
 
 // RF_DISCOVER_SELECT_CMD: the chip wakes and selects the tag
 bool OsrPn71xx::select() {
   const uint8_t sel[] = { 0x21, 0x04, 0x03, id_, proto_, intf_ };
-  failed_ = false;
-  if (!proto_ || !ok(sel, sizeof(sel))) {
-    restart();
-    return false;
+  // A new search may take a whole period
+  for (uint8_t tries = OSR_TRIES; tries--;) {
+    failed_ = false;
+    if (!proto_ || !ok(sel, sizeof(sel))) break;
+    tStart_ = bus_->ms();
+    uint8_t p[PKT];
+    for (uint8_t guard = 0; guard < 16 && st_ == Select && !failed_; guard++) {
+      const uint32_t age = bus_->ms() - tStart_;
+      if (age >= RfMs) break;
+      const int8_t r = recv(p, (uint16_t)(RfMs - age));
+      if (r < 0) break;
+      if (r > 0) async(p);
+    }
+    if (st_ == Active) return true;
+    if (st_ != Select || !failed_) break;
   }
-  tStart_ = bus_->ms();
-  uint8_t p[PKT];
-  for (uint8_t guard = 0; guard < 16 && st_ == Select && !failed_; guard++) {
-    const uint32_t age = bus_->ms() - tStart_;
-    if (age >= RfMs) break;
-    const int8_t r = recv(p, (uint16_t)(RfMs - age));
-    if (r < 0) break;
-    if (r > 0) async(p);
-  }
-  if (st_ == Active) return true;
   restart(); // tag gone (status A1) or no answer
   return false;
 }

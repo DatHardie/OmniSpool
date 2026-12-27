@@ -275,15 +275,26 @@ void WriteFlow::wipePasswords()
             wipe(&password);
         list->clear();
     }
-    for (auto &given : m_given)
-        wipe(&given.second);
-    m_given.clear();
+    forgetAll();
     wipe(&m_new);
     for (Step &step : m_steps) {
         wipe(&step.data);
         wipe(&step.password);
     }
     m_steps.clear();
+}
+
+void WriteFlow::forget(std::uint8_t id)
+{
+    wipe(&m_given[id]);
+    m_given.erase(id);
+}
+
+void WriteFlow::forgetAll()
+{
+    for (auto &given : m_given)
+        wipe(&given.second);
+    m_given.clear();
 }
 
 void WriteFlow::addStep(const Text &text, Bytes data, Stage stage)
@@ -519,7 +530,7 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
         return {}; // no command is out
     const Step s = m_steps[m_step - 1];
     if (s.fieldOff) {
-        m_given.clear();
+        forgetAll();
         m_isMute = false;
         return nextStep();
     }
@@ -530,6 +541,9 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
     const bool isMute = s.passwordId && (reply.code() == SP_ERR_TAG_LOST || reply.code() == SP_ERR_TAG_ERROR);
     if (failure.empty() && s.lost && (isMute || notSentToTag(reply.code()))) { // the tag is still gone
         m_isMute = isMute;
+        // No further logins of the repetition
+        const auto from = m_steps.begin() + static_cast<std::ptrdiff_t>(m_step);
+        m_steps.erase(from, std::find_if(from, m_steps.end(), [](const Step &step) { return !step.lost; }));
         if (isMute)
             addFieldOff(m_step);
         return failStep(m_lostStep, m_lost, m_lost.code());
@@ -541,7 +555,7 @@ FlowNext WriteFlow::handle(const Reply &reply, const std::string &failure)
     if (s.passwordId)
         m_given[s.passwordId] = s.knownPassword ? candidates(s.passwordId)[m_try[s.passwordId]] : s.password;
     if (code == type5::WritePassword) // now the new one
-        m_given.erase(static_cast<std::uint8_t>(s.data[2]));
+        forget(static_cast<std::uint8_t>(s.data[2]));
     m_written = m_written || type5::changesTag(code);
     if (code == type5::WriteSingle)
         ++m_result.blocksWritten;
@@ -612,7 +626,7 @@ bool WriteFlow::askWhatHappened(const Step &step, const std::string &error)
     } else if (code == type5::WritePassword) {
         // The new password fits only if written
         const std::uint8_t id = static_cast<std::uint8_t>(step.data[2]);
-        m_given.erase(id); // which one is unknown now
+        forget(id); // which one is unknown now
         addAuth(id, step.data.substr(3), step.stage);
         m_steps.back().afterWrite = true;
     } else if (code == type5::LockBlock) {

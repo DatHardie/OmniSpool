@@ -329,7 +329,7 @@ private slots:
         const uint32_t before = m_bus.now;
         OsrTag t{};
         QVERIFY(!m_pn->wakeup(t));
-        QVERIFY(m_bus.now - before >= 36); // 25 ms timer plus margin
+        QVERIFY(m_bus.now - before >= 16); // 5 ms timer plus margin
     }
 
     void classicReadWrite()

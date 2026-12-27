@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes the
 names of commands, keys or status values as string literals.
 
-This document describes **protocol 23** (firmware 56).
+This document describes **protocol 23** (firmware 57).
 
 ## Contents
 
@@ -102,7 +102,7 @@ Readers send upper case.
 `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-RP2040","fw":56,"proto":23,
+{"status":"ready","device":"OmniSpool-RP2040","fw":57,"proto":23,
  "mcu":"RP2040","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
@@ -289,8 +289,11 @@ Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
 - `ntagwrite` writes from `page` ≥ 3 (page 3 = CC) up to the last user page
   and verifies by reading back. CC bits are one-time programmable, so page 3
   is compared bit by bit (written bits must be set). A page without a valid
-  answer is written once more (firmware 46, not on 8-bit AVR boards), in
-  `ntagprotect`, `ntagunprotect` and `ntaglock`, too.
+  answer is written again (not on 8-bit AVR boards), in `ntaglock` once, else
+  up to five times (firmware 57).
+- `pwd` is sent again after a lost answer (firmware 57, not on 8-bit AVR
+  boards), except if the tag counts wrong passwords (AUTHLIM) or its
+  configuration cannot be read: then `auth_failed` can be a disturbed answer.
 - `end` (optional, not on 8-bit AVR boards): last page of a write the app
   split into parts. It must not be below the last page of this part
   (`invalid_argument`, "Invalid end"); beyond the last user page the part is
@@ -366,6 +369,8 @@ for magic card features.
   send the frames). The list is open: the app ignores unknown values.
 - A front end without `bits` and `nocrc` in `readers[].raw` runs no
   probes: no `magic`, no `ats`.
+- `tag_lost`: the tag was gone or another one came before every probe had
+  run (firmware 57, not on 8-bit AVR boards); no reply names half a result.
 - Afterwards the field has been reset; the tag is no longer selected.
 
 Probes, in this order. Each starts with a field reset (field off 10 ms,
@@ -424,8 +429,9 @@ Writes the blocks in `data` (32 hex digits per block, 1–64 blocks) from
 `block` on, with the same authentication as `mfcread`. Per sector the
 data blocks are written first and read back, then the sector trailer, if
 it is in the range. If the tag's answer to a write gets lost, the firmware
-looks whether the block is stored, else writes it once more (firmware 45,
-not on 8-bit AVR boards) and looks again (firmware 55). So a block that refuses the write but already
+looks whether the block is stored, else writes it again (not on 8-bit AVR
+boards): block 0 and trailers that lock themselves once, all other blocks up
+to five times, a refused one twice (firmware 57). So a block that refuses the write but already
 holds the same data counts as written.
 
 - Block 0 is refused (`invalid_argument`) unless the request has
@@ -572,7 +578,7 @@ Sends one request to one tag and returns its answer.
   the `uid` found) mean that the request was not sent.
 - Without a valid answer it looks again: `tag_lost` if the tag is gone, else
   `read_failed`, or `write_failed` for all codes that do not only read. The
-  tag may have changed then. Only reading is repeated (up to 3 times).
+  tag may have changed then. Only reading is repeated (up to 6 times).
 
 Except after `i15inv` with a CLRC663, the field stays on between these
 commands, so a tag keeps its state (selected, password given). The next tag command for ISO 14443-A switches

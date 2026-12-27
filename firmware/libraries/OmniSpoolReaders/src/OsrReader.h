@@ -32,6 +32,20 @@ enum : uint8_t {
 
 // Wait time of ordinary tag commands
 static const uint16_t OSR_FRAME_MS = 25;
+// WUPA to SELECT, HLTA and MIFARE login:
+// at most 1 ms (MF1S50YYX_V1 12.1, 14443-3)
+#if defined(__AVR__)
+static const uint16_t OSR_SELECT_MS = OSR_FRAME_MS;
+#else
+static const uint16_t OSR_SELECT_MS = 5;
+// Bad contact: one frame in six gets garbled
+// 0.17^6: one failure in 40000
+static const uint8_t OSR_TRIES = 6;
+// Fewer: a wrong key takes all of them
+static const uint8_t OSR_LOGINS = 5;
+// So many intact NAKs are a refusal
+static const uint8_t OSR_REFUSALS = 3;
+#endif
 
 // ISO/IEC 14443-3 CRC_A, LSB first
 void osrCrcA(const uint8_t *data, size_t len, uint8_t out[2]);
@@ -85,11 +99,24 @@ public:
   OSR_MIFARE_VIRTUAL bool ulWrite(uint8_t page, const uint8_t data[4]);
 
 #if !defined(__AVR__)
-  // A second time if the answer gets lost
-  bool ulWriteSure(uint8_t page, const uint8_t data[4], void (*wait)(uint16_t ms));
+  // Again if the answer gets lost, same data
+  // again: waits, selects the tag; false: gone
+  bool ulWriteSure(uint8_t page, const uint8_t data[4], bool (*again)(uint16_t ms), uint8_t tries = 2);
+  typedef void (*Wait)(uint16_t ms);
   // After a failed mfcWrite(): the answer may lack
   bool mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
-                     const OsrTag &tag, void (*wait)(uint16_t ms));
+                     const OsrTag &tag, Wait wait);
+  // Clock of the bus; 0: only tries count
+  virtual uint32_t now() { return 0; }
+  // Table 10: NAK 0h, 4h invalid operation
+  // 1h, 5h: the command arrived garbled
+  static bool isRefusal(const uint8_t *rx, uint8_t len, uint8_t bits) {
+    return len == 1 && bits == 4 && (rx[0] & 0x0B) == 0;
+  }
+  // The last read16(), ack(), mfcWrite() got one
+  bool isRefused() const { return refused_; }
+  // How long to look for a lost tag
+  virtual uint16_t searchMs() const { return 350; }
   // ISO/IEC 15693: 26 kbit/s, one subcarrier
   virtual bool i15() const { return false; }
   // Field on for ISO 15693; field(true) goes back
@@ -109,9 +136,14 @@ protected:
   // Checks and removes CRC_A; ACK, NAK have none
   static OsrStatus stripCrcA(uint8_t *rx, uint8_t *rxLen, uint8_t rxBits);
 #if !defined(__AVR__)
-  bool mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag);
-  bool mfcStored(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
-                 const OsrTag &tag);
+  bool find(const OsrTag &tag, Wait wait);
+  // 1 yes, 0 no, -1 tag gone
+  int8_t mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag, Wait wait,
+                 uint8_t tries = OSR_TRIES);
+  int8_t mfcStored(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
+                   const OsrTag &tag, Wait wait, uint8_t tries = OSR_TRIES);
+
+  bool refused_ = false;
 #endif
 
   OsrSeveral several_ = OSR_ONE;

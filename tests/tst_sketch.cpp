@@ -1,6 +1,7 @@
 // The unchanged reader firmware on a simulated board
 // Lines in and out, chip models on wires
 #include "fakewires.h"
+#include "noise.h"
 #include "readerchecks.h"
 #include "sketchboard.h"
 
@@ -17,16 +18,30 @@ const QString NtagUid = u"04112233445566"_s, MfcUid = u"DEADBEEF"_s, VUid = u"E0
 struct Module
 {
     std::shared_ptr<void> wires;
-    std::function<void(std::shared_ptr<fake::Tag14A>)> put;
+    std::function<void(std::shared_ptr<fake::Tag14A>)> put, add;
+    std::function<void()> comes; // the added one takes the place
     std::function<void(std::shared_ptr<fake::TagV>)> putV; // empty: no ISO 15693
     std::function<int()> faults = [] { return 0; };        // what the host must not do
     std::function<int()> searched = [] { return 0; };      // only the search at boot does
 };
 
 template <class Wires>
+constexpr bool IsPn532 = std::is_same_v<Wires, fake::Pn532Spi> || std::is_same_v<Wires, fake::Pn532I2c>;
+template <class Wires>
 Module module14(std::shared_ptr<Wires> w)
 {
-    return {w, [w](std::shared_ptr<fake::Tag14A> t) { w->bus.chip.setTag(std::move(t)); }, {}, [] { return 0; }};
+    return {w, [w](std::shared_ptr<fake::Tag14A> t) { w->bus.chip.setTag(std::move(t)); },
+            [w](std::shared_ptr<fake::Tag14A> t) {
+                if constexpr (IsPn532<Wires>)
+                    w->bus.chip.setOther(std::move(t));
+                else
+                    w->bus.chip.addTag(std::move(t));
+            },
+            [w] {
+                if constexpr (IsPn532<Wires>)
+                    w->bus.chip.swapTags();
+            },
+            {}, [] { return 0; }};
 }
 template <class Wires>
 Module moduleV(std::shared_ptr<Wires> w)
@@ -1475,23 +1490,34 @@ private slots:
         startRow();
         if (QTest::currentTestFailed())
             return;
-        const QString plain = u"00112233445566778899AABBCCDDEEFF"_s, trailer = u"A1B2C3D4E5F6FF078069010203040506"_s;
-        const QJsonObject args{{u"uid"_s, MfcUid}, {u"block"_s, 4}, {u"key"_s, QString(12, u'F')},
-                               {u"data"_s, plain.repeated(3) + trailer}};
-        for (const bool atTrailer : {false, true}) {
-            for (const bool stored : {false, true}) {
-                const auto tag = std::make_shared<OddTag<fake::Mfc1k>>(bytes(MfcUid));
-                const int block = atTrailer ? 7 : 5;
-                const Bytes command = bytes(atTrailer ? u"A007"_s : u"A005"_s), before = tag->blocks;
-                const QString data = atTrailer ? trailer : plain;
-                tag->lostOnce = {command, stored ? bytes(data) : command};
-                m_module.put(tag);
-                const QJsonObject r = request(u"mfcwrite"_s, args);
-                QCOMPARE(code(r), stored ? u"ok"_s : u"write_failed"_s);
-                QCOMPARE(r["block"_L1].toInt(-1), stored ? -1 : block);
-                QVERIFY(tag->lostOnce.isEmpty());
-                QCOMPARE(hex(tag->blocks, size_t(block) * 16, 16), stored ? data : hex(before, size_t(block) * 16, 16));
-            }
+        const QString plain = u"00112233445566778899AABBCCDDEEFF"_s, trailer = u"A1B2C3D4E5F6FF078069010203040506"_s,
+                      final = u"A1B2C3D4E5F6778F0869010203040506"_s;
+        struct Case
+        {
+            int block;
+            QString trailer;
+            int commands; // lost answers to the command
+            bool data;    // and one to the data
+            bool good;
+        };
+        // A final trailer is written twice at most
+        const Case cases[] = {{5, trailer, 1, true, true},  {5, trailer, 2, false, true}, {5, trailer, 6, false, false},
+                              {7, trailer, 1, true, true},  {7, trailer, 2, false, true}, {7, trailer, 6, false, false},
+                              {7, final, 1, true, true},    {7, final, 1, false, true},   {7, final, 2, false, false}};
+        for (const Case &c : cases) {
+            const auto tag = std::make_shared<OddTag<fake::Mfc1k>>(bytes(MfcUid));
+            const Bytes before = tag->blocks;
+            const QString data = c.block == 7 ? c.trailer : plain;
+            tag->lostOnce = QList<Bytes>(c.commands, bytes(c.block == 7 ? u"A007"_s : u"A005"_s));
+            if (c.data)
+                tag->lostOnce << bytes(data);
+            m_module.put(tag);
+            const QJsonObject r = request(u"mfcwrite"_s, {{u"uid"_s, MfcUid}, {u"block"_s, 4}, {u"key"_s, QString(12, u'F')},
+                                                          {u"data"_s, plain.repeated(3) + c.trailer}});
+            QCOMPARE(code(r), c.good ? u"ok"_s : u"write_failed"_s);
+            QCOMPARE(r["block"_L1].toInt(-1), c.good ? -1 : c.block);
+            QVERIFY(tag->lostOnce.isEmpty());
+            QCOMPARE(hex(tag->blocks, size_t(c.block) * 16, 16), c.good ? data : hex(before, size_t(c.block) * 16, 16));
         }
     }
 
@@ -1614,6 +1640,555 @@ private slots:
         const uint32_t before = sim::ms();
         QCOMPARE(code(request(u"select"_s)), u"no_tag"_s);
         QVERIFY(sim::ms() - before >= 10000 && sim::ms() - before < 10500);
+    }
+
+    // --- Badly placed tags ---------------------------------------------
+
+    void noise_data()
+    {
+        QTest::addColumn<int>("percent");
+        QTest::addColumn<bool>("onNtag");
+        for (const int percent : {10, 17}) {
+            QTest::addRow("%d %%, NTAG", percent) << percent << true;
+            QTest::addRow("%d %%, MIFARE Classic", percent) << percent << false;
+        }
+    }
+    void noise()
+    {
+        QFETCH(int, percent);
+        QFETCH(bool, onNtag);
+        struct Tags
+        {
+            fake::Noise noise;
+            std::shared_ptr<fake::NoisyTag<fake::Ntag>> ntag;
+            std::shared_ptr<fake::NoisyTag<fake::Mfc1k>> classic;
+        } on;
+        struct Case
+        {
+            const char *name, *cmd;
+            QJsonObject args;
+            std::function<void()> prepare;             // the tag before
+            std::function<bool(const QJsonObject &)> good; // after "ok"
+            double most;                               // failures in percent
+        };
+        const QString key(12, u'F'), pwd = u"11223344"_s;
+        const QString plain = u"00112233445566778899AABBCCDDEEFF"_s, trailer = u"A1B2C3D4E5F6FF078069010203040506"_s,
+                      final = u"A1B2C3D4E5F6778F0869010203040506"_s, block0 = u"01020304040804006263646566676869"_s;
+        const QString pages = plain.repeated(6); // 24
+        const auto none = [] {};
+        const auto protect = [&on](uint8_t access) {
+            const Bytes cfg{0x04, 0, 0, 0x04, access, 0x05, 0, 0, 0x11, 0x22, 0x33, 0x44, 0xAA, 0xBB, 0, 0};
+            std::copy(cfg.begin(), cfg.end(), on.ntag->pages.begin() + 0x83 * 4);
+        };
+        const auto config = [&on](int page) { return hex(on.ntag->pages, size_t(page) * 4, 4); };
+        const auto reads = [&on](int from, int count) {
+            return [&on, from, count](const QJsonObject &r) {
+                return r["data"_L1].toString() == hex(on.ntag->pages, size_t(from) * 4, size_t(count) * 4);
+            };
+        };
+        const auto wrote = [&on, pages](const QJsonObject &) { return hex(on.ntag->pages, 16, 96) == pages; };
+        const auto isProtected = [&](const QJsonObject &) {
+            return config(0x83) == u"04000004"_s && config(0x85) == pwd && config(0x86) == u"AABB0000"_s
+                && !(on.ntag->pages[0x84 * 4] & 0x80);
+        };
+        const auto blocks = [&on](int from, const QString &data) {
+            return [&on, from, data](const QJsonObject &) {
+                return hex(on.classic->blocks, size_t(from) * 16, size_t(data.size()) / 2) == data;
+            };
+        };
+        const auto readsBlocks = [&on](int from, int count) {
+            return [&on, from, count](const QJsonObject &r) {
+                Bytes want(on.classic->blocks.begin() + from * 16, on.classic->blocks.begin() + (from + count) * 16);
+                for (int b = from; b < from + count; b++) {
+                    if (b % 4 == 3) // key A reads as zeros
+                        std::fill_n(want.begin() + (b - from) * 16, 6, uint8_t(0));
+                }
+                return r["data"_L1].toString() == hex(want);
+            };
+        };
+        const QJsonObject onUid{{u"uid"_s, onNtag ? NtagUid : MfcUid}};
+        const auto write = [&](int block, const QString &data) {
+            return merged(onUid, {{u"block"_s, block}, {u"key"_s, key}, {u"data"_s, data}});
+        };
+        const QJsonObject toProtect = merged(onUid, {{u"newpwd"_s, pwd}, {u"pack"_s, u"AABB"_s}, {u"auth0"_s, 4}});
+        const QJsonObject toWrite = merged(onUid, {{u"page"_s, 4}, {u"data"_s, pages}});
+        const QJsonObject withPwd = merged(toWrite, {{u"pwd"_s, pwd}});
+        const auto late = [&on] { on.ntag->appliesLate = true; };
+        const auto raw = [](const QJsonObject &) { return true; };
+        // A counting tag gets an unproven password once
+        const double once = percent + 4;
+        // Mostly tag_lost, and a probe not heard
+        const double few = percent > 10 ? 2 : 1;
+        const QList<Case> ntagCases{
+            {"select", "select", {}, none, [](const QJsonObject &r) {
+                 return r["getver"_L1].toString() == u"0004040201001103"_s && r["magic"_L1].toArray().isEmpty();
+             }, few},
+            {"ntagread, 36 pages", "ntagread", {{u"page"_s, 4}, {u"count"_s, 36}}, none, reads(4, 36), few},
+            {"ntagread, 75 pages", "ntagread", {{u"page"_s, 10}, {u"count"_s, 75}}, none, reads(10, 75), few},
+            {"ntagread, read password", "ntagread", {{u"page"_s, 4}, {u"count"_s, 36}, {u"pwd"_s, pwd}},
+             [&] { protect(0x80); }, reads(4, 36), once},
+            {"ntagwrite", "ntagwrite", toWrite, none, wrote, few},
+            {"ntagwrite, password", "ntagwrite", withPwd, [&] { protect(0); }, wrote, few},
+            {"ntagwrite, password, AUTHLIM 1", "ntagwrite", withPwd, [&] { protect(1); }, wrote, once},
+            {"ntagprotect", "ntagprotect", toProtect, none, isProtected, few},
+            {"ntagprotect, applied late", "ntagprotect", toProtect, late, isProtected, few},
+            {"ntagprotect, other password", "ntagprotect", merged(toProtect, {{u"pwd"_s, u"55667788"_s}}), [&] {
+                 protect(0);
+                 std::fill_n(on.ntag->pages.begin() + 0x85 * 4, 4, uint8_t(0x55));
+                 const Bytes old{0x55, 0x66, 0x77, 0x88};
+                 std::copy(old.begin(), old.end(), on.ntag->pages.begin() + 0x85 * 4);
+             }, isProtected, few},
+            {"ntagprotect, AUTHLIM 1", "ntagprotect", merged(toProtect, {{u"pwd"_s, pwd}}), [&] { protect(1); },
+             isProtected, 2 * once},
+            {"ntagunprotect", "ntagunprotect", merged(onUid, {{u"pwd"_s, pwd}}), [&] { protect(0); },
+             [&](const QJsonObject &) { return config(0x83) == u"040000FF"_s; }, few},
+            {"ntaglock", "ntaglock", onUid, none, [&](const QJsonObject &) {
+                 return hex(on.ntag->pages, 10, 2) == u"FFFF"_s && (on.ntag->pages[15] & 0x0F) == 0x0F
+                     && (on.ntag->pages[0x84 * 4] & 0x40);
+             }, 5},
+            {"raw READ", "raw", {{u"data"_s, u"3004"_s}, {u"crc"_s, true}, {u"wupa"_s, true}}, none, raw, double(percent)},
+        };
+        const QList<Case> classicCases{
+            {"select", "select", {}, none, [](const QJsonObject &r) {
+                 return r["magic"_L1].toArray() == QJsonArray{u"gen2"_s} || !r.contains("magic"_L1);
+             }, few},
+            {"mfcwprobe", "mfcwprobe", {{u"block"_s, 0}, {u"key"_s, key}}, none,
+             [](const QJsonObject &r) { return r["writable"_L1].toBool(); }, few},
+            {"mfcread, 4 blocks", "mfcread", {{u"block"_s, 4}, {u"count"_s, 4}, {u"key"_s, key}}, none, readsBlocks(4, 4), few},
+            {"mfcread, 16 blocks", "mfcread", {{u"block"_s, 0}, {u"count"_s, 16}, {u"key"_s, key}}, none,
+             readsBlocks(0, 16), few},
+            {"mfcwrite, data", "mfcwrite", write(4, plain.repeated(3)), none, blocks(4, plain.repeated(3)), few},
+            {"mfcwrite, sector", "mfcwrite", write(4, plain.repeated(3) + trailer), none,
+             blocks(4, plain.repeated(3) + trailer), few},
+            {"mfcwrite, final trailer", "mfcwrite", write(7, final), none, blocks(7, final), 2.0 * percent},
+            {"mfcwrite, block 0", "mfcwrite", merged(write(0, block0), {{u"block0"_s, true}}), none, blocks(0, block0),
+             2.0 * percent},
+        };
+        constexpr int Runs = 60;
+        QMap<QString, int> failed, sent;
+        QMap<QString, QMap<QString, int>> codes;
+        QStringList wrong;
+        uint32_t seed = 1;
+        for (const Wiring &wiring : Wirings) {
+            const bool isNci = QByteArray(wiring.chip).startsWith("PN71");
+            QList<std::shared_ptr<fake::Tag14A>> used; // the chip may still know the last
+            start(wiring);
+            request(u"cfgset"_s, {{u"name"_s, u"reader"_s}, {u"value"_s, QString::fromLatin1(wiring.setting)}});
+            for (const Case &c : onNtag ? ntagCases : classicCases) {
+                for (int i = 0; i < Runs; i++) {
+                    on.noise.stop();
+                    if (onNtag) {
+                        on.ntag = std::make_shared<fake::NoisyTag<fake::Ntag>>(&on.noise, bytes(NtagUid), uint8_t(0x83), uint8_t(0x11));
+                        for (size_t b = 16; b < 0x82 * 4; b++)
+                            on.ntag->pages[b] = uint8_t(b * 7 + b / 256);
+                        c.prepare();
+                        m_module.put(on.ntag);
+                        used << on.ntag;
+                    } else {
+                        on.classic = std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&on.noise, bytes(MfcUid), true);
+                        m_module.put(on.classic);
+                        used << on.classic;
+                    }
+                    sim::us += 5000000;
+                    const Bytes before = onNtag ? on.ntag->pages : on.classic->blocks;
+                    on.noise.start(percent, seed++);
+                    const QJsonObject r = request(QString::fromLatin1(c.cmd), c.args);
+                    on.noise.stop();
+                    const QString name = (isNci ? u"PN71xx: "_s : QString()) + QString::fromLatin1(c.name), got = code(r);
+                    const QString at = name + u" "_s + QString::fromLatin1(wiring.setting) + u" "_s + got;
+                    if (got == u"not_supported"_s) // no write probe with this chip
+                        continue;
+                    sent[name]++;
+                    if (got != u"ok"_s) {
+                        failed[name]++;
+                        codes[name][got + u' ' + QString::fromLatin1(wiring.chip)]++;
+                    } else if (!c.good(r) && (name.endsWith(u"select"_s) || name.endsWith(u"probe"_s))) { // not heard
+                        failed[name]++;
+                        codes[name][u"incomplete "_s + QString::fromLatin1(wiring.chip)]++;
+                    } else if (!c.good(r)) {
+                        wrong << at + u' ' + QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact)).right(200);
+                    }
+                    // These codes say: nothing written
+                    const QStringList clean{u"no_tag"_s, u"several_tags"_s, u"wrong_tag"_s, u"tag_mismatch"_s, u"auth_failed"_s};
+                    if (clean.contains(got) && (onNtag ? on.ntag->pages : on.classic->blocks) != before)
+                        wrong << at + u", but written"_s;
+                    if (onNtag && on.ntag->refusedPwds)
+                        wrong << at + u", password counted"_s;
+                    // Block 0 and final trailers: twice at most
+                    if (!onNtag && (name.endsWith(u"0"_s) || name.contains(u"final"_s)) && on.classic->writes > 2)
+                        wrong << at + u", written again"_s;
+                }
+            }
+        }
+        for (const bool isNci : {false, true}) {
+            for (const Case &c : onNtag ? ntagCases : classicCases) {
+                const QString name = (isNci ? u"PN71xx: "_s : QString()) + QString::fromLatin1(c.name);
+                QString line = u"%1 of %2 failed: %3"_s.arg(failed[name]).arg(sent[name]).arg(name);
+                for (auto it = codes[name].cbegin(); it != codes[name].cend(); ++it)
+                    line += u", %1 %2"_s.arg(it.key()).arg(it.value());
+                qInfo("%s", qPrintable(line));
+                // PN71xx: a missed poll costs a second
+                if (failed[name] * 100 > (c.most + (isNci ? percent : 0)) * sent[name])
+                    wrong << line;
+            }
+        }
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(u'\n')));
+    }
+
+    // Never accepted, and no second guess counts
+    void noiseWrongSecret_data() { wirings(); }
+    void noiseWrongSecret()
+    {
+        startRow();
+        if (QTest::currentTestFailed())
+            return;
+        fake::Noise noise;
+        QList<std::shared_ptr<fake::Tag14A>> used;
+        const QJsonObject ntagWrite{{u"uid"_s, NtagUid}, {u"page"_s, 4}, {u"data"_s, u"01020304"_s}, {u"pwd"_s, u"55667788"_s}};
+        const QJsonObject ntagProtect{{u"uid"_s, NtagUid}, {u"newpwd"_s, u"01020304"_s}, {u"pack"_s, u"0102"_s},
+                                      {u"auth0"_s, 4}, {u"pwd"_s, u"55667788"_s}};
+        const QStringList refused{u"auth_failed"_s, u"tag_lost"_s, u"no_tag"_s};
+        for (uint32_t seed = 1; seed <= 100; seed++) {
+            for (const uint8_t access : {0x07, 0x81, 0x01, 0x00}) {
+                const auto tag = std::make_shared<fake::NoisyTag<fake::Ntag>>(&noise, bytes(NtagUid), uint8_t(0x83), uint8_t(0x11));
+                used << tag;
+                const Bytes cfg{0x04, 0, 0, 0x04, access, 0x05, 0, 0, 0x11, 0x22, 0x33, 0x44, 0xAA, 0xBB, 0, 0};
+                std::copy(cfg.begin(), cfg.end(), tag->pages.begin() + 0x83 * 4);
+                m_module.put(tag);
+                const Bytes before = tag->pages;
+                const bool protects = seed % 2;
+                noise.start(17, seed);
+                const QString got = code(request(protects ? u"ntagprotect"_s : u"ntagwrite"_s, protects ? ntagProtect : ntagWrite));
+                noise.stop();
+                QVERIFY2(refused.contains(got), qPrintable(got));
+                QVERIFY(tag->pages == before);
+                QVERIFY(tag->refusedPwds <= 1); // as without noise
+            }
+            const auto tag = std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&noise, bytes(MfcUid));
+            used << tag;
+            m_module.put(tag);
+            const Bytes before = tag->blocks;
+            noise.start(17, seed);
+            const QString got = code(request(u"mfcwrite"_s, {{u"uid"_s, MfcUid}, {u"block"_s, 4}, {u"key"_s, u"010203040506"_s},
+                                                             {u"data"_s, QString(32, u'A')}}));
+            noise.stop();
+            QVERIFY2(refused.contains(got), qPrintable(got));
+            QVERIFY(tag->blocks == before);
+        }
+    }
+
+    // Lifted at any frame, another one comes instead
+    void noiseTagSwapped_data()
+    {
+        QTest::addColumn<int>("percent");
+        QTest::addColumn<QString>("cmd");
+        QTest::addColumn<bool>("another");
+        for (const int percent : {0, 17}) {
+            for (const QString &cmd : {u"ntagwrite"_s, u"ntagprotect"_s, u"ntagunprotect"_s, u"ntaglock"_s, u"mfcwrite"_s}) {
+                for (const bool another : {false, true})
+                    QTest::addRow("%s, %d %%, %s", qPrintable(cmd), percent, another ? "another" : "none")
+                        << percent << cmd << another;
+            }
+        }
+    }
+    void noiseTagSwapped()
+    {
+        QFETCH(int, percent);
+        QFETCH(QString, cmd);
+        QFETCH(bool, another);
+        const QString plain = u"00112233445566778899AABBCCDDEEFF"_s;
+        const bool onNtag = cmd.startsWith(u"ntag"_s);
+        QJsonObject args = requests()[cmd].required;
+        if (cmd == "ntagwrite"_L1)
+            args.insert(u"data"_s, plain.repeated(4));
+        if (cmd == "mfcwrite"_L1)
+            args.insert(u"data"_s, plain.repeated(3) + u"A1B2C3D4E5F6FF078069010203040506"_s);
+        args.insert(u"timeout"_s, 300);
+        // Appears when the first one is gone
+        const auto fill = [&](auto tag, auto other, const auto &memory) {
+            rc()->bus.chip.setTag(tag);
+            rc()->bus.chip.addTag(other);
+            return memory;
+        };
+        fake::Noise noise;
+        for (int at = 0; at < 120; at++) {
+            const auto run = [&](auto tag, auto other) {
+                other->away = true;
+                tag->awayAt = at;
+                tag->onAway = [&, other] { other->away = !another; };
+                fill(tag, other, 0);
+                noise.start(percent, uint32_t(at + 1));
+                const QString got = code(request(cmd, args));
+                noise.stop();
+                QCOMPARE(other->writes, 0);
+                const QStringList known{u"ok"_s, u"tag_lost"_s, u"no_tag"_s, u"tag_mismatch"_s, u"wrong_tag"_s, u"several_tags"_s};
+                // Lock bits are written twice at most
+                QVERIFY2(known.contains(got) || (percent && got == u"write_failed"_s), qPrintable(QString::number(at) + got));
+            };
+            if (onNtag) {
+                const auto tag = std::make_shared<fake::NoisyTag<fake::Ntag>>(&noise, bytes(NtagUid), uint8_t(0x83), uint8_t(0x11));
+                const Bytes pwd{0x11, 0x22, 0x33, 0x44};
+                std::copy(pwd.begin(), pwd.end(), tag->pages.begin() + 0x85 * 4);
+                run(tag, std::make_shared<fake::NoisyTag<fake::Ntag>>(&noise, Bytes{4, 9, 9, 9, 9, 9, 9}, uint8_t(0x83), uint8_t(0x11)));
+            } else {
+                run(std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&noise, bytes(MfcUid), true),
+                    std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&noise, Bytes{0xDE, 0xAD, 0x11, 0x22}, true));
+            }
+            if (QTest::currentTestFailed())
+                return;
+        }
+    }
+
+    // An intact NAK is a refusal: few repeats
+    void refusalsAreFew_data() { wirings(); }
+    void refusalsAreFew()
+    {
+        startRow();
+        if (QTest::currentTestFailed())
+            return;
+        const auto classicTag = std::make_shared<fake::Mfc1k>(Bytes{0x61, 0x62, 0x63, 0x64});
+        classicTag->deniedRead = 5;
+        m_module.put(classicTag);
+        QCOMPARE(code(request(u"mfcread"_s, {{u"block"_s, 5}, {u"count"_s, 1}, {u"key"_s, QString(12, u'F')}})), u"read_failed"_s);
+        QCOMPARE(classicTag->reads, int(OSR_REFUSALS));
+        for (const uint8_t access : {0x00, 0x01}) {
+            const auto tag = std::make_shared<fake::Ntag>(bytes(NtagUid), uint8_t(0x83), uint8_t(0x11));
+            const Bytes cfg{0x04, 0, 0, 0x04, access, 0x05, 0, 0, 0x11, 0x22, 0x33, 0x44, 0xAA, 0xBB, 0, 0};
+            std::copy(cfg.begin(), cfg.end(), tag->pages.begin() + 0x83 * 4);
+            m_module.put(tag);
+            const QJsonObject read{{u"page"_s, 4}, {u"count"_s, 4}, {u"pwd"_s, u"55667788"_s}};
+            QCOMPARE(code(request(u"ntagread"_s, read)), u"auth_failed"_s);
+            QCOMPARE(tag->logins, access ? 1 : 2);
+        }
+    }
+
+    // Another tag comes and misses every HLTA
+    // It stays selected, but gets no write
+    void otherTagStaysSelected_data() { wirings(); }
+    void otherTagStaysSelected()
+    {
+        startRow();
+        if (QTest::currentTestFailed())
+            return;
+        const QString plain = u"00112233445566778899AABBCCDDEEFF"_s, key(12, u'F'), pwd = u"11223344"_s;
+        const QJsonObject onNtag{{u"uid"_s, NtagUid}, {u"timeout"_s, 300}}, onMfc{{u"uid"_s, MfcUid}, {u"timeout"_s, 300}};
+        const QJsonObject protect{{u"newpwd"_s, u"A1A2A3A4"_s}, {u"pack"_s, u"AABB"_s}, {u"auth0"_s, 4}};
+        const auto mfc = [&](int block, const QString &data) {
+            return merged(onMfc, {{u"block"_s, block}, {u"key"_s, key}, {u"data"_s, data}});
+        };
+        struct Case
+        {
+            QString cmd;
+            QJsonObject args;
+            bool withPwd = false;
+        };
+        const QList<Case> cases{
+            {u"ntagwrite"_s, merged(onNtag, {{u"page"_s, 4}, {u"data"_s, plain}})},
+            {u"ntagwrite"_s, merged(onNtag, {{u"page"_s, 4}, {u"data"_s, plain}, {u"pwd"_s, pwd}}), true},
+            {u"ntagprotect"_s, merged(onNtag, protect)},
+            {u"ntagprotect"_s, merged(merged(onNtag, protect), {{u"pwd"_s, pwd}}), true},
+            {u"ntagunprotect"_s, merged(onNtag, {{u"pwd"_s, pwd}}), true},
+            {u"ntaglock"_s, onNtag},
+            {u"mfcwrite"_s, mfc(4, plain.repeated(3) + u"A1B2C3D4E5F6FF078069010203040506"_s)},
+            {u"mfcwrite"_s, mfc(7, u"A1B2C3D4E5F6778F0869010203040506"_s)},
+            {u"mfcwrite"_s, merged(mfc(0, u"01020304040804006263646566676869"_s), {{u"block0"_s, true}})},
+            {u"scan"_s, merged(requests()[u"scan"_s].required, {{u"timeout"_s, 300}})},
+        };
+        fake::Noise noise;
+        QStringList wrong;
+        int runs = 0;
+        QList<std::shared_ptr<fake::Tag14A>> used;
+        const auto check = [&](const Case &c, const auto &make, const auto &memory) {
+            QByteArray done;
+            // First without the other tag
+            for (int at = -1; at < 150; at++) {
+                // The first tag stays away, or comes back
+                for (const int back : {0, 9, 14}) {
+                    for (const int percent : {0, 17}) {
+                        const auto tag = make(false), other = make(true);
+                        used << tag << other;
+                        other->away = true;
+                        other->deafToHalt = true;
+                        tag->awayAt = at;
+                        tag->onAway = [this, tag = tag.get(), other = other.get()] {
+                            m_module.comes();
+                            tag->toIdle();
+                            other->away = false;
+                        };
+                        other->onFrame = [tag = tag.get(), other = other.get(), back] {
+                            if (back && other->frames == back)
+                                tag->away = false;
+                        };
+                        m_module.put(tag);
+                        m_module.add(other);
+                        sim::us += 5000000;
+                        const auto before = memory(*other);
+                        if (at >= 0)
+                            noise.start(percent, uint32_t(at + 1));
+                        const QString got = code(request(c.cmd, c.args));
+                        noise.stop();
+                        tag->onAway = other->onFrame = nullptr;
+                        const auto now = memory(*tag);
+                        const QByteArray all(reinterpret_cast<const char *>(now.data()), qsizetype(now.size()));
+                        if (at < 0) {
+                            QCOMPARE(got, u"ok"_s);
+                            done = all;
+                            continue;
+                        }
+                        runs++;
+                        QStringList bad;
+                        if (memory(*other) != before)
+                            bad << u"other tag changed"_s;
+                        // GET_VERSION is 60h too, but not on MIFARE
+                        for (const uint8_t b : other->heard) {
+                            if (b == 0xA2 || b == 0xA0 || b == 0x1B || (b == 0x60 && !c.cmd.startsWith(u"ntag"_s)))
+                                bad << u"it got %1h"_s.arg(b, 2, 16, QChar(u'0'));
+                        }
+                        if (got == "ok"_L1 && c.cmd != "scan"_L1 && all != done)
+                            bad << u"ok, but not done"_s;
+                        if (!bad.isEmpty())
+                            wrong << u"%1%2 frame %3, back %4, %5 %, %6: %7"_s.arg(c.cmd, c.withPwd ? u" with password"_s : QString())
+                                         .arg(at).arg(back).arg(percent).arg(got, bad.join(u", "_s));
+                    }
+                }
+            }
+        };
+        for (const Case &c : cases) {
+            if (c.cmd.startsWith(u"ntag"_s)) {
+                check(c, [&](bool other) {
+                    const auto t = std::make_shared<fake::NoisyTag<fake::Ntag>>(
+                        &noise, other ? Bytes{4, 9, 9, 9, 9, 9, 9} : bytes(NtagUid), uint8_t(0x83), uint8_t(0x11));
+                    // The other one counts a wrong password
+                    const Bytes cfg{0x04, 0, 0, uint8_t(c.withPwd ? 0x04 : 0xFF), uint8_t(other), 0x05, 0, 0,
+                                    0x11, 0x22, 0x33, uint8_t(other ? 0x45 : 0x44)};
+                    std::copy(cfg.begin(), cfg.end(), t->pages.begin() + 0x83 * 4);
+                    return t;
+                }, [](const fake::Ntag &t) {
+                    Bytes all = t.pages;
+                    all.push_back(uint8_t(t.refusedPwds));
+                    return all;
+                });
+            } else {
+                check(c, [&](bool other) {
+                    return std::make_shared<fake::NoisyTag<fake::Mfc1k>>(
+                        &noise, other ? Bytes{0xDE, 0xAD, 0x11, 0x22} : bytes(MfcUid), true);
+                }, [](const fake::Mfc1k &t) { return t.blocks; });
+            }
+            if (QTest::currentTestFailed())
+                return;
+        }
+        QMap<QString, int> each;
+        for (const QString &line : std::as_const(wrong))
+            each[line.section(u" frame"_s, 0, 0)]++;
+        qInfo() << runs << "runs, wrong:" << each;
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.mid(0, 12).join(u'\n')));
+    }
+
+    // A refusal and a lifted tag show soon
+    void refusalTimes_data() { wirings(); }
+    void refusalTimes()
+    {
+        startRow();
+        if (QTest::currentTestFailed())
+            return;
+        fake::Noise noise;
+        const auto took = [this](const QString &cmd, const QJsonObject &args, const QString &expected) {
+            sim::us += 5000000;
+            const uint32_t start = sim::ms();
+            const QString got = code(request(cmd, args));
+            return got == expected ? int(sim::ms() - start) : -1;
+        };
+        // Its own UID: no memory of bad contact
+        const auto classicTag = std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&noise, Bytes{0x51, 0x52, 0x53, 0x54});
+        m_module.put(classicTag);
+        const QJsonObject read{{u"block"_s, 4}, {u"count"_s, 4}, {u"key"_s, u"010203040506"_s}};
+        const int key = took(u"mfcread"_s, read, u"auth_failed"_s);
+        const auto ntagTag = std::make_shared<fake::NoisyTag<fake::Ntag>>(&noise, bytes(NtagUid), uint8_t(0x83), uint8_t(0x11));
+        m_module.put(ntagTag);
+        ntagTag->awayAt = 20;
+        const int lifted = took(u"ntagread"_s, {{u"page"_s, 4}, {u"count"_s, 75}}, u"tag_lost"_s);
+        // Also between the probes of a select
+        const auto quick = std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&noise, bytes(MfcUid));
+        m_module.put(quick);
+        const int whole = took(u"select"_s, {}, u"ok"_s);
+        quick->awayAt = quick->frames + 8;
+        const uint32_t start = sim::ms();
+        const QJsonObject r = request(u"select"_s, {{u"timeout"_s, 300}});
+        const int probed = int(sim::ms() - start);
+        // Skipped probes are no empty list
+        QVERIFY2(!r.contains("magic"_L1), qPrintable(code(r)));
+        qInfo("wrong key %d ms, tag lifted %d ms, select %d ms, lifted %d ms", key, lifted, whole, probed);
+        QVERIFY(whole > 0 && whole < 1000 && probed < 1800);
+        // Times of firmware 56, 20 % more allowed
+        static const QHash<QString, int> before{
+            {u"mfrc522,spi,ss=17,rst=20"_s, 21}, {u"mfrc522,i2c,addr=40,rst=-1"_s, 92}, {u"pn532,spi,ss=17,rst=-1"_s, 52},
+            {u"pn532,i2c,addr=36,rst=-1"_s, 66}, {u"clrc663,spi,ss=17,rst=-1"_s, 99}, {u"clrc663,i2c,addr=43,rst=-1"_s, 189},
+            {u"pn5180,spi,ss=17,busy=21,rst=20"_s, 96}, {u"pn7150,i2c,addr=40,irq=21,rst=20"_s, 44},
+            {u"pn7160,i2c,sda=6,scl=7,addr=41,irq=21,rst=20"_s, 52}, {u"pn7160,spi,ss=17,irq=21,rst=20"_s, 21},
+            {u"st25r3916,spi,ss=17,rst=-1"_s, 169}, {u"st25r3916,spi,ss=22,irq=21,rst=-1"_s, 119}, {u"st25r3916,i2c,addr=80,rst=-1"_s, 225}};
+        const QString row = QString::fromLatin1(QTest::currentDataTag());
+        QVERIFY(before.contains(row));
+        QVERIFY2(key > 0 && key * 10 <= before[row] * 12, qPrintable(QString::number(key)));
+        QVERIFY(lifted > 0 && lifted < 1500);
+    }
+
+    // Two noisy tags: never one of them written
+    void noiseSeveralTags()
+    {
+        fake::Noise noise;
+        QMap<QString, int> codes;
+        for (uint32_t seed = 1; seed <= 200; seed++) {
+            const auto tag = std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&noise, bytes(MfcUid), true);
+            const auto other = std::make_shared<fake::NoisyTag<fake::Mfc1k>>(&noise, Bytes{0x12, 0x34, 0x56, 0x78}, true);
+            rc()->bus.chip.setTag(tag);
+            rc()->bus.chip.addTag(other);
+            noise.start(17, seed);
+            const QString got = code(request(u"mfcwrite"_s, requests()[u"mfcwrite"_s].required));
+            noise.stop();
+            QCOMPARE(other->writes, 0);
+            codes[got]++;
+        }
+        qInfo() << "several_tags:" << codes;
+    }
+
+    void noiseNfcV_data() { wirings(true); }
+    void noiseNfcV()
+    {
+        startRow();
+        if (QTest::currentTestFailed())
+            return;
+        fake::Noise noise;
+        const auto tag = std::make_shared<fake::NoisyTagV>(&noise, bytes(VUid), fake::TagV::Kind::St, 80);
+        for (size_t i = 0; i < tag->blocks.size(); i++)
+            tag->blocks[i] = {uint8_t(i), 1, 2, 3};
+        m_module.putV(tag);
+        for (const int percent : {10, 17}) {
+            int failed[4] = {};
+            uint32_t seed = 1;
+            for (int i = 0; i < 300; i++) {
+                noise.start(percent, seed++);
+                const QJsonObject all = request(u"i15inv"_s);
+                failed[0] += code(all) != u"ok"_s;
+                QVERIFY(code(all) != u"ok"_s || all["tags"_L1][0]["uid"_L1].toString() == VUid);
+                const QJsonObject one = request(u"i15xfer"_s, {{u"data"_s, u"2005"_s}, {u"uid"_s, VUid}});
+                failed[1] += code(one) != u"ok"_s;
+                QVERIFY(code(one) != u"ok"_s || one["data"_L1].toString() == u"05010203"_s);
+                const QJsonObject many = request(u"i15xfer"_s, {{u"data"_s, u"230007"_s}, {u"uid"_s, VUid}});
+                failed[2] += code(many) != u"ok"_s;
+                QVERIFY(code(many) != u"ok"_s || many["data"_L1].toString().size() == 64);
+                // Written once, whatever the answer
+                const int writes = tag->writes;
+                const QJsonObject write = request(u"i15xfer"_s, {{u"data"_s, u"2106CAFE0001"_s}, {u"uid"_s, VUid}});
+                failed[3] += code(write) != u"ok"_s;
+                QVERIFY(tag->writes <= writes + 1);
+                noise.stop();
+                QVERIFY2(QStringList({u"ok"_s, u"write_failed"_s, u"tag_lost"_s}).contains(code(write)), qPrintable(code(write)));
+            }
+            qInfo("%d %%, 300 each: i15inv %d, one block %d, eight blocks %d, write %d failed", percent, failed[0], failed[1],
+                  failed[2], failed[3]);
+            for (int i = 0; i < 3; i++)
+                QVERIFY(failed[i] <= 3);
+        }
     }
 
     // The search itself wakes it

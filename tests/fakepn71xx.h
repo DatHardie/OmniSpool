@@ -293,12 +293,11 @@ private:
         for (auto &t : m_tags) {
             t->toIdle();
             const Reply r = t->handle({0x52}, 7, false);
-            if (!r)
+            if (!r || r->bytes.size() != 2)
                 continue;
             m_found.push_back(t.get());
             atqa.push_back(r->bytes);
             m_atqa[t.get()] = r->bytes;
-            m_sak[t.get()] = sakOf(t.get());
         }
         if (m_found.empty())
             return;
@@ -309,6 +308,7 @@ private:
         }
         for (size_t i = 0; i < m_found.size(); i++) {
             Tag14A *t = m_found[i];
+            m_sak[t] = sakOf(t);
             const Bytes uid = t->uid();
             Bytes n{0x61, 0x03, 0, uint8_t(i + 1), protocolOf(m_sak[t]), 0x00, uint8_t(uid.size() + 5),
                     m_atqa[t][0], m_atqa[t][1], uint8_t(uid.size())};
@@ -447,6 +447,7 @@ private:
         m_active = t;
         m_crypto = false;
         m_credit = true;
+        m_sak[t] = sak;
         m_intf = interfaceFor(t);
         state = Active;
         const Bytes uid = t->uid();

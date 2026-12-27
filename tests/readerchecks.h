@@ -135,6 +135,10 @@ public:
             toIdle();
             return fake::nak(0x04);
         }
+        if (authed && write && loseWrites) {
+            toIdle();
+            return std::nullopt;
+        }
         fake::Reply r = Mfc1k::command(frame, authed);
         if (r && lose > 0 && --lose == 0) {
             isLost = true;
@@ -156,6 +160,7 @@ public:
     int deaf = 0;
     bool isLost = false;
     bool refuse = false;
+    bool loseWrites = false;
     bool hideKeyB = false;
 };
 
@@ -184,7 +189,8 @@ template<class Reader, class Chip>
 void lostWriteAnswer(Reader &rc, Chip &chip)
 {
     static int waited;
-    const auto wait = [](uint16_t ms) { waited += ms; };
+    // Not the field reset after another tag
+    const auto wait = [](uint16_t ms) { waited += ms == OSR_FRAME_MS ? ms : 0; };
     const Bytes uid{0xDE, 0xAD, 0xBE, 0xEF};
     Bytes data(16, 0x3C), newKeys(KeyB, KeyB + 6), block0(16, 0x11);
     newKeys.insert(newKeys.end(), {0x78, 0x77, 0x88, 0x69, 1, 2, 3, 4, 5, 6});
@@ -192,6 +198,7 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
     Bytes zeroB = otherB;
     std::fill(zeroB.begin() + 10, zeroB.end(), 0);
     const Bytes otherBits{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x78, 0x77, 0x88, 0x69, 9, 8, 7, 6, 5, 4}; // key B of the tag
+    const Bytes final{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x77, 0x8F, 0x08, 0x69, 9, 8, 7, 6, 5, 4};
     const Bytes newUid{0x01, 0x02, 0x03, 0x04, 0x04, 0x08};
     std::copy(newUid.begin(), newUid.end(), block0.begin());
     struct Case
@@ -222,6 +229,10 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
         {"key B of zeros, hidden, refused", 7, zeroB, 0, true, true, true, false, false, 0},
         {"only access bits, stored", 7, otherBits, 2, false, false, false, false, true, 1},
         {"only access bits, refused", 7, otherBits, 0, true, false, false, false, false, 0},
+        {"final trailer, stored", 7, final, 2, false, false, false, false, true, 1},
+        {"final trailer, not stored", 7, final, 1, false, false, false, false, true, 2},
+        {"final trailer, refused", 7, final, 0, true, false, false, false, false, 0},
+        {"block 0, refused", 0, block0, 0, true, false, false, false, false, 0},
         {"block 0, stored", 0, block0, 2, false, false, false, false, true, 1},
         {"block 0, not stored", 0, block0, 1, false, false, false, false, true, 2},
         {"another tag", 5, data, 1, false, false, false, true, false, 1},
@@ -248,7 +259,9 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
             chip.setTag(other);
         waited = 0;
         QVERIFY2(rc.mfcWriteAgain(c.block, c.data.data(), key, c.keyB, t, wait) == c.good, c.name);
-        QCOMPARE(waited, (c.good ? 1 : 2) * OSR_FRAME_MS);
+        // Block 0 and final trailers: one more write
+        const bool once = c.block == 0 || c.data == final;
+        QCOMPARE(waited, (c.good || c.away ? 1 : once ? 2 : OSR_REFUSALS) * OSR_FRAME_MS);
         QCOMPARE(tag->writes, c.writes);
         QCOMPARE(other->writes, 0);
         Bytes want = before;
@@ -285,13 +298,19 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
         QVERIFY(rc.mfcWriteAgain(block, bytes.data(), KeyA, false, t, wait));
         QCOMPARE(tag->writes, 2);
         QVERIFY(std::equal(bytes.begin(), bytes.end(), tag->blocks.begin() + block * 16));
-        // Neither stored: a failure
+        // Neither stored: the third is
         tag->lose = 1;
         tag->loseNext = 2;
         QVERIFY(rc.mfcAuth(5, block == 5 ? KeyA : KeyB, false, t));
-        const Bytes other(16, 0x77), before = tag->blocks;
+        const Bytes other(16, 0x77), last(16, 0x78);
         QVERIFY(!rc.mfcWrite(5, other.data()));
-        QVERIFY(!rc.mfcWriteAgain(5, other.data(), block == 5 ? KeyA : KeyB, false, t, wait));
+        QVERIFY(rc.mfcWriteAgain(5, other.data(), block == 5 ? KeyA : KeyB, false, t, wait));
+        QVERIFY(std::equal(other.begin(), other.end(), tag->blocks.begin() + 5 * 16));
+        // None ever stored: a failure
+        tag->loseWrites = true;
+        const Bytes before = tag->blocks;
+        QVERIFY(!rc.mfcWrite(5, last.data()));
+        QVERIFY(!rc.mfcWriteAgain(5, last.data(), block == 5 ? KeyA : KeyB, false, t, wait));
         QVERIFY(tag->blocks == before);
     }
 }
@@ -334,17 +353,20 @@ void lostPageAnswer(Reader &rc, Chip &chip)
     const uint8_t page[4] = {0xCA, 0xFE, 0x00, 0x01};
     static std::vector<uint16_t> waits;
     waits.clear();
-    const auto wait = [](uint16_t ms) { waits.push_back(ms); };
+    const auto again = [](uint16_t ms) {
+        waits.push_back(ms);
+        return true;
+    };
     tag->lose = true;
-    QVERIFY(rc.ulWriteSure(4, page, wait));
+    QVERIFY(rc.ulWriteSure(4, page, again));
     QCOMPARE(tag->writes, 2);
     QCOMPARE(waits, std::vector<uint16_t>{OSR_FRAME_MS});
     uint8_t out[16];
     QVERIFY(rc.read16(4, out));
     QCOMPARE(Bytes(out, out + 4), Bytes(page, page + 4));
-    QVERIFY(rc.ulWriteSure(5, page, wait));
+    QVERIFY(rc.ulWriteSure(5, page, again));
     QCOMPARE(tag->writes, 3); // once is enough
-    QVERIFY(!rc.ulWriteSure(0xF0, page, wait)); // refused stays refused
+    QVERIFY(!rc.ulWriteSure(0xF0, page, again)); // refused stays refused
 }
 
 // Wakeup without halt: the old session must end

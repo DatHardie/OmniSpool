@@ -202,16 +202,17 @@ public:
         if (b[0] == 0x60 && b.size() == 1)
             return Frame{withCrc({0x00, 0x04, 0x04, 0x02, 0x01, 0x00, m_storage, 0x03}), 0};
         if (b[0] == 0x30 && b.size() == 2) {
-            if (b[1] >= pageCount()) {
+            const bool hidden = (pages[(m_cfg0 + 1) * 4] & 0x80) && b[1] >= auth0 && !m_pwdOk; // PROT
+            if (b[1] >= pageCount() || hidden) {
                 toIdle();
                 return nak(0x00);
             }
             Bytes out;
             for (int i = 0; i < 4; i++) {
                 const int pg = (b[1] + i) % pageCount();
-                const bool hidden = pg == m_cfg0 + 2 || pg == m_cfg0 + 3;
+                const bool secret = pg == m_cfg0 + 2 || pg == m_cfg0 + 3;
                 for (int j = 0; j < 4; j++)
-                    out.push_back(hidden ? 0 : pages[pg * 4 + j]);
+                    out.push_back(secret ? 0 : pages[pg * 4 + j]);
             }
             return Frame{withCrc(out), 0};
         }
@@ -235,10 +236,19 @@ public:
         if (b[0] == 0x3C && b.size() == 2 && !signature.empty())
             return Frame{withCrc(signature), 0};
         if (b[0] == 0x1B && b.size() == 5) {
+            // AUTHLIM (8.8.2): at the limit locked for good
+            logins++;
+            const int limit = pages[(m_cfg0 + 1) * 4] & 0x07;
+            if (limit && refusedPwds >= limit) {
+                toIdle();
+                return nak(0x04);
+            }
             if (std::equal(b.begin() + 1, b.end(), pages.begin() + (m_cfg0 + 2) * 4)) {
                 m_pwdOk = true;
+                refusedPwds = 0;
                 return Frame{withCrc({pages[(m_cfg0 + 3) * 4], pages[(m_cfg0 + 3) * 4 + 1]}), 0};
             }
+            refusedPwds += limit > 0;
             toIdle();
             return nak(0x00);
         }
@@ -263,6 +273,8 @@ public:
     Bytes signature; // READ_SIG, empty: no answer
     Bytes pages;
     int writes = 0;           // A2h received
+    int refusedPwds = 0;      // counted for AUTHLIM
+    int logins = 0;           // PWD_AUTH received
     int badPage = -1;         // acknowledged, not stored
     bool appliesLate = false; // AUTH0 only from power-up on
 
@@ -355,6 +367,11 @@ public:
             return nak(0x04);
         }
         if (c == 0x30) {
+            reads++;
+            if (blk == deniedRead) {
+                toIdle();
+                return nak(0x04);
+            }
             Bytes out(blocks.begin() + blk * 16, blocks.begin() + blk * 16 + 16);
             if (blk == trailerOf(sectorOf(blk)))
                 std::fill(out.begin(), out.begin() + 6, 0);
@@ -377,6 +394,8 @@ public:
     int writes = 0;     // A0h received
     int dataWrites = 0; // and its data part
     int badBlock = -1;  // acknowledged, not stored
+    int reads = 0;
+    int deniedRead = -1; // by the access bits
 
 private:
     bool m_gen2;

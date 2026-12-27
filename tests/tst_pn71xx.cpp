@@ -291,6 +291,29 @@ private slots:
         QVERIFY(m_bus.now - before >= 400 && m_bus.now - before < 450);
     }
 
+    // Failing activations take one period, not many
+    void garbledActivationTakesOnePeriod()
+    {
+        class OnlyAtqa : public fake::Tag14A
+        {
+        public:
+            using Tag14A::Tag14A;
+            fake::Reply handle(const Bytes &frame, uint8_t txBits, bool crypto) override
+            {
+                return txBits == 7 ? Tag14A::handle(frame, txBits, crypto) : std::nullopt;
+            }
+        };
+        m_bus.chip.setTag(std::make_shared<OnlyAtqa>(Bytes{1, 2, 3, 4}, 0x0004, 0x08));
+        m_bus.chip.firstPollMs = 300;
+        QVERIFY(m_pn->begin());
+        OsrTag t{};
+        for (int i = 0; i < 3; i++) {
+            const uint32_t before = m_bus.now;
+            QVERIFY(!m_pn->wakeup(t));
+            QVERIFY2(m_bus.now - before <= 1100, qPrintable(QString::number(m_bus.now - before)));
+        }
+    }
+
     // An old notification is no proof of presence
     void tagPlacedLaterIsChecked()
     {
@@ -715,15 +738,15 @@ private slots:
         OsrTag t{};
         QVERIFY(m_pn->wakeup(t));
         const uint8_t page[4] = {0xCA, 0xFE, 0x00, 0x01};
-        const auto wait = [](uint16_t) {};
+        const auto again = [](uint16_t) { return true; };
         tag->lose = true;
-        QVERIFY(!m_pn->ulWriteSure(4, page, wait));
+        QVERIFY(!m_pn->ulWriteSure(4, page, again));
         QCOMPARE(tag->writes, 1);
         QVERIFY(m_pn->wakeup(t) || m_pn->wakeup(t));
         uint8_t out[16];
         QVERIFY(m_pn->read16(4, out));
         QCOMPARE(Bytes(out, out + 4), Bytes(page, page + 4));
-        QVERIFY(m_pn->ulWriteSure(5, page, wait));
+        QVERIFY(m_pn->ulWriteSure(5, page, again));
         QCOMPARE(tag->writes, 2);
     }
 

@@ -113,7 +113,7 @@ bool OsrMfrc522::mfcAuth(uint8_t block, const uint8_t key[6], bool keyB, const O
   buf[1] = block;
   memcpy(buf + 2, key, 6);
   memcpy(buf + 8, tag.uid + tag.uidLen - 4, 4);
-  if (!run(CmdMFAuthent, buf, sizeof(buf), 0, 0x10, OSR_FRAME_MS)) return false; // IdleIRq
+  if (!run(CmdMFAuthent, buf, sizeof(buf), 0, 0x10, OSR_SELECT_MS)) return false; // IdleIRq
   return !(reg(ErrorReg) & 0x13) && (reg(Status2Reg) & 0x08);              // MFCrypto1On
 }
 

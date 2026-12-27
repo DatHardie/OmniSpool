@@ -98,6 +98,8 @@ private:
     void addKnownAuth(std::uint8_t id, Stage stage);
     void addWritePassword(std::uint8_t id, const Bytes &password, Stage stage);
     void addVerify();
+    void forget(std::uint8_t id);
+    void forgetAll();
     const std::vector<Bytes> &candidates(std::uint8_t id) const;
     bool tryNextPassword(const Step &step);
     void skipLock(std::uint8_t code);

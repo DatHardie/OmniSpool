@@ -65,13 +65,13 @@ bool OsrFrameReader<Chip>::selectLevel(uint8_t level, uint8_t buf[9]) {
   buf[0] = (uint8_t)(0x93 + 2 * level);
   buf[1] = 0x20; // no UID bits known
   uint8_t n = 5, bits = 0;
-  OsrStatus st = chip().xfer(buf, 2, 0, buf + 2, &n, &bits, OSR_FRAME_MS);
+  OsrStatus st = chip().xfer(buf, 2, 0, buf + 2, &n, &bits, OSR_SELECT_MS);
   if (!complete(st, n, bits, 5)) return false;
   buf[1] = 0x70; // SELECT
   buf[6] = buf[2] ^ buf[3] ^ buf[4] ^ buf[5];
   osrCrcA(buf, 7, buf + 7);
   n = 3;
-  st = chip().xfer(buf, 9, 0, buf + 6, &n, &bits, OSR_FRAME_MS);
+  st = chip().xfer(buf, 9, 0, buf + 6, &n, &bits, OSR_SELECT_MS);
   if (!complete(st, n, bits, 3)) return false;
   uint8_t c[2];
   osrCrcA(buf + 6, 1, c);
@@ -83,7 +83,7 @@ template<class Chip>
 bool OsrFrameReader<Chip>::activate(OsrTag &tag) {
   const uint8_t wupa = 0x52;
   uint8_t n = 2, bits = 0;
-  const OsrStatus st = chip().xfer(&wupa, 1, 7, tag.atqa, &n, &bits, OSR_FRAME_MS);
+  const OsrStatus st = chip().xfer(&wupa, 1, 7, tag.atqa, &n, &bits, OSR_SELECT_MS);
   if (!complete(st, n, bits, 2)) return false;
   uint8_t buf[9];
   for (uint8_t level = 0; level < 3; level++) {
@@ -103,7 +103,7 @@ template<class Chip>
 void OsrFrameReader<Chip>::halt() {
   const uint8_t cmd[2] = { 0x50, 0x00 };
   uint8_t rx[4], n = sizeof(rx), bits = 0;
-  transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_FRAME_MS);
+  transceive(cmd, 2, 0, true, rx, &n, &bits, OSR_SELECT_MS);
 }
 
 #if !defined(__AVR__)
