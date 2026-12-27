@@ -20,6 +20,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QToolButton>
@@ -172,7 +173,7 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     form->addRow(tr("Remaining:"), m_remaining);
     form->addRow(tr("Transmission distance (TD):"), m_td);
     form->addRow(tr("Message (optional):"), m_message);
-    columns->addWidget(dataBox, 1);
+    columns->addWidget(ui::scrollArea(dataBox), 1);
 
     auto *side = new QVBoxLayout;
     auto *actions = new QHBoxLayout;

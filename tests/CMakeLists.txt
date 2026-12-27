@@ -117,21 +117,26 @@ target_compile_definitions(tst_hardware PRIVATE OMNISPOOL_FIRMWARE_INO="${PROJEC
 set_tests_properties(tst_keychain tst_hardware PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP   : Test(Hardware::initTestCase|Keychain::writeReadRemove)")
 omnispool_add_test(tst_mainwindow)
 target_sources(tst_mainwindow PRIVATE certifiedtiger.h)
-# Window sizes again, on a simulated 1920x1080 screen
-file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fullhd.json
-    [[{"screens":[{"name":"Full HD","x":0,"y":0,"width":1920,"height":1080,"logicalDpi":96,"logicalBaseDpi":96,"dpr":1}]}]])
-add_test(NAME tst_mainwindow_fullhd WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
-    COMMAND tst_mainwindow startSize fitsFullHd dialogsFitFullHd questionsFitFullHd formsShowWholeNames
-        formsUseTheWidth tabsShowWrappedTextInFull longEntries)
-get_test_property(tst_mainwindow ENVIRONMENT _full_hd_env)
-# Relative: Qt splits the value at every colon
-string(REPLACE "QT_QPA_PLATFORM=offscreen" "QT_QPA_PLATFORM=offscreen:configfile=fullhd.json" _full_hd_env
-    "${_full_hd_env}")
-set_tests_properties(tst_mainwindow_fullhd PROPERTIES ENVIRONMENT "${_full_hd_env};OMNISPOOL_TEST_SCREEN=1920x1080")
-if(WIN32)
-    set_tests_properties(tst_mainwindow_fullhd PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
-endif()
+# Window sizes again, on simulated screens
+get_test_property(tst_mainwindow ENVIRONMENT _window_env)
+function(add_window_size_test name width height)
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/${name}.json
+        "{\"screens\":[{\"name\":\"Screen\",\"x\":0,\"y\":0,\"width\":${width},\"height\":${height},\"logicalDpi\":96,\"logicalBaseDpi\":96,\"dpr\":1}]}")
+    add_test(NAME ${name} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+        COMMAND tst_mainwindow startSize fitsFullHd dialogsFitFullHd questionsFitFullHd formsShowWholeNames
+            formsUseTheWidth formsScroll tabsShowWrappedTextInFull longEntries)
+    # Relative: Qt splits the value at every colon
+    string(REPLACE "QT_QPA_PLATFORM=offscreen" "QT_QPA_PLATFORM=offscreen:configfile=${name}.json" _env
+        "${_window_env}")
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "${_env};OMNISPOOL_TEST_SCREEN=${width}x${height}")
+    if(WIN32)
+        set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
+    endif()
+endfunction()
+add_window_size_test(tst_mainwindow_fullhd 1920 1080)
+# Full HD at 150 %
+add_window_size_test(tst_mainwindow_fullhd150 1280 720)
 omnispool_add_test(tst_firmwareupdate)
 target_sources(tst_firmwareupdate PRIVATE fakefwreader.h)
 target_compile_definitions(tst_firmwareupdate PRIVATE OMNISPOOL_FIRMWARE_IMAGES="${PROJECT_SOURCE_DIR}/firmware/images")

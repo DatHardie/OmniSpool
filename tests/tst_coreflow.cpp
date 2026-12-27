@@ -603,6 +603,10 @@ private slots:
     void ndefRepeatStops_data();
     void ndefRepeatStops();
     void ndefLoginFailsOnce();
+    void ndefReadLoginFailsOnce_data();
+    void ndefReadLoginFailsOnce();
+    void ndefReadLoginRefused_data();
+    void ndefReadLoginRefused();
     void analysisLoginFailsOnce();
     void analysisAsksOnce();
     void cloneWriteFailsOnce();
@@ -722,6 +726,8 @@ void TestCoreFlow::ndefBlank()
     QVERIFY(o.ok && o.protectionKnown && o.protection == osc::mfc::Protection::None);
     QVERIFY(o.code.empty() && o.error.isEmpty() && o.keptMad.empty() && !o.lockIncomplete);
     COMPARE_LINES(d.lines, {
+        "step: Read the application directory (MAD)",
+        "> mfcread block 1 count 2 uid 3A1C6DAE key A0A1A2A3A4A5",
         "step: Read the application directory (MAD)",
         "> mfcread block 1 count 2 uid 3A1C6DAE key A0A1A2A3A4A5",
         "step: Sectors 0–15: check whether the tag is blank",
@@ -903,7 +909,7 @@ void TestCoreFlow::ndefLockStops()
     // No answer while locking
     FakeClassic silent(64);
     Device s(&silent);
-    s.failAt = 5;
+    s.failAt = 6;
     s.broken = [](osc::mfcndef::Job *job) { return job->noAnswer(); };
     o = s.run(r);
     QVERIFY(o.lockIncomplete);
@@ -911,7 +917,7 @@ void TestCoreFlow::ndefLockStops()
     // Or the command is not accepted
     FakeClassic busy(64);
     Device b(&busy);
-    b.failAt = 5;
+    b.failAt = 6;
     b.broken = [](osc::mfcndef::Job *job) { return job->notSent(); };
     o = b.run(r);
     QVERIFY(o.lockIncomplete);
@@ -919,7 +925,7 @@ void TestCoreFlow::ndefLockStops()
     // A sector refuses the key while locking
     FakeClassic refusing(64);
     Device f(&refusing);
-    f.failAt = 5;
+    f.failAt = 6;
     f.broken = [](osc::mfcndef::Job *job) {
         return job->reply(corebridge::toReply({{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}, {u"block"_s, 11}}));
     };
@@ -1137,6 +1143,147 @@ void TestCoreFlow::ndefLoginFailsOnce()
     d.lines.clear();
     QCOMPARE(d.run(open = request(osc::mfcndef::Kind::Write)).keptMad, std::vector<int>{0});
     QCOMPARE(count(d.lines, "> mfcread block 3 "), 2);
+}
+
+// Tags whose first reads meet a failed login
+enum class Found { Blank, HalfFormatted, Formatted, HalfLocked };
+
+FakeClassic foundTag(Found found, int blocks)
+{
+    FakeClassic tag(blocks);
+    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write, blocks);
+    if (found == Found::HalfFormatted)
+        tag.sectorsLeft = 3;
+    if (found == Found::HalfLocked) {
+        r.protection = osc::mfc::Protection::Lock;
+        tag.sectorsLeft = mfc::sectorCount(blocks) + 3;
+    }
+    if (found != Found::Blank)
+        Device(&tag).run(r);
+    tag.sectorsLeft = -1;
+    return tag;
+}
+
+osc::mfcndef::Request foundRequest(Found found, bool write, int blocks)
+{
+    osc::mfcndef::Request r = request(write ? osc::mfcndef::Kind::Write : osc::mfcndef::Kind::Read, blocks);
+    if (found == Found::HalfLocked)
+        r.protection = osc::mfc::Protection::Lock;
+    return r;
+}
+
+QJsonObject loginFailed(int block)
+{
+    return {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}, {u"block"_s, block}};
+}
+
+void TestCoreFlow::ndefReadLoginFailsOnce_data()
+{
+    QTest::addColumn<int>("found");
+    QTest::addColumn<bool>("write");
+    QTest::addColumn<int>("blocks");
+    for (const int blocks : {64, 256}) {
+        const auto row = [blocks](const char *name) -> QTestData & { return QTest::addRow("%d blocks: %s", blocks, name); };
+        row("format") << int(Found::Blank) << true << blocks;
+        row("format, stopped before") << int(Found::HalfFormatted) << true << blocks;
+        row("write") << int(Found::Formatted) << true << blocks;
+        row("finish the lock") << int(Found::HalfLocked) << true << blocks;
+        row("read") << int(Found::Formatted) << false << blocks;
+    }
+}
+
+// Every read once with a failed login
+void TestCoreFlow::ndefReadLoginFailsOnce()
+{
+    QFETCH(int, found);
+    QFETCH(bool, write);
+    QFETCH(int, blocks);
+    const FakeClassic start = foundTag(Found(found), blocks);
+    const osc::mfcndef::Request r = foundRequest(Found(found), write, blocks);
+    FakeClassic whole = start;
+    whole.reads = 0;
+    const osc::mfcndef::Outcome good = Device(&whole).run(r);
+    QVERIFY2(good.ok, good.error.render().c_str());
+    QCOMPARE(good.message, write ? osc::Bytes() : message());
+    QVERIFY(whole.reads > 1);
+    for (int at = 0; at < whole.reads; ++at) {
+        FakeClassic tag = start;
+        int reads = 0;
+        Device d([&](const QJsonObject &o) {
+            const bool fails = o.value(u"cmd"_s) == u"mfcread"_s && reads++ == at;
+            return fails ? loginFailed(o.value(u"block"_s).toInt()) : tag.handle(o);
+        });
+        const osc::mfcndef::Outcome o = d.run(r);
+        QVERIFY(reads > at);
+        QVERIFY2(o.ok && o.keptMad.empty(), qPrintable(u"read %1: "_s.arg(at) + QString::fromStdString(d.lines.back())));
+        QCOMPARE(o.message, good.message);
+        QVERIFY(o.protection == good.protection);
+        QVERIFY(tag.memory == whole.memory);
+    }
+}
+
+void TestCoreFlow::ndefReadLoginRefused_data()
+{
+    QTest::addColumn<int>("found");
+    QTest::addColumn<bool>("write");
+    QTest::addColumn<int>("blocks");
+    QTest::addColumn<int>("block"); // its login fails
+    QTest::addColumn<QByteArray>("key");
+    QTest::addColumn<QString>("code");
+    QTest::addColumn<QString>("text");
+    const QByteArray mad = corebridge::toQByteArray(osc::mfc::madKeyA()), ndef = mfc::ndefKeyA(),
+                     blank = mfc::transportKey();
+    const auto row = [](const char *name, Found found, bool write, int blocks, int block, const QByteArray &key,
+                        const QString &code, const QString &text) {
+        QTest::newRow(name) << int(found) << write << blocks << block << key << code << text;
+    };
+    const QString foreign = u"OmniSpool cannot format this tag: sector %1 has an unknown key."_s;
+    const QString mad2 = u"MAD2 (sector 16) does not accept the MAD key."_s;
+    const QString refused = u"Authentication failed."_s;
+    row("read, directory", Found::Formatted, false, 64, 1, mad, u"no_data"_s, u"The tag holds no OpenSpool data."_s);
+    row("read, second directory", Found::Formatted, false, 256, 64, mad, u"auth_failed"_s, mad2);
+    row("read, data", Found::Formatted, false, 64, 4, ndef, u"auth_failed"_s,
+        u"Sector 1 does not accept the NDEF key."_s);
+    row("write, directory", Found::Formatted, true, 64, 1, mad, u"not_possible"_s, foreign.arg(0));
+    row("write, second directory", Found::Formatted, true, 256, 64, mad, u"auth_failed"_s, mad2);
+    row("write, access bits", Found::Formatted, true, 64, 7, ndef, u"auth_failed"_s,
+        u"OmniSpool cannot read this tag: it uses other keys."_s);
+    row("format, blank sector", Found::Blank, true, 64, 20, blank, u"not_possible"_s, foreign.arg(5));
+    row("format, formatted sector", Found::HalfFormatted, true, 64, 7, ndef, u"not_possible"_s, foreign.arg(1));
+    row("lock, data", Found::HalfLocked, true, 64, 4, ndef, u"auth_failed"_s,
+        u"Sector 1 does not accept the NDEF key."_s);
+    row("lock, directory", Found::HalfLocked, true, 64, 3, mad, u"auth_failed"_s, refused);
+    row("lock, second directory", Found::HalfLocked, true, 256, 67, mad, u"auth_failed"_s, refused);
+}
+
+void TestCoreFlow::ndefReadLoginRefused()
+{
+    QFETCH(int, found);
+    QFETCH(bool, write);
+    QFETCH(int, blocks);
+    QFETCH(int, block);
+    QFETCH(QByteArray, key);
+    QFETCH(QString, code);
+    QFETCH(QString, text);
+    FakeClassic tag = foundTag(Found(found), blocks);
+    const QByteArray before = tag.memory;
+    QJsonObject last;
+    int asked = 0; // the same command, one after another
+    Device d([&](const QJsonObject &o) {
+        asked = o == last ? asked + 1 : 1;
+        last = o;
+        const int first = o.value(u"block"_s).toInt();
+        const bool fails = o.value(u"cmd"_s) == u"mfcread"_s && first <= block
+                           && block < first + o.value(u"count"_s).toInt()
+                           && o.value(u"key"_s).toString() == QString::fromLatin1(key.toHex().toUpper());
+        return fails ? loginFailed(block) : tag.handle(o);
+    });
+    const osc::mfcndef::Outcome o = d.run(foundRequest(Found(found), write, blocks));
+    QVERIFY(!o.ok && !o.lockIncomplete);
+    QCOMPARE(QString::fromStdString(o.error.render()), text);
+    QCOMPARE(QString::fromStdString(o.code), code);
+    QCOMPARE(asked, 2);
+    QVERIFY(tag.memory == before);
 }
 
 void TestCoreFlow::analysisLoginFailsOnce()
@@ -1527,12 +1674,12 @@ void TestCoreFlow::ndefReaderErrors_data()
     QTest::newRow("directory") << 0 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
     QTest::newRow("directory, no code") << 0 << false << 1 << u"failed"_s << u"Odd %1"_s;
     QTest::newRow("directory, silent") << 0 << false << 2 << u"no_answer"_s << silent;
-    QTest::newRow("blank check") << 1 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
-    QTest::newRow("blank check, busy") << 1 << false << 3 << u"busy"_s << busy;
+    QTest::newRow("blank check") << 2 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
+    QTest::newRow("blank check, busy") << 2 << false << 3 << u"busy"_s << busy;
     // First write: only what reached the tag counts
-    QTest::newRow("write") << 2 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
-    QTest::newRow("write, silent") << 2 << false << 2 << u"write_failed"_s << silent;
-    QTest::newRow("write, busy") << 2 << false << 3 << u"busy"_s << busy;
+    QTest::newRow("write") << 3 << false << 0 << u"no_tag"_s << u"No tag on the reader."_s;
+    QTest::newRow("write, silent") << 3 << false << 2 << u"write_failed"_s << silent;
+    QTest::newRow("write, busy") << 3 << false << 3 << u"busy"_s << busy;
     QTest::newRow("access bits") << 1 << true << 0 << u"no_tag"_s << u"No tag on the reader."_s;
     QTest::newRow("access bits, key") << 1 << true << 4 << u"auth_failed"_s << u"OmniSpool cannot read this "
                                                                                 "tag: it uses other keys."_s;
@@ -1564,6 +1711,7 @@ void TestCoreFlow::ndefReaderErrors()
         case 3:
             return job->notSent();
         }
+        job->reply(reply("error", "auth_failed")); // asked again
         return job->reply(reply("error", "auth_failed"));
     };
     const osc::mfcndef::Outcome o = d.run(request(osc::mfcndef::Kind::Write));
@@ -1595,6 +1743,7 @@ void TestCoreFlow::ndefOutOfOrder()
     FakeClassic tag(64);
     const auto firstWrite = [&] {
         job.start(request(osc::mfcndef::Kind::Write));
+        job.reply(reply("error", "auth_failed"));
         job.reply(reply("error", "auth_failed"));
         return job.reply(corebridge::toReply(
             tag.handle({{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 0}, {u"count"_s, 64}, {u"key"_s, u"FFFFFFFFFFFF"_s}})));

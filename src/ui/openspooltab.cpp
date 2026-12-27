@@ -18,6 +18,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QStyle>
 #include <QToolButton>
@@ -104,12 +105,12 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     form->addRow(tr("Weight in g (optional):"), m_weight);
     form->addRow(tr("Diameter in mm (optional):"), m_diameter);
     form->addRow(tr("Note (optional):"), m_note);
-    columns->addWidget(dataBox, 1);
+    columns->addWidget(ui::scrollArea(dataBox), 1);
 
     auto *side = new QVBoxLayout;
     m_protection = new NtagProtectionBox(m_store, this);
     m_protection->setObjectName(u"protectionBox"_s);
-    side->addWidget(m_protection);
+    side->addWidget(ui::scrollArea(m_protection));
     auto *actions = new QHBoxLayout;
     m_write = new QPushButton(tr("Write tag"), this);
     m_write->setObjectName(u"openSpoolWrite"_s);

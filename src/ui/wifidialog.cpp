@@ -6,6 +6,7 @@
 #include "core/readerconnection.h"
 
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -209,6 +210,15 @@ void WifiDialog::reject()
         return;
     }
     QDialog::reject();
+}
+
+// The window alone ignores how texts wrap
+bool WifiDialog::event(QEvent *event)
+{
+    const bool done = QDialog::event(event);
+    if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)
+        setMinimumHeight(layout()->totalHeightForWidth(width()));
+    return done;
 }
 
 void WifiDialog::say(const QString &text)

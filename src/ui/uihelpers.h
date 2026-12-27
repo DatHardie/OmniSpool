@@ -15,6 +15,7 @@ class QObject;
 class QPlainTextEdit;
 class ReaderConnection;
 class QPushButton;
+class QScrollArea;
 class QToolButton;
 class QWidget;
 
@@ -39,6 +40,10 @@ inline constexpr char16_t LinkAnalyse[] = u"analyse";
 QComboBox *cutCombo(QWidget *parent);
 // Its data: the entry without a note
 inline constexpr int NameRole = Qt::UserRole + 1;
+// As high as its content; scrolls if needed
+QScrollArea *scrollArea(QWidget *content);
+// Fields without focus leave the wheel alone
+void scrollWithWheel(QWidget *content);
 // Text set by the program shows its start
 void showStart(QComboBox *editable);
 // Width that shows every one in full

@@ -24,7 +24,7 @@ class TagResetFlow;
 class TagCloneFlow;
 class Type5Write;
 
-// Diagnostics: tag analysis, tools, device, raw console
+// Diagnostics: tag analysis, tools, raw console
 class DiagnosticsTab : public QWidget
 {
     Q_OBJECT
@@ -46,14 +46,11 @@ signals:
 private:
     QWidget *buildAnalysisPage();
     QWidget *buildToolsPage();
-    QWidget *buildDevicePage();
     QWidget *buildConsolePage();
-    void tagInfo();
     void scanSectors();
     void onScanFinished(bool ok);
     void ntagDetails();
     void onNtagRead(bool ok);
-    void ping();
     void deriveBambuKeys();
     void sendConsoleLine();
     void analyseTag();
@@ -73,17 +70,13 @@ private:
     void readNfcV();
     void onNfcVRead(bool ok, const QString &error);
     void writeNfcVBlock();
-    void onActionFinished(const QString &actionId, const QJsonObject &response);
     void showScan(const QJsonObject &response);
-    void showTagInfo(const QJsonObject &response);
 
     DialogAsker m_asker{this};
     ReaderConnection *m_connection;
     QTabWidget *m_pages;
-    QPushButton *m_tagInfo;
     QPushButton *m_scan;
     QPushButton *m_ntag;
-    QPushButton *m_ping;
     QPushButton *m_kdf;
     QPushButton *m_consoleSend;
     QPushButton *m_analyse;
@@ -99,9 +92,7 @@ private:
     QLineEdit *m_kdfUid;
     QLineEdit *m_consoleInput;
     QPlainTextEdit *m_analysisOut;
-    QPlainTextEdit *m_deviceOut;
     QPlainTextEdit *m_consoleOut;
-    QString m_waiting; // action without reply yet
     bool m_rawAllowed = false; // yes, for this connection
     QPlainTextEdit *m_toolsOut;
     TagAnalyzer *m_analyzer;

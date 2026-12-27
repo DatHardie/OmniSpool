@@ -98,6 +98,7 @@
 #include <QTextBlock>
 #include <functional>
 #include <QTranslator>
+#include <QWheelEvent>
 #include <tuple>
 
 using namespace Qt::StringLiterals;
@@ -198,7 +199,6 @@ private slots:
     void connectAndDeviceLabel();
     void busyDisablesActions();
     void sectorScanOutput();
-    void pingOutput();
     void kdfValidatesUid();
     void consoleSendsAndShowsLines();
     void bambuCloneFlow();
@@ -272,6 +272,7 @@ private slots:
     void disconnectDuringActions();
     void readerPanelShowsAllText();
     void tabsShowWrappedTextInFull();
+    void formsScroll();
     void startSize_data();
     void startSize();
     void fitsFullHd_data();
@@ -283,7 +284,7 @@ private slots:
     void openSpoolWriteFailuresPointToReset();
     void logLinksStartResetAndAnalysis();
     void openSpoolSelectRoutesTags();
-    void tagInfoDiagnostics();
+    void analysisErrors();
     void openSpoolTemperatures();
     void openSpoolFormFromDatabase();
     void openSpoolWriteBlankTag();
@@ -348,11 +349,18 @@ private:
         QToolTip::hideText();
         return combo->toolTip();
     }
-    // 1920x1080 without frame, title bar and taskbar
-    static bool inFullHd(const QWidget *window)
+    // The screen ctest simulates, else 1920x1080
+    static QSize usableScreen()
+    {
+        const bool simulated = qEnvironmentVariableIsSet("OMNISPOOL_TEST_SCREEN");
+        const QSize screen = simulated ? QGuiApplication::primaryScreen()->size() : QSize(1920, 1080);
+        // Without frame, title bar and taskbar
+        return {screen.width() - 16, screen.height() * 8 / 9};
+    }
+    static bool onScreen(const QWidget *window)
     {
         const QSize size = window->size().expandedTo(window->minimumSizeHint());
-        return size.width() <= 1904 && size.height() <= 960;
+        return size.boundedTo(usableScreen()) == size;
     }
     static QString sizeText(const QWidget *window)
     {
@@ -452,6 +460,10 @@ private:
     void connectReader();
     // Ends the running tag action: no tag
     void noTag();
+    bool ping() // keeps the reader busy
+    {
+        return m_window->connection()->startAction(u"test"_s, u"Ping"_s, {{u"cmd"_s, u"ping"_s}});
+    }
     // Buttons that send reader commands
     static QStringList readerActions();
     // What some of them need besides a reader
@@ -960,7 +972,7 @@ QStringList TestMainWindow::dialogsDuring(const std::function<void()> &action,
         QWidget *modal = QApplication::activeModalWidget();
         if (!modal || !modal->isVisible())
             return;
-        if (!inFullHd(modal))
+        if (!onScreen(modal))
             seen << u"[too large] "_s + sizeText(modal);
         // The desktop's own dialog on a real screen
         const QString cut = qobject_cast<QFileDialog *>(modal) ? QString() : cutText(modal);
@@ -1079,9 +1091,9 @@ QStringList TestMainWindow::readerActions()
 {
     return {u"openSpoolWrite"_s, u"openSpoolRead"_s, u"removeProtection"_s, u"bambuRead"_s,
             u"bambuClone"_s, u"bambuAmsCheck"_s, u"spoolmanUnlink"_s, u"spoolmanFind"_s,
-            u"scanButton"_s, u"tagInfoButton"_s, u"analyseButton"_s, u"ntagButton"_s,
+            u"scanButton"_s, u"analyseButton"_s, u"ntagButton"_s,
             u"resetTagButton"_s, u"cloneReadButton"_s, u"cloneWriteButton"_s, u"nfcVReadButton"_s,
-            u"nfcVWriteButton"_s, u"pingButton"_s, u"consoleSend"_s, u"optWrite"_s,
+            u"nfcVWriteButton"_s, u"consoleSend"_s, u"optWrite"_s,
             u"optRead"_s, u"opt_removeProtection"_s, u"tigerWrite"_s, u"tigerRead"_s};
 }
 
@@ -1655,7 +1667,13 @@ void TestMainWindow::openSpoolFormFits()
     auto *text = window.findChild<QLabel *>(u"payloadSize"_s);
     QCOMPARE(text->text().isEmpty(), form != u"all errors"_s); // tells only what is wrong
     QVERIFY(text->isVisible() || text->text().isEmpty());
-    const auto area = [&window](const QWidget *w) { return QRect(w->mapTo(&window, QPoint()), w->size()); };
+    // Its part in view: the forms scroll
+    const auto area = [&window](const QWidget *w) {
+        QRect seen(w->mapTo(&window, QPoint()), w->size());
+        for (const QWidget *p = w->parentWidget(); p && p != &window; p = p->parentWidget())
+            seen &= QRect(p->mapTo(&window, QPoint()), p->size());
+        return seen;
+    };
     const QString at = u"window %1, text from %2, %3 of %4 high"_s
                            .arg(window.height()).arg(area(text).top()).arg(text->height())
                            .arg(text->heightForWidth(text->width()));
@@ -1664,6 +1682,11 @@ void TestMainWindow::openSpoolFormFits()
                                 u"openSpoolRead"_s, u"filamentDbInfo"_s, u"filamentDbRefresh"_s, u"log"_s}) {
         auto *other = window.findChild<QWidget *>(name);
         QVERIFY2(other && other->isVisible(), qPrintable(name));
+        for (QScrollArea *form : window.findChildren<QScrollArea *>()) {
+            if (form->isAncestorOf(other))
+                form->ensureWidgetVisible(other);
+        }
+        QVERIFY2(!area(other).isEmpty(), qPrintable(name + u": "_s + at));
         QVERIFY2(!area(other).intersects(area(text)), qPrintable(name + u": "_s + at));
     }
 }
@@ -1782,8 +1805,8 @@ void TestMainWindow::formsUseTheWidth()
     QVERIFY(products->toolTip().isEmpty());
     // One row of equal buttons
     show(5);
-    const QRect first = rect(u"tagInfoButton"_s);
-    for (const QString &name : {u"scanButton"_s, u"analyseButton"_s, u"ntagButton"_s}) {
+    const QRect first = rect(u"analyseButton"_s);
+    for (const QString &name : {u"scanButton"_s, u"ntagButton"_s}) {
         QVERIFY2(rect(name).top() == first.top() && qAbs(rect(name).width() - first.width()) <= 1, qPrintable(name));
         const auto *button = window.findChild<QPushButton *>(name);
         QVERIFY2(button->width() >= button->sizeHint().width(), qPrintable(name));
@@ -2681,8 +2704,8 @@ void TestMainWindow::diagnosticsEndWithoutReply()
     feedReader();
     m_window->connection()->setTimeout(50);
     auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
-    child<QPushButton>(u"tagInfoButton"_s)->click();
-    QVERIFY(out->toPlainText().endsWith(u"Identifying tag ..."_s));
+    child<QPushButton>(u"ntagButton"_s)->click();
+    QVERIFY(out->toPlainText().endsWith(u"Reading NTAG ..."_s));
     QTRY_VERIFY(out->toPlainText().endsWith(u"No answer from the reader; see the log."_s));
     child<QPushButton>(u"ntagButton"_s)->click();
     QVERIFY(out->toPlainText().endsWith(u"Reading NTAG ..."_s));
@@ -2693,7 +2716,7 @@ void TestMainWindow::diagnosticsEndWithoutReply()
     feedReader();
     m_window->connection()->setTimeout(120000);
     out->clear();
-    child<QPushButton>(u"tagInfoButton"_s)->click();
+    child<QPushButton>(u"ntagButton"_s)->click();
     m_device->feedReply(R"({"status":"error","code":"no_tag","error":"No tag"})");
     QTest::qWait(50);
     QVERIFY2(!out->toPlainText().contains(u"No answer"_s), qPrintable(out->toPlainText()));
@@ -3261,7 +3284,7 @@ void TestMainWindow::busyDisablesActions()
 {
     fillActionInputs();
     connectLoopback();
-    QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
+    QVERIFY(ping());
     const QStringList actions = readerActions();
     for (const QString &name : actions)
         QVERIFY2(!child<QPushButton>(name)->isEnabled(), qPrintable(name));
@@ -3302,16 +3325,6 @@ void TestMainWindow::sectorScanOutput()
     QVERIFY(out.contains(u"Sector  1: key FFFFFFFFFFFF (A), read: yes, write: yes"_s));
     QVERIFY(out.contains(u"Sector  2: key            - (-), read: NO, write: NO"_s));
     QVERIFY(out.contains(u"1 of 2 sectors writable."_s));
-}
-
-void TestMainWindow::pingOutput()
-{
-    connectLoopback();
-    QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":1})" "\n"));
-    m_device->feedReply(R"({"status":"ok","device":"D","fw":9})" "\n");
-    QVERIFY(child<QPlainTextEdit>(u"deviceOutput"_s)->toPlainText()
-                .contains(u"Ping OK: D, firmware v9"_s));
 }
 
 void TestMainWindow::kdfValidatesUid()
@@ -4542,7 +4555,7 @@ void TestMainWindow::buttonsWaitForKeychain()
     tab.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
     const QList<QPushButton *> buttons{
         tab.findChild<QPushButton *>(u"openSpoolWrite"_s), child<QPushButton>(u"openSpoolRead"_s),
-        child<QPushButton>(u"tagInfoButton"_s), child<QPushButton>(u"spoolmanFind"_s),
+        child<QPushButton>(u"analyseButton"_s), child<QPushButton>(u"spoolmanFind"_s),
         child<QPushButton>(u"flashButton"_s)};
     for (QPushButton *b : buttons)
         QVERIFY2(b && b->isEnabled(), b ? qPrintable(b->objectName()) : "missing");
@@ -4875,11 +4888,11 @@ void TestMainWindow::tabsShowWrappedTextInFull()
         int notes = 0;
         for (int tab = 0; tab < tabs->count(); ++tab) {
             tabs->setCurrentIndex(tab);
-            for (const QSize size : {QSize(1904, 960), MainWindow::StartSize, QSize(1, 1)}) {
+            for (const QSize size : {usableScreen(), MainWindow::StartSize.boundedTo(usableScreen()), QSize(1, 1)}) {
                 window.resize(size);
                 settle();
                 QVERIFY(window.height() >= window.minimumSizeHint().height());
-                QVERIFY2(inFullHd(&window), qPrintable(sizeText(&window)));
+                QVERIFY2(onScreen(&window), qPrintable(sizeText(&window)));
                 QVERIFY2(size.width() > 1 || window.width() < 1280 * window.logicalDpiX() / 96, qPrintable(sizeText(&window)));
                 for (const QLabel *l : tabs->currentWidget()->findChildren<QLabel *>()) {
                     if (!l->isVisible() || !l->wordWrap())
@@ -4892,6 +4905,60 @@ void TestMainWindow::tabsShowWrappedTextInFull()
         QCOMPARE(notes, 6); // two tabs, three sizes
         QCoreApplication::removeTranslator(&german);
     }
+}
+
+// Smallest window: the buttons stay, the forms scroll
+void TestMainWindow::formsScroll()
+{
+    MainWindow window;
+    window.show();
+    window.resize(1, 1);
+    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    const std::tuple<int, QString, QString> forms[] = {{1, u"noteEdit"_s, u"openSpoolWrite"_s},
+                                                       {2, u"optOtherAdd"_s, u"optWrite"_s},
+                                                       {3, u"tigerMessage"_s, u"tigerWrite"_s}};
+    for (const auto &[tab, last, button] : forms) {
+        tabs->setCurrentIndex(tab);
+        settle();
+        auto *field = window.findChild<QWidget *>(last), *write = window.findChild<QWidget *>(button);
+        QVERIFY2(!write->visibleRegion().isEmpty(), qPrintable(button));
+        QCOMPARE(write->visibleRegion().boundingRect(), write->rect());
+        QScrollArea *form = nullptr;
+        for (QScrollArea *area : tabs->currentWidget()->findChildren<QScrollArea *>()) {
+            QVERIFY2(area->widget()->width() <= area->viewport()->width(), qPrintable(last));
+            if (area->isAncestorOf(field))
+                form = area;
+        }
+        QVERIFY2(form && !form->isAncestorOf(write), qPrintable(last));
+        QVERIFY2(field->visibleRegion().isEmpty(), qPrintable(last));
+        form->verticalScrollBar()->setValue(form->verticalScrollBar()->maximum());
+        QCOMPARE(field->visibleRegion().boundingRect(), field->rect());
+    }
+
+    // The wheel changes only the field in focus
+    const auto takesWheel = [](QWidget *field) {
+        const QPointF at = field->rect().center();
+        QWheelEvent event(at, field->mapToGlobal(at), {}, {0, -120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(field, &event);
+        return event.isAccepted(); // else the form scrolls
+    };
+    window.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&window));
+    window.findChild<QLineEdit *>(u"tigerMessage"_s)->setFocus();
+    auto *temp = window.findChild<QSpinBox *>(u"tigerMinTemp"_s);
+    temp->setValue(200);
+    for (const QString &name : {u"tigerMinTemp"_s, u"tigerAspect"_s, u"typeCombo"_s, u"optClass"_s, u"mcuCombo"_s, u"pin_RST"_s}) {
+        auto *field = window.findChild<QWidget *>(name);
+        const auto *combo = qobject_cast<QComboBox *>(field);
+        const int chosen = combo ? combo->currentIndex() : temp->value();
+        QVERIFY2(!takesWheel(field), qPrintable(name));
+        QCOMPARE(combo ? combo->currentIndex() : temp->value(), chosen);
+        QCOMPARE(field->focusPolicy(), Qt::StrongFocus); // no focus by the wheel
+    }
+    temp->setFocus();
+    QTRY_VERIFY(temp->hasFocus());
+    QVERIFY(takesWheel(temp));
+    QVERIFY(temp->value() < 200);
 }
 
 void TestMainWindow::startSize_data()
@@ -4949,11 +5016,11 @@ void TestMainWindow::fitsFullHd()
             tabs->setCurrentIndex(tab);
             for (int page = 0; page < (tab == tabs->count() - 1 ? pages->count() : 1); ++page) {
                 pages->setCurrentIndex(page);
-                for (const QSize size : {QSize(1904, 960), MainWindow::StartSize, QSize(1, 1)}) {
+                for (const QSize size : {usableScreen(), MainWindow::StartSize.boundedTo(usableScreen()), QSize(1, 1)}) {
                     m_window->resize(size);
                     settle();
                     const QString at = u"%1 %2, %3"_s.arg(tabs->tabText(tab), pages->tabText(page), sizeText(m_window));
-                    QVERIFY2(inFullHd(m_window), qPrintable(at));
+                    QVERIFY2(onScreen(m_window), qPrintable(at));
                     const QString cut = cutText(m_window->centralWidget());
                     QVERIFY2(cut.isEmpty(), qPrintable(at + u": "_s + cut));
                 }
@@ -5909,13 +5976,13 @@ void TestMainWindow::buttonsWithoutInput()
 {
     auto *clone = child<QPushButton>(u"bambuClone"_s);
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
-    auto *info = child<QPushButton>(u"tagInfoButton"_s);
+    auto *analyse = child<QPushButton>(u"analyseButton"_s);
     QCOMPARE(clone->toolTip(), ReaderConnection::notConnectedMessage());
-    QCOMPARE(info->toolTip(), ReaderConnection::notConnectedMessage());
+    QCOMPARE(analyse->toolTip(), ReaderConnection::notConnectedMessage());
     connectReader();
-    QVERIFY(info->toolTip().startsWith(u"Chip, UID, magic tag features"_s));
+    QVERIFY(analyse->toolTip().startsWith(u"Reads the tag with the known keys"_s));
     const int task = m_window->connection()->processes()->begin(u"Other"_s);
-    QCOMPARE(info->toolTip(), m_window->connection()->busyMessage());
+    QCOMPARE(analyse->toolTip(), m_window->connection()->busyMessage());
     auto *flash = child<QPushButton>(u"flashButton"_s), *wifi = child<QPushButton>(u"wifiButton"_s);
     for (const QPushButton *b : {flash, wifi}) {
         QVERIFY(!b->isEnabled());
@@ -6028,7 +6095,7 @@ void TestMainWindow::disconnectDuringActions()
         connectLoopback();
         feedReader();
         m_device->takeWritten();
-        QTest::mouseClick(child<QPushButton>(u"pingButton"_s), Qt::LeftButton);
+        QVERIFY2(ping(), qPrintable(name));
         QVERIFY2(!m_device->takeWritten().isEmpty(), qPrintable(name + u": stuck"_s));
         QVERIFY2(!button->isEnabled(), qPrintable(name)); // ping running
         m_window->connection()->close();
@@ -6223,26 +6290,17 @@ void TestMainWindow::openSpoolSelectRoutesTags()
     QVERIFY(logText().contains(u"The tag holds no OpenSpool data."_s));
 }
 
-void TestMainWindow::tagInfoDiagnostics()
+void TestMainWindow::analysisErrors()
 {
     auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
     connectLoopback();
     feedOldFirmware();
-    QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
+    QTest::mouseClick(child<QPushButton>(u"analyseButton"_s), Qt::LeftButton);
     QVERIFY(out->toPlainText().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     feedReader();
-    QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
-    const QString text = out->toPlainText();
-    QVERIFY2(text.contains(u"MIFARE Classic 1K, UID 3A1C6DAE, ATQA 0004, SAK 08"_s), qPrintable(text));
-    QVERIFY(text.contains(u"  Gen 2 (CUID)"_s));
-    QVERIFY(text.contains(u"Modes:"_s));
-    QVERIFY(text.contains(u"  OpenSpool: possible"_s));
-    QVERIFY(text.contains(u"  OpenPrintTag: not possible"_s));
-
-    QTest::mouseClick(child<QPushButton>(u"tagInfoButton"_s), Qt::LeftButton);
+    QTest::mouseClick(child<QPushButton>(u"analyseButton"_s), Qt::LeftButton);
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag detected (timeout)"_s}});
     QVERIFY(out->toPlainText().contains(u"Error: No tag on the reader."_s));
 }
@@ -6667,9 +6725,8 @@ void TestMainWindow::nfcVOtherTabs()
     child<QLineEdit>(u"spoolmanUrl"_s)->setText(u"http://127.0.0.1:9"_s);
     QVERIFY2(click(u"spoolmanFind"_s).contains(u"Tag UID read: E0040108662F6FBC"_s), qPrintable(logText()));
     auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
-    click(u"tagInfoButton"_s);
-    QVERIFY2(out->toPlainText().contains(u"ICODE SLIX2, UID E0040108662F6FBC"_s), qPrintable(out->toPlainText()));
     click(u"analyseButton"_s);
+    QVERIFY2(out->toPlainText().contains(u"UID E0040108662F6FBC"_s), qPrintable(out->toPlainText()));
     QVERIFY2(out->toPlainText().contains(u"empty"_s), qPrintable(out->toPlainText()));
     QCOMPARE(tag->writes + tag->others, 0);
 }
@@ -8835,8 +8892,7 @@ void TestMainWindow::actionsBeforeIdentification()
     child<QPushButton>(u"resetTagButton"_s)->click();
     QVERIFY(tools->toPlainText().contains(u"has not identified itself yet"_s));
     child<QPushButton>(u"analyseButton"_s)->click();
-    child<QPushButton>(u"tagInfoButton"_s)->click();
-    QCOMPARE(analysis->toPlainText().count(u"has not identified itself yet"_s), 2);
+    QCOMPARE(analysis->toPlainText().count(u"has not identified itself yet"_s), 1);
     for (const QString &name : {u"tigerRead"_s, u"optRead"_s}) {
         child<QPlainTextEdit>(u"log"_s)->clear();
         child<QPushButton>(name)->click();

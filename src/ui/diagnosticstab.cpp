@@ -25,16 +25,12 @@
 #include <QTabWidget>
 #include <QTextBlock>
 #include <QTextDocument>
-#include <QTimer>
 #include <QVBoxLayout>
 #include <QValidator>
 
 using namespace Qt::StringLiterals;
 
 namespace {
-const auto ActionTagInfo = "diag_taginfo"_L1;
-const auto ActionPing = "diag_ping"_L1;
-
 // Keeps out what a block never takes
 class BlockDataValidator : public QValidator
 {
@@ -57,7 +53,6 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     m_pages->setObjectName(u"diagnosticsPages"_s);
     m_pages->addTab(buildAnalysisPage(), tr("Tag analysis"));
     m_pages->addTab(buildToolsPage(), tr("Tools"));
-    m_pages->addTab(buildDevicePage(), tr("Device"));
     m_pages->addTab(buildConsolePage(), tr("Raw console"));
     root->addWidget(m_pages);
     m_analyzer = new TagAnalyzer(m_connection, passwords, this);
@@ -95,8 +90,8 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     });
     connect(m_nfcVWriter, &Type5Write::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
 
-    for (QPushButton *b : {m_tagInfo, m_scan, m_ntag, m_ping, m_consoleSend, m_analyse,
-                           m_reset, m_cloneRead, m_cloneWrite, m_nfcVRead})
+    for (QPushButton *b : {m_scan, m_ntag, m_consoleSend, m_analyse, m_reset, m_cloneRead,
+                           m_cloneWrite, m_nfcVRead})
         ui::needsReader(b, m_connection);
     connect(m_nfcVHex, &QLineEdit::textChanged, m_nfcVWrite,
             ui::needsReader(m_nfcVWrite, m_connection,
@@ -107,21 +102,6 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     connect(m_connection, &ReaderConnection::connectionChanged, this, &DiagnosticsTab::updateNfcVBox);
     connect(m_connection, &ReaderConnection::connectionChanged, this, [this] { m_rawAllowed = false; });
     updateNfcVBox();
-    connect(m_connection, &ReaderConnection::actionFinished,
-            this, &DiagnosticsTab::onActionFinished);
-    // Timeout, disconnect, restart: no reply follows
-    connect(m_connection, &ReaderConnection::busyChanged, this, [this](bool busy) {
-        if (busy || m_waiting.isEmpty())
-            return;
-        QTimer::singleShot(0, this, [this] {
-            if (m_waiting.isEmpty())
-                return;
-            const bool device = m_waiting == ActionPing;
-            m_waiting.clear();
-            (device ? m_deviceOut : m_analysisOut)
-                ->appendPlainText(tr("No answer from the reader; see the log."));
-        });
-    });
     connect(m_connection, &ReaderConnection::lineSent, this, [this](const QByteArray &line) {
         m_consoleOut->appendPlainText(u"> "_s + QString::fromUtf8(line));
     });
@@ -138,23 +118,19 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
     m_scan = new QPushButton(tr("Sector scan (MIFARE Classic)"), page);
     m_scan->setObjectName(u"scanButton"_s);
     m_scan->setToolTip(tr("Tests keys, read and write access for every sector. Writes one block of each sector back unchanged."));
-    m_tagInfo = new QPushButton(tr("Tag info"), page);
-    m_tagInfo->setObjectName(u"tagInfoButton"_s);
-    m_tagInfo->setToolTip(tr("Chip, UID, magic tag features and the modes that fit the tag. Never writes."));
     m_analyse = new QPushButton(tr("Analyse tag"), page);
     m_analyse->setObjectName(u"analyseButton"_s);
     m_analyse->setToolTip(tr("Reads the tag with the known keys: content, keys, access bits in "
                              "plain text and whether it can be reset. Never writes."));
-    grid->addWidget(m_tagInfo, 0, 0);
-    grid->addWidget(m_scan, 0, 1);
-    grid->addWidget(m_analyse, 0, 2);
+    grid->addWidget(m_scan, 0, 0);
+    grid->addWidget(m_analyse, 0, 1);
     m_ntag = new QPushButton(tr("NTAG details"), page);
     m_ntag->setObjectName(u"ntagButton"_s);
     m_ntag->setToolTip(tr("Type, protection, lock bits and memory of an NTAG213/215/216."));
-    grid->addWidget(m_ntag, 0, 3);
+    grid->addWidget(m_ntag, 0, 2);
     // Equally wide in every window
     int widest = 0;
-    for (const QPushButton *b : {m_tagInfo, m_scan, m_analyse, m_ntag})
+    for (const QPushButton *b : {m_scan, m_analyse, m_ntag})
         widest = qMax(widest, b->sizeHint().width());
     for (int column = 0; column < grid->columnCount(); ++column) {
         grid->setColumnMinimumWidth(column, widest);
@@ -165,7 +141,6 @@ QWidget *DiagnosticsTab::buildAnalysisPage()
     m_analysisOut = ui::outputView(page);
     m_analysisOut->setObjectName(u"analysisOutput"_s);
     root->addWidget(m_analysisOut, 1);
-    connect(m_tagInfo, &QPushButton::clicked, this, &DiagnosticsTab::tagInfo);
     connect(m_scan, &QPushButton::clicked, this, &DiagnosticsTab::scanSectors);
     connect(m_ntag, &QPushButton::clicked, this, &DiagnosticsTab::ntagDetails);
     connect(m_analyse, &QPushButton::clicked, this, &DiagnosticsTab::analyseTag);
@@ -306,25 +281,6 @@ void DiagnosticsTab::writeNfcVBlock()
     m_nfcVWriter->start(m_nfcVBlock->value(), Type5Write::typedData(m_nfcVHex->text()));
 }
 
-QWidget *DiagnosticsTab::buildDevicePage()
-{
-    auto *page = new QWidget;
-    auto *root = new QVBoxLayout(page);
-
-    auto *buttons = new QHBoxLayout;
-    m_ping = new QPushButton(tr("Ping and firmware version"), page);
-    m_ping->setObjectName(u"pingButton"_s);
-    buttons->addWidget(m_ping);
-    buttons->addStretch(1);
-    root->addLayout(buttons);
-
-    m_deviceOut = ui::outputView(page);
-    m_deviceOut->setObjectName(u"deviceOutput"_s);
-    root->addWidget(m_deviceOut, 1);
-    connect(m_ping, &QPushButton::clicked, this, &DiagnosticsTab::ping);
-    return page;
-}
-
 QWidget *DiagnosticsTab::buildConsolePage()
 {
     auto *page = new QWidget;
@@ -344,26 +300,6 @@ QWidget *DiagnosticsTab::buildConsolePage()
     connect(m_consoleSend, &QPushButton::clicked, this, &DiagnosticsTab::sendConsoleLine);
     connect(m_consoleInput, &QLineEdit::returnPressed, this, &DiagnosticsTab::sendConsoleLine);
     return page;
-}
-
-void DiagnosticsTab::tagInfo()
-{
-    if (const QString reason = m_connection->blockedMessage(); !reason.isEmpty()) {
-        m_analysisOut->appendPlainText(reason);
-        return;
-    }
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-    if (m_connection->startAction(ActionTagInfo, tr("Tag info"), cmd)) {
-        m_waiting = ActionTagInfo;
-        m_analysisOut->appendPlainText(tr("Identifying tag ..."));
-    }
-}
-
-void DiagnosticsTab::showTagInfo(const QJsonObject &response)
-{
-    const tagid::Identity identity = tagid::fromResponse(response);
-    for (const QString &line : tagreport::tagInfoLines(identity))
-        m_analysisOut->appendPlainText(line);
 }
 
 void DiagnosticsTab::scanSectors()
@@ -401,13 +337,6 @@ void DiagnosticsTab::onNtagRead(bool ok)
     } else if (!r.message.isEmpty()) {
         m_analysisOut->appendPlainText(tr("Error: %1").arg(r.message));
     }
-}
-
-void DiagnosticsTab::ping()
-{
-    const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_PING)}};
-    if (m_connection->startAction(ActionPing, tr("Ping"), cmd))
-        m_waiting = ActionPing;
 }
 
 void DiagnosticsTab::deriveBambuKeys()
@@ -536,28 +465,6 @@ void DiagnosticsTab::onResetFinished()
         m_toolsOut->appendPlainText(r.message);
         if (r.code != proto::str(osc::code::Declined))
             emit logMessage(r.message);
-    }
-}
-
-void DiagnosticsTab::onActionFinished(const QString &actionId, const QJsonObject &response)
-{
-    if (actionId == m_waiting)
-        m_waiting.clear();
-    const QString status = response.value(proto::str(SP_KEY_STATUS)).toString();
-    const bool error = status == proto::str(SP_ST_ERROR);
-    const QString errorText = ReaderConnection::shownError(response);
-
-    if (actionId == ActionTagInfo) {
-        if (error)
-            m_analysisOut->appendPlainText(tr("Error: %1").arg(errorText));
-        else
-            showTagInfo(response);
-    } else if (actionId == ActionPing) {
-        m_deviceOut->appendPlainText(
-            error ? tr("Error: %1").arg(errorText)
-                  : tr("Ping OK: %1, firmware v%2")
-                        .arg(response.value(proto::str(SP_KEY_DEVICE)).toString(),
-                             response.value(proto::str(SP_KEY_FW)).toVariant().toString()));
     }
 }
 

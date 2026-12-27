@@ -64,8 +64,8 @@ After flashing OmniSpool is already connected. At later starts pick the serial p
 **Connect**. A moment later OmniSpool logs *Reader ready*, and the sidebar shows the firmware version and the chip
 the reader reports.
 
-Then lay one tag on the reader and open **Diagnostics → Tag info**: it shows
-the chip and what you can do with it. All functions are explained in the
+Then lay one tag on the reader and open **Diagnostics → Analyse tag**: it shows
+the chip and what is on the tag. All functions are explained in the
 [user guide](user-guide.md).
 
 ### Serial port on Linux

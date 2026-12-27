@@ -30,7 +30,6 @@
 #include <QRegularExpression>
 #include <QResizeEvent>
 #include <QScrollArea>
-#include <QScrollBar>
 #include <QSerialPortInfo>
 #include <QSettings>
 #include <QSortFilterProxyModel>
@@ -113,49 +112,6 @@ private:
     QSortFilterProxyModel *m_filter;
 };
 
-// As high as its content; scrolls if needed
-class SettingsArea : public QScrollArea
-{
-public:
-    explicit SettingsArea(QWidget *parent)
-        : QScrollArea(parent)
-    {
-        setFrameShape(QFrame::NoFrame);
-        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        setWidgetResizable(true);
-        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
-    }
-    QSize sizeHint() const override
-    {
-        // Texts wrap beside a scroll bar, too
-        const int bar = verticalScrollBar()->sizeHint().width();
-        const int least = minimumSizeHint().width();
-        const int height = widget() ? widget()->heightForWidth(qMax(width(), least) - bar) : 0;
-        const int most = height < 0 ? widget()->sizeHint().height() : height; // -1: no text wraps
-        return {least, widget() ? qMax(most, widget()->minimumSizeHint().height()) : most};
-    }
-    QSize minimumSizeHint() const override
-    {
-        // Room for the scroll bar
-        return {(widget() ? widget()->minimumSizeHint().width() : 0) + verticalScrollBar()->sizeHint().width(),
-                fontMetrics().height() * 6};
-    }
-
-protected:
-    bool eventFilter(QObject *object, QEvent *event) override
-    {
-        if (object == widget() && event->type() == QEvent::LayoutRequest)
-            updateGeometry();
-        return QScrollArea::eventFilter(object, event);
-    }
-    void resizeEvent(QResizeEvent *event) override
-    {
-        QScrollArea::resizeEvent(event);
-        if (event->size().width() != event->oldSize().width())
-            updateGeometry(); // texts wrap elsewhere
-    }
-};
-
 } // namespace
 
 ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
@@ -166,12 +122,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     root->setContentsMargins(0, 0, 0, 0);
 
     // The buttons below stay in view
-    auto *settings = new SettingsArea(this);
-    settings->setObjectName(u"readerSettings"_s);
-    auto *content = new QWidget(settings);
+    auto *content = new QWidget(this);
     auto *boxes = new QVBoxLayout(content);
     boxes->setContentsMargins(0, 0, 0, 0);
-    root->addWidget(settings);
 
     auto *readerBox = new QGroupBox(tr("Reader"), content);
     auto *form = new QFormLayout(readerBox);
@@ -238,9 +191,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     pinsRoot->addWidget(m_pinNote);
     boxes->addWidget(m_pinsBox);
     boxes->addStretch(1);
-    settings->setWidget(content);
-    content->setAutoFillBackground(false);
-    settings->viewport()->setAutoFillBackground(false);
+    auto *settings = ui::scrollArea(content);
+    settings->setObjectName(u"readerSettings"_s);
+    root->addWidget(settings);
 
     m_flash = new QPushButton(tr("Flash firmware"), this);
     m_flash->setObjectName(u"flashButton"_s);

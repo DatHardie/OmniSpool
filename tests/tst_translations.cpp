@@ -54,7 +54,7 @@ void TestTranslations::translatesKeyTexts_data()
     QTest::addColumn<QString>("expected");
     QTest::newRow("connect") << u"ReaderPanel"_s << u"Connect"_s << u"Verbinden"_s;
     QTest::newRow("tab") << u"MainWindow"_s << u"Diagnostics"_s << u"Diagnose"_s;
-    QTest::newRow("umlaut") << u"DiagnosticsTab"_s << u"Device"_s << u"Gerät"_s;
+    QTest::newRow("umlaut") << u"TigerTagTab"_s << u"Finish:"_s << u"Oberfläche:"_s;
     // Starts the German flash question
     QTest::newRow("flash question") << u"FirmwareUpdate"_s << u"the OmniSpool firmware v%1"_s << u"OmniSpool-Firmware v%1"_s;
 }

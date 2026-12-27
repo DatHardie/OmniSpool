@@ -144,6 +144,8 @@ private:
     std::vector<Key> m_keys;
     size_t m_key = 0;
     size_t m_tried = 0;           // keys refused by the current sector
+    Range m_asked;                // last read command
+    Bytes m_askedKey;
     mfc::Logins m_logins;         // of the current key
     bool m_repeated = false;      // the current write
     std::vector<int> m_formatted; // no MAD, but these are formatted

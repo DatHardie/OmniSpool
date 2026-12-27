@@ -3,6 +3,7 @@
 #include "core/openspool.h"
 #include "core/readerconnection.h"
 
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QColor>
 #include <QColorDialog>
@@ -20,6 +21,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScreen>
+#include <QScrollArea>
 #include <QScrollBar>
 #include <QStyleOptionComboBox>
 #include <QTimer>
@@ -77,6 +79,92 @@ protected:
     }
 };
 
+// The wheel scrolls, it changes no field
+class WheelGuard : public QObject
+{
+public:
+    explicit WheelGuard(QWidget *content)
+        : QObject(content)
+        , m_content(content)
+    {
+        content->installEventFilter(this);
+        watchFields();
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == m_content && event->type() == QEvent::LayoutRequest)
+            watchFields(); // perhaps new ones
+        auto *field = qobject_cast<QWidget *>(object);
+        if (event->type() != QEvent::Wheel || field == m_content || field->hasFocus())
+            return QObject::eventFilter(object, event);
+        event->ignore();
+        return true;
+    }
+
+private:
+    void watchFields()
+    {
+        for (QWidget *field : m_content->findChildren<QWidget *>()) {
+            if (!qobject_cast<QComboBox *>(field) && !qobject_cast<QAbstractSpinBox *>(field))
+                continue;
+            if (field->focusPolicy() == Qt::WheelFocus)
+                field->setFocusPolicy(Qt::StrongFocus);
+            field->installEventFilter(this);
+        }
+    }
+
+    QWidget *m_content;
+};
+
+// As high as its content; scrolls if needed
+class ContentArea : public QScrollArea
+{
+public:
+    explicit ContentArea(QWidget *content)
+        : QScrollArea(content->parentWidget())
+    {
+        setFrameShape(QFrame::NoFrame);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setWidgetResizable(true);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+        setWidget(content);
+        // Same background as around it
+        content->setAutoFillBackground(false);
+        viewport()->setAutoFillBackground(false);
+    }
+    QSize sizeHint() const override
+    {
+        // Texts wrap beside a scroll bar, too
+        const int bar = verticalScrollBar()->sizeHint().width();
+        const int least = minimumSizeHint().width();
+        const int height = widget() ? widget()->heightForWidth(qMax(width(), least) - bar) : 0;
+        const int most = height < 0 ? widget()->sizeHint().height() : height; // -1: no text wraps
+        return {least, widget() ? qMax(most, widget()->minimumSizeHint().height()) : most};
+    }
+    QSize minimumSizeHint() const override
+    {
+        // Room for the scroll bar
+        return {(widget() ? widget()->minimumSizeHint().width() : 0) + verticalScrollBar()->sizeHint().width(),
+                fontMetrics().height() * 6};
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == widget() && event->type() == QEvent::LayoutRequest)
+            updateGeometry();
+        return QScrollArea::eventFilter(object, event);
+    }
+    void resizeEvent(QResizeEvent *event) override
+    {
+        QScrollArea::resizeEvent(event);
+        if (event->size().width() != event->oldSize().width())
+            updateGeometry(); // texts wrap elsewhere
+    }
+};
+
 } // namespace
 
 namespace ui {
@@ -84,6 +172,17 @@ namespace ui {
 QComboBox *cutCombo(QWidget *parent)
 {
     return new CutCombo(parent);
+}
+
+QScrollArea *scrollArea(QWidget *content)
+{
+    scrollWithWheel(content);
+    return new ContentArea(content);
+}
+
+void scrollWithWheel(QWidget *content)
+{
+    new WheelGuard(content);
 }
 
 void showStart(QComboBox *editable)

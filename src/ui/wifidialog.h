@@ -26,6 +26,9 @@ public:
 
     void reject() override; // stops what runs
 
+protected:
+    bool event(QEvent *event) override;
+
 private:
     void showNetwork(const ReaderWifi::Network &network);
     void say(const QString &text);

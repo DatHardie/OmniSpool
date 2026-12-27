@@ -62,7 +62,7 @@ reader modules: [hardware](docs/hardware/README.md), [tested so far](docs/test-s
 1. Build OmniSpool as [below](#building) and start it.
 2. Pick your board and reader module in the sidebar and [wire](docs/getting-started.md#2-wire-the-reader) them as it shows. An RC522 takes 3.3 V, never 5 V.
 3. Pick the port and click **Flash firmware**; OmniSpool connects afterwards.
-4. Lay a tag on the reader and open **Diagnostics → Tag info**.
+4. Lay a tag on the reader and open **Diagnostics → Analyse tag**.
 
 Step by step: [Getting started](docs/getting-started.md).
 

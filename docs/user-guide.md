@@ -171,15 +171,13 @@ filament values do not work in this format.
 
 | Function | What it does |
 |---|---|
-| **Tag info** | Chip, UID, magic tag type, NTAGs that are no NXP original, and which tabs can use the tag |
-| **Analyse tag** | Content, keys and protection in plain text, ICODE SLIX2 tags that are no NXP original, and whether a reset is possible; writes nothing |
+| **Analyse tag** | Chip, UID, magic tag type, content, keys and protection in plain text, NTAG and ICODE SLIX2 tags that are no NXP original, and whether a reset is possible; writes nothing |
 | **Sector scan** | Keys and access of every MIFARE Classic sector; asks first, because it writes the first block of each sector back unchanged; with unknown keys it takes more than a minute |
 | **NTAG details** | Type, protection, NDEF records and memory |
 | **Tools → Reset tag** | See [below](#reset-tag) |
 | **Tools → Clone tag** | See [below](#clone-tag) |
 | **Tools → NFC-V tags** | Reads the memory and writes single blocks; only with a [reader](hardware/README.md#reader-modules) for ISO 15693 |
 | **Tools → Derive Bambu keys** | The keys of a Bambu Lab tag from its UID; needs neither reader nor tag |
-| **Device** | Checks the reader |
 | **Raw console** | Sends [protocol](../firmware/PROTOCOL.md) commands by hand, without any check by OmniSpool; asks before the first one of a connection. Tag passwords are shown as `***`, except inside `raw` frames. Some commands lock or ruin a tag for good |
 
 ### Reset tag

@@ -174,6 +174,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     // Same background as the other forms
     dataBox->setAutoFillBackground(false);
     scroll->viewport()->setAutoFillBackground(false);
+    ui::scrollWithWheel(dataBox);
     auto *form = new QFormLayout(dataBox);
     form->setRowWrapPolicy(QFormLayout::WrapLongRows); // narrow windows
     const auto combo = [dataBox](const QString &name, bool editable) {
@@ -303,11 +304,14 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     columns->addWidget(scroll, 1);
 
     auto *side = new QVBoxLayout;
-    m_protection = new NtagProtectionBox(m_store, this, u"opt_"_s);
+    auto *settings = new QWidget(this);
+    auto *boxes = new QVBoxLayout(settings);
+    boxes->setContentsMargins(0, 0, 0, 0);
+    m_protection = new NtagProtectionBox(m_store, settings, u"opt_"_s);
     m_protection->setObjectName(u"optProtection"_s);
     m_protection->setToolTip(tr("Only on ICODE SLIX2 tags. The used amount stays writable."));
-    side->addWidget(m_protection);
-    auto *modeBox = new QGroupBox(tr("Writing"), this);
+    boxes->addWidget(m_protection);
+    auto *modeBox = new QGroupBox(tr("Writing"), settings);
     auto *modeLayout = new QVBoxLayout(modeBox);
     m_change = new QRadioButton(tr("Change these fields, keep the others"), modeBox);
     m_change->setObjectName(u"optChange"_s);
@@ -316,7 +320,8 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_newSpool->setObjectName(u"optNewSpool"_s);
     modeLayout->addWidget(m_change);
     modeLayout->addWidget(m_newSpool);
-    side->addWidget(modeBox);
+    boxes->addWidget(modeBox);
+    side->addWidget(ui::scrollArea(settings));
     auto *actions = new QHBoxLayout;
     m_write = new QPushButton(tr("Write tag"), this);
     m_write->setObjectName(u"optWrite"_s);

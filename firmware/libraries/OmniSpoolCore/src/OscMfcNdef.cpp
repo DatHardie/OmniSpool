@@ -132,6 +132,8 @@ JobNext Job::read(State state, int block, int count, const Bytes &key, bool keyB
                    {SP_KEY_KEY, jsonString(toHex(key))}};
     if (keyB)
         jsonInsert(&cmd, SP_KEY_KEYB, jsonBool(true));
+    m_asked = {block, count};
+    m_askedKey = key;
     return send(state, std::move(cmd));
 }
 
@@ -166,6 +168,7 @@ void Job::wipeKeys()
     wipe(&m_candidates);
     wipe(&m_firstKey);
     wipe(&m_passwordKey);
+    wipe(&m_askedKey);
     for (mfc::Write &write : m_writes) // trailers
         wipe(&write.data);
     m_writes.clear();
@@ -181,6 +184,13 @@ JobNext Job::reply(const Reply &reply)
     const bool authFailed = m_replyCode == SP_ERR_AUTH_FAILED;
     const Bytes data = looseHex(stringAt(reply.message, SP_KEY_DATA));
     const int block = intAt(reply.message, SP_KEY_BLOCK, -1);
+
+    // These two count per key
+    if (m_state != State::Idle && m_state != State::FindKeyB && m_state != State::Write) {
+        if (authFailed && m_logins.refused())
+            return read(m_state, m_asked.block, m_asked.count, Bytes(m_askedKey));
+        m_logins.restart();
+    }
 
     switch (m_state) {
     case State::Idle:

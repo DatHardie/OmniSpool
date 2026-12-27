@@ -1,6 +1,6 @@
 # Supported tags
 
-**Diagnostics → Tag info** shows what the tag on your reader can do. A tag that does not fit is
+**Diagnostics → Analyse tag** shows which tag is on your reader. A tag that does not fit is
 left untouched, and OmniSpool says why. The diagnostics functions are made for every tag in this
 table.
 

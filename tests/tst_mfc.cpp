@@ -217,7 +217,7 @@ int TestMfc::readerErrors() const
 
 void TestMfc::run(FakeClassic &tag)
 {
-    for (int guard = 0; guard < 200 && m_job->isRunning(); ++guard) {
+    for (int guard = 0; guard < 400 && m_job->isRunning(); ++guard) {
         const QByteArray line = m_device->takeWritten();
         QVERIFY2(!line.isEmpty(), "job waits without a command");
         const QJsonObject cmd = QJsonDocument::fromJson(line).object();
