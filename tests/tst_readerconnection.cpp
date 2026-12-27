@@ -1501,7 +1501,7 @@ void TestReaderConnection::bambuReadErrors()
             return json(R"({"status":"ok","data":"00000000000000000000000000000000"})");
         return json(R"({"status":"error","code":"auth_failed","message":"Authentication failed","block":12})");
     });
-    QCOMPARE(lines.size(), 1 + 4); // stops at sector 3
+    QCOMPARE(lines.size(), 1 + 3 + 2); // stops at sector 3
     QJsonObject reply = finished.last().at(1).toJsonObject();
     QCOMPARE(reply.value(u"code"_s).toString(), u"read_failed"_s);
     QCOMPARE(reply.value(u"message"_s).toString(),
@@ -1671,8 +1671,8 @@ void TestReaderConnection::findsNfcVTags()
             return json(R"({"status":"error","code":"no_tag","message":"No tag"})");
         return json(name == u"i15inv"_s ? R"({"status":"ok","tags":)" + tags + "}" : info);
     });
-    // Noise: asked three times
-    QCOMPARE(sent.size(), info.contains("read_failed") ? 5 : 3);
+    // Noise: asked three times, a lost tag twice
+    QCOMPARE(sent.size(), info.contains("read_failed") ? 5 : info.contains("tag_lost") ? 4 : 3);
     const auto request = [&](int i) {
         QJsonObject o = QJsonDocument::fromJson(sent.at(i)).object();
         o.remove(u"id"_s);

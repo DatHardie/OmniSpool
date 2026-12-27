@@ -3960,6 +3960,7 @@ void TestCoreLib::splitterBambu()
                                         std::pair{R"({"status":"error","code":"read_failed"})", "read_failed"}}) {
         start();
         s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_1K"})"), {}, 0);
+        QVERIFY(s.reply(reply(failure), {}, 0).send);
         n = s.reply(reply(failure), {}, 0);
         QVERIFY(!n.send);
         QCOMPARE(osc::stringAt(n.reply.message, "code"), std::string(code));
@@ -3971,6 +3972,7 @@ void TestCoreLib::splitterBambu()
              {R"({"status":"error","code":"read_failed","block":13})", "read_failed", "block 13 (sector 3)"}}) {
         start();
         s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","type":"MIFARE_1K"})"), {}, 0);
+        QVERIFY(s.reply(reply(failure), {}, 0).send);
         n = s.reply(reply(failure), {}, 0);
         QVERIFY(!n.send);
         QCOMPARE(osc::stringAt(n.reply.message, "code"), std::string(code));
@@ -4029,11 +4031,24 @@ void TestCoreLib::splitterFindsNfcV()
     n = s.reply(reply(R"({"status":"ok","tags":[{"uid":"E002500000000000"}]})"), {}, 1800);
     QVERIFY(n.send && n.log.isEmpty());
     // Tag gone before its information
+    const char *lost = R"({"status":"error","code":"tag_lost"})";
+    for (const char *second : {lost, noTag}) {
+        start();
+        s.reply(reply(two), {}, 1800);
+        n = s.reply(reply(lost), {}, 1900);
+        QCOMPARE(osc::compactJson(n.command),
+                 std::string(R"({"cmd":"i15xfer","data":"2B","timeout":1000,"uid":"E0040108662F6FBC"})"));
+        n = s.reply(reply(second), {}, 2900);
+        QVERIFY(!n.send);
+        QCOMPARE(osc::compactJson(n.reply.message), std::string(R"({"cmd":"select","code":"tag_lost","status":"error"})"));
+    }
+    // Only one answer lost
     start();
     s.reply(reply(two), {}, 1800);
-    n = s.reply(reply(R"({"status":"error","code":"tag_lost"})"), {}, 1900);
-    QVERIFY(!n.send);
-    QCOMPARE(osc::compactJson(n.reply.message), std::string(R"({"cmd":"select","code":"tag_lost","status":"error"})"));
+    s.reply(reply(lost), {}, 1900);
+    n = s.reply(reply(R"({"status":"ok","data":"0FBC"})"), {}, 2000);
+    QVERIFY(!n.send && n.reply.isOk());
+    QCOMPARE(osc::stringAt(n.reply.message, "sysinfo"), std::string("0FBC"));
 }
 
 void TestCoreLib::splitterFindEnds()
@@ -4244,6 +4259,9 @@ void TestCoreLib::analyzerClassicKeys()
     QCOMPARE(osc::intAt(n.command, "block"), 0);
     // Opens, but the data blocks refuse key A
     n = a.reply(reply(R"({"status":"error","code":"read_failed"})"));
+    QCOMPARE(osc::intAt(n.command, "block"), 0); // once more
+    QCOMPARE(key(), std::string("112233445566"));
+    n = a.reply(reply(R"({"status":"error","code":"read_failed"})"));
     QCOMPARE(n.step.render(), std::string("Sector 0: read the access bits"));
     QCOMPARE(osc::intAt(n.command, "block"), 3);
     QCOMPARE(osc::intAt(n.command, "count"), 1);
@@ -4265,6 +4283,7 @@ void TestCoreLib::analyzerClassicKeys()
     QCOMPARE(osc::intAt(n.command, "block"), 4);
     QCOMPARE(n.done, 1);
     // Trailer refused as well: next sector
+    a.reply(reply(R"({"status":"error","code":"read_failed"})"));
     n = a.reply(reply(R"({"status":"error","code":"read_failed"})"));
     QCOMPARE(n.total, 0); // told once
     QCOMPARE(osc::intAt(n.command, "block"), 7);
@@ -4776,11 +4795,30 @@ void TestCoreLib::analyzerType5()
     QVERIFY(a.reply(reply(refused)).kind == Kind::Finished);
     QVERIFY(!a.report().type5.isRead());
     // Any other error ends it
+    const char *lost = R"({"status":"error","code":"tag_lost"})";
+    for (const char *second : {lost, R"({"status":"error","code":"no_tag"})"}) {
+        a.start({});
+        a.reply(reply(select));
+        n = a.reply(reply(lost));
+        QCOMPARE(lines(n), std::string("23001F")); // once more
+        QCOMPARE(osc::intAt(n.command, "flags"), 0x40);
+        QCOMPARE(osc::intAt(n.command, "timeout"), 1000);
+        n = a.reply(reply(second));
+        QVERIFY(n.kind == Kind::Failed);
+        QCOMPARE(n.code, std::string("tag_lost"));
+        QCOMPARE(n.error.render(), std::string("The tag was lost during the command."));
+    }
+    // A silent reader ends it at once
     a.start({});
     a.reply(reply(select));
-    n = a.reply(reply(R"({"status":"error","code":"tag_lost"})"));
+    n = a.noAnswer();
     QVERIFY(n.kind == Kind::Failed);
-    QCOMPARE(n.code, std::string("tag_lost"));
+    QCOMPARE(n.code, std::string("no_answer"));
+    QCOMPARE(n.error.render(), std::string("The reader did not answer."));
+    // The next run knows nothing of it
+    a.start({});
+    a.reply(reply(select));
+    QCOMPARE(a.notSent().code, std::string("busy"));
 }
 
 void TestCoreLib::analyzerType5Limits()
@@ -5163,8 +5201,10 @@ void TestCoreLib::analyzerFails()
             a.start({});
             a.reply(reply(R"({"status":"ok","uid":"3A1C6DAE","sak":"08","type":"MIFARE_1K"})"));
             a.passwords({});
-            const osc::Analyzer::Next at =
-                a.reply(keyB ? dataReply(sector) : reply(R"({"status":"error","code":"read_failed"})"));
+            const char *failed = R"({"status":"error","code":"read_failed"})";
+            if (!keyB)
+                QCOMPARE(osc::intAt(a.reply(reply(failed)).command, "block"), 0); // once more
+            const osc::Analyzer::Next at = a.reply(keyB ? dataReply(sector) : reply(failed));
             QCOMPARE(osc::intAt(at.command, "block"), 3);
             QCOMPARE(osc::compactJson(at.command).find("keyb") != std::string::npos, keyB);
             const QByteArray lost = QByteArray(R"({"status":"error","code":"%1"})").replace("%1", gone);

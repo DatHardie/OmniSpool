@@ -74,6 +74,12 @@ private:
     enum class State { Idle, Select, Keys, ReadSector, ReadTrailer, CheckKeyB, ProbeBlock0, NtagRead,
                        ProbeType, Type2Read, Type5Info, Type5Size, Type5Read, Type5Nxp, Type5Sig };
 
+    static bool isType5(State state) { return state >= State::Type5Info; }
+    static bool readsClassic(State state)
+    {
+        return state == State::ReadSector || state == State::ReadTrailer || state == State::CheckKeyB
+               || state == State::ProbeType;
+    }
     Next send(State state, JsonObject command);
     Text stepText(State state) const;
     Next onSelected(const Reply &reply);
@@ -92,6 +98,8 @@ private:
     Next onType2(const Reply &reply, const Bytes &frame);
     Next probeBlock0();
     Next startType5();
+    // The last NFC-V read once more
+    Next readAgain(const std::string &code);
     Next readType5();
     Next onType5(const Bytes &data);
     // SLIX2: page protection, signature, then finish
@@ -114,10 +122,13 @@ private:
     bool m_again = false; // second look at unknown keys
     int m_typeProbe = 0; // key of the wrong-type probe
     mfc::Logins m_logins; // of the probe that is out
+    mfc::Logins m_reads;  // failed: the MIFARE Classic read
     int m_password = -1; // NTAG: -1 without password
     size_t m_saved = 0;  // NTAG: without the factory password
     bool m_tryLimited = true;
     // NFC-V: request, abilities of the tag
+    JsonObject m_sent;  // last read
+    std::string m_lost; // why it is out again
     int m_count = 0;   // blocks asked for
     int m_singles = 0; // blocks left to read one by one
     bool m_singleFailed = false;

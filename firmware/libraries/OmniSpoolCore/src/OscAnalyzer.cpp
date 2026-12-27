@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 namespace osc {
 
@@ -48,6 +49,11 @@ std::uint16_t crcA(const Bytes &data)
 bool isLost(const std::string &code)
 {
     return code == SP_ERR_TAG_LOST || code == SP_ERR_NO_TAG || code == SP_ERR_TAG_MISMATCH;
+}
+
+Text lostText(const std::string &code)
+{
+    return errorText({{SP_KEY_CODE, jsonString(code)}});
 }
 
 } // namespace
@@ -88,6 +94,8 @@ Analyzer::Next Analyzer::start(const tagkeys::Keys &moreKeys)
     m_done = m_total = 0;
     m_readTries = 0;
     m_logins.restart();
+    m_reads.restart();
+    m_lost.clear();
     return send(State::Select, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
 }
 
@@ -97,6 +105,8 @@ Analyzer::Next Analyzer::send(State state, JsonObject command)
     next.kind = Next::Kind::Send;
     if (state != State::Select && state != State::Type2Read) // raw takes no UID
         jsonInsert(&command, SP_KEY_UID, jsonString(m_report.identity.uid));
+    if (isType5(state))
+        m_sent = command;
     next.command = std::move(command);
     m_state = state;
     next.step = stepText(state);
@@ -165,6 +175,8 @@ Text Analyzer::stepText(State state) const
 
 Analyzer::Next Analyzer::notSent()
 {
+    if (!m_lost.empty())
+        return fail(lostText(m_lost), m_lost);
     return fail(notAcceptedText(), SP_ERR_BUSY); // as the flows
 }
 
@@ -180,6 +192,22 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
     const bool refused = code == SP_ERR_AUTH_FAILED || code == SP_ERR_READ_FAILED || code == SP_ERR_TAG_ERROR;
     const Bytes data = looseHex(stringAt(reply.message, SP_KEY_DATA));
     const auto failed = [&] { return fail(errorText(reply.message), code); };
+
+    if (isType5(m_state)) {
+        const std::string lost = std::exchange(m_lost, {});
+        // Reading the blocks counts its own
+        const bool failedRead = code == SP_ERR_READ_FAILED && m_state != State::Type5Read;
+        if (lost.empty() && (code == SP_ERR_TAG_LOST || failedRead))
+            return readAgain(code);
+        if (!lost.empty() && code == SP_ERR_NO_TAG)
+            return fail(lostText(lost), lost);
+    }
+    if (code == SP_ERR_READ_FAILED && readsClassic(m_state) && m_reads.refused())
+        return m_state == State::ReadSector    ? readSector()
+               : m_state == State::ReadTrailer ? readTrailer()
+               : m_state == State::CheckKeyB   ? checkKeyB()
+                                               : probeType();
+    m_reads.restart();
 
     switch (m_state) {
     case State::Idle:
@@ -577,6 +605,14 @@ Analyzer::Next Analyzer::startType5()
     // DSFID, AFI, memory size, IC reference
     const Bytes ask{char(type5::ExtSystemInformation), char(0x0F)};
     return send(State::Type5Info, type5::request(m_report.identity.uid, ask, false));
+}
+
+Analyzer::Next Analyzer::readAgain(const std::string &code)
+{
+    m_lost = code;
+    JsonObject command = m_sent;
+    jsonInsert(&command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+    return send(m_state, std::move(command));
 }
 
 Analyzer::Next Analyzer::readType5()

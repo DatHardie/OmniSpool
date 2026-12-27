@@ -147,6 +147,7 @@ private:
     Range m_asked;                // last read command
     Bytes m_askedKey;
     mfc::Logins m_logins;         // of the current key
+    mfc::Logins m_reads;          // failed: the last read command
     bool m_repeated = false;      // the current write
     std::vector<int> m_formatted; // no MAD, but these are formatted
     bool m_locking = false;       // second pass: final trailers

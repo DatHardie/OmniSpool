@@ -7348,8 +7348,11 @@ void TestMainWindow::bambuErrorsPointToReset()
     feedReader();
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"type"_s, u"MIFARE_1K"_s}});
-    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
-                   {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
+    for (int i = 0; i < 2; ++i) {
+        QVERIFY(!logText().contains(u"Bambu key not accepted"_s));
+        reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
+                       {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
+    }
     QVERIFY(logText().contains(u"Bambu key not accepted at sector 0"_s));
     QVERIFY(logText().contains(u"What is on the tag: Diagnostics → Tag analysis → Analyse tag"_s));
 

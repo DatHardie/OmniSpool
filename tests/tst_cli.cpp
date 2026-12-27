@@ -388,6 +388,7 @@ private slots:
     void type5WriteArguments();
     void type5WriteRefused_data();
     void type5WriteRefused();
+    void type5WriteRefusedAfterLoss();
     void tigerTagWriteAndRead();
     void tigerTagQuestions();
     void tigerTagSigned();
@@ -406,6 +407,7 @@ private slots:
     void openSpoolReadNtag();
     void openSpoolReadErrors();
     void bambuRead();
+    void bambuReadFailsOnce();
     void bambuReadErrors();
     void openSpoolWriteClassic();
     void openSpoolWriteData();
@@ -2231,6 +2233,38 @@ void TestCli::type5WriteRefused()
     QCOMPARE(tag->writes + tag->others, 0);
 }
 
+// The check outlives one lost answer
+void TestCli::type5WriteRefusedAfterLoss()
+{
+    int sent = 0, lostAt = -1, times = 0;
+    auto tag = fake::slix2();
+    useNfcV({tag});
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        if (cmd.value(u"cmd"_s) != u"i15xfer"_s)
+            return m_nfcV->handle(cmd);
+        const int at = sent++;
+        if (lostAt < 0 || at < lostAt || at >= lostAt + times)
+            return m_nfcV->handle(cmd);
+        return QJsonObject{{u"id"_s, cmd.value(u"id"_s)}, {u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s},
+                           {u"message"_s, u"Tag lost"_s}};
+    };
+    const QStringList write{u"--json"_s, u"type5"_s, u"write"_s, u"--block"_s, u"79"_s, u"--hex"_s, u"00000000"_s,
+                            u"--confirm"_s, u"block-write"_s};
+    verifyError(run(write), cli::Refused, u"refused"_s);
+    const int whole = sent;
+    QVERIFY(whole > 4);
+    for (int k = 0; k < whole; ++k) {
+        for (const int n : {1, 2}) {
+            sent = 0;
+            lostAt = k;
+            times = n;
+            const Run r = run(write);
+            verifyError(r, n == 1 ? cli::Refused : cli::Failed, n == 1 ? u"refused"_s : u"tag_lost"_s);
+        }
+    }
+    QCOMPARE(tag->writes + tag->others, 0);
+}
+
 // Write, read, protect and unprotect via omnispool-cli
 void TestCli::openPrintTag()
 {
@@ -3071,6 +3105,29 @@ void TestCli::bambuRead()
     QVERIFY(res.value(u"file"_s).isNull());
     QVERIFY(!QDir(m_dir.filePath(u"scans"_s)).exists()
             || QDir(m_dir.filePath(u"scans"_s)).isEmpty());
+}
+
+// One failed login or read in the middle
+void TestCli::bambuReadFailsOnce()
+{
+    const auto read = [&](const QString &code, int times) {
+        FakeClassic tag = bambuCard();
+        m_reader->tag = [&, times](const QJsonObject &cmd) mutable {
+            if (cmd.value(u"cmd"_s) != u"mfcread"_s || cmd.value(u"block"_s) != 32 || times-- <= 0)
+                return tag.handle(cmd);
+            return QJsonObject{{u"id"_s, cmd.value(u"id"_s)}, {u"status"_s, u"error"_s}, {u"code"_s, code},
+                               {u"message"_s, u"Failed"_s}, {u"block"_s, 32}};
+        };
+        return run({u"--json"_s, u"--no-save"_s, u"bambu"_s, u"read"_s});
+    };
+    const Run whole = read(QString(), 0);
+    QCOMPARE(whole.exit, int(cli::Ok));
+    for (const QString &code : {u"auth_failed"_s, u"read_failed"_s}) {
+        const Run once = read(code, 1);
+        QCOMPARE(once.exit, int(cli::Ok));
+        QCOMPARE(once.json, whole.json);
+        verifyError(read(code, 2), cli::Failed, u"read_failed"_s);
+    }
 }
 
 void TestCli::bambuReadErrors()

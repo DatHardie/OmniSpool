@@ -49,6 +49,9 @@ enum NxpCode : std::uint8_t {
 enum PasswordId : std::uint8_t { ReadPassword = 0x01, WritePasswordId = 0x02, PrivacyPassword = 0x04,
                                  DestroyPassword = 0x08 };
 
+// Wait for a lost tag, then read again
+inline constexpr int AgainMs = 1000;
+
 // "select" type of NFC-V tags (app)
 inline constexpr char SelectType[] = "ISO15693";
 // and their system information as hex

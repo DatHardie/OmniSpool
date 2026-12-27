@@ -77,6 +77,8 @@ JobNext Job::send(State state, JsonObject command)
     next.command = std::move(command);
     // Every state reports auth_failed itself
     next.quiet = {SP_ERR_AUTH_FAILED};
+    if (state != State::Write)
+        next.quiet.push_back(SP_ERR_READ_FAILED); // read again
     if (state == State::Write && !m_locking && !m_repeated)
         next.quiet.insert(next.quiet.end(), {SP_ERR_WRITE_FAILED, SP_ERR_VERIFY_FAILED, SP_ERR_TAG_LOST});
     return next;
@@ -191,6 +193,14 @@ JobNext Job::reply(const Reply &reply)
     const Bytes data = looseHex(stringAt(reply.message, SP_KEY_DATA));
     const int block = intAt(reply.message, SP_KEY_BLOCK, -1);
 
+    if (m_state != State::Idle && m_state != State::Write) {
+        if (m_replyCode == SP_ERR_READ_FAILED && m_reads.refused()) {
+            JobNext next = read(m_state, m_asked.block, m_asked.count, Bytes(m_askedKey), m_state == State::FindKeyB);
+            next.quiet = {SP_ERR_AUTH_FAILED};
+            return next;
+        }
+        m_reads.restart();
+    }
     // These two count per key
     if (m_state != State::Idle && m_state != State::FindKeyB && m_state != State::Write) {
         if (authFailed && m_logins.refused())

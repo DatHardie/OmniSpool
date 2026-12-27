@@ -3,6 +3,7 @@
 
 #include "OscHkdf.h"
 #include "OscJson.h"
+#include "OscMfc.h"
 #include "OscReaderInfo.h"
 #include "OscReply.h"
 #include "OscText.h"
@@ -73,6 +74,9 @@ private:
         JsonObject command;              // the caller's
         std::vector<JsonObject> pending; // next commands
         std::string sent;                // name of the last one
+        JsonObject sector;               // last read of a Bambu tag
+        mfc::Logins logins;              // refused by it
+        mfc::Logins reads;               // failed in it
         Reply kept;                      // the answer builds on it
         Bytes data;                      // collected
         std::vector<std::string> blocks; // of a Bambu read

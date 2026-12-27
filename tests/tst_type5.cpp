@@ -69,6 +69,7 @@ private:
     int m_xfers = 0;       // i15xfer commands so far
     int m_garbleFrom = 0;  // from this one on,
     int m_garble = 0;      // this many answers are noise
+    QString m_garbleCode;  // reader error for them, or the usual one
 
     void connectReader(std::vector<std::shared_ptr<fake::TagV>> tags)
     {
@@ -115,7 +116,8 @@ private:
             if (name == u"i15xfer"_s && m_xfers++ >= m_garbleFrom && m_garble > 0) {
                 --m_garble;
                 const bool reads = data.startsWith(u'2') || data.startsWith(u'3');
-                reply = {{u"status"_s, u"error"_s}, {u"code"_s, reads ? u"read_failed"_s : u"write_failed"_s}};
+                const QString usual = reads ? u"read_failed"_s : u"write_failed"_s;
+                reply = {{u"status"_s, u"error"_s}, {u"code"_s, m_garbleCode.isEmpty() ? usual : m_garbleCode}};
             }
             reply.insert(u"id"_s, cmd.value(u"id"_s));
             m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
@@ -486,6 +488,66 @@ private slots:
             }
             QVERIFY2(r.type5.nxp.valid && r.identity.sig == want.identity.sig, at);
             QVERIFY2(r.identity.system.afi == want.identity.system.afi, at);
+        }
+    }
+
+    // One answer lost anywhere: the same report
+    void analysisLosesOne_data()
+    {
+        QTest::addColumn<bool>("slix2");
+        QTest::addColumn<QString>("code");
+        for (const QString &code : {u"tag_lost"_s, u"read_failed"_s}) {
+            QTest::addRow("ICODE SLIX2, %s", qPrintable(code)) << true << code;
+            QTest::addRow("ST25DV64KC, %s", qPrintable(code)) << false << code; // size in 3Bh only
+        }
+    }
+    void analysisLosesOne()
+    {
+        QFETCH(bool, slix2);
+        QFETCH(QString, code);
+        auto tag = slix2 ? fake::slix2() : fake::st25dv(2048);
+        tag->locked = {3};
+        connectReader({tag});
+        const auto reset = qScopeGuard([this] { m_garbleCode.clear(); });
+        taganalysis::Report want;
+        m_xfers = 0;
+        QVERIFY(analyse(&want));
+        const int xfers = m_xfers;
+        QVERIFY(xfers > 4);
+        for (int k = 0; k < xfers; ++k) {
+            taganalysis::Report r;
+            m_xfers = 0;
+            m_garbleFrom = k;
+            m_garble = 1;
+            m_garbleCode = code;
+            QString error;
+            QVERIFY2(analyse(&r, &error), qPrintable(u"%1: %2"_s.arg(k).arg(error)));
+            QCOMPARE(m_garble, 0);
+            const QByteArray at = QByteArray::number(k);
+            QVERIFY2(r.type5.blockSize == want.type5.blockSize, at);
+            QCOMPARE(r.type5.blocks.size(), want.type5.blocks.size());
+            for (int i = 0; i < want.type5.blocks.size(); ++i) {
+                QVERIFY2(r.type5.blocks.at(i).data == want.type5.blocks.at(i).data, at);
+                QVERIFY2(r.type5.blocks.at(i).locked == want.type5.blocks.at(i).locked, at);
+            }
+            QVERIFY2(r.identity.system.blocks == want.identity.system.blocks, at);
+            // The signature tells its failures itself
+            if (code == u"tag_lost"_s)
+                QVERIFY2(r.type5.nxp.valid == want.type5.nxp.valid && r.identity.sig == want.identity.sig, at);
+        }
+        // Lost for good: code of the first loss
+        if (code == u"tag_lost"_s) {
+            for (int k = 0; k < xfers; ++k) {
+                taganalysis::Report r;
+                m_xfers = 0;
+                m_garbleFrom = k;
+                m_garble = 1000;
+                QString error;
+                QVERIFY(!analyse(&r, &error));
+                QCOMPARE(error, code);
+                QCOMPARE(m_xfers, k + 2);
+            }
+            m_garble = 0;
         }
     }
 

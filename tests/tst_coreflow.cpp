@@ -8,6 +8,7 @@
 
 #include <OmniSpoolCore.h>
 
+#include <QHash>
 #include <QJsonDocument>
 #include <QMessageAuthenticationCode>
 #include <QTest>
@@ -461,6 +462,11 @@ QJsonObject loginFailed(int block)
     return {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}, {u"block"_s, block}};
 }
 
+QJsonObject readFailed(int block)
+{
+    return {{u"status"_s, u"error"_s}, {u"code"_s, u"read_failed"_s}, {u"block"_s, block}};
+}
+
 // Magic tag, also sealed like a UFUID one
 Device::Handler magicTag(FakeClassic *tag)
 {
@@ -632,7 +638,11 @@ private slots:
     void ndefReadLoginFailsOnce();
     void ndefReadLoginRefused_data();
     void ndefReadLoginRefused();
+    void ndefReadFails_data();
+    void ndefReadFails();
+    void ndefFindsKeyAfterFailedRead();
     void analysisLoginFailsOnce();
+    void analysisReadFailsOnce();
     void analysisAsksOnce();
     void cloneWriteFailsOnce();
     void ndefPartlyFormatted();
@@ -687,6 +697,10 @@ private slots:
     void bambuRead();
     void bambuReadFails_data();
     void bambuReadFails();
+    void bambuSectorFails_data();
+    void bambuSectorFails();
+    void bambuEverySectorFailsOnce();
+    void cloneCheckFailsOnce();
     void ntagRead();
     void ntagReadFails_data();
     void ntagReadFails();
@@ -1354,7 +1368,7 @@ void TestCoreFlow::ndefReadLoginFailsOnce_data()
     }
 }
 
-// Every read once with a failed login
+// Every read once fails, login or data
 void TestCoreFlow::ndefReadLoginFailsOnce()
 {
     QFETCH(int, found);
@@ -1368,12 +1382,14 @@ void TestCoreFlow::ndefReadLoginFailsOnce()
     QVERIFY2(good.ok, good.error.render().c_str());
     QCOMPARE(good.message, write ? osc::Bytes() : message());
     QVERIFY(whole.reads > 1);
-    for (int at = 0; at < whole.reads; ++at) {
+    for (int i = 0; i < 2 * whole.reads; ++i) {
+        const int at = i / 2;
         FakeClassic tag = start;
         int reads = 0;
         Device d([&](const QJsonObject &o) {
+            const int block = o.value(u"block"_s).toInt();
             const bool fails = o.value(u"cmd"_s) == u"mfcread"_s && reads++ == at;
-            return fails ? loginFailed(o.value(u"block"_s).toInt()) : tag.handle(o);
+            return !fails ? tag.handle(o) : i % 2 ? readFailed(block) : loginFailed(block);
         });
         const osc::mfcndef::Outcome o = d.run(r);
         QVERIFY(reads > at);
@@ -1448,6 +1464,68 @@ void TestCoreFlow::ndefReadLoginRefused()
     QVERIFY(tag.memory == before);
 }
 
+void TestCoreFlow::ndefReadFails_data()
+{
+    QTest::addColumn<int>("found");
+    QTest::addColumn<bool>("write");
+    QTest::addColumn<int>("block");
+    QTest::addColumn<bool>("keyB");
+    QTest::newRow("read, directory") << int(Found::Formatted) << false << 1 << false;
+    QTest::newRow("read, data") << int(Found::Formatted) << false << 4 << false;
+    QTest::newRow("write, access bits") << int(Found::Formatted) << true << 7 << false;
+    QTest::newRow("write, key B") << int(Found::Formatted) << true << 7 << true;
+    QTest::newRow("format, blank sector") << int(Found::Blank) << true << 0 << false;
+    QTest::newRow("lock, directory") << int(Found::HalfLocked) << true << 3 << false;
+}
+
+// Fails again and again: asked twice, nothing written
+void TestCoreFlow::ndefReadFails()
+{
+    QFETCH(int, found);
+    QFETCH(bool, write);
+    QFETCH(int, block);
+    QFETCH(bool, keyB);
+    FakeClassic tag = foundTag(Found(found), 64);
+    const QByteArray before = tag.memory;
+    int asked = 0;
+    Device d([&](const QJsonObject &o) {
+        const bool fails = o.value(u"cmd"_s) == u"mfcread"_s && o.value(u"block"_s).toInt() == block
+                           && o.value(u"keyb"_s).toBool() == keyB;
+        asked += fails;
+        return fails ? readFailed(block) : tag.handle(o);
+    });
+    const osc::mfcndef::Outcome o = d.run(foundRequest(Found(found), write, 64));
+    QVERIFY(!o.ok && !o.lockIncomplete);
+    QCOMPARE(o.code, std::string("read_failed"));
+    QCOMPARE(o.error.render(), std::string("Reading failed."));
+    QCOMPARE(asked, 2);
+    QVERIFY(tag.memory == before);
+}
+
+// The second key fits, its read fails once
+void TestCoreFlow::ndefFindsKeyAfterFailedRead()
+{
+    FakeClassic tag(64);
+    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+    r.protection = osc::mfc::Protection::Password;
+    r.newKeyB = hex(KeyOne);
+    QVERIFY(Device(&tag).run(r).ok);
+    bool failed = false;
+    Device d([&](const QJsonObject &o) {
+        const bool fails = !failed && o.value(u"cmd"_s) == u"mfcread"_s
+                           && o.value(u"key"_s).toString() == QLatin1StringView(KeyOne);
+        failed = failed || fails;
+        return fails ? readFailed(o.value(u"block"_s).toInt()) : tag.handle(o);
+    });
+    osc::mfcndef::Request open = request(osc::mfcndef::Kind::Protect);
+    open.keyBCandidates = {hex(KeyOne)};
+    const osc::mfcndef::Outcome o = d.run(open);
+    QVERIFY(failed);
+    QVERIFY2(o.ok && o.keptMad.empty(), d.lines.back().c_str());
+    for (int s = 0; s < 16; ++s)
+        QCOMPARE(tag.keyB(s), mfc::transportKey());
+}
+
 void TestCoreFlow::analysisLoginFailsOnce()
 {
     FakeClassic protectedTag(64);
@@ -1472,6 +1550,57 @@ void TestCoreFlow::analysisLoginFailsOnce()
                 QCOMPARE(s.keyB.key, hex("010203040506"));
             }
             QVERIFY(report.ntagRefused.empty());
+        }
+    }
+}
+
+// Each read of the analysis fails once
+void TestCoreFlow::analysisReadFailsOnce()
+{
+    FakeClassic protectedTag(64);
+    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+    r.protection = osc::mfc::Protection::Password;
+    r.newKeyB = hex(KeyOne);
+    QVERIFY(Device(&protectedTag).run(r).ok);
+    // Data of this sector only for key B
+    osc::mfc::Conditions c{3, 3, 3, 3};
+    protectedTag.setTrailer(5, protectedTag.keyA(5), corebridge::toQByteArray(osc::mfc::accessBytes(c)), 0x40,
+                            protectedTag.keyB(5));
+    FakeClassic wrongType(64);
+    wrongType.block0Writable = true;
+    wrongType.sakFromBlock0 = true;
+    for (const FakeClassic &start : {protectedTag, wrongType}) {
+        int fails = -1, reads = 0;
+        const auto analyze = [&] {
+            FakeClassic tag = start;
+            reads = 0;
+            Device d([&](const QJsonObject &o) {
+                const bool now = o.value(u"cmd"_s) == u"mfcread"_s && reads++ == fails;
+                return now ? readFailed(o.value(u"block"_s).toInt()) : tag.handle(o);
+            });
+            d.names.secrets["one"] = {hex("01020304"), hex("0506")};
+            return d.analyze();
+        };
+        fails = -1;
+        const osc::taganalysis::Report whole = analyze();
+        const int count = reads;
+        QCOMPARE(whole.wrongType(), start.sakFromBlock0);
+        QVERIFY(count > 0);
+        for (int at = 0; at < count; ++at) {
+            fails = at;
+            const osc::taganalysis::Report report = analyze();
+            const QByteArray where = QByteArray::number(at);
+            QVERIFY2(reads == count || reads == count + 1, where); // sector 5 fails by itself
+            QVERIFY2(report.content == whole.content, where);
+            QCOMPARE(report.wrongTypeKey, whole.wrongTypeKey);
+            QCOMPARE(report.wrongTypeKeyB, whole.wrongTypeKeyB);
+            QCOMPARE(report.sectors.size(), whole.sectors.size());
+            for (size_t s = 0; s < whole.sectors.size(); ++s) {
+                QVERIFY2(report.sectors[s].blocks == whole.sectors[s].blocks, where);
+                QVERIFY2(report.sectors[s].access == whole.sectors[s].access, where);
+                QVERIFY2(report.sectors[s].keyA.key == whole.sectors[s].keyA.key, where);
+                QVERIFY2(report.sectors[s].keyB.key == whole.sectors[s].keyB.key, where);
+            }
         }
     }
 }
@@ -3756,6 +3885,96 @@ void TestCoreFlow::bambuReadFails()
     QCOMPARE(silent.code, std::string("no_answer"));
     QCOMPARE(silent.message.render(), std::string("The reader did not answer."));
     QVERIFY(silent.readerError);
+}
+
+void TestCoreFlow::bambuSectorFails_data()
+{
+    QTest::addColumn<int>("sector");
+    QTest::addColumn<bool>("login"); // else the read fails
+    QTest::addColumn<int>("times");
+    for (const int sector : {0, 8, 15}) {
+        for (const bool login : {true, false}) {
+            for (const int times : {1, 2})
+                QTest::addRow("sector %d, %s, %d", sector, login ? "login" : "read", times) << sector << login << times;
+        }
+    }
+}
+
+// One failure is no other tag, two are
+void TestCoreFlow::bambuSectorFails()
+{
+    QFETCH(int, sector);
+    QFETCH(bool, login);
+    QFETCH(int, times);
+    FakeClassic tag(64);
+    tag.memory = corebridge::toQByteArray(original().data);
+    int left = 0;
+    Device d([&](const QJsonObject &o) {
+        const int block = o.value(u"block"_s).toInt();
+        if (o.value(u"cmd"_s) == u"mfcread"_s && block == sector * 4 && left > 0) {
+            --left;
+            return login ? loginFailed(block) : readFailed(block);
+        }
+        return tag.handle(o);
+    });
+    d.splits = true;
+    osc::bambu::ReadFlow flow(hmac);
+    QVERIFY(d.read(&flow).kind == Do::Finished);
+    const osc::Bytes whole = flow.dump().data;
+    left = times;
+    tag.reads = 0;
+    const osc::FlowNext n = d.read(&flow);
+    QCOMPARE(left, 0);
+    if (times == 1) {
+        QVERIFY(n.kind == Do::Finished && flow.dump().isValid());
+        QVERIFY(flow.dump().data == whole);
+        QCOMPARE(tag.reads, 16);
+        return;
+    }
+    QVERIFY(n.kind == Do::Failed && !flow.dump().isValid());
+    QCOMPARE(n.code, std::string(login && sector == 0 ? "no_data" : "read_failed"));
+}
+
+// Each sector has its own two repeats
+void TestCoreFlow::bambuEverySectorFailsOnce()
+{
+    FakeClassic tag(64);
+    tag.memory = corebridge::toQByteArray(original().data);
+    QHash<int, int> asked;
+    Device d([&](const QJsonObject &o) {
+        const int block = o.value(u"block"_s).toInt();
+        const int nth = o.value(u"cmd"_s) == u"mfcread"_s ? asked[block]++ : 2;
+        return nth == 0 ? loginFailed(block) : nth == 1 ? readFailed(block) : tag.handle(o);
+    });
+    d.splits = true;
+    osc::bambu::ReadFlow flow(hmac);
+    QVERIFY(d.read(&flow).kind == Do::Finished);
+    QVERIFY(flow.dump().isValid());
+    QCOMPARE(asked.size(), 16);
+    QCOMPARE(tag.reads, 16);
+}
+
+// Reading back a right clone meets one failure
+void TestCoreFlow::cloneCheckFailsOnce()
+{
+    for (const bool login : {true, false}) {
+        FakeClassic tag(64);
+        tag.block0Writable = true;
+        bool written = false, failed = false;
+        Device d([&](const QJsonObject &o) {
+            const int block = o.value(u"block"_s).toInt();
+            written = written || o.value(u"cmd"_s) == u"mfcwrite"_s;
+            if (written && !failed && o.value(u"cmd"_s) == u"mfcread"_s && block == 32) {
+                failed = true;
+                return login ? loginFailed(block) : readFailed(block);
+            }
+            return tag.handle(o);
+        });
+        d.splits = true;
+        d.clone(original("11223344"));
+        QVERIFY(failed);
+        QVERIFY2(d.cloner.result().verified, d.lines.back().c_str());
+    }
 }
 
 void TestCoreFlow::ntagRead()

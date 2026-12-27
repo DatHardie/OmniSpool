@@ -178,6 +178,8 @@ Splitter::Next Splitter::sendPending(Next next)
 {
     JsonObject command = std::move(m_s.pending.front());
     m_s.pending.erase(m_s.pending.begin());
+    if (m_s.kind == Kind::BambuRead)
+        m_s.sector = command;
     return send(std::move(next), std::move(command));
 }
 
@@ -262,11 +264,20 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
         *next = send(std::move(*next), type5::request(uid, Bytes(1, char(type5::SystemInformation)), false));
         return false;
     }
-    if (code == SP_ERR_READ_FAILED && ++m_s.garbled < XferTries) {
+    // One lost answer is no lost tag
+    const bool lost = code == SP_ERR_TAG_LOST && m_s.kept.message.empty();
+    if (lost || (code == SP_ERR_READ_FAILED && ++m_s.garbled < XferTries)) {
         const std::string uid = stringAt(m_s.nfcV, SP_KEY_UID);
-        *next = send(std::move(*next), type5::request(uid, Bytes(1, char(type5::SystemInformation)), false));
+        JsonObject again = type5::request(uid, Bytes(1, char(type5::SystemInformation)), false);
+        if (lost) {
+            m_s.kept = reply;
+            jsonInsert(&again, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+        }
+        *next = send(std::move(*next), std::move(again));
         return false;
     }
+    if (none && !m_s.kept.message.empty())
+        *current = {m_s.kept, {}};
     // Optional command: a refusal is an answer
     if (!ok && code != SP_ERR_TAG_ERROR && code != SP_ERR_READ_FAILED)
         return true;
@@ -338,6 +349,9 @@ Splitter::Next Splitter::reply(const Reply &reply, const std::string &expectedUi
     }
     if (stringAt(message, SP_KEY_STATUS) == SP_ST_ERROR) {
         if (m_s.kind == Kind::BambuRead && m_s.done > 0) {
+            if ((code == SP_ERR_AUTH_FAILED && m_s.logins.refused())
+                || (code == SP_ERR_READ_FAILED && m_s.reads.refused()))
+                return send(std::move(next), m_s.sector);
             // Names the sector and the likely reason
             const int b = intAt(message, SP_KEY_BLOCK, -1);
             if (code == SP_ERR_AUTH_FAILED)
@@ -370,6 +384,8 @@ Splitter::Next Splitter::reply(const Reply &reply, const std::string &expectedUi
     case Kind::BambuRead:
         if (!takeBambu(current, &next))
             return next;
+        m_s.logins.restart();
+        m_s.reads.restart();
         break;
     case Kind::None:
     case Kind::Find:
