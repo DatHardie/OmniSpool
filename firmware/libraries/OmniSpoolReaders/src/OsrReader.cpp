@@ -77,7 +77,14 @@ int8_t OsrReader::ack(const uint8_t *tx, uint8_t len) {
 // WRITE: command, then 16 data bytes
 bool OsrReader::mfcWrite(uint8_t block, const uint8_t data[16]) {
   const uint8_t cmd[2] = { 0xA0, block };
+#if defined(__AVR__)
   return ack(cmd, 2) == 1 && ack(data, 16) == 1;
+#else
+  sent_ = false;
+  if (ack(cmd, 2) != 1) return false;
+  sent_ = true;
+  return ack(data, 16) == 1;
+#endif
 }
 
 #if !defined(__AVR__)
@@ -115,7 +122,7 @@ bool OsrReader::find(const OsrTag &tag, Wait wait) {
 // Many clones need the halt before another login
 int8_t OsrReader::mfcOpen(uint8_t block, const uint8_t key[6], bool keyB, const OsrTag &tag, Wait wait,
                           uint8_t tries) {
-  while (tries--) {
+  for (tries *= patience; tries--;) {
     if (!find(tag, wait)) return -1;
     if (mfcAuth(block, key, keyB, tag)) return 1;
   }
@@ -131,11 +138,12 @@ int8_t OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t
   const uint8_t *with = trailer ? data : key;
   const bool b = !trailer && keyB;
   // A garbled answer is no refusal
-  for (uint8_t reads = tries;;) {
+  for (uint8_t reads = tries * patience, refusals = 0;;) {
     const int8_t open = mfcOpen(block, with, b, t, wait, tries);
     if (open != 1) return open;
     if (read16(block, now)) break;
-    if (!--reads) return 0;
+    refusals += refused_ && seesNak();
+    if (!--reads || refusals == OSR_REFUSALS) return 0;
   }
   if (!trailer) return memcmp(now, data, 16) == 0;
   if (memcmp(now + 6, data + 6, 4) != 0) return 0;
@@ -147,15 +155,24 @@ int8_t OsrReader::mfcStored(uint8_t block, const uint8_t data[16], const uint8_t
 // A saving tag disturbs its own answer
 bool OsrReader::mfcWriteAgain(uint8_t block, const uint8_t data[16], const uint8_t key[6], bool keyB,
                               const OsrTag &tag, Wait wait) {
-  // Block 0 and final trailers: once more only
-  uint8_t writes = block == 0 || (isTrailer(block) && isFinal(data)) ? 1 : OSR_TRIES - 1;
-  for (uint8_t refusals = 0;; writes--) {
+  // Block 0, final trailers: data twice at most
+  uint8_t sends = block == 0 || (isTrailer(block) && isFinal(data)) ? 2 : 0xFF;
+  uint8_t tries = (OSR_TRIES - 1) * patience;
+  bool sent = false; // the data went out
+  const uint32_t start = this->now();
+  for (uint8_t refusals = 0;; tries--) {
     const bool refused = refused_;
     refusals += refused;
-    const bool last = !writes || refusals == OSR_REFUSALS;
+    if (sent_) {
+      sent = true;
+      sends--;
+    }
+    // The time cuts only the extra tries
+    const bool late = tries <= (OSR_TRIES - 1) * (patience - 1) && this->now() - start >= 5000;
+    const bool last = !tries || !sends || refusals == OSR_REFUSALS || late;
     wait(OSR_FRAME_MS); // until the tag is done
-    // Refused: hardly stored, few tries
-    const int8_t stored = mfcStored(block, data, key, keyB, tag, wait, !refused ? OSR_TRIES : last ? 3 : 1);
+    // Refused: perhaps stored before, few tries
+    const int8_t stored = !sent && !refused ? 0 : mfcStored(block, data, key, keyB, tag, wait, !refused ? OSR_TRIES : last ? 3 : 1);
     // Block 0 not stored: still the old UID
     if (stored > 0 || (stored < 0 && block != 0)) return stored > 0;
     if (last) return false;

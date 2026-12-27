@@ -74,9 +74,11 @@ std::vector<std::uint8_t> SoundSettings::save() const
     return bytes;
 }
 
-bool SoundSettings::load(const std::vector<std::uint8_t> &bytes)
+bool SoundSettings::load(std::vector<std::uint8_t> bytes)
 {
     constexpr std::size_t Running = 1 + EventCount; // its place
+    if (bytes.size() == Running) // stored before v1049
+        bytes.insert(bytes.begin() + 1 + Lost, SoundSettings().tones[Lost]);
     if (bytes.size() != Running + 1 || bytes[0] > MaxVolume
         || std::any_of(bytes.begin() + 1, bytes.begin() + Running, [](std::uint8_t tone) { return tone > osd::tones().size(); })
         || bytes[Running] > runningSounds().size())
@@ -106,6 +108,7 @@ void Sounds::tick(const View &view, long long nowMs, int waitedMs)
     const int running = sounds && m_settings.volume ? m_settings.running : 0;
     if (std::exchange(m_running, running) != running)
         m_run(running, m_settings.volume);
+    const bool lost = std::exchange(m_lost, view.lost);
     const unsigned laid = std::exchange(m_laid, view.laid), shown = std::exchange(m_shown, view.shown);
     if (view.shown != shown) {
         switch (view.state) {
@@ -122,6 +125,8 @@ void Sounds::tick(const View &view, long long nowMs, int waitedMs)
     }
     if (view.laid != laid)
         play(SoundSettings::Placed);
+    else if (view.lost && !lost)
+        play(SoundSettings::Lost);
 }
 
 namespace {

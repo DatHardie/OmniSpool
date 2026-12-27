@@ -143,22 +143,23 @@ std::vector<Step> boundTo(const std::string &uid, std::vector<Step> steps, const
         uids.push_back(newUid); // after block 0 is written
     for (Step &s : steps) {
         const JsonValue wupa = jsonValue(s.command, SP_KEY_WUPA);
-        if (wupa.kind == JsonValue::Kind::Bool && wupa.text == "true")
+        if ((wupa.kind == JsonValue::Kind::Bool && wupa.text == "true")
+            || stringAt(s.command, SP_KEY_DATA) == ReadBlock0)
             s.uids = uids;
-        else if (stringAt(s.command, SP_KEY_DATA) == ReadBlock0)
-            s.uids = {uid}; // before any write
     }
     steps.insert(steps.begin(), Step{{{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}},
                                      {},
                                      0,
                                      OSC_STEP("magicclone", "Check that the same tag is on the reader"),
-                                     {uid}});
+                                     uids,
+                                     0});
     return steps;
 }
 
 bool nothingWritten(bool backdoor, int failedStep, const std::string &code)
 {
-    return (failedStep == 0 || (backdoor && code == SP_ERR_TAG_MISMATCH))
+    // Up to ReadBlock0 of boundTo()
+    return (failedStep == 0 || (backdoor && failedStep <= 5 && code == SP_ERR_TAG_MISMATCH))
            && (notSentToTag(code) || code == SP_ERR_BUSY);
 }
 

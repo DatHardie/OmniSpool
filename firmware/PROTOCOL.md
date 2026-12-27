@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes the
 names of commands, keys or status values as string literals.
 
-This document describes **protocol 23** (firmware 58).
+This document describes **protocol 23** (firmware 59).
 
 ## Contents
 
@@ -432,9 +432,10 @@ Writes the blocks in `data` (32 hex digits per block, 1–64 blocks) from
 data blocks are written first and read back, then the sector trailer, if
 it is in the range. If the tag's answer to a write gets lost, the firmware
 looks whether the block is stored, else writes it again (not on 8-bit AVR
-boards): block 0 and trailers that lock themselves once, all other blocks up
-to five times, a refused one twice (firmware 57). So a block that refuses the write but already
-holds the same data counts as written.
+boards), up to five times, at bad contact up to twenty times (firmware 59); a
+refused one twice. The data of block 0 and of trailers that lock themselves
+goes out twice at most. So a block that refuses the write but already holds
+the same data counts as written.
 
 - Block 0 is refused (`invalid_argument`) unless the request has
   `"block0":true`. `block0` must be `true` or `false`; with another `block`

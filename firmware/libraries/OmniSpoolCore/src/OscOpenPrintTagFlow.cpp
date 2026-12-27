@@ -497,7 +497,7 @@ FlowNext WriteFlow::nextStep()
         out.command = type5::request(m_uid, s.data, s.checkLock >= 0);
         // A lost tag forgot them: loginAgain()
         if (!m_given.empty() || s.lost)
-            jsonInsert(&out.command, SP_KEY_TIMEOUT, jsonNumber(s.lost ? type5::AgainMs : Splitter::TagWaitMs));
+            jsonInsert(&out.command, SP_KEY_TIMEOUT, jsonNumber(s.lost ? type5::SlipMs : Splitter::TagWaitMs));
         return out;
     }
     return succeed();

@@ -951,14 +951,16 @@ void Ui::processScreen()
     if (running) {
         const bool wait = view.state == View::State::Wait;
         const bool write = view.state == View::State::Write;
-        emblem(top, Tone::Neutral, wait ? LV_SYMBOL_DOWN : write ? LV_SYMBOL_EDIT : LV_SYMBOL_EYE_OPEN,
+        emblem(top, view.lost ? Tone::Warning : Tone::Neutral,
+               wait || view.lost ? LV_SYMBOL_DOWN : write ? LV_SYMBOL_EDIT : LV_SYMBOL_EYE_OPEN,
                wait    ? view.otherTag ? render(OSC_TR("OsdUi", "Place another tag"))
                                        : render(OSC_TR("OsdUi", "Place the tag"))
+               : view.lost     ? render(OSC_TR("OsdUi", "Hold the tag to the reader again"))
                : write         ? render(OSC_TR("OsdUi", "Writing"))
                : view.writes   ? render(OSC_TR("OsdUi", "Checking the tag"))
                                : render(OSC_TR("OsdUi", "Reading the tag")));
         if (!wait)
-            progress(below + 4);
+            progress(below + (view.lost ? 34 : 4)); // two lines
         if (write) {
             lv_obj_t *hint = box(m_screen, 12, 0, 296, 0, color::Surface, 8);
             lv_obj_t *l = label(hint, 16, 10, 268, render(view.keepHint), Size::Small, color::Text);
@@ -1002,8 +1004,7 @@ void Ui::processScreen()
     if (canReset && !subject)
         actionButton(1, 2, render(modeTitle(mode::Reset)), color::Primary, resetIt);
     else
-        actionButton(1, 2, refused ? render(OSC_TR("OsdUi", "Other tag")) : render(OSC_TR("OsdUi", "Try again")),
-                     color::Primary, again);
+        actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary, again);
 }
 
 void Ui::questionScreen(const osc::Question &q, std::function<void(bool)> answer)

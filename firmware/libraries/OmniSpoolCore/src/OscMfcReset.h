@@ -28,7 +28,7 @@ struct Request
     std::vector<std::vector<Bytes>> keysA; // per sector, tried in order
     std::vector<std::vector<Bytes>> keysB; // per sector, may be empty
     std::vector<TrailerWrite> trailers;    // per sector; empty: all KeyA
-    bool isClone = false; // its original has the same UID
+    bool isClone = false; // probed once before the start
 
     void wipeKeys();
 };
@@ -49,7 +49,7 @@ public:
     void wipeKeys() { m_request.wipeKeys(); }
 
 private:
-    enum class State { Idle, Trailer, Bits, Unlock, Look, Data, Check, Present, Probe };
+    enum class State { Idle, Trailer, Bits, Unlock, Look, Data, Check, Present };
 
     JobNext send(State state, JsonObject command);
     Text stepText(State state) const;
@@ -65,11 +65,10 @@ private:
     JobNext writeDataBlocks();
     JobNext tryKeyB(const Reply &last);
     JobNext nextKeyB(const Reply &last);
-    // After a gap: is it still the clone?
-    JobNext probe();
-    JobNext onProbe(const Reply &reply);
-    // Asks whether the tag is still there
+    // Lost: goes on once the tag is back
     JobNext failChecked(const Text &error);
+    JobNext present();
+    JobNext goOn();
     JobNext fail(const Text &error);
 
     Request m_request;
@@ -81,13 +80,11 @@ private:
     bool m_repeated = false; // the write that is out
     bool m_unsure = false;   // key B write failed, perhaps stored
     Reply m_refusal;         // last write_failed
-    Reply m_gone;            // why probe() runs
-    State m_probed = State::Idle; // its command is repeated after probe()
-    size_t m_probeKey = 0;
-    bool m_wasProbed = false; // once per command
     bool m_written = false; // or it may be
     std::string m_code;     // failure while nothing is written
-    Text m_pendingError; // shown if the tag is still there
+    int m_returns = 0;       // of the tag, in this sector
+    bool m_returned = false; // is the sector reset already
+    Text m_pendingError; // shown if it slips on and on
 };
 
 } // namespace osc::mfcreset

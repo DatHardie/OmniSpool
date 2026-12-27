@@ -60,7 +60,7 @@ public:
         m_passwords.close(); // also if the tag could not be read
         return m_flow.refused(code, message);
     }
-    osc::FlowNext cleared() override { return m_flow.cleared(); }
+    osc::FlowNext cleared() override { return worded(m_flow.cleared()); }
     osc::FlowNext answered(bool yes) override { return worded(m_flow.answered(yes)); }
     osc::FlowNext reply(const osc::Reply &reply) override { return worded(m_flow.reply(reply)); }
     osc::FlowNext notSent() override { return worded(m_flow.notSent()); }

@@ -356,9 +356,9 @@ private slots:
     void mfcResetRuns();
     void mfcResetStops_data();
     void mfcResetStops();
+    void mfcResetSlips();
     void mfcResetLooks();
     void mfcResetCodes();
-    void mfcResetCloneProbes();
     void mfcResetInvalid();
     void tagResetJob();
     void tagResetFlow();
@@ -3118,7 +3118,8 @@ void TestCoreLib::magicCloneSteps()
     for (const char *code : {"no_tag", "several_tags", "tag_mismatch", "no_reader", "busy"}) {
         QVERIFY2(m::nothingWritten(false, 0, code), code);
         QVERIFY2(!m::nothingWritten(false, 1, code), code);
-        QCOMPARE(m::nothingWritten(true, 7, code), std::string(code) == "tag_mismatch");
+        QCOMPARE(m::nothingWritten(true, 5, code), std::string(code) == "tag_mismatch");
+        QVERIFY2(!m::nothingWritten(true, 6, code), code); // blocks may be written
     }
     for (const char *code : {"", "write_failed", "tag_lost", "no_answer"})
         QVERIFY2(!m::nothingWritten(true, 0, code), code);
@@ -3174,14 +3175,14 @@ void TestCoreLib::magicCloneSteps()
     std::vector<osc::Step> b = m::boundTo("01020304", g, "05060708");
     QCOMPARE(b.size(), size_t(4));
     QCOMPARE(osc::jsonValue(b[0].command, "cmd").text, std::string("select"));
-    QCOMPARE(b[0].uids, std::vector<std::string>{"01020304"});
     QCOMPARE(b[1].uids, (std::vector<std::string>{"01020304", "05060708"}));
+    QVERIFY(b[0].uids == b[1].uids && b[0].back == 0);
     QVERIFY(b[3].uids.empty()); // field off has no wupa
     QCOMPARE(m::boundTo("01020304", g, "01020304")[1].uids.size(), size_t(1));
-    // Backdoor: before block 0 only the old UID
+    // Backdoor: the new UID comes only later
     std::vector<osc::Step> u = m::boundTo("01020304", m::ufuidWrite(blocks, 0), "05060708");
     QCOMPARE(osc::jsonValue(u[5].command, "data").text, std::string("3000"));
-    QCOMPARE(u[5].uids, std::vector<std::string>{"01020304"});
+    QCOMPARE(u[5].uids, u[0].uids);
     QVERIFY(u[4].uids.empty() && u[6].uids.empty());
 }
 
@@ -3714,8 +3715,8 @@ void TestCoreLib::repeatedOnce_data()
     const auto xfer = [&row](const char *name, const char *data, const char *codes) {
         row(name, QByteArray(R"({"cmd":"i15xfer","uid":"E004010800000000","data":"%1"})").replace("%1", data), codes);
     };
-    row("select", R"({"cmd":"select"})", ""); // "--wait" is the limit
-    row("select, waits", R"({"cmd":"select","timeout":1000})", "");
+    row("select", R"({"cmd":"select"})", "tag_lost"); // it slipped while it was probed
+    row("select, waits", R"({"cmd":"select","timeout":1000})", "tag_lost");
     row("select, only looks", R"({"cmd":"select","timeout":300})", "");
     row("mfcread, short wait", R"({"cmd":"mfcread","block":0,"count":4,"timeout":300})", "");
     row("mfcwrite, short wait", R"({"cmd":"mfcwrite","block":4,"data":"00112233445566778899AABBCCDDEEFF","timeout":300})", "");
@@ -3774,7 +3775,7 @@ void TestCoreLib::repeatedOnce()
         }
         // A short wait; "raw" waits for the answer
         const bool raw = osc::stringAt(cmd, SP_KEY_CMD) == SP_CMD_RAW;
-        QCOMPARE(osc::intAt(r.command(), SP_KEY_TIMEOUT, -1), raw ? -1 : 1000);
+        QCOMPARE(osc::intAt(r.command(), SP_KEY_TIMEOUT, -1), raw ? -1 : code == "tag_lost" ? 5000 : 1000);
         QVERIFY(!r.wants(failed(code))); // once only
         QVERIFY(r.counting(good).isOk());
         // Nothing sent: the first one tells more
@@ -4194,7 +4195,7 @@ void TestCoreLib::splitterFindsNfcV()
         s.reply(reply(two), {}, 1800);
         n = s.reply(reply(lost), {}, 1900);
         QCOMPARE(osc::compactJson(n.command),
-                 std::string(R"({"cmd":"i15xfer","data":"2B","timeout":1000,"uid":"E0040108662F6FBC"})"));
+                 std::string(R"({"cmd":"i15xfer","data":"2B","timeout":5000,"uid":"E0040108662F6FBC"})"));
         n = s.reply(reply(second), {}, 2900);
         QVERIFY(!n.send);
         QCOMPARE(osc::compactJson(n.reply.message), std::string(R"({"cmd":"select","code":"tag_lost","status":"error"})"));
@@ -4864,7 +4865,7 @@ void TestCoreLib::analyzerNtag()
     QCOMPARE(osc::intAt(n.command, "timeout", -1), -1);
     n = a.reply(error("tag_lost"));
     QCOMPARE(osc::stringAt(n.command, "pwd"), std::string("01020304"));
-    QCOMPARE(osc::intAt(n.command, "timeout", -1), 1000);
+    QCOMPARE(osc::intAt(n.command, "timeout", -1), 5000);
     QCOMPARE(a.reply(error("tag_lost")).code, std::string("tag_lost"));
     // Password fits; the first answer counts
     for (const bool readable : {true, false}) {
@@ -4974,7 +4975,7 @@ void TestCoreLib::analyzerType5()
         n = a.reply(reply(lost));
         QCOMPARE(lines(n), std::string("23001F")); // once more
         QCOMPARE(osc::intAt(n.command, "flags"), 0x40);
-        QCOMPARE(osc::intAt(n.command, "timeout"), 1000);
+        QCOMPARE(osc::intAt(n.command, "timeout"), 5000);
         n = a.reply(reply(second));
         QVERIFY(n.kind == Kind::Failed);
         QCOMPARE(n.code, std::string("tag_lost"));
@@ -5672,25 +5673,54 @@ void TestCoreLib::sequenceStops()
     for (int i = 0; i < 6; i++) // counted anew for every block
         n = s.reply(i % 3 == 2 ? reply(R"({"status":"ok","data":"0A"})") : error("read_failed"));
     QVERIFY(n.kind == JobKind::Finished);
-    // Bound to a tag: UID first, the step's
-    s.start({{ping, {}, 0, {}, {"04AB"}}, {ping, "0A", 300, {}, {"04AB", "04CD"}, 0}});
-    s.reply(reply(R"({"status":"ok","uid":"04AB"})"));
-    n = s.reply(reply(R"({"status":"ok","uid":"04AB","data":""})"));
-    QCOMPARE(std::make_tuple(line(n), n.timeoutMs, s.isChecking(), s.step()), std::make_tuple(std::string("select"), 0, true, 1));
-    n = s.reply(reply(R"({"status":"ok","uid":"04cd"})"));
-    QCOMPARE(std::make_tuple(line(n), n.timeoutMs, s.isChecking(), s.step()), std::make_tuple(std::string("ping"), 300, false, 1));
-    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(1, 2));
-    s.reply(error("read_failed"));
+    // Bound to a tag: garbled frames repeated
+    const osc::JsonObject select{{"cmd", osc::jsonString("select")}};
+    const osc::Reply old = reply(R"({"status":"ok","uid":"04AB"})"), fresh = reply(R"({"status":"ok","uid":"04cd","data":"0A"})");
+    const std::vector<osc::Step> bound{{select, {}, 0, {}, {"04AB", "04CD"}, 0},
+                                       {ping, "0A", 300, {}, {"04AB", "04CD"}, 0},
+                                       {ping, "0A", 300, {}, {"04AB", "04CD"}, 0}};
+    s.start(bound);
+    s.reply(old);
+    for (int i = 0; i < 2; ++i) {
+        n = s.reply(reply(R"({"status":"ok","uid":"04AB","data":""})"));
+        QCOMPARE(std::make_tuple(line(n), n.timeoutMs, s.isChecking(), s.step()), std::make_tuple(std::string("ping"), 300, false, 1));
+    }
+    s.reply(fresh);
+    // Slipped: goes on with the new UID
+    n = s.reply(error("no_tag"));
+    QCOMPARE(std::make_tuple(line(n), osc::intAt(n.command, "timeout", -1), s.isChecking(), s.step()),
+             std::make_tuple(std::string("select"), 5000, true, 0));
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(2, 3));
+    n = s.reply(error("tag_lost")); // and again
+    QCOMPARE(line(n), std::string("select"));
+    n = s.reply(fresh);
+    QCOMPARE(std::make_tuple(line(n), n.timeoutMs, s.isChecking(), s.step()), std::make_tuple(std::string("ping"), 300, false, 2));
+    QCOMPARE(std::make_pair(n.done, n.total), std::make_pair(2, 3));
+    s.reply(error("no_tag"));
     n = s.reply(reply(R"({"status":"ok","uid":"04EF"})"));
     QCOMPARE(line(n), std::string("failed: Tag 04EF is on the reader instead of tag 04AB; stopped."));
-    QCOMPARE(std::make_pair(n.code, s.failedStep()), std::make_pair(std::string("tag_mismatch"), 1));
+    QCOMPARE(std::make_pair(n.code, s.failedStep()), std::make_pair(std::string("tag_mismatch"), 2));
     QVERIFY(!s.isChecking());
-    // No tag at the check, even without text
-    s.start({{ping, "0A", 0, {}, {"04AB"}, 0}});
-    s.reply(error("read_failed"));
-    n = s.reply(reply(R"({"status":"error"})"));
-    QVERIFY(n.kind == JobKind::Failed && s.step() == -1);
-    for (const char *code : {"tag_mismatch", "several_tags", "tag_lost", "busy"}) {
+    // At the start only the old UID
+    s.start(bound);
+    QCOMPARE(line(s.reply(fresh)), std::string("failed: Tag 04cd is on the reader instead of tag 04AB; nothing written."));
+    // Taken away: one wait only
+    for (const int at : {0, 1}) {
+        s.start(bound);
+        if (at == 1) {
+            s.reply(old);
+            QCOMPARE(line(s.reply(error("no_tag"))), std::string("select"));
+        }
+        n = s.reply(error("no_tag"));
+        QCOMPARE(std::make_tuple(n.kind == JobKind::Failed, n.code, s.failedStep()), std::make_tuple(true, std::string("no_tag"), at));
+    }
+    // Slips on and on
+    s.start(bound);
+    int waits = 0;
+    for (n = s.reply(old); n.kind == JobKind::Send; n = s.reply(line(n) == "select" ? old : error("no_tag")))
+        waits += line(n) == "select";
+    QCOMPARE(std::make_pair(waits, n.code), std::make_pair(5, std::string("no_tag")));
+    for (const char *code : {"tag_mismatch", "several_tags", "busy"}) {
         s.start({{ping, "0A", 0, {}, {}, 0}});
         QVERIFY2(s.reply(error(code)).kind == JobKind::Failed, code);
     }
@@ -5701,14 +5731,6 @@ void TestCoreLib::sequenceStops()
     QCOMPARE(s.reply(error("no_tag")).code, std::string("no_tag"));
     s.start({{ping, "0A", 0, {}, {}}});
     QVERIFY(s.reply(error("no_tag")).kind == JobKind::Failed);
-    // The check for the tag waits shorter
-    for (const char *code : {"read_failed", "no_tag"}) {
-        s.start({{ping, "0A", 0, {}, {"04AB"}, 0}});
-        n = s.reply(error(code));
-        QCOMPARE(std::make_pair(line(n), osc::intAt(n.command, "timeout", -1)),
-                 std::make_pair(std::string("select"), code == std::string("no_tag") ? 1000 : -1));
-        QCOMPARE(line(s.reply(reply(R"({"status":"ok","uid":"04AB"})"))), std::string("ping"));
-    }
     // The reader's own text where it says more
     for (const auto &[code, text] : {std::pair("read_failed", "text"), std::pair("no_tag", "No tag on the reader."),
                                      std::pair("several_tags", "Several tags on the reader. Leave only one.")}) {
@@ -5737,10 +5759,14 @@ void TestCoreLib::sequenceStops()
     QCOMPARE(line(n), std::string("failed: Tag 11223344 is on the reader instead of tag 3A1C6DAE; stopped."));
     QCOMPARE(n.code, std::string("tag_mismatch"));
     QCOMPARE(s.failedStep(), 5);
-    // No answer, NAK, cut: unlocked twice more
+    // No answer, NAK, cut: unlocked again
     for (const char *bad : {"", "04", "3A1C6DAE", "3A1C6DAEE50804006263646566676869"}) {
         n = block0(bad);
-        for (int again = 0; again < 2; ++again) {
+        for (int again = 1; again < 3 * 6; ++again) {
+            if (again % 3 == 0) {
+                QCOMPARE(line(n), std::string("select"));
+                n = s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE"})"));
+            }
             QCOMPARE(line(n), std::string("field"));
             for (const char *r : {R"({"status":"ok","on":false})", R"({"status":"ok","on":true})",
                                   R"({"status":"ok","data":"0A"})", R"({"status":"ok","data":"0A"})"})
@@ -5750,6 +5776,54 @@ void TestCoreLib::sequenceStops()
         }
         QCOMPARE(line(n), std::string("failed: The tag gave an unexpected answer."));
     }
+    // Slipped at block 2: opened again
+    const std::vector<osc::Step> write = osc::magicclone::boundTo("3A1C6DAE", osc::magicclone::ufuidWrite(osc::Bytes(32, '\x11')), "11223344");
+    s.start(write);
+    std::vector<std::string> lines;
+    int block = 0, slips = 0;
+    const osc::Reply ack = reply(R"({"status":"ok","data":"0A"})");
+    n = s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE"})"));
+    while (n.kind == JobKind::Send && lines.size() < 60) {
+        lines.push_back(line(n));
+        const std::string &l = lines.back();
+        if (l.rfind("raw A0", 0) == 0)
+            block = l[7] - '0';
+        if (l == "select")
+            n = s.reply(reply(R"({"status":"ok","uid":"11223344"})"));
+        else if (l == "raw 3000")
+            n = s.reply(dataReply(hex(slips ? "112233444408040062636465666768690000" : "3A1C6DAEE508040062636465666768690000")));
+        else if (block == 1 && l.rfind("raw 11", 0) == 0 && ++slips <= 3)
+            n = s.reply(reply(R"({"status":"ok","data":""})"));
+        else
+            n = s.reply(l == "field" ? reply(R"({"status":"ok"})") : ack);
+    }
+    QVERIFY(n.kind == JobKind::Finished);
+    QCOMPARE(std::count(lines.begin(), lines.end(), std::string("select")), 1);
+    QCOMPARE(std::count(lines.begin(), lines.end(), std::string("raw A000")), 1); // not from the start
+    // Slipped at block 0: the UID decides
+    const std::vector<osc::Step> cuid = osc::magicclone::cuidWrite(hex("11223344440804006263646566676869") + osc::Bytes(48, '\0'), "3A1C6DAE", 1000);
+    const osc::Reply lostAt0 = failsAt("tag_lost", 0);
+    for (const char *uid : {"11223344", "3a1c6dae", "55667788", ""}) {
+        n = s.start(cuid);
+        const std::string first = line(n);
+        n = s.reply(lostAt0);
+        QCOMPARE(std::make_tuple(line(n), osc::intAt(n.command, "timeout", -1), s.isChecking()), std::make_tuple(std::string("select"), 5000, true));
+        n = s.reply(*uid ? reply(QByteArray(R"({"status":"ok","uid":"%1"})").replace("%1", uid)) : error("no_tag"));
+        QVERIFY(!s.isChecking());
+        if (uid == std::string("11223344"))
+            QCOMPARE(s.step(), 1); // on to block 1
+        else if (uid == std::string("3a1c6dae"))
+            QCOMPARE(std::make_pair(line(n), s.step()), std::make_pair(first, 0));
+        else
+            QCOMPARE(std::make_pair(n.kind, n.code), std::make_pair(JobKind::Failed, std::string("tag_lost")));
+    }
+    n = s.start(cuid);
+    int looks = 0;
+    for (n = s.reply(lostAt0); n.kind == JobKind::Send; n = s.reply(lostAt0)) {
+        ++looks;
+        s.reply(reply(R"({"status":"ok","uid":"3A1C6DAE"})"));
+    }
+    QCOMPARE(looks, 5);
     // A new start forgets the failure
     s.start(steps);
     QCOMPARE(s.failedStep(), -1);
@@ -5769,7 +5843,7 @@ void TestCoreLib::mfcResetRuns()
     // Sector 0: second key A, no block 0
     QCOMPARE(line(n), "mfcwrite 3 A0A1A2A3A4A5 " + trailer);
     QCOMPARE(osc::stringAt(n.command, "uid"), std::string("3A1C6DAE"));
-    QCOMPARE(n.quiet, list({"auth_failed", "write_failed", "tag_lost", "verify_failed"}));
+    QCOMPARE(n.quiet, list({"auth_failed", "write_failed", "tag_lost", "verify_failed", "no_tag"}));
     QCOMPARE(n.step.render(), std::string("Sector 0: reset keys and access bits with key A 1 of 2"));
     n = job.reply(error("auth_failed"));
     QCOMPARE(line(n), "mfcwrite 3 A0A1A2A3A4A5 " + trailer); // once more
@@ -5839,39 +5913,37 @@ void TestCoreLib::mfcResetStops_data()
     const int a = int(Write::KeyA), b = int(Write::KeyBThenKeyA), keep = int(Write::Keep);
     const QString noB = u"Sector 0: the key for changing the protection is not known. A tag never returns it; it has "
                         "to come from saved tag data."_s;
-    QTest::newRow("no key A") << a << QStringList{u"auth_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"here"_s}
+    QTest::newRow("no key A") << a << QStringList{u"auth_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"auth_failed"_s}
                               << u"Sector 0 opens with none of the known keys A."_s;
-    QTest::newRow("no key B") << a << QStringList{u"write_failed"_s, u"write_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"here"_s} << noB;
-    QTest::newRow("key B, write") << b << QStringList{u"write_failed"_s, u"write_failed"_s, u"auth_failed"_s, u"auth_failed"_s, u"here"_s} << u"Writing failed."_s;
-    QTest::newRow("key B, login") << b << QStringList{u"auth_failed"_s, u"auth_failed"_s, u"here"_s} << noB;
-    QTest::newRow("trailer") << a << QStringList{u"tag_lost"_s, u"tag_lost"_s, u"here"_s} << u"The tag was lost during the command."_s;
-    QTest::newRow("bits") << b << QStringList{u"tag_lost"_s, u"tag_lost"_s, u"here"_s} << u"The tag was lost during the command."_s;
-    QTest::newRow("unlock") << b << QStringList{u"ok"_s, u"auth_failed"_s, u"auth_failed"_s, u"here"_s} << u"Authentication failed."_s;
-    QTest::newRow("data") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"here"_s} << u"Writing failed."_s;
+    QTest::newRow("no key B") << a << QStringList{u"write_failed"_s, u"write_failed"_s, u"auth_failed"_s, u"auth_failed"_s} << noB;
+    QTest::newRow("key B, write") << b << QStringList{u"write_failed"_s, u"write_failed"_s, u"auth_failed"_s, u"auth_failed"_s} << u"Writing failed."_s;
+    QTest::newRow("key B, login") << b << QStringList{u"auth_failed"_s, u"auth_failed"_s} << noB;
+    QTest::newRow("unlock") << b << QStringList{u"ok"_s, u"auth_failed"_s, u"auth_failed"_s} << u"Authentication failed."_s;
+    QTest::newRow("data") << keep << QStringList{u"write_failed"_s, u"write_failed"_s} << u"Writing failed."_s;
     QTest::newRow("read back") << keep << QStringList{u"ok"_s, u"read_failed"_s, u"read_failed"_s} << u"Reading failed."_s;
     // Trailer twice failed: is it stored
     const QString lost = u"write_failed"_s;
-    QTest::newRow("look, not readable") << b << QStringList{u"ok"_s, lost, lost, u"read_failed"_s, u"read_failed"_s, u"here"_s} << u"Writing failed."_s;
+    QTest::newRow("look, not readable") << b << QStringList{u"ok"_s, lost, lost, u"read_failed"_s, u"read_failed"_s} << u"Writing failed."_s;
     QTest::newRow("look, no tag") << b << QStringList{u"ok"_s, lost, lost, u"no_tag"_s, u"no_tag"_s} << u"Tag 3A1C6DAE was removed during the reset."_s;
-    QTest::newRow("look, no data") << b << QStringList{u"ok"_s, lost, lost, u"="_s, u"here"_s} << u"Writing failed."_s;
-    QTest::newRow("look, both steps failed") << b << QStringList{lost, lost, lost, lost, u"=000000000000FF078069B0B1B2B3B4B5"_s, u"here"_s} << u"Writing failed."_s;
+    QTest::newRow("look, no data") << b << QStringList{u"ok"_s, lost, lost, u"="_s} << u"Writing failed."_s;
+    QTest::newRow("look, both steps failed") << b << QStringList{lost, lost, lost, lost, u"=000000000000FF078069B0B1B2B3B4B5"_s} << u"Writing failed."_s;
     const QString wrong = u"Sector 0 does not read back in the transport state."_s;
     for (const char *data : {"", "000000000000FF078069FFFFFFFFFF", "000000000000FF078068FFFFFFFFFFFF",
                              "000000000000FF068069FFFFFFFFFFFF", "000000000000FF078069FFFFFFFFFFFE"})
         QTest::newRow(QByteArray("state ").append(data)) << keep << QStringList{u"ok"_s, u"="_s + QLatin1StringView(data)} << wrong;
     const QString removed = u"Tag 3A1C6DAE was removed during the reset."_s;
-    QTest::newRow("removed") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"no_tag"_s} << removed;
-    QTest::newRow("other tag") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"other"_s} << removed;
+    QTest::newRow("removed") << keep << QStringList{u"tag_lost"_s, u"tag_lost"_s, u"no_tag"_s} << removed;
+    QTest::newRow("other tag") << keep << QStringList{u"tag_lost"_s, u"tag_lost"_s, u"other"_s} << removed;
     const QString several = u"Several tags on the reader. Leave only one."_s;
-    QTest::newRow("several tags") << keep << QStringList{u"several_tags"_s, u"several_tags"_s} << several;
-    QTest::newRow("second tag while writing") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"several_tags"_s} << several;
+    QTest::newRow("several tags") << keep << QStringList{u"several_tags"_s} << several;
+    QTest::newRow("second tag while writing") << keep << QStringList{u"tag_lost"_s, u"tag_lost"_s, u"several_tags"_s} << several;
     // The check itself failed: nobody knows
     const QString busy = u"The reader is in use on its own screen or by another program."_s;
-    QTest::newRow("reader in use") << keep << QStringList{u"busy"_s, u"busy"_s} << busy;
-    QTest::newRow("in use while writing") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"busy"_s} << busy;
-    QTest::newRow("no reader chip") << keep << QStringList{u"no_reader"_s, u"no_reader"_s} << u"text"_s;
-    QTest::newRow("reader chip gone while writing") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"no_reader"_s} << u"text"_s;
-    QTest::newRow("error with UID") << keep << QStringList{u"write_failed"_s, u"write_failed"_s, u"halfhere"_s} << removed;
+    QTest::newRow("reader in use") << keep << QStringList{u"busy"_s} << busy;
+    QTest::newRow("in use while writing") << keep << QStringList{u"tag_lost"_s, u"tag_lost"_s, u"busy"_s} << busy;
+    QTest::newRow("no reader chip") << keep << QStringList{u"no_reader"_s} << u"text"_s;
+    QTest::newRow("reader chip gone while writing") << keep << QStringList{u"tag_lost"_s, u"tag_lost"_s, u"no_reader"_s} << u"text"_s;
+    QTest::newRow("error with UID") << keep << QStringList{u"tag_lost"_s, u"tag_lost"_s, u"halfhere"_s} << removed;
     QTest::newRow("no answer") << keep << QStringList{u"silent"_s} << u"The reader did not answer."_s;
     QTest::newRow("not sent") << keep << QStringList{u"ok"_s, u"notsent"_s}
                               << u"The reader did not accept the command."_s;
@@ -5885,14 +5957,12 @@ void TestCoreLib::mfcResetStops()
     osc::JobNext n = job.start(resetRequest(20, std::vector<osc::mfcreset::TrailerWrite>(5, osc::mfcreset::TrailerWrite(write))));
     for (const QString &r : std::as_const(replies)) {
         QCOMPARE(n.kind, JobKind::Send);
-        if (r == u"here"_s || r == u"other"_s) {
+        if (r == u"other"_s) {
             QCOMPARE(line(n), std::string("select"));
             QCOMPARE(n.step.render(), std::string("Check whether the tag is still on the reader"));
         }
         if (r == u"ok"_s)
             n = job.reply(reply(R"({"status":"ok"})"));
-        else if (r == u"here"_s)
-            n = job.reply(reply(R"({"status":"ok","uid":"3a1c6dae"})"));
         else if (r == u"halfhere"_s)
             n = job.reply(reply(R"({"status":"error","uid":"3A1C6DAE"})"));
         else if (r == u"other"_s)
@@ -5909,6 +5979,73 @@ void TestCoreLib::mfcResetStops()
     QCOMPARE(n.kind, JobKind::Failed);
     QTEST(corebridge::toQString(n.error), "error");
     QVERIFY(job.reply(reply(R"({"status":"ok"})")).kind == JobKind::Failed);
+}
+
+// A slipped tag: the sector goes on
+void TestCoreLib::mfcResetSlips()
+{
+    using Write = osc::mfcreset::TrailerWrite;
+    const osc::Reply ok = reply(R"({"status":"ok"})"), here = reply(R"({"status":"ok","uid":"3a1c6dae"})");
+    const osc::Reply good = dataReply(hex("000000000000FF078069FFFFFFFFFFFF"));
+    const std::string read = "mfcread 3 FFFFFFFFFFFF", data = "mfcwrite 1 FFFFFFFFFFFF " + std::string(64, '0');
+    osc::mfcreset::Job job;
+    const std::string bits = "mfcwrite 3 B0B1B2B3B4B5b A0A1A2A3A4A5FF078069B0B1B2B3B4B5";
+    const std::string keys = std::string("mfcwrite 3 A0A1A2A3A4A5 ") + TransportTrailer;
+    for (const Write write : {Write::KeyA, Write::KeyBThenKeyA, Write::Keep}) {
+        const std::string first = write == Write::KeyA ? keys : write == Write::Keep ? data : bits;
+        for (const char *code : {"no_tag", "tag_lost"}) {
+            const bool lost = code == std::string("tag_lost");
+            const auto slip = [&] {
+                osc::JobNext n = job.reply(error(code));
+                if (lost)
+                    n = job.reply(error(code)); // the write is repeated once
+                return n;
+            };
+            // Trailer stored already
+            QCOMPARE(line(job.start(resetRequest(20, std::vector<Write>(5, write)))), first);
+            osc::JobNext n = slip();
+            QCOMPARE(std::make_pair(line(n), osc::intAt(n.command, "timeout", -1)), std::make_pair(std::string("select"), lost ? 5000 : 1000));
+            QCOMPARE(n.step.render(), std::string("Check whether the tag is still on the reader"));
+            QCOMPARE(line(job.reply(here)), read);
+            QCOMPARE(line(job.reply(good)), data);
+            // Not stored: from the start of the sector
+            n = slip();
+            QCOMPARE(line(n), std::string("select"));
+            QCOMPARE(line(job.reply(here)), read);
+            QCOMPARE(line(job.reply(error("auth_failed"))), read);
+            QCOMPARE(line(job.reply(error("auth_failed"))), first);
+            // Slips on and on
+            int waits = 2;
+            const bool unsure = write == Write::KeyBThenKeyA; // not repeated
+            for (n = unsure ? job.reply(error(code)) : slip(); n.kind == JobKind::Send && waits < 20; n = job.reply(error(code))) {
+                QCOMPARE(line(n), std::string("select"));
+                ++waits;
+                n = job.reply(here);
+                if (n.kind != JobKind::Send)
+                    break;
+                QCOMPARE(line(n), read);
+            }
+            QCOMPARE(std::make_pair(n.kind, waits), std::make_pair(JobKind::Failed, 6));
+        }
+    }
+    // Bits stored: key B no longer works
+    job.start(resetRequest(20, std::vector<Write>(5, Write::KeyBThenKeyA)));
+    QCOMPARE(line(job.reply(ok)), keys);
+    QCOMPARE(line(job.reply(error("no_tag"))), std::string("select"));
+    QCOMPARE(line(job.reply(here)), read);
+    job.reply(error("auth_failed"));
+    QCOMPARE(line(job.reply(error("auth_failed"))), bits);
+    QCOMPARE(line(job.reply(error("auth_failed"))), bits);
+    QCOMPARE(line(job.reply(error("auth_failed"))), keys);
+    QCOMPARE(line(job.reply(ok)), data);
+    // At the last check of a sector, too
+    QCOMPARE(line(job.reply(ok)), read);
+    QCOMPARE(line(job.reply(error("tag_lost"))), std::string("select"));
+    QCOMPARE(line(job.reply(here)), read);
+    QCOMPARE(line(job.reply(good)), data);
+    job.reply(ok);
+    const osc::JobNext n = job.reply(good);
+    QCOMPARE(std::make_pair(n.kind, n.done), std::make_pair(JobKind::Send, 1));
 }
 
 // Disturbed, but the sector gets done
@@ -5947,6 +6084,11 @@ void TestCoreLib::mfcResetLooks()
             n = job.reply(error(code));
         }
         const bool next = answer.empty() || answer == "auth_failed";
+        if (!next && answer != "no_tag" && answer != "tag_lost") {
+            QCOMPARE(line(n), std::string("failed: Writing failed."));
+            QCOMPARE(n.code, std::string("write_failed"));
+            continue;
+        }
         QCOMPARE(osc::stringAt(n.command, "cmd"), std::string(next ? "mfcwrite" : "select"));
         QCOMPARE(osc::stringAt(n.command, "key"), std::string(next ? "C0C1C2C3C4C5" : ""));
         if (!next) {
@@ -5970,99 +6112,30 @@ void TestCoreLib::mfcResetLooks()
     }
 }
 
-// The reader's code only while nothing is written
-// Its original may lie there: probe before writing
-void TestCoreLib::mfcResetCloneProbes()
-{
-    using Write = osc::mfcreset::TrailerWrite;
-    osc::mfcreset::Request request = resetRequest(20, std::vector<Write>(5, Write::KeyA));
-    request.isClone = true;
-    const char *const ok = R"({"status":"ok"})";
-    const osc::Reply writable = reply(R"({"status":"ok","block":0,"writable":true})");
-    const osc::Reply fixed = reply(R"({"status":"ok","block":0,"writable":false})");
-    const auto cmd = [](const osc::JobNext &n) { return osc::stringAt(n.command, "cmd"); };
-    osc::mfcreset::Job job;
-    for (const char *code : {"no_tag", "tag_lost"}) {
-        osc::JobNext n = job.start(request);
-        const std::string write = osc::compactJson(n.command);
-        QCOMPARE(osc::intAt(n.command, "timeout", -1), 300);
-        QVERIFY(std::find(n.quiet.begin(), n.quiet.end(), code) != n.quiet.end());
-        n = job.reply(error(code));
-        QCOMPARE(cmd(n), std::string("mfcwprobe"));
-        QCOMPARE(osc::intAt(n.command, "block", -1), 0);
-        QCOMPARE(osc::intAt(n.command, "timeout", -1), 300);
-        n = job.reply(writable);
-        QCOMPARE(osc::compactJson(n.command), write);
-        // The probe writes nothing either
-        job.start(request);
-        job.reply(error(code));
-        QCOMPARE(job.noAnswer().code, std::string(code == std::string("no_tag") ? "no_answer" : "write_failed"));
-        job.start(request);
-        job.reply(error(code));
-        n = job.reply(writable);
-        // Once only
-        n = job.reply(error("tag_lost"));
-        QCOMPARE(cmd(n), std::string("select"));
-        QCOMPARE(job.reply(error("no_tag")).code, std::string("write_failed"));
-        // The original, or nothing: no further write
-        for (const osc::Reply &answer : {fixed, error("no_tag"), error("tag_lost"), error("busy")}) {
-            job.start(request);
-            job.reply(error(code));
-            QCOMPARE(cmd(job.reply(answer)), std::string("select"));
-            QCOMPARE(job.reply(reply(R"({"status":"ok","uid":"3A1C6DAE"})")).code,
-                     std::string(code == std::string("no_tag") ? "no_tag" : "write_failed"));
-        }
-        // Sector 0 may be reset: new key last
-        job.start(request);
-        n = job.reply(error(code));
-        std::string last;
-        while (cmd(n) == "mfcwprobe") {
-            last = osc::stringAt(n.command, "key");
-            n = job.reply(error("auth_failed"));
-        }
-        QCOMPARE(last, std::string("FFFFFFFFFFFF"));
-        QCOMPARE(cmd(n), std::string("select"));
-        // In later sectors it is
-        n = job.start(request);
-        n = job.reply(reply(ok));
-        n = job.reply(reply(ok));
-        QCOMPARE(cmd(n), std::string("mfcread"));
-        n = job.reply(dataReply(osc::mfc::transportTrailer(osc::mfc::transportKey(), osc::mfc::transportKey())));
-        QCOMPARE(osc::intAt(n.command, "block", -1), 7);
-        n = job.reply(error(code));
-        QCOMPARE(osc::stringAt(n.command, "key"), std::string("FFFFFFFFFFFF"));
-        QCOMPARE(cmd(n), std::string("mfcwprobe"));
-    }
-}
-
 void TestCoreLib::mfcResetCodes()
 {
     using Write = osc::mfcreset::TrailerWrite;
     const std::vector<std::pair<std::vector<const char *>, const char *>> cases{
         {{"no_tag", "no_tag"}, "no_tag"},
-        {{"several_tags", "several_tags"}, "several_tags"},
-        {{"auth_failed", "tag_mismatch", "tag_mismatch"}, "tag_mismatch"},
-        {{"busy", "busy"}, "busy"},
-        {{"no_reader", "no_reader"}, "no_reader"},
-        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "auth_failed"}, "auth_failed"},
+        {{"several_tags"}, "several_tags"},
+        {{"auth_failed", "tag_mismatch"}, "tag_mismatch"},
+        {{"busy"}, "busy"},
+        {{"no_reader"}, "no_reader"},
+        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed"}, "auth_failed"},
         // The select tells the reason
-        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "no_tag"}, "no_tag"},
-        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "several_tags"}, "several_tags"},
-        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "no_reader"}, "no_reader"},
-        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "busy"}, "busy"},
-        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "other tag"}, "tag_mismatch"},
-        {{"auth_failed", "auth_failed", "auth_failed", "auth_failed", "same tag"}, "auth_failed"},
-        {{"ok", "auth_failed", "auth_failed", "no_reader"}, "write_failed"},
-        {{"ok", "auth_failed", "auth_failed", "other tag"}, "write_failed"},
+        {{"no_tag", "several_tags"}, "several_tags"},
+        {{"no_tag", "no_reader"}, "no_reader"},
+        {{"no_tag", "busy"}, "busy"},
+        {{"no_tag", "other tag"}, "tag_mismatch"},
+        {{"ok", "no_tag", "no_reader"}, "write_failed"},
+        {{"ok", "no_tag", "other tag"}, "write_failed"},
         {{"tag_lost", "tag_lost", "no_tag"}, "write_failed"},
         {{"tag_lost", "no_tag", "no_tag"}, "write_failed"},
         {{"ok", "no_tag", "no_tag"}, "write_failed"},
-        {{"ok", "ok", "no_tag"}, "write_failed"}};
+        {{"ok", "ok", "no_tag", "no_tag"}, "write_failed"}};
     const auto answer = [](const std::string &name) {
         if (name == "ok")
             return reply(R"({"status":"ok"})");
-        if (name == "same tag")
-            return reply(R"({"status":"ok","uid":"3a1c6dae"})");
         return name == "other tag" ? reply(R"({"status":"ok","uid":"11223344"})") : error(name.c_str());
     };
     osc::mfcreset::Job job;
@@ -6084,9 +6157,9 @@ void TestCoreLib::mfcResetCodes()
     // Only the select without an answer writes nothing
     for (const bool written : {false, true}) {
         osc::JobNext n = job.start(resetRequest(20, std::vector<Write>(5, Write::KeyA)));
-        n = job.reply(written ? reply(R"({"status":"ok"})") : error("auth_failed"));
-        for (int i = written ? 2 : 3; i > 0; --i)
-            n = job.reply(error("auth_failed"));
+        if (written)
+            job.reply(reply(R"({"status":"ok"})"));
+        n = job.reply(error("no_tag"));
         QCOMPARE(line(n), std::string("select"));
         QCOMPARE(job.noAnswer().code, std::string(written ? "write_failed" : "no_answer"));
     }

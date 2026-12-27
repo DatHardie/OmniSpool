@@ -22,12 +22,10 @@ const Entry German[] = {
 #endif
 #if OSC_FEATURE_STEP_TEXTS
     {"BambuClone", "Check sealing", "Versiegelung pr\303\274fen"},
-    {"BambuClone", "Detect tag type", "Tag-Typ erkennen"},
 #endif
     {"BambuClone", "Do not put this tag into the AMS: it overwrites such tags and makes them unusable.", "Dieses Tag nicht ins AMS legen: Es \303\274berschreibt solche Tags und macht sie unbrauchbar."},
     {"BambuClone", "FUID tag", "FUID-Tag"},
     {"BambuClone", "Gen 2 tag (CUID)", "Gen-2-Tag (CUID)"},
-    {"BambuClone", "No Bambu clone possible: %1", "Kein Bambu-Klon m\303\266glich: %1"},
     {"BambuClone", "No or another tag is on the reader; the clone may not be sealed.", "Kein oder ein anderes Tag liegt auf dem Reader; der Klon ist vielleicht nicht versiegelt."},
 #if OSC_FEATURE_STEP_TEXTS
     {"BambuClone", "Seal UFUID tag", "UFUID-Tag versiegeln"},
@@ -456,6 +454,7 @@ const Entry German[] = {
     {"OsdUi", "Connect one or check its wiring.", "Einen anschlie\303\237en oder Verdrahtung pr\303\274fen."},
     {"OsdUi", "Connected", "Verbunden"},
     {"OsdUi", "Connecting ...", "Verbinde ..."},
+    {"OsdUi", "Contact lost", "Kontakt verloren"},
     {"OsdUi", "Content", "Inhalt"},
     {"OsdUi", "Crackling", "Knacken"},
     {"OsdUi", "Decrypting ...", "Wird entschl\303\274sselt ..."},
@@ -494,6 +493,7 @@ const Entry German[] = {
     {"OsdUi", "Grey", "Grau"},
     {"OsdUi", "Hidden network", "Verstecktes Netz"},
     {"OsdUi", "Hidden network ...", "Verstecktes Netz ..."},
+    {"OsdUi", "Hold the tag to the reader again", "Tag wieder an den Reader halten"},
     {"OsdUi", "Humming", "Summen"},
     {"OsdUi", "I do not have the right card or key file any more.", "Ich habe die richtige Karte oder Schl\303\274sseldatei nicht mehr."},
     {"OsdUi", "I have this password elsewhere or do not need it.", "Ich habe das Passwort anderswo oder brauche es nicht."},
@@ -551,7 +551,6 @@ const Entry German[] = {
     {"OsdUi", "Other brand ...", "Andere Marke ..."},
     {"OsdUi", "Other color (hex code)", "Andere Farbe (Hex-Code)"},
     {"OsdUi", "Other color ...", "Andere Farbe ..."},
-    {"OsdUi", "Other tag", "Anderes Tag"},
     {"OsdUi", "Other weight ...", "Anderes Gewicht ..."},
     {"OsdUi", "Own scans", "Eigene Scans"},
     {"OsdUi", "Own values ...", "Eigene Werte ..."},

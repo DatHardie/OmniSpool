@@ -51,6 +51,8 @@ enum PasswordId : std::uint8_t { ReadPassword = 0x01, WritePasswordId = 0x02, Pr
 
 // Wait for a lost tag, then read again
 inline constexpr int AgainMs = 1000;
+// The spool slipped: wait for it
+inline constexpr int SlipMs = 5000;
 
 // "select" type of NFC-V tags (app)
 inline constexpr char SelectType[] = "ISO15693";

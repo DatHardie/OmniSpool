@@ -699,7 +699,7 @@ JobNext Job::writeAgain(int block)
         m_keys.push_back(stored);
     JobNext next = writeNext();
     if (m_replyCode == SP_ERR_TAG_LOST) // or it is gone
-        jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+        jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::SlipMs));
     return next;
 }
 

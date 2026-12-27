@@ -700,18 +700,15 @@ void TestDeviceUi::screens()
         s.show();
         shot("reset-wait");
         s.tap(160, 440);
-        // The refused tag still lies there
         FakeNtag locked(u"NTAG215"_s);
         locked.lock = QByteArray::fromHex("FFFFFF0FBD");
         s.device->place(&locked);
         s.device->session.begin(osd::resetMode({}, nullptr), s.device->now);
         QVERIFY(s.until([&] { return s.device->session.view().state == State::Refused; }));
         shot("reset-locked");
-        QVERIFY(s.tap(OSC_TR("OsdUi", "Other tag")));
-        s.device->run(2000);
-        s.show();
-        QVERIFY(s.shows(osd::texts::render(OSC_TR("OsdUi", "Place another tag")).c_str()));
-        shot("reset-wait-other");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+        QVERIFY(s.until([&] { return s.device->session.view().state == State::Check; }));
+        QVERIFY(s.until([&] { return s.device->session.view().state == State::Refused; }));
         s.device->noTag();
         // Another tag than the one asked for
         s.device->place(&tag);
@@ -1054,7 +1051,25 @@ void TestDeviceUi::openSpoolScreens()
     s.tap(160, 440);
     shot("write-wait");
     s.device->place(&tag);
-    QVERIFY(s.until([&] { return s.device->session.view().state == State::Write; }));
+    // Slips away while it is checked and written
+    const osc::Text hold = OSC_TR("OsdUi", "Hold the tag to the reader again");
+    const auto slip = [&](State state, const char *name) {
+        QVERIFY(s.until([&] { return s.device->session.view().state == state && s.device->session.view().total > 0; }));
+        QVERIFY(!s.shows(osd::texts::render(hold).c_str()));
+        s.device->now += 1000;
+        s.device->session.searches(1000, s.device->now);
+        s.show();
+        QVERIFY(s.shows(osd::texts::render(hold).c_str()));
+        shot(name);
+        s.device->session.searches(0, s.device->now);
+        s.show();
+        QVERIFY(!s.shows(osd::texts::render(hold).c_str()));
+    };
+    s.device->events = true; // with the bar
+    s.device->session.searches(0, s.device->now);
+    slip(State::Check, "check-lost");
+    slip(State::Write, "write-lost");
+    s.device->events = false;
     shot("write-running");
     QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
     shot("write-done");
@@ -1138,7 +1153,7 @@ void TestDeviceUi::bambuReadScreens()
         QVERIFY(s.shows("Not saved"));
     shot("refused");
     s.device->place(&a);
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Other tag")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
     QVERIFY(s.until([&] { return state() == State::Check; }));
     if (english)
         QVERIFY(s.contains("Reading the tag"));
@@ -1494,7 +1509,7 @@ void TestDeviceUi::bambuCloneByTouch()
     QCOMPARE(state(), State::Refused);
     s.device->place(&next);
     next.sectorsLeft = -1;
-    s.tap(237, 440); // "Other tag"
+    s.tap(237, 440); // "Try again"
     QVERIFY(s.until(ended));
     QCOMPARE(state(), State::Done);
     s.tap(160, 440);
@@ -4547,7 +4562,7 @@ void TestDeviceUi::soundScreens()
     s.show();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Falling")));
     QCOMPARE(s.played, (std::vector<std::pair<int, int>>{{5, 3}}));
-    QCOMPARE(s.sounds.tones, (std::array<std::uint8_t, 4>{1, 2, 5, 4}));
+    QCOMPARE(s.sounds.tones, (std::array<std::uint8_t, 5>{1, 2, 5, 4, 7}));
     QCOMPARE(s.ui->page(), Page::Sound); // to compare them
     QVERIFY(s.tap(OSC_TR("OsdUi", "Off")));
     QCOMPARE(s.played.size(), size_t(1));
@@ -4561,7 +4576,7 @@ void TestDeviceUi::soundScreens()
     QCOMPARE(s.played.back(), (std::pair<int, int>{2, 5}));
     QCOMPARE(s.sounds.volume, 5);
     // Off for all; each keeps its tone
-    const std::array<std::uint8_t, 4> chosen = s.sounds.tones;
+    const std::array<std::uint8_t, 5> chosen = s.sounds.tones;
     s.played.clear();
     QVERIFY(s.tap(OSC_TR("OsdUi", "Off")));
     QVERIFY(s.played.empty());
@@ -4576,7 +4591,8 @@ void TestDeviceUi::soundScreens()
     QVERIFY(s.tap(osc::Text("", "100 %")));
     QVERIFY(!s.sounds.isSilent());
     s.tap(28, 56);
-    for (const osc::Text &event : {OSC_TR("OsdUi", "Tag placed"), OSC_TR("OsdUi", "Success"), OSC_TR("OsdUi", "Question")}) {
+    for (const osc::Text &event : {OSC_TR("OsdUi", "Tag placed"), OSC_TR("OsdUi", "Success"), OSC_TR("OsdUi", "Question"),
+                                   OSC_TR("OsdUi", "Contact lost")}) {
         QVERIFY(s.tap(event));
         QVERIFY(s.tap(OSC_TR("OsdUi", "Off")));
         s.tap(28, 56);

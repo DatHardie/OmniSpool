@@ -435,6 +435,8 @@ private slots:
     void tagResetCloneSwapped();
     void tagClone();
     void tagCloneMethods_data();
+    void tagCloneSourceMissed_data();
+    void tagCloneSourceMissed();
     void tagCloneMethods();
     void tagCloneStops_data();
     void tagCloneStops();
@@ -3899,7 +3901,7 @@ void TestCli::tagClone()
         looks += look;
         if (looks == 0 || (look && looks == 1))
             return from.handle(cmd);
-        if (look && looks < 4)
+        if (look && looks < 6)
             return QJsonObject{{u"status"_s, u"error"_s},
                                {u"code"_s, looks == 2 ? u"several_tags"_s : u"no_tag"_s}, // both at first
                                {u"message"_s, u"no tag"_s}};
@@ -3925,7 +3927,7 @@ void TestCli::tagClone()
     verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm tag-clone"_s));
     QCOMPARE(to.memory, blank);
-    QCOMPARE(looks, 4);
+    QCOMPARE(looks, 6);
     QVERIFY2(r.err.contains(u"swap the tags"_s) && !r.err.contains(u"Reader error"_s), qPrintable(r.err));
     looks = 0;
     r = run(args + QStringList{u"--confirm"_s, u"tag-clone"_s, u"--source-uid"_s, u"c0:ff:ee:01"_s, u"--uid"_s,
@@ -3973,6 +3975,56 @@ void TestCli::tagClone()
     QVERIFY(r.json.value(u"result"_s).toObject().value(u"written"_s).toBool());
     QCOMPARE(fresh.block(1), from.block(1));
     QVERIFY(looks >= 3);
+}
+
+void TestCli::tagCloneSourceMissed_data()
+{
+    // s source, - none, l lost, t target
+    QTest::addColumn<QString>("order");
+    QTest::addColumn<bool>("sameUid");
+    QTest::addColumn<bool>("cloned");
+    QTest::newRow("swap, same UID") << u"s---t"_s << true << true;
+    QTest::newRow("swap, other UID") << u"s-t"_s << false << true;
+    QTest::newRow("no gap, other UID") << u"st"_s << false << true;
+    QTest::newRow("missed, then a swap, same UID") << u"s-s--s---t"_s << true << true;
+    QTest::newRow("missed, then a swap, other UID") << u"s-s--st"_s << false << true;
+    QTest::newRow("lifted while identified, same UID") << u"sl--t"_s << true << true;
+    QTest::newRow("lifted while identified, other UID") << u"slt"_s << false << true;
+    QTest::newRow("missed, never taken away") << u"-s--s-s"_s << true << false;
+}
+
+// A badly placed source is not the target
+void TestCli::tagCloneSourceMissed()
+{
+    QFETCH(QString, order);
+    QFETCH(bool, sameUid);
+    QFETCH(bool, cloned);
+    FakeClassic from = bambuCard(), to(64);
+    to.block0Writable = true;
+    if (sameUid)
+        to.uid = from.uid;
+    const QByteArray original = from.memory;
+    qsizetype looks = 0;
+    m_reader->tag = [&](const QJsonObject &cmd) {
+        looks += cmd.value(u"cmd"_s).toString() == u"select"_s && cmd.value(u"timeout"_s).toInt() == 300;
+        const QChar on = looks == 0 ? u's' : order.at(std::min(looks, order.size()) - 1);
+        if (on == u'-' || on == u'l')
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, on == u'l' ? u"tag_lost"_s : u"no_tag"_s}, {u"message"_s, u"no tag"_s}};
+        return on == u's' ? from.handle(cmd) : to.handle(cmd);
+    };
+    const Run r = run({u"--json"_s, u"--confirm"_s, u"tag-clone"_s, u"--wait"_s, cloned ? u"5000"_s : u"400"_s,
+                       u"tag"_s, u"clone"_s});
+    QCOMPARE(from.memory, original);
+    if (!cloned) {
+        verifyError(r, cli::Failed, u"no_tag"_s);
+        QVERIFY2(r.json.value(u"message"_s).toString().contains(u"still on the reader"_s), qPrintable(r.out));
+        QCOMPARE(to.writes, 0);
+        return;
+    }
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out + r.err));
+    QCOMPARE(r.json.value(u"result"_s).toObject().value(u"written"_s), QJsonValue(true));
+    QCOMPARE(looks, order.size());
+    QCOMPARE(to.block(1), from.block(1));
 }
 
 void TestCli::tagCloneMethods_data()

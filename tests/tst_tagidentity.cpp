@@ -561,13 +561,13 @@ void TestTagIdentity::sequenceBoundToTag()
     const auto steps = magicclone::boundTo(u"3A1C6DAE"_s, magicclone::gtuWrite(data), u"0A0B0C0D"_s);
     QCOMPARE(steps.size(), 4); // select, two blocks, field off
     QCOMPARE(steps.at(0).command.value(u"cmd"_s).toString(), u"select"_s);
-    QCOMPARE(steps.at(0).uids, QStringList{u"3A1C6DAE"_s});
+    QCOMPARE(steps.at(0).uids, steps.at(2).uids); // the new one only later
     QCOMPARE(steps.at(2).uids, (QStringList{u"3A1C6DAE"_s, u"0A0B0C0D"_s}));
     QVERIFY(steps.at(3).uids.isEmpty());
     // Backdoor: block 0 names the tag
     const auto gen1 = magicclone::boundTo(u"3A1C6DAE"_s, magicclone::ufuidWrite(data), u"0A0B0C0D"_s);
     QCOMPARE(gen1.at(5).command.value(u"data"_s).toString(), u"3000"_s);
-    QCOMPARE(gen1.at(5).uids, QStringList{u"3A1C6DAE"_s});
+    QCOMPARE(gen1.at(5).uids, gen1.at(0).uids);
     CommandSequence seq(m_conn);
     QSignalSpy finished(&seq, &CommandSequence::finished);
     QVERIFY(seq.start(u"Write"_s, steps));

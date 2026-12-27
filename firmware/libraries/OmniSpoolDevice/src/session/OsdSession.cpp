@@ -15,10 +15,12 @@ namespace {
 
 // Own choice: quick, but idle for the PC
 constexpr int WatchMs = 300;        // one search for a tag
-constexpr int ReadMs = 1000;        // for a tag while it is read
-constexpr int ReturnMs = osc::Splitter::TagWaitMs; // after a question
+constexpr int ReadMs = 5000;        // for a tag while it is read
+constexpr int ReturnMs = osc::Splitter::TagWaitMs; // for a tag while writing
 constexpr int PauseMs = 200;        // between two searches
 constexpr int PresentPauseMs = 700; // while a tag lies there
+constexpr int AgainMs = 2000;       // until an unreadable tag is read again
+constexpr int LostMs = 500;         // shorter gaps are nothing
 constexpr int NoReaderPauseMs = 3000;
 constexpr int BusyPauseMs = 300;
 constexpr int Misses = 2; // one lost answer is no removal
@@ -194,12 +196,14 @@ void Session::tagFound(const std::string &uid, long long nowMs)
             searchAny(nowMs);
     } else if (m_view.state == View::State::Done && placed && m_view.caution.isEmpty()) {
         leave(nowMs); // on to the next tag
-    } else if (m_mode || uid == m_seenUid) {
+    } else if (m_mode || (uid == m_seenUid && (m_view.tag != View::Tag::Failed || nowMs < m_againMs))) {
         watchAgain(nowMs + PresentPauseMs);
     } else {
-        m_view.card = {};
-        m_view.tag = View::Tag::Checking;
-        changed();
+        if (uid != m_seenUid) { // else the error stays meanwhile
+            m_view.card = {};
+            m_view.tag = View::Tag::Checking;
+            changed();
+        }
         analyse(nowMs);
     }
 }
@@ -221,11 +225,16 @@ void Session::tagGone(long long nowMs, const osc::Text &several)
     else {
         m_seenUid.clear(); // the one left is read anew
         m_view.uid.clear();
-        if (m_view.error.render() != several.render())
-            changed();
-        m_view.error = several;
-        idle(View::Tag::Failed, nowMs + PauseMs);
+        fail(several, nowMs + PauseMs);
     }
+}
+
+void Session::fail(const osc::Text &error, long long nextMs)
+{
+    if (m_view.error.render() != error.render())
+        changed();
+    m_view.error = error;
+    idle(View::Tag::Failed, nextMs);
 }
 
 // ---- Analysis, for start screen or mode
@@ -252,6 +261,7 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
                     ++m_view.laid;
                     m_lyingKnown = false; // the next watch does not count it again
                 }
+                m_endMs = nowMs + WaitMs; // it may slip away
                 show(View::State::Check);
             }
             ownStep(next.done, next.total);
@@ -348,10 +358,7 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
     using Tag = View::Tag;
     if (m_mode) {
         if (isLost(next.code) && nowMs < m_endMs) {
-            if (m_view.state != View::State::Wait)
-                show(View::State::Wait);
-            else
-                m_searched = true;
+            m_searched = m_view.state == View::State::Wait;
             analyse(nowMs);
             return;
         }
@@ -365,24 +372,19 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
         return;
     }
     m_analyzer.wipePasswords();
-    if (isLost(next.code) && ++m_lost < Losses) {
-        idle(Tag::Checking, nowMs + PauseMs); // lifted, or still moving
+    const bool again = m_view.tag == Tag::Failed; // unseen, the last error stays
+    if (isLost(next.code) && (again || ++m_lost < Losses)) {
+        m_againMs = nowMs + AgainMs;
+        idle(again ? Tag::Failed : Tag::Checking, nowMs + PauseMs); // lifted, or still moving
     } else if (next.code == SP_ERR_BUSY) {
         idle(Tag::PcBusy, nowMs + BusyPauseMs);
     } else if (next.code == SP_ERR_NO_READER) {
         idle(Tag::NoReader, nowMs + NoReaderPauseMs);
-    } else if (next.code == SP_ERR_SEVERAL_TAGS) {
-        // The same tag again without a sound
-        m_seenUid.clear();
-        m_lost = 0;
-        m_view.error = next.error;
-        idle(Tag::Failed, nowMs + PresentPauseMs);
     } else {
-        // Not again before the tag was lifted
         m_seenUid = m_lyingUid;
+        m_againMs = nowMs + AgainMs;
         m_lost = 0;
-        m_view.error = next.error;
-        idle(Tag::Failed, nowMs + PresentPauseMs);
+        fail(next.error, nowMs + PresentPauseMs);
     }
 }
 
@@ -397,6 +399,16 @@ void Session::show(View::State state)
     changed();
 }
 
+void Session::searches(int waitedMs, long long nowMs)
+{
+    const bool works = m_view.state == View::State::Check || m_view.state == View::State::Write;
+    if (!works)
+        m_worksFrom = nowMs;
+    const bool lost = works && waitedMs >= LostMs && nowMs - m_worksFrom >= LostMs;
+    if (std::exchange(m_view.lost, lost) != lost)
+        changed();
+}
+
 void Session::begin(std::shared_ptr<Mode> mode, long long nowMs, const std::string &otherThan)
 {
     if (!mode || m_mode)
@@ -405,7 +417,6 @@ void Session::begin(std::shared_ptr<Mode> mode, long long nowMs, const std::stri
         m_refusedUid = osc::tagid::cleanUid(otherThan);
     m_reader.abandon();
     m_doing = Doing::Nothing;
-    m_answered = false;
     m_mode = std::move(mode);
     m_view.title = m_mode->title();
     m_view.subtitle = m_mode->subtitle();
@@ -494,7 +505,7 @@ std::vector<osc::Text> Session::tigerTagReasons(bool *ok) const
     return reasons;
 }
 
-// Any tag, also the refused one
+// Any tag, also the one before
 void Session::searchAny(long long nowMs)
 {
     m_refusedUid.clear();
@@ -505,7 +516,7 @@ void Session::searchAny(long long nowMs)
     analyse(nowMs);
 }
 
-// The refused or written tag still lies there
+// The finished tag still lies there
 void Session::waitForOther(const std::string &uid, long long nowMs)
 {
     if (nowMs >= m_endMs) {
@@ -532,12 +543,8 @@ void Session::retry(long long nowMs)
     m_mode.reset();
     if (!mode)
         return;
-    // Else the same refusal at once
     const bool gone = m_lyingKnown && m_lyingUid.empty();
-    if (gone)
-        m_refusedUid.clear();
-    else if (next || (m_view.state == View::State::Refused && m_view.code != SP_ERR_TAG_MISMATCH))
-        m_refusedUid = osc::tagid::cleanUid(m_analyzer.report().identity.uid);
+    m_refusedUid = next && !gone ? osc::tagid::cleanUid(m_analyzer.report().identity.uid) : std::string();
     mode->takeAnyTag();
     begin(std::move(mode), nowMs);
 }
@@ -547,7 +554,6 @@ void Session::answer(bool yes, long long nowMs)
     if (!m_mode || m_view.state != View::State::Ask)
         return;
     m_view.question = {};
-    m_answered = yes;
     if (yes)
         show(View::State::Write);
     proceed(m_mode->answered(yes), nowMs);
@@ -591,7 +597,7 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
             m_ownProgress = next.total > 0;
             m_doing = Doing::Flow;
             osc::Text error;
-            if (m_reader.start(next.command, tagWait(), nowMs, &error))
+            if (m_reader.start(next.command, ReturnMs, nowMs, &error))
                 return;
             m_view.message = error;
             next = m_mode->notSent();
@@ -623,19 +629,13 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
     }
 }
 
-// The user may have lifted it to answer
-int Session::tagWait()
-{
-    return std::exchange(m_answered, false) ? ReturnMs : WatchMs;
-}
-
 void Session::runJob(osc::JobNext next, long long nowMs)
 {
     using Kind = osc::JobNext::Kind;
     while (next.kind == Kind::Send) {
         ownStep(next.done, next.total);
         osc::Text error;
-        if (m_reader.start(next.command, tagWait(), nowMs, &error))
+        if (m_reader.start(next.command, ReturnMs, nowMs, &error))
             return;
         next = m_mode->jobNotSent();
     }

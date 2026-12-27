@@ -45,7 +45,7 @@ public:
     // Step whose command is out, else -1
     int step() const { return m_index; }
     // The command out is not the step's
-    bool isChecking() const { return m_checking || m_shortened || m_rewritten >= 0; }
+    bool isChecking() const { return m_waiting || m_shortened || m_rewritten >= 0; }
     // After a failure, else -1
     int failedStep() const { return m_failedStep; }
     // After the end: the commands may hold passwords
@@ -54,14 +54,18 @@ public:
 private:
     JobNext send() const;
     JobNext fail(const Text &error, const std::string &code = {});
-    JobNext again();
+    int opened() const;
+    JobNext again(bool lost);
     JobNext nextStep();
     // mfcwrite: the sector of the failed block again
     JobNext writeAgain(const Reply &reply);
     // Reads what may be stored, with new keys
-    enum class Look { TrailerA, TrailerB, Data };
+    enum class Look { TrailerA, TrailerB, Data, Uid };
     JobNext look(Look what);
     JobNext onLook(const Reply &reply);
+    // Block 0: the UID shows the result
+    JobNext lookUid(const Reply &reply);
+    JobNext onUid(const Reply &reply);
     // Empty: a tag this step may write to
     Text otherTag(const Step &step, const std::string &uid) const;
 
@@ -69,7 +73,9 @@ private:
     int m_index = -1;
     int m_reached = 0; // farthest step
     int m_repeats = 0; // since then
-    bool m_checking = false;
+    int m_returns = 0; // of a lost tag, since then
+    int m_resume = -1; // step to go on with
+    bool m_waiting = false; // for a lost tag
     bool m_looking = false; // mfcwrite: is the sector stored
     Look m_look = Look::TrailerA;
     bool m_dataOpen = false; // data blocks failed after their check

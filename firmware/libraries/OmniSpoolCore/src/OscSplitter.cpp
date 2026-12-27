@@ -65,7 +65,6 @@ std::vector<JsonObject> splitWrite(const JsonObject &command, int maxLine, int u
 }
 
 // The same result, or nothing was sent
-// Never "select": the reader searches all the time
 bool mayRepeat(const JsonObject &command, const std::string &code)
 {
     const std::string cmd = stringAt(command, SP_KEY_CMD);
@@ -77,6 +76,8 @@ bool mayRepeat(const JsonObject &command, const std::string &code)
     // A flow that waits shorter repeats itself
     if (cmd != SP_CMD_RAW && intAt(command, SP_KEY_TIMEOUT, Splitter::TagWaitMs) < type5::AgainMs)
         return false;
+    if (cmd == SP_CMD_SELECT) // after no_tag it has searched all the time
+        return lost;
     if (cmd == SP_CMD_MFC_READ || cmd == SP_CMD_MFC_WPROBE || cmd == SP_CMD_SCAN)
         return noTag || lost;
     if (cmd == SP_CMD_MFC_WRITE) { // the jobs repeat the rest
@@ -131,7 +132,7 @@ bool Repeat::wants(const Reply &reply)
         return true;
     JsonObject timed = m_command;
     jsonInsert(&timed, SP_KEY_TIMEOUT,
-               jsonNumber(std::min<long long>(intAt(m_command, SP_KEY_TIMEOUT, type5::AgainMs), type5::AgainMs)));
+               jsonNumber(reply.code() == SP_ERR_TAG_LOST ? type5::SlipMs : type5::AgainMs));
     if (lineSize(timed) <= m_maxLine)
         std::swap(m_command, timed);
     osc::wipe(&timed);
@@ -325,7 +326,7 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
     const std::string code = reply.code();
     const bool none = !ok && code == SP_ERR_NO_TAG;
     if (m_s.sent == SP_CMD_SELECT) {
-        if (!none)
+        if (!none && code != SP_ERR_TAG_LOST)
             return true;
         *next = send(std::move(*next), findRequest(SP_CMD_I15_INV, nowMs));
         return false;
@@ -373,7 +374,7 @@ bool Splitter::findTag(const Reply &reply, const std::string &expectedUid, long 
         JsonObject again = type5::request(uid, Bytes(1, char(type5::SystemInformation)), false);
         if (lost) {
             m_s.kept = reply;
-            jsonInsert(&again, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+            jsonInsert(&again, SP_KEY_TIMEOUT, jsonNumber(type5::SlipMs));
         }
         *next = send(std::move(*next), std::move(again));
         return false;

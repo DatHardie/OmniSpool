@@ -118,7 +118,7 @@ public:
 
 private:
     enum class State {
-        Idle, Checking, Checked, Select, Asking, Probe, Empty, Write, Verify, Seal, SealCheck, AmsSelect, AmsA, AmsB
+        Idle, Checking, Checked, Asking, Probe, Empty, Write, Verify, Seal, SealCheck, AmsSelect, AmsA, AmsB
     };
 
     std::vector<Text> judge(const taganalysis::Report &report);
@@ -128,7 +128,7 @@ private:
     FlowNext ask(Question question);
     FlowNext run(State state, const Text &description, std::vector<Step> steps, std::vector<Text> logStarted);
     FlowNext handle(const Reply &reply, bool answer);
-    FlowNext onSelected(const Reply &reply, bool answer);
+    FlowNext chosen();
     // A tag in use: reset, then the clone
     // The original has the UID of its clone
     FlowNext probeAgain();

@@ -16,7 +16,9 @@ JobNext Sequence::start(std::vector<Step> steps)
     m_index = 0;
     m_reached = 0;
     m_repeats = 0;
-    m_checking = m_looking = m_shortened = false;
+    m_returns = 0;
+    m_resume = -1;
+    m_waiting = m_looking = m_shortened = false;
     m_logins.restart();
     m_ntag.restart();
     m_rewritten = -1;
@@ -41,22 +43,44 @@ JobNext Sequence::send() const
     return next;
 }
 
+// Where the frames begin: after ReadBlock0, else "select"
+int Sequence::opened() const
+{
+    if (m_steps.empty() || stringAt(m_steps.front().command, SP_KEY_CMD) != SP_CMD_SELECT)
+        return -1;
+    for (size_t i = 1; i < m_steps.size(); ++i) {
+        if (stringAt(m_steps[i].command, SP_KEY_DATA) == ReadBlock0)
+            return int(i);
+    }
+    return 0;
+}
+
 // A saving tag disturbs its own answer
-JobNext Sequence::again()
+// It slipped: wait for it, open it again
+JobNext Sequence::again(bool lost)
 {
     constexpr int MaxRepeats = 2; // it may still save at the first
-    const int back = m_steps[size_t(m_index)].back;
-    if (back < 0 || m_repeats == MaxRepeats)
+    constexpr int MaxReturns = 5;
+    const int back = m_steps[size_t(m_index)].back, opens = opened();
+    if (back < 0)
         return {};
-    ++m_repeats;
-    m_index -= back;
-    JobNext next = send();
-    // The reader names the UID after the write
-    m_checking = !m_steps[size_t(m_index)].uids.empty();
-    if (m_checking) {
-        next.command = {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}};
-        next.timeoutMs = 0;
+    const bool returns = opens >= 0 && (lost || m_index == 0 || m_repeats == MaxRepeats);
+    if (returns ? m_returns == MaxReturns : m_repeats == MaxRepeats)
+        return {};
+    if (returns) {
+        ++m_returns;
+        m_repeats = 0;
+        if (m_index > opens)
+            m_resume = m_index - back;
+        m_index = 0;
+    } else {
+        ++m_repeats;
+        m_index -= back;
     }
+    JobNext next = send();
+    m_waiting = returns;
+    if (returns)
+        jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::SlipMs));
     next.done = m_reached;
     next.total = int(m_steps.size());
     return next;
@@ -87,6 +111,8 @@ JobNext Sequence::writeAgain(const Reply &reply)
     const int sector = mfc::sectorOf(block);
     const bool failed = maybeWritten(reply.code());
     // Some tags take block 0 only once
+    if (write.block == 0 && reply.code() == SP_ERR_TAG_LOST)
+        return lookUid(reply);
     if (write.block == 0)
         return !failed && m_logins.refused() ? send() : JobNext();
     const int from = std::max(write.block, mfc::firstBlock(sector));
@@ -97,7 +123,7 @@ JobNext Sequence::writeAgain(const Reply &reply)
         return {};
     setWrite(&command, write);
     if (reply.code() == SP_ERR_TAG_LOST) // or it is gone
-        jsonInsert(&command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+        jsonInsert(&command, SP_KEY_TIMEOUT, jsonNumber(type5::SlipMs));
     m_shortened = true;
     if (login)
         return send();
@@ -135,8 +161,39 @@ JobNext Sequence::look(Look what)
     return next;
 }
 
+JobNext Sequence::lookUid(const Reply &reply)
+{
+    constexpr int MaxLooks = 5;
+    if (m_returns == MaxLooks)
+        return {};
+    ++m_returns;
+    m_refusal = reply;
+    m_looking = m_waiting = true;
+    m_look = Look::Uid;
+    JobNext next = send();
+    next.command = {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}, {SP_KEY_TIMEOUT, jsonNumber(type5::SlipMs)}};
+    return next;
+}
+
+JobNext Sequence::onUid(const Reply &reply)
+{
+    m_waiting = false;
+    const JsonObject &command = m_steps[size_t(m_index)].command;
+    const std::string uid = stringAt(reply.message, SP_KEY_UID), old = stringAt(command, SP_KEY_UID);
+    const std::string fresh = stringAt(command, SP_KEY_DATA).substr(0, 8);
+    if (reply.isOk() && !equalNoCase(old, fresh)) {
+        if (equalNoCase(uid, fresh))
+            return nextStep();
+        if (equalNoCase(uid, old))
+            return send();
+    }
+    return fail(shownError(m_refusal.message), m_refusal.code());
+}
+
 JobNext Sequence::onLook(const Reply &reply)
 {
+    if (m_look == Look::Uid)
+        return onUid(reply);
     if ((reply.code() == SP_ERR_AUTH_FAILED || reply.code() == SP_ERR_READ_FAILED) && m_logins.refused())
         return look(m_look);
     JsonObject &command = m_steps[size_t(m_index)].command;
@@ -167,10 +224,12 @@ JobNext Sequence::onLook(const Reply &reply)
 Text Sequence::otherTag(const Step &step, const std::string &uid) const
 {
     const auto isUid = [&uid](const std::string &allowed) { return equalNoCase(allowed, uid); };
-    if (step.uids.empty() || std::any_of(step.uids.begin(), step.uids.end(), isUid))
+    // The new UID only after block 0
+    const bool isOld = m_resume < 0 && m_index <= opened();
+    if (step.uids.empty() || std::any_of(step.uids.begin(), isOld ? step.uids.begin() + 1 : step.uids.end(), isUid))
         return {};
     //: %1 = UID on the reader, %2 = expected UID
-    Text error = m_index == 0
+    Text error = m_reached == 0
                      ? OSC_TR("CommandSequence", "Tag %1 is on the reader instead of tag %2; nothing written.")
                      : OSC_TR("CommandSequence", "Tag %1 is on the reader instead of tag %2; stopped.");
     return std::move(error).arg(uid).arg(step.uids.front());
@@ -183,24 +242,15 @@ JobNext Sequence::reply(const Reply &reply)
     if (std::exchange(m_looking, false))
         return onLook(reply);
     const Step &step = m_steps[size_t(m_index)];
-    if (std::exchange(m_checking, false)) {
-        const Text other = reply.isOk() ? otherTag(step, stringAt(reply.message, SP_KEY_UID)) : shownError(reply.message);
-        if (!reply.isOk() || !other.isEmpty())
-            return fail(other, reply.isOk() ? SP_ERR_TAG_MISMATCH : reply.code());
-        JobNext next = send();
-        next.done = m_reached;
-        next.total = int(m_steps.size());
-        return next;
-    }
+    const bool waited = std::exchange(m_waiting, false);
     if (!reply.isOk()) {
         const std::string code = reply.code();
-        if (code == SP_ERR_READ_FAILED || code == SP_ERR_NO_TAG) {
-            JobNext next = again();
-            if (next.kind == JobNext::Kind::Send) {
-                if (m_checking && code == SP_ERR_NO_TAG) // or it is gone
-                    jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+        const bool lost = code == SP_ERR_NO_TAG || code == SP_ERR_TAG_LOST;
+        // "select" has waited for it already
+        if ((lost || code == SP_ERR_READ_FAILED) && !(code == SP_ERR_NO_TAG && (waited || (m_index == 0 && opened() >= 0)))) {
+            const JobNext next = again(lost);
+            if (next.kind == JobNext::Kind::Send)
                 return next;
-            }
         }
         if (maybeWritten(code) || code == SP_ERR_AUTH_FAILED) {
             const JobNext next = writeAgain(reply);
@@ -216,7 +266,7 @@ JobNext Sequence::reply(const Reply &reply)
     std::string uid = stringAt(reply.message, SP_KEY_UID);
     if (!step.uids.empty() && stringAt(step.command, SP_KEY_DATA) == ReadBlock0) {
         if (data.size() != 36) { // 16 bytes and CRC_A
-            const JobNext next = again();
+            const JobNext next = again(false);
             return next.kind == JobNext::Kind::Send
                        ? next
                        : fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
@@ -226,7 +276,7 @@ JobNext Sequence::reply(const Reply &reply)
     if (const Text other = otherTag(step, uid); !other.isEmpty())
         return fail(other, SP_ERR_TAG_MISMATCH);
     if (!step.expect.empty() && data != step.expect) {
-        const JobNext next = again();
+        const JobNext next = again(false);
         if (next.kind == JobNext::Kind::Send)
             return next;
         return fail(OSC_TR("CommandSequence", "The tag gave an unexpected answer."));
@@ -241,9 +291,12 @@ JobNext Sequence::nextStep()
     m_logins.restart();
     m_ntag.restart();
     const int total = int(m_steps.size());
-    if (++m_index > m_reached) {
+    if (m_resume >= 0 && m_index == opened())
+        m_index = std::exchange(m_resume, -1);
+    else if (++m_index > m_reached) {
         m_reached = m_index;
         m_repeats = 0;
+        m_returns = 0;
     }
     JobNext next;
     if (m_index < total) {
@@ -252,7 +305,7 @@ JobNext Sequence::nextStep()
         m_index = -1;
         next.kind = JobNext::Kind::Finished;
     }
-    next.done = m_index < 0 ? total : m_index;
+    next.done = m_index < 0 ? total : m_reached;
     next.total = total;
     return next;
 }
@@ -277,7 +330,7 @@ void Sequence::wipeCommands()
 
 JobNext Sequence::fail(const Text &error, const std::string &code)
 {
-    m_failedStep = m_index;
+    m_failedStep = std::max(m_index, m_reached);
     m_index = -1;
     JobNext next;
     next.error = error;

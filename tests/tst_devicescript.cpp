@@ -424,8 +424,16 @@ void TestDeviceScript::searchSound()
         osd::waitsForTag(true);
         return value(script("!tone state"), "running") == "0";
     }));
+    // Away for longer: its own tone
+    QVERIFY(value(script("!tone state"), "last") != "7");
+    QVERIFY(until([] {
+        osd::waitsForTag(true);
+        return value(script("!tone state"), "last") == "7";
+    }));
+    const QByteArray played = value(script("!tone state"), "played");
     osd::waitsForTag(false);
     QVERIFY(sounds("1"));
+    QCOMPARE(value(script("!tone state"), "played"), played);
     g_tag = nullptr;
     g_held = false;
     fakeEsp().skippedUs += 1000000LL; // no tap right after a new screen

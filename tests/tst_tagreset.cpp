@@ -568,7 +568,7 @@ void TestTagReset::resetTagRemoved()
             const QString cmd = c.value(u"cmd"_s).toString();
             if (cmd == u"mfcwrite"_s && c.value(u"block"_s).toInt() == 7)
                 return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"error"_s},
-                                   {u"code"_s, u"write_failed"_s}, {u"block"_s, 7},
+                                   {u"code"_s, gone ? u"tag_lost"_s : u"write_failed"_s}, {u"block"_s, 7},
                                    {u"message"_s, u"Write failed"_s}};
             if (cmd == u"select"_s && gone)
                 return QJsonObject{{u"id"_s, c.value(u"id"_s)}, {u"status"_s, u"error"_s},

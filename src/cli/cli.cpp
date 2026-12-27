@@ -92,6 +92,8 @@ constexpr int DefaultTagWaitMs = 10000;
 constexpr int SwapWaitMs = 60000;
 // One look for the next tag
 constexpr int SwapLookMs = 300;
+// A badly placed source misses single looks
+constexpr int SwapMisses = 3;
 // Below the limit of a flow
 constexpr int MaxReplyTimeoutMs = 10 * 60 * 1000;
 
@@ -2154,14 +2156,14 @@ Outcome Runner::waitForSwap(const QString &sourceUid)
     });
     QElapsedTimer since;
     since.start();
-    bool gone = false;
+    int misses = 0; // in a row
     bool several = false;
     while (since.elapsed() < limit) {
         done = false;
         if (!look.start(tr("Wait for the target"),
                         {{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)},
                          {proto::str(SP_KEY_TIMEOUT), SwapLookMs}},
-                        0, {proto::str(SP_ERR_NO_TAG), proto::str(SP_ERR_SEVERAL_TAGS)})) {
+                        0, {proto::str(SP_ERR_NO_TAG), proto::str(SP_ERR_TAG_LOST), proto::str(SP_ERR_SEVERAL_TAGS)})) {
             // A reader that just restarted greets first
             if (m_conn.isOpen() && waitUntil([&] { return m_conn.blockedMessage().isEmpty(); }, SwapLookMs))
                 continue;
@@ -2175,21 +2177,22 @@ Outcome Runner::waitForSwap(const QString &sourceUid)
         several = code == proto::str(SP_ERR_SEVERAL_TAGS);
         if (several)
             continue; // both while swapping
-        const bool noTag = code == proto::str(SP_ERR_NO_TAG);
+        // Lost: lifted while the reader identified it
+        const bool noTag = code == proto::str(SP_ERR_NO_TAG) || code == proto::str(SP_ERR_TAG_LOST);
         if (isError(reply) && !noTag)
             return readerError(reply);
         // 08: random UID, new at every look
         const QString uid = reply.value(proto::str(SP_KEY_UID)).toString();
         const bool other = !sourceUid.startsWith(u"08"_s) && uid.compare(sourceUid, Qt::CaseInsensitive) != 0;
-        if (!noTag && (gone || other))
+        if (!noTag && (misses >= SwapMisses || other))
             return {};
-        gone = gone || noTag;
+        misses = noTag ? misses + 1 : 0;
     }
     if (several)
         return failure(Failed, proto::str(SP_ERR_SEVERAL_TAGS), ReaderConnection::shownError(reply));
     return failure(Failed, proto::str(SP_ERR_NO_TAG),
-                   gone ? tr("No target tag was placed; nothing written.")
-                        : tr("The source tag is still on the reader; nothing written."));
+                   misses > 0 ? tr("No target tag was placed; nothing written.")
+                              : tr("The source tag is still on the reader; nothing written."));
 }
 
 Outcome Runner::tagClone()

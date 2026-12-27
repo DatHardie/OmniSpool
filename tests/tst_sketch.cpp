@@ -1500,14 +1500,22 @@ private slots:
             bool data;    // and one to the data
             bool good;
         };
-        // A final trailer is written twice at most
+        // Lost before the data: always tried again
+        const bool oneStep = QByteArray(QTest::currentDataTag()).startsWith("pn532"); // cannot tell
         const Case cases[] = {{5, trailer, 1, true, true},  {5, trailer, 2, false, true}, {5, trailer, 6, false, false},
                               {7, trailer, 1, true, true},  {7, trailer, 2, false, true}, {7, trailer, 6, false, false},
-                              {7, final, 1, true, true},    {7, final, 1, false, true},   {7, final, 2, false, false}};
+                              {7, final, 1, true, true},    {7, final, 1, false, true},   {7, final, 2, false, !oneStep},
+                              {7, final, oneStep ? 2 : 6, false, false}};
+        const auto other = std::make_shared<fake::Mfc1k>(bytes(u"01020304"_s));
+        QList<std::shared_ptr<fake::Tag14A>> used; // the chip may still know the last
         for (const Case &c : cases) {
             const auto tag = std::make_shared<OddTag<fake::Mfc1k>>(bytes(MfcUid));
+            used << tag;
             const Bytes before = tag->blocks;
             const QString data = c.block == 7 ? c.trailer : plain;
+            m_module.put(other); // good contact again
+            request(u"select"_s);
+            sim::us += 5000000; // PN71xx: a recent activation needs no check
             tag->lostOnce = QList<Bytes>(c.commands, bytes(c.block == 7 ? u"A007"_s : u"A005"_s));
             if (c.data)
                 tag->lostOnce << bytes(data);
@@ -1648,7 +1656,7 @@ private slots:
     {
         QTest::addColumn<int>("percent");
         QTest::addColumn<bool>("onNtag");
-        for (const int percent : {10, 17}) {
+        for (const int percent : {10, 17, 25}) {
             QTest::addRow("%d %%, NTAG", percent) << percent << true;
             QTest::addRow("%d %%, MIFARE Classic", percent) << percent << false;
         }
@@ -1745,7 +1753,7 @@ private slots:
             {"ntaglock", "ntaglock", onUid, none, [&](const QJsonObject &) {
                  return hex(on.ntag->pages, 10, 2) == u"FFFF"_s && (on.ntag->pages[15] & 0x0F) == 0x0F
                      && (on.ntag->pages[0x84 * 4] & 0x40);
-             }, 5},
+             }, percent > 17 ? 8.0 : 5.0},
             {"raw READ", "raw", {{u"data"_s, u"3004"_s}, {u"crc"_s, true}, {u"wupa"_s, true}}, none, raw, double(percent)},
         };
         const QList<Case> classicCases{
@@ -1827,7 +1835,7 @@ private slots:
                             wrong << at + u", written %1 times"_s.arg(on.classic->writes);
                     }
                     // Block 0 and final trailers: twice at most
-                    if (!onNtag && (name.endsWith(u"0"_s) || name.contains(u"final"_s)) && on.classic->writes > 2)
+                    if (!onNtag && (name.endsWith(u"0"_s) || name.contains(u"final"_s)) && on.classic->dataWrites > 2)
                         wrong << at + u", written again"_s;
                 }
             }
@@ -1843,7 +1851,7 @@ private slots:
                     line += u", %1 %2"_s.arg(it.key()).arg(it.value());
                 qInfo("%s", qPrintable(line));
                 // PN71xx: a missed poll costs a second
-                if (failed[name] * 100 > (c.most + (isNci ? percent : 0)) * sent[name])
+                if (failed[name] * 100 > (c.most + (isNci ? percent > 17 ? 30 : percent : 0)) * sent[name])
                     wrong << line;
             }
         }

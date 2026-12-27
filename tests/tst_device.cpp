@@ -27,6 +27,41 @@ bool ended(const Device &d)
     return s == State::Done || s == State::Refused || s == State::Failed || s == State::Ask || s == State::None;
 }
 
+// Two passwords of the device, both not exported
+struct Saved
+{
+    fakedevice::FakeCard card;
+    fakewifi::FakeVault vault;
+    osd::Passwords passwords{osd::Secrets(card.storage(), vault.hooks())};
+
+    explicit Saved(Device *d)
+    {
+        d->passwords = &passwords;
+        if (passwords.open() != osd::Secrets::State::Ok || passwords.create("Shelf", true) != osd::Secrets::State::Ok
+            || passwords.create("Box", false) != osd::Secrets::State::Ok)
+            qFatal("no passwords");
+        passwords.close();
+    }
+    osc::Bytes digits(const std::string &name)
+    {
+        passwords.open();
+        const osd::Passwords::Entry *entry = passwords.entry(name);
+        const osc::Bytes found = entry ? entry->password.pwd + entry->password.pack : osc::Bytes();
+        passwords.close();
+        return found;
+    }
+    // "linked/pending, pending"
+    std::string links(const std::string &uid)
+    {
+        passwords.open();
+        std::string text = passwords.forUid(uid);
+        for (const std::string &name : passwords.pendingForUid(uid))
+            text += "/" + name;
+        passwords.close();
+        return text;
+    }
+};
+
 } // namespace
 
 class TestDevice : public QObject
@@ -43,7 +78,8 @@ private slots:
     void nfcVCard();
     void tagLiftedAndSwapped();
     void lyingTagOnlyRead();
-    void failedAnalysisNotRepeated();
+    void failedAnalysisRepeated();
+    void repeatedWithoutPassword();
     void movingTag();
     void severalTags();
     void shortWaitForReads();
@@ -58,7 +94,7 @@ private slots:
     void resetDeclined();
     void resetRefused();
     void resetOtherTag();
-    void refusedTagNotAgain();
+    void refusedTagAgain();
     void nextTagAfterResult();
     void readerChangedAtResult();
     void resetWaitsForTag();
@@ -176,6 +212,9 @@ private slots:
     void tones();
     void placedOnce();
     void returnsAfterQuestion();
+    void slipsWhileWriting_data();
+    void slipsWhileWriting();
+    void contactLost();
     void waitsInParts();
     void arbiter();
 
@@ -385,26 +424,115 @@ void TestDevice::lyingTagOnlyRead()
     QCOMPARE(d.session.view().uid, "04AABBCCDDEE80");
 }
 
-void TestDevice::failedAnalysisNotRepeated()
+// Unseen while it lies there: nothing blinks
+void TestDevice::failedAnalysisRepeated()
 {
     Device d;
     FakeNtag a(u"NTAG215"_s);
     int reads = 0;
+    const char *code = "internal";
     d.tag = [&](const QJsonObject &o) {
-        if (o.value(u"cmd"_s) == "select"_L1 || o.value(u"cmd"_s) == "raw"_L1)
+        if (o.value(u"cmd"_s) == "select"_L1 || o.value(u"cmd"_s) == "raw"_L1 || !code)
             return a.handle(o);
         ++reads;
-        return error("internal");
+        return error(code);
     };
-    QVERIFY(d.until([&] { return d.session.view().tag == Tag::Failed || d.session.view().tag == Tag::Present; }));
-    const int before = reads;
+    const auto &view = d.session.view();
+    QVERIFY(d.until([&] { return view.tag == Tag::Failed || view.tag == Tag::Present; }));
+    const unsigned laid = view.laid;
+    // Same picture throughout; returns the reads
+    const auto still = [&](int ms) {
+        const unsigned revision = d.session.revision();
+        const int before = reads;
+        for (const long long end = d.now + ms; d.now < end;) {
+            d.turn();
+            if (view.tag != Tag::Failed || d.session.revision() != revision)
+                return -1;
+        }
+        return reads - before;
+    };
+    const int often = still(30000);
+    QVERIFY2(often >= 10 && often <= 15, qPrintable(QString::number(often)));
+    QCOMPARE(QString::fromStdString(view.uid), a.uid);
+    // Moved meanwhile: the error stays
+    const std::string text = view.error.render();
+    code = "tag_lost";
+    QVERIFY(still(10000) > 0);
+    QCOMPARE(view.error.render(), text);
+    // Another error: drawn once
+    const unsigned revision = d.session.revision();
+    code = "timeout";
+    QVERIFY(d.until([&] { return d.session.revision() != revision; }));
+    QCOMPARE(d.session.revision(), revision + 1);
+    QVERIFY(view.error.render() != text);
+    QVERIFY(still(10000) > 0);
+    // It reads now
+    code = nullptr;
+    for (int i = 0; i < 5000 && view.tag != Tag::Present; ++i) {
+        QCOMPARE(view.tag, Tag::Failed);
+        d.turn();
+    }
+    QCOMPARE(view.tag, Tag::Present);
+    QCOMPARE(QString::fromStdString(view.card.uid), a.uid);
+    QCOMPARE(view.laid, laid);
     d.run(5000);
-    QCOMPARE(reads, before);
-    QCOMPARE(d.session.view().tag, Tag::Failed);
-    QCOMPARE(QString::fromStdString(d.session.view().uid), a.uid);
+    d.commands.clear();
+    d.run(5000);
+    QVERIFY(!d.commands.contains(u"ntagread"_s));
+    // Another tag instead of the unreadable one
+    code = "internal";
     d.noTag();
     QVERIFY(d.until(Tag::None));
-    QVERIFY(d.session.view().uid.empty());
+    d.tag = [&](const QJsonObject &o) { return o.value(u"cmd"_s) == "ntagread"_L1 ? error("internal") : a.handle(o); };
+    QVERIFY(d.until(Tag::Failed));
+    FakeClassic b(64);
+    d.place(&b);
+    QVERIFY(d.until(Tag::Checking));
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(view.card.uid, "3A1C6DAE");
+    // Lifted
+    d.tag = [&](const QJsonObject &o) { return o.value(u"cmd"_s) == "ntagread"_L1 ? error("internal") : a.handle(o); };
+    QVERIFY(d.until(Tag::Failed));
+    d.noTag();
+    QVERIFY(d.until(Tag::None));
+    QVERIFY(view.uid.empty());
+}
+
+// No guess at tags that count wrong passwords
+void TestDevice::repeatedWithoutPassword()
+{
+    for (const int access : {0x03, 0x82, 0x00}) {
+        int tries = 0;
+        for (int failAt = 1; failAt < 8; ++failAt) {
+            Device d;
+            Saved saved(&d);
+            FakeNtag a(u"NTAG215"_s);
+            d.place(&a);
+            d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+            QVERIFY(d.until(State::Done));
+            d.session.leave(d.now);
+            d.noTag();
+            QVERIFY(d.until(Tag::None));
+            a.access = access;
+            a.pwd = QByteArray(4, '\x77'); // set by somebody else
+            int n = 0, selects = 0, wrong = 0;
+            d.tag = [&](const QJsonObject &o) {
+                if (o.value(u"cmd"_s) == "raw"_L1)
+                    return a.handle(o);
+                wrong += o.contains(u"pwd"_s);
+                selects += o.value(u"cmd"_s) == "select"_L1;
+                n = o.value(u"cmd"_s) == "select"_L1 ? 0 : n + 1;
+                return n == failAt ? error("internal") : a.handle(o);
+            };
+            d.run(30000);
+            if (d.session.view().tag == Tag::Failed)
+                QVERIFY2(selects >= 10, qPrintable(QString::number(selects)));
+            if (access)
+                QCOMPARE(wrong, 0);
+            tries += wrong;
+        }
+        QCOMPARE(tries > 0, access == 0);
+    }
 }
 
 // Several tags: a clear message, none is used
@@ -469,8 +597,11 @@ void TestDevice::movingTag()
         Device d;
         FakeNtag a(u"NTAG215"_s);
         int losses = 2;
+        QSet<int> reads; // the same one while it waits
         const auto moving = [&](const QJsonObject &o) {
             const bool search = o.value(u"cmd"_s) == "select"_L1 || o.value(u"cmd"_s) == "raw"_L1;
+            if (!search)
+                reads << o.value(u"id"_s).toInt();
             return search || losses-- <= 0 ? a.handle(o) : error(code);
         };
         d.tag = moving;
@@ -480,14 +611,16 @@ void TestDevice::movingTag()
         // Not for ever
         d.noTag();
         QVERIFY(d.until(Tag::None));
-        losses = 1000;
+        losses = 1000000;
+        reads.clear();
         d.tag = moving;
         QVERIFY(d.until(Tag::Failed));
         // Three analyses; a lost read is repeated
-        const int left = code == QByteArray("tag_mismatch") ? 997 : 994;
-        QCOMPARE(losses, left);
-        d.run(5000);
-        QCOMPARE(losses, left);
+        QCOMPARE(reads.size(), code == QByteArray("tag_mismatch") ? 3 : 6);
+        const unsigned revision = d.session.revision();
+        d.run(20000);
+        QCOMPARE(d.session.view().tag, Tag::Failed);
+        QCOMPARE(d.session.revision(), revision);
         // In a process: wait for it
         losses = 2;
         d.session.begin(osd::resetMode({}, d.passwords), d.now);
@@ -555,7 +688,7 @@ void TestDevice::shortWaitForReads()
             continue;
         reads += name != "select"_L1;
         const int wait = o.value(u"timeout"_s).toInt(-1);
-        QVERIFY2(wait >= 100 && wait <= 1000, qPrintable(name + u' ' + QString::number(wait)));
+        QVERIFY2(wait >= 100 && wait <= 5000, qPrintable(name + u' ' + QString::number(wait)));
     }
     QVERIFY(reads > 0);
     // Writing waits as the app does
@@ -792,7 +925,8 @@ void TestDevice::resetOtherTag()
     QVERIFY(d.until(State::Ask));
 }
 
-void TestDevice::refusedTagNotAgain()
+// The one that lies there, at once
+void TestDevice::refusedTagAgain()
 {
     Device d;
     FakeNtag a(u"NTAG215"_s);
@@ -801,30 +935,52 @@ void TestDevice::refusedTagNotAgain()
     d.session.begin(osd::resetMode({}, d.passwords), d.now);
     QVERIFY(d.until(State::Refused));
     d.session.retry(d.now);
-    d.run(5000);
-    QCOMPARE(d.session.view().state, State::Wait);
-    QVERIFY(d.session.view().otherTag);
-    // Lifted and placed again: checked again
+    QVERIFY(!d.session.view().otherTag);
+    long long start = d.now;
+    QVERIFY(d.until(State::Check));
+    QVERIFY(d.until(State::Refused));
+    QVERIFY(d.now - start < 1000);
+    // Helped meanwhile
+    a.lock = QByteArray(5, '\0');
+    writeOpenSpool(&a);
+    d.session.retry(d.now);
+    QVERIFY(d.until(State::Ask));
+    d.session.answer(false, d.now);
+    a.lock = QByteArray::fromHex("FFFFFF0FBD");
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QVERIFY(d.until(State::Refused));
+    // Lifted before the tap: waits for any
     d.noTag();
+    d.run(3000);
+    QCOMPARE(d.session.view().state, State::Refused);
+    d.session.retry(d.now);
     d.run(2000);
     QCOMPARE(d.session.view().state, State::Wait);
     QVERIFY(!d.session.view().otherTag);
     d.place(&a);
     QVERIFY(d.until(State::Refused));
-    // Lifted before the tap: no waiting
-    d.noTag();
-    d.run(3000);
-    QCOMPARE(d.session.view().state, State::Refused);
+    QCOMPARE(d.claims, d.releases);
+    // Not after success: the finished one stays out
+    a.lock = QByteArray(5, '\0');
+    d.session.leave(d.now);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+    QVERIFY(d.until(State::Done));
+    d.session.retry(d.now);
+    d.run(5000);
+    QCOMPARE(d.session.view().state, State::Wait);
+    QVERIFY(d.session.view().otherTag);
+    // Another one refused, tried again
+    FakeNtag b(u"NTAG215"_s);
+    b.uid = u"04AABBCCDDEE80"_s;
+    b.lock = QByteArray::fromHex("FFFFFF0FBD");
+    d.place(&b);
+    QVERIFY(d.until(State::Refused));
+    d.session.retry(d.now);
+    start = d.now;
+    QVERIFY(d.until(State::Refused));
+    QVERIFY(d.now - start < 1000);
+    // Cancelled while the finished one lies there
     d.place(&a);
-    d.session.retry(d.now);
-    QVERIFY(!d.session.view().otherTag);
-    QVERIFY(d.until(State::Refused));
-    // Never lifted: the refusal again
-    d.session.retry(d.now);
-    const long long start = d.now;
-    QVERIFY(d.until(State::Refused));
-    QVERIFY(d.now - start >= 60000 && d.now - start < 62000);
-    // Cancelled while it lies there
     d.session.retry(d.now);
     d.run(1000);
     d.session.leave(d.now);
@@ -832,8 +988,8 @@ void TestDevice::refusedTagNotAgain()
     QVERIFY(d.until(Tag::Present));
     QCOMPARE(d.claims, d.releases);
     // Silent reader meanwhile
-    d.session.begin(osd::resetMode({}, d.passwords), d.now);
-    QVERIFY(d.until(State::Refused));
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+    QVERIFY(d.until(State::Done));
     d.session.retry(d.now);
     d.run(1000);
     d.silent = true;
@@ -1483,41 +1639,6 @@ void TestDevice::openSpoolTile()
 }
 
 namespace {
-
-// Two passwords of the device, both not exported
-struct Saved
-{
-    fakedevice::FakeCard card;
-    fakewifi::FakeVault vault;
-    osd::Passwords passwords{osd::Secrets(card.storage(), vault.hooks())};
-
-    explicit Saved(Device *d)
-    {
-        d->passwords = &passwords;
-        if (passwords.open() != osd::Secrets::State::Ok || passwords.create("Shelf", true) != osd::Secrets::State::Ok
-            || passwords.create("Box", false) != osd::Secrets::State::Ok)
-            qFatal("no passwords");
-        passwords.close();
-    }
-    osc::Bytes digits(const std::string &name)
-    {
-        passwords.open();
-        const osd::Passwords::Entry *entry = passwords.entry(name);
-        const osc::Bytes found = entry ? entry->password.pwd + entry->password.pack : osc::Bytes();
-        passwords.close();
-        return found;
-    }
-    // "linked/pending, pending"
-    std::string links(const std::string &uid)
-    {
-        passwords.open();
-        std::string text = passwords.forUid(uid);
-        for (const std::string &name : passwords.pendingForUid(uid))
-            text += "/" + name;
-        passwords.close();
-        return text;
-    }
-};
 
 // One of both kinds
 struct AnyTag
@@ -2925,7 +3046,8 @@ void TestDevice::bambuReadErrors()
         d.tag = [&](const QJsonObject &o) { return left-- > 0 ? a.handle(o) : error("no_tag"); };
         begin(d);
         QVERIFY(d.until([&] { return left < -3; }));
-        QCOMPARE(d.session.view().state, State::Wait);
+        d.run(10000);
+        QCOMPARE(d.session.view().state, State::Check);
         QVERIFY(card.files.empty());
         d.place(&a);
         QVERIFY(d.until([&] { return ended(d); }));
@@ -3363,7 +3485,7 @@ void TestDevice::cloneAgain_data()
     QTest::addColumn<bool>("once"); // from the collection
     // 0: no tag, 1: after block 0
     // 2: at block 0, 3: while sealing
-    // 4: no magic at last, 5: while emptying
+    // 5: while emptying
     QTest::addColumn<int>("stop");
     QTest::addColumn<bool>("other"); // another tag lies there now
     QTest::addColumn<int>("state");
@@ -3374,7 +3496,6 @@ void TestDevice::cloneAgain_data()
     QTest::newRow("other tag, seal unclear") << true << 3 << true << int(State::Refused);
     QTest::newRow("other tag, own dump") << false << 1 << true << int(State::Ask);
     QTest::newRow("other tag, nothing written") << true << 0 << true << int(State::Ask);
-    QTest::newRow("other tag, refused before writing") << true << 4 << true << int(State::Ask);
     QTest::newRow("other tag, stopped while emptying") << true << 5 << true << int(State::Ask);
 }
 
@@ -3391,11 +3512,10 @@ void TestDevice::cloneAgain()
     if (stop == 5)
         a.setTrailer(9, mfc::transportKey(), QByteArray::fromHex("7F0788"), 0x40, mfc::transportKey());
     Device d;
-    bool asked = false, sealed = false, read = false;
+    bool asked = false, sealed = false;
     d.tag = [&, h = handler(&a, kind)](const QJsonObject &o) {
         const QString cmd = o.value(u"cmd"_s).toString();
         const bool write = cmd == "mfcwrite"_L1;
-        read = read || cmd.startsWith("mfc"_L1);
         sealed = sealed || o.value(u"data"_s) == "E100"_L1;
         if (asked && (stop == 0 || (stop == 1 && write && o.value(u"block"_s).toInt() != 0)))
             return error("no_tag");
@@ -3403,15 +3523,12 @@ void TestDevice::cloneAgain()
             return error("no_tag");
         if ((stop == 2 || stop == 5) && write)
             return error("write_failed");
-        QJsonObject r = h(o);
-        if (stop == 4 && read && cmd == "select"_L1)
-            r.insert(u"magic"_s, QJsonArray());
-        return r;
+        return h(o);
     };
     d.session.begin(cloneMode(&d, dumpOf(), once), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     asked = d.session.view().state == State::Ask;
-    QCOMPARE(asked, stop != 4);
+    QVERIFY(asked);
     d.session.answer(true, d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Failed);
@@ -5253,10 +5370,8 @@ void TestDevice::returnsAfterQuestion()
     d.session.answer(true, d.now);
     QVERIFY(d.until(State::Done));
     QCOMPARE(d.lines.first().value(u"cmd"_s).toString(), u"select"_s);
-    QCOMPARE(d.lines.first().value(u"timeout"_s).toInt(), 10000);
-    d.lines.removeFirst();
-    for (const QJsonObject &o : std::as_const(d.lines))
-        QVERIFY(o.value(u"timeout"_s).toInt() < 10000);
+    for (const QJsonObject &o : std::as_const(d.lines)) // the default is as long
+        QCOMPARE(o.value(u"timeout"_s).toInt(10000), 10000);
     // Another tag instead: refused
     FakeNtag b(u"NTAG215"_s), c(u"NTAG215"_s);
     c.uid = u"04AABBCCDDEE80"_s;
@@ -5271,11 +5386,150 @@ void TestDevice::returnsAfterQuestion()
     QCOMPARE(d.session.view().code, "tag_mismatch");
 }
 
+void TestDevice::slipsWhileWriting_data()
+{
+    QTest::addColumn<int>("mode");
+    QTest::addColumn<bool>("answers"); // half an answer before
+    for (const bool answers : {false, true}) {
+        const char *how = answers ? "lost" : "away";
+        QTest::addRow("reset, %s", how) << 0 << answers;
+        QTest::addRow("OpenSpool, Classic, %s", how) << 1 << answers;
+        QTest::addRow("OpenSpool, NTAG, %s", how) << 2 << answers;
+        QTest::addRow("clone, %s", how) << 3 << answers;
+    }
+}
+
+// The spool moves in the hand
+void TestDevice::slipsWhileWriting()
+{
+    QFETCH(int, mode);
+    QFETCH(bool, answers);
+    // Away before one command, for so long
+    const auto process = [mode, answers](int slipAt, int awayMs, QString *slipped) {
+        Device d;
+        FakeClassic a(64);
+        FakeNtag b(u"NTAG215"_s);
+        a.block0Writable = mode == 3;
+        if (mode == 0)
+            writeOpenSpool(&a);
+        long long back = 0;
+        int n = 0;
+        d.tag = [&](const QJsonObject &o) {
+            if (d.session.view().state == State::Write && n++ == slipAt) {
+                back = d.now + awayMs;
+                *slipped = o.value(u"cmd"_s).toString();
+                if (answers && *slipped != "select"_L1)
+                    return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}, {u"block"_s, o.value(u"block"_s)}};
+            }
+            const int wait = std::min(o.value(u"timeout"_s).toInt(osc::Splitter::TagWaitMs), osd::Reader::SearchMs);
+            if (d.now + wait < back) {
+                d.now += wait;
+                return error("no_tag");
+            }
+            d.now = std::max(d.now, back);
+            return mode == 2 ? b.handle(o) : a.handle(o);
+        };
+        if (mode == 3) {
+            const FakeClassic original = bambuTag("5A2B3C4D");
+            d.session.begin(osd::bambuCloneMode({"5A2B3C4D", corebridge::toBytes(original.memory)}, corebridge::hmacSha256,
+                                                [&d] { return d.session.readerInfo(); }, nullptr, false, {}), d.now);
+        } else {
+            d.session.begin(mode == 0 ? osd::resetMode({}, nullptr)
+                                      : osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, nullptr), d.now);
+        }
+        while (d.until([&] { return ended(d); }) && d.session.view().state == State::Ask)
+            d.session.answer(true, d.now);
+        return std::tuple(d.session.view().state, n, QString::fromStdString(d.session.view().message.render()));
+    };
+    QString slipped;
+    const auto [state, commands, done] = process(-1, 0, &slipped);
+    QCOMPARE(state, State::Done);
+    QVERIFY(commands > 3);
+    bool searches = false;
+    for (int k = 0; k < commands; ++k) {
+        const auto [end, sent, text] = process(k, 4500, &slipped);
+        QVERIFY2(end == State::Done, qPrintable(QString::number(k) + u' ' + slipped + u' ' + text));
+        searches = searches || slipped == "select"_L1;
+    }
+    QCOMPARE(searches, mode != 0);
+    // Not for ever
+    QCOMPARE(std::get<0>(process(1, 1000000, &slipped)), State::Failed);
+}
+
+// Told once each time, never for short gaps
+void TestDevice::contactLost()
+{
+    Device d;
+    FakeClassic a(64);
+    writeOpenSpool(&a);
+    const auto &view = d.session.view();
+    QVERIFY(d.until(Tag::None));
+    // The reader part tells how long it searches
+    const auto lost = [&](int ms) {
+        d.session.searches(ms, d.now);
+        return view.lost;
+    };
+    QVERIFY(!lost(5000)); // start screen
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    d.now += 5000;
+    QCOMPARE(view.state, State::Wait);
+    QVERIFY(!lost(10000)); // no contact yet
+    d.place(&a);
+    QVERIFY(d.until(State::Check));
+    QVERIFY(!lost(10001)); // of the time before
+    d.now += 1000;
+    QVERIFY(!lost(0));
+    unsigned revision = d.session.revision();
+    QVERIFY(!lost(499));
+    QCOMPARE(d.session.revision(), revision);
+    QVERIFY(lost(500));
+    QCOMPARE(d.session.revision(), ++revision);
+    QVERIFY(lost(9000));
+    QCOMPARE(d.session.revision(), revision);
+    QVERIFY(!lost(0));
+    QCOMPARE(d.session.revision(), ++revision);
+    // Away while it reads: still the same process
+    d.noTag();
+    d.run(20000);
+    QCOMPARE(view.state, State::Check);
+    QVERIFY(lost(20000));
+    d.place(&a);
+    QVERIFY(d.until(State::Ask));
+    QVERIFY(!lost(0));
+    d.now += 5000;
+    QVERIFY(!lost(5000)); // may be lifted to answer
+    d.session.answer(true, d.now);
+    QCOMPARE(view.state, State::Write);
+    d.now += 400;
+    QVERIFY(!lost(5400));
+    d.now += 100;
+    QVERIFY(lost(5500));
+    QVERIFY(!lost(0));
+    QVERIFY(d.until(State::Done));
+    d.now += 5000;
+    QVERIFY(!lost(5000));
+    // Laid down late, then away: a minute again
+    d.session.leave(d.now);
+    d.noTag();
+    writeOpenSpool(&a);
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    d.run(58000);
+    d.place(&a);
+    QVERIFY(d.until(State::Check));
+    d.noTag();
+    d.run(10000);
+    QCOMPARE(view.state, State::Check);
+    const long long start = d.now;
+    QVERIFY(d.until(State::Failed));
+    QVERIFY(d.now - start < 62000);
+    QCOMPARE(d.claims, d.releases);
+}
+
 // The PC gets an answer between two searches
 void TestDevice::waitsInParts()
 {
     for (const bool writing : {false, true}) {
-        for (const int awayMs : {9000, 11000}) {
+        for (const int awayMs : {9000, 14000}) {
             Device d;
             FakeClassic a(64);
             writeOpenSpool(&a);

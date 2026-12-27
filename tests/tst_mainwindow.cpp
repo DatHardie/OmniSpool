@@ -264,6 +264,7 @@ private slots:
     void openSpoolTypeAndMaterialCheck();
     void openSpoolColorCodeInput();
     void openSpoolColorAndCodeCheck();
+    void openSpoolCorrectedThenWritten();
     void openSpoolDialogsWaitForMouseRelease();
     void openSpoolKeyboardEntry();
     void openSpoolTypedFieldsThenMouse();
@@ -3431,8 +3432,9 @@ void TestMainWindow::bambuCloneFlow()
     FakeClassic card(64);
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::No);
     answerCheck(card);
-    QCOMPARE(sentLines().value(0).value(u"cmd"_s).toString(), u"select"_s); // check passed
+    QVERIFY(logText().contains(u"Cancelled."_s)); // check passed
     QCOMPARE(card.writes, 0);
 }
 
@@ -3445,7 +3447,7 @@ void TestMainWindow::bambuCloneGen4()
     card.gen4 = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    m_cardUid = u"3A1C6DAE"_s;
     int steps = 0;
     const QJsonObject verify = answerMagicSteps(&steps);
     QCOMPARE(steps, 65);
@@ -3465,9 +3467,9 @@ void TestMainWindow::bambuCloneGen4()
         const QString picked = clonedUid();
         QVERIFY2(!picked.isEmpty() && picked != before, qPrintable(picked));
         before = picked;
-        answerCheck(card);
         answerDialogs({yes ? u"Write tag"_s : u"Cancel"_s});
-        answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+        answerCheck(card);
+        m_cardUid = u"3A1C6DAE"_s;
         QTRY_VERIFY(!QApplication::activeModalWidget());
         QCOMPARE(sent().value(u"cmd"_s).toString(), yes ? u"select"_s : QString());
     }
@@ -3483,22 +3485,23 @@ void TestMainWindow::bambuCloneVerifyFails()
     card.gen4 = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    m_cardUid = u"3A1C6DAE"_s;
     int steps = 0;
     QJsonObject verify = answerMagicSteps(&steps);
     answerBambuRead(clonedUid(), storedBlocks("PETG", clonedUid()), verify);
     QVERIFY(logText().contains(u"The clone was not written correctly."_s));
 
-    // Two repeats, then it stops
+    // Two repeats, found again five times
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    m_cardUid = u"3A1C6DAE"_s;
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, u"3A1C6DAE"_s}});
     QString data;
-    for (int i = 0; i < 3; ++i) {
-        if (i > 0) { // the UID before each repeat
+    for (int i = 0; i < 3 * 6; ++i) {
+        if (i > 0 && i % 3 == 0) {
             const QJsonObject check = sent();
             QCOMPARE(check.value(u"cmd"_s).toString(), u"select"_s);
+            QCOMPARE(check.value(u"timeout"_s).toInt(), 5000);
             reply(check, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"3A1C6DAE"_s}});
         }
         const QJsonObject block0 = sent();
@@ -3516,7 +3519,7 @@ void TestMainWindow::bambuCloneVerifyFails()
     // Another card after the check: nothing written
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen4gtu"])");
+    m_cardUid = u"3A1C6DAE"_s;
     const QJsonObject bound = sent();
     QCOMPARE(bound.value(u"cmd"_s).toString(), u"select"_s);
     reply(bound, {{u"status"_s, u"ok"_s}, {u"uid"_s, u"11223344"_s}});
@@ -3567,27 +3570,27 @@ void TestMainWindow::bambuCloneCuidAsksFirst()
     FakeClassic card(64);
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::No);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    answerCheck(card);
     QVERIFY(logText().contains(u"Cancelled."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    answerCheck(card);
     const QJsonObject write = sent();
     QCOMPARE(write.value(u"cmd"_s).toString(), u"mfcwrite"_s);
     QCOMPARE(write.value(u"block0"_s).toBool(), true);
     reply(write, {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_lost"_s}, {u"block"_s, 0}});
+    const QJsonObject look = sent(); // its UID tells whether it is written
+    QCOMPARE(look.value(u"cmd"_s).toString(), u"select"_s);
+    reply(look, {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}});
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // No "magic": not probed, nothing is written
     card.probesMagic = false;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", nullptr);
     QVERIFY(logText().contains(u"cannot write clones yet"_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 }
@@ -3606,7 +3609,6 @@ void TestMainWindow::bambuCloneNeedsMagicProbes()
     card.probesMagic = false;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
     answerCheck(card);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", nullptr);
     QVERIFY(logText().contains(u"The PN532 cannot write clones yet."_s));
     QVERIFY(sent().isEmpty());
     QCOMPARE(card.writes, 0);
@@ -3621,15 +3623,15 @@ void TestMainWindow::bambuCloneUfuidSeals()
     card.extraMagic = {u"gen1a"_s, u"uscuid"_s};
     // Without the tick the button stays off
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerDialogs({u"Write and lock"_s});
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen1a","uscuid"])");
+    answerCheck(card);
+    m_cardUid = u"3A1C6DAE"_s;
     QVERIFY(logText().contains(u"Cancelled."_s));
     QVERIFY(sent().isEmpty());
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen1a","uscuid"])");
+    answerCheck(card);
+    m_cardUid = u"3A1C6DAE"_s;
     int steps = 0;
     const QJsonObject verify = answerMagicSteps(&steps);
     QCOMPARE(steps, 5 + 128 + 1);
@@ -3645,9 +3647,9 @@ void TestMainWindow::bambuCloneUfuidSeals()
     // Second card: seal confirmed
     card.extraMagic = {u"uscuid"_s};
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["uscuid"])");
+    answerCheck(card);
+    m_cardUid = u"3A1C6DAE"_s;
     const QJsonObject verify2 = answerMagicSteps(&steps);
     answerBambuRead(clonedUid(), storedBlocks("PLA", clonedUid()), verify2);
     const QJsonObject check2 = answerMagicSteps(&steps, clonedUid());
@@ -3678,9 +3680,8 @@ void TestMainWindow::bambuCloneMfcwrite()
     FakeClassic card(64);
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+    answerCheck(card);
     // Block 0 alone, on the checked card
     const QJsonObject first = sent();
     QCOMPARE(first.value(u"cmd"_s).toString(), u"mfcwrite"_s);
@@ -3725,9 +3726,8 @@ void TestMainWindow::bambuCloneMfcwriteShortLines()
     FakeClassic refusing(64);
     refusing.extraMagic = {u"fuid"_s};
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(refusing);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["fuid"])");
+    answerCheck(refusing);
     QJsonObject cmd = sent();
     QCOMPARE(cmd.value(u"block"_s).toInt(-1), 0);
     m_device->feed(QJsonDocument(refusing.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
@@ -3740,9 +3740,8 @@ void TestMainWindow::bambuCloneMfcwriteShortLines()
     card.extraMagic = {u"fuid"_s};
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["fuid"])");
+    answerCheck(card);
     cmd = sent();
     QCOMPARE(cmd.value(u"block0"_s).toBool(), true);
     m_device->feed(QJsonDocument(card.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
@@ -3777,9 +3776,8 @@ void TestMainWindow::bambuCloneFuidGoesOn()
     card.extraMagic = {u"fuid"_s};
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["fuid"])");
+    answerCheck(card);
     m_device->feed(QJsonDocument(card.handle(sent())).toJson(QJsonDocument::Compact) + '\n');
     const QString uid = card.uid;
     QCOMPARE(clonedUid(), uid);
@@ -3792,7 +3790,6 @@ void TestMainWindow::bambuCloneFuidGoesOn()
     QVERIFY(clonedUid() != uid);
     answerCheck(card);
     QCOMPARE(clonedUid(), uid);
-    answerSelect(uid.toLatin1().constData(), "MIFARE_1K", "08", "[]");
     const QJsonObject rest = sent();
     QCOMPARE(rest.value(u"cmd"_s).toString(), u"mfcwrite"_s);
     QCOMPARE(rest.value(u"block"_s).toInt(-1), 1);
@@ -3900,9 +3897,8 @@ void TestMainWindow::bambuAmsCheckAfterClone()
     // Clones, returns the first write probe
     const auto clone = [this](FakeClassic &card) {
         QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-        answerCheck(card);
         answerNextMessageBox(QMessageBox::Yes);
-        answerSelect("3A1C6DAE", "MIFARE_1K", "08", R"(["gen2"])");
+        answerCheck(card);
         QJsonObject cmd = sent();
         for (; cmd.value(u"cmd"_s).toString() == u"mfcwrite"_s; cmd = sent())
             m_device->feed(QJsonDocument(card.handle(cmd)).toJson(QJsonDocument::Compact) + '\n');
@@ -5631,8 +5627,8 @@ void TestMainWindow::openSpoolTypeAndMaterialCheck()
         child<QPushButton>(u"openSpoolWrite"_s)->click();
     }, u"Use material PLA"_s).isEmpty());
     QCOMPARE(material->currentText(), u"PLA"_s);
-    QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
-    QCOMPARE(logText().count(u"Brand is missing."_s), formChecks);
+    // The corrected form is checked, too
+    QCOMPARE(logText().count(u"Brand is missing."_s), formChecks + 1);
 
     // Reading: the tag's type wins
     OpenSpoolData d;
@@ -5791,10 +5787,19 @@ void TestMainWindow::openSpoolColorAndCodeCheck()
                  .size(),
              1);
     QCOMPARE(color->currentText(), u"Snow"_s);
-    QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
+    QVERIFY(logText().endsWith(u"OpenSpool: checking the tag ... (place it on the reader)"_s));
+    FakeClassic tag(64);
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    const QString written = tab->payload();
+    QVERIFY(written.contains(u"\"color_name\":\"Snow\""_s) && written.contains(u"\"color_hex\":\"FEFEFE\""_s));
+    color->setEditText(QString());
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QVERIFY(answerFake(tag).isEmpty());
+    QCOMPARE(tab->payload(), written);
 
     // Reading: name and code as on the tag
-    FakeClassic tag(64);
     QVERIFY(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, u"Keep both"_s)
                 .startsWith(u"The color code FEFEFE does not fit"_s));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
@@ -5810,6 +5815,70 @@ void TestMainWindow::openSpoolColorAndCodeCheck()
                                "list has FFFFFF."_s));
     // Read values count as checked
     QVERIFY(namesDuring([&] { emit hex->editingFinished(); }, {u"X"_s}).isEmpty());
+}
+
+// All checks, then the corrected form
+void TestMainWindow::openSpoolCorrectedThenWritten()
+{
+    auto *type = child<QComboBox>(u"typeCombo"_s);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    auto *weight = child<QComboBox>(u"weightCombo"_s);
+    auto *write = child<QPushButton>(u"openSpoolWrite"_s);
+    auto *tab = m_window->findChild<OpenSpoolTab *>();
+    connectReader();
+    FakeClassic tag(64);
+    const auto writtenAsShown = [&] {
+        answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+        QVERIFY(answerFake(tag).isEmpty());
+        const QString shown = tab->payload();
+        tab->setData({});
+        child<QPushButton>(u"openSpoolRead"_s)->click();
+        answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+        QVERIFY(answerFake(tag).isEmpty());
+        QCOMPARE(tab->payload(), shown);
+    };
+    // Typed without confirming: type, color and code
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(material, u"PETG"_s);
+    color->setEditText(u"Basic White"_s);
+    hex->setText(u"112233"_s);
+    weight->setEditText(u"750"_s);
+    type->setEditText(u"PLA"_s);
+    QStringList seen = dialogsDuring([write] { write->click(); },
+                                     {u"Use material PLA+"_s, u"Use color code FFFFFF"_s});
+    QCOMPARE(seen.size(), 2);
+    QVERIFY(seen.at(1).startsWith(u"The color code 112233 does not fit the color Basic White"_s));
+    QCOMPARE(type->currentText(), u"PLA"_s);
+    QCOMPARE(material->currentText(), u"PLA+"_s);
+    QCOMPARE(color->currentText(), u"Basic White"_s);
+    QCOMPARE(hex->text(), u"FFFFFF"_s);
+    QCOMPARE(weight->currentText(), u"750"_s);
+    writtenAsShown();
+    // The type follows the material
+    material->setEditText(u"PETG"_s);
+    color->setEditText(u"Plain Red"_s);
+    seen = dialogsDuring([write] { write->click(); },
+                         {u"Use filament type PETG"_s, u"Use color code FF0000"_s});
+    QCOMPARE(seen.size(), 2);
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    QCOMPARE(hex->text(), u"FF0000"_s);
+    writtenAsShown();
+    // Code cleared without an answer: not written
+    material->setEditText(u"PEEK"_s);
+    type->setEditText(QString());
+    color->setEditText(u"Hot"_s);
+    hex->clear();
+    emit color->lineEdit()->editingFinished();
+    QCoreApplication::processEvents();
+    QCOMPARE(hex->text(), u"AA5500"_s);
+    color->setEditText(u"Clear"_s);
+    m_device->takeWritten();
+    write->click();
+    QCOMPARE(hex->text(), QString());
+    QVERIFY(m_device->takeWritten().isEmpty());
+    QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
 }
 
 void TestMainWindow::openSpoolDialogsWaitForMouseRelease()
@@ -5838,7 +5907,7 @@ void TestMainWindow::openSpoolDialogsWaitForMouseRelease()
     QVERIFY(seen.first().startsWith(u"The color code 112233 does not fit the color Basic White"_s));
     QVERIFY(!write->isDown());
     QCOMPARE(color->currentText(), u"Night"_s);
-    QVERIFY(logText().endsWith(u"A check changed the form; check it and write again."_s));
+    QVERIFY(logText().endsWith(u"OpenSpool: checking the tag ... (place it on the reader)"_s));
 }
 
 void TestMainWindow::openSpoolKeyboardEntry()
@@ -7069,6 +7138,23 @@ void TestMainWindow::openPrintTagTabModes()
     write->click();
     answer();
     QVERIFY(!opt::find(record().main.section, 11));
+
+    // Corrected before writing: the tag gets it
+    auto *name = tab->findChild<QComboBox *>(u"optName"_s);
+    auto *hex = tab->findChild<QLineEdit *>(u"optColor"_s);
+    tab->setFields({{u"material_class"_s, u"FFF"_s}, {u"brand_name"_s, u"Acme"_s}}, {});
+    tab->findChild<QComboBox *>(u"optDbMaterial"_s)->setCurrentText(u"PLA+"_s);
+    name->setEditText(u"Basic White"_s);
+    hex->setText(u"112233"_s);
+    QCOMPARE(dialogsDuring([write] { write->click(); }, {u"Use color code FFFFFF"_s}).size(), 1);
+    answer();
+    QCOMPARE(mainOnTag().value(u"material_name"_s).toString(), u"Basic White"_s);
+    QCOMPARE(mainOnTag().value(u"primary_color"_s).toString(), u"#ffffff"_s);
+    hex->setText(u"112233"_s);
+    QCOMPARE(namesDuring([write] { write->click(); }, {u"Night"_s}).size(), 1);
+    answer();
+    QCOMPARE(mainOnTag().value(u"material_name"_s).toString(), u"Night"_s);
+    QCOMPARE(mainOnTag().value(u"primary_color"_s).toString(), u"#112233"_s);
     m_window->connection()->close();
 }
 
@@ -7373,9 +7459,8 @@ void TestMainWindow::bambuErrorsPointToReset()
     card.uid = u"0E8976BB"_s;
     card.block0Writable = true;
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
+    answerCheck(card);
     const QJsonObject clone = sent();
     QCOMPARE(clone.value(u"cmd"_s).toString(), u"mfcwrite"_s);
     const QJsonObject refused{{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
@@ -7388,9 +7473,8 @@ void TestMainWindow::bambuErrorsPointToReset()
     QCOMPARE(logText().count(hint), 0); // nothing written
     // A failed write may have changed it
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
+    answerCheck(card);
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s},
                    {u"message"_s, u"Write failed"_s}, {u"block"_s, 0}});
     QCOMPARE(logText().count(hint), 1);
@@ -7406,25 +7490,25 @@ void TestMainWindow::bambuErrorsPointToReset()
 
     // Other tag after the check
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::Yes);
     answerCheck(card);
-    answerSelect("11223344", "MIFARE_1K", "08", nullptr);
-    QVERIFY(logText().contains(u"The tag changed after the check; nothing written."_s));
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"tag_mismatch"_s},
+                   {u"message"_s, u"Another tag is on the reader"_s}, {u"uid"_s, u"11223344"_s}});
+    QCOMPARE(logText().count(hint), 1); // nothing written
     QVERIFY(m_device->takeWritten().isEmpty());
 
     // Tag gone: no hint
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
+    answerCheck(card);
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                    {u"message"_s, u"No tag detected"_s}});
     QCOMPARE(logText().count(hint), 1);
 
     // Tag gone after block 0: half written, hint
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
-    answerCheck(card);
     answerNextMessageBox(QMessageBox::Yes);
-    answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
+    answerCheck(card);
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"bytes"_s, 16}});
     failTwice(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                        {u"message"_s, u"No tag detected"_s}});
@@ -7462,10 +7546,9 @@ void TestMainWindow::bambuCloneUsesSavedPassword()
     QCOMPARE(logLinks(), QStringList{u"omnispool:analyse"_s});
     store->setPasswordForUid(card.uid, u"Shelf"_s);
     QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+    answerNextMessageBox(QMessageBox::Yes);
     answerCheck(card);
     QCOMPARE(card.writes, 0);
-    answerNextMessageBox(QMessageBox::Yes);
-    answerSelect(card.uid.toLatin1().constData(), "MIFARE_1K", "08", R"(["gen2"])");
     answerNextMessageBox(QMessageBox::Ok); // AMS warning
     QVERIFY(answerFake(card).isEmpty());
     QVERIFY(logText().contains(u"Bambu clone written and checked."_s));

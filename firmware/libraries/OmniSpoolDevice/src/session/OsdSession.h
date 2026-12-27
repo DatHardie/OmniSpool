@@ -52,7 +52,8 @@ struct View
 
     State state = State::None;
     unsigned shown = 0; // states so far, also the same one again
-    bool otherTag = false; // Wait: the refused tag still lies there
+    bool otherTag = false; // Wait: the finished tag still lies there
+    bool lost = false;     // Check, Write: the tag slipped away
     osc::Text title, subtitle;
     osc::Text message;
     std::vector<osc::Text> reasons;
@@ -129,6 +130,8 @@ public:
 
     // Often, also without anything received
     void tick(long long nowMs);
+    // Often; waitedMs: search time, 0: none
+    void searches(int waitedMs, long long nowMs);
     void received(const Incoming &message, long long nowMs);
     // Next line to send, empty: none
     std::string takeLine() { return m_reader.takeLine(); }
@@ -146,6 +149,7 @@ private:
     void tagFound(const std::string &uid, long long nowMs);
     void tagGone(long long nowMs, const osc::Text &several = {});
     void watchAgain(long long nextMs);
+    void fail(const osc::Text &error, long long nextMs);
     // First the reader, then the tag
     void search(long long nowMs);
     void searchAny(long long nowMs);
@@ -154,8 +158,6 @@ private:
     void proceed(osc::Analyzer::Next next, long long nowMs);
     void proceed(osc::FlowNext next, long long nowMs);
     void runJob(osc::JobNext next, long long nowMs);
-    // For the next command that seeks the tag
-    int tagWait();
     std::vector<osc::Bytes> passwords();
     // The card may be why no password fits
     void explain(std::vector<osc::Text> *reasons, bool reset = false) const;
@@ -186,13 +188,14 @@ private:
     bool m_lyingKnown = true; // false: a process may have changed it
     bool m_afterPc = false;   // the PC may have changed it
     bool m_searched = false;  // Wait: no tag was there
-    bool m_answered = false;  // yes, and nothing sent since
     std::string m_refusedUid; // the mode wants another tag
     std::string m_writtenUid; // never twice in a row
     bool m_light = false;     // this watch only reads
     int m_lightFails = 0;
     int m_misses = 0; // watches in a row without tag
     int m_lost = 0;   // analyses in a row without end
+    long long m_againMs = 0;   // Failed: of the next analysis
+    long long m_worksFrom = 0; // of Check or Write
     bool m_ownProgress = false; // the step counts itself
     long long m_nextMs = 0; // of the next watch
     long long m_endMs = 0; // of waiting for a tag or an answer

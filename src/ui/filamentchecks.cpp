@@ -123,7 +123,17 @@ void FilamentChecks::fillColors(const QString &shown)
 bool FilamentChecks::checkAll()
 {
     takeColorCode();
-    return checkType(false) && checkMaterial(false) && checkColor(false) && checkHex();
+    const QString color = text(m_fields.color);
+    checkType(false);
+    checkMaterial(false);
+    if (text(m_fields.color) != color) {
+        fillColors(color); // a new material emptied it
+        emit formChanged();
+    }
+    if (!checkColor(false))
+        return false;
+    checkHex();
+    return true;
 }
 
 void FilamentChecks::accept()
@@ -165,19 +175,17 @@ void FilamentChecks::checkRead()
     accept();
 }
 
-// False if a dialog changed the other field
-bool FilamentChecks::checkType(bool picked)
+void FilamentChecks::checkType(bool picked)
 {
     if (!m_fields.type || !m_fields.material)
-        return true;
+        return;
     const QString type = text(m_fields.type);
     const QString material = text(m_fields.material);
     if (m_checking || (!picked && type == m_checkedType))
-        return true;
+        return;
     // Asked before for this pair
     const bool decided = type == m_checkedType && material == m_checkedMaterial;
     m_checking = true;
-    bool kept = true;
     const QString hint = openspool::typeHint(type, material);
     if (hint.isEmpty()) {
         if (!type.isEmpty() && material.isEmpty())
@@ -189,30 +197,26 @@ bool FilamentChecks::checkType(bool picked)
             message += u"\n\n"_s + noMaterialListText(type);
         message += u"\n\n"_s + tr("Tag readers choose the printer profile by the filament type.");
         //: %1 = material
-        kept = keepBoth(tr("Filament type and material"), message,
-                        tr("Use material %1").arg(match.isEmpty() ? type : match));
-        if (!kept)
+        if (!keepBoth(tr("Filament type and material"), message,
+                      tr("Use material %1").arg(match.isEmpty() ? type : match)))
             setMaterialForType(type);
     }
     m_checkedType = text(m_fields.type);
     m_checkedMaterial = text(m_fields.material);
     m_checking = false;
-    return kept;
 }
 
-// False if a dialog changed the type
-bool FilamentChecks::checkMaterial(bool picked)
+void FilamentChecks::checkMaterial(bool picked)
 {
     if (!m_fields.type || !m_fields.material)
-        return true;
+        return;
     const QString type = text(m_fields.type);
     const QString material = text(m_fields.material);
     if (m_checking || (!picked && material == m_checkedMaterial))
-        return true;
+        return;
     // Asked before for this pair
     const bool decided = type == m_checkedType && material == m_checkedMaterial;
     m_checking = true;
-    bool kept = true;
     const QString matching = openspool::typeForMaterial(material);
     if (!material.isEmpty() && matching.isEmpty()) {
         if (type.isEmpty() && !decided)
@@ -227,18 +231,16 @@ bool FilamentChecks::checkMaterial(bool picked)
                                 + tr("Tag readers choose the printer profile by the filament "
                                      "type.");
         //: %1 = filament type
-        kept = keepBoth(tr("Filament type and material"), message,
-                        tr("Use filament type %1").arg(matching));
-        if (!kept)
+        if (!keepBoth(tr("Filament type and material"), message,
+                      tr("Use filament type %1").arg(matching)))
             m_fields.type->setEditText(matching);
     }
     m_checkedType = text(m_fields.type);
     m_checkedMaterial = text(m_fields.material);
     m_checking = false;
-    return kept;
 }
 
-// False if a dialog changed the color code
+// False if it cleared the color code
 bool FilamentChecks::checkColor(bool picked)
 {
     if (!m_fields.color || !m_fields.hex)
@@ -270,9 +272,8 @@ bool FilamentChecks::checkColor(bool picked)
         m_fields.hex->setText(knownHex);
         m_filledHex = knownHex;
     } else if (!knownHex.isEmpty() && !decided && openspool::normalizeHex(hexText) != knownHex) {
-        kept = keepBoth(tr("Color and color code"), filamentcheck::colorHint(hexText, color, knownHex),
-                        tr("Use color code %1").arg(knownHex));
-        if (!kept) {
+        if (!keepBoth(tr("Color and color code"), filamentcheck::colorHint(hexText, color, knownHex),
+                      tr("Use color code %1").arg(knownHex))) {
             m_fields.hex->setText(knownHex);
             m_filledHex = knownHex;
         }
@@ -283,16 +284,14 @@ bool FilamentChecks::checkColor(bool picked)
     return kept;
 }
 
-// False if a new own color was named
-bool FilamentChecks::checkHex()
+void FilamentChecks::checkHex()
 {
     if (!m_fields.color || !m_fields.hex)
-        return true;
+        return;
     const QString hexText = m_fields.hex->text().trimmed();
     if (m_checking || hexText == m_checkedHex)
-        return true;
+        return;
     m_checking = true;
-    bool kept = true;
     const QString color = text(m_fields.color);
     const QString hex = openspool::normalizeHex(hexText);
     const std::optional<ColorEntry> known = knownColor(color);
@@ -312,13 +311,11 @@ bool FilamentChecks::checkHex()
             }
             updateDeleteButton();
             emit formChanged();
-            kept = false;
         }
     }
     m_checkedColor = text(m_fields.color);
     m_checkedHex = m_fields.hex->text().trimmed();
     m_checking = false;
-    return kept;
 }
 
 // A code typed as color name moves over

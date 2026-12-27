@@ -22,6 +22,8 @@ const osc::Text &eventName(int event)
         OSC_TR("OsdUi", "Refused or error"),
         //: tone when the device asks something
         OSC_TR("OsdUi", "Question"),
+        //: tone when the tag slips away while reading or writing
+        OSC_TR("OsdUi", "Contact lost"),
         //: sound while reading or writing
         OSC_TR("OsdUi", "In progress"),
     };
@@ -47,7 +49,7 @@ void Ui::soundsScreen()
     lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
     row(list, 0, 56, render(OSC_TR("OsdUi", "Volume")), percent(m_settings.sounds.volume), true, [this] { open(Page::Volume); });
     int y = 56;
-    for (const int i : {int(SoundSettings::Placed), RunningRow, int(SoundSettings::Done), int(SoundSettings::Failed), int(SoundSettings::Question)}) {
+    for (const int i : {int(SoundSettings::Placed), RunningRow, int(SoundSettings::Lost), int(SoundSettings::Done), int(SoundSettings::Failed), int(SoundSettings::Question)}) {
         const osc::Text name = i == RunningRow ? runningName(m_settings.sounds.running)
                                                : toneName(m_settings.sounds.tones[static_cast<size_t>(i)]);
         row(list, y, 56, render(eventName(i)), render(name), true, [this, i] {

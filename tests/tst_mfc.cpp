@@ -1386,8 +1386,7 @@ void TestMfc::statusBarSteps()
     QCOMPARE(m_steps,
              (QStringList{u"Sector 0: reset keys and access bits with key A 1 of 3"_s,
                           u"Sector 0: reset keys and access bits with key A 2 of 3"_s,
-                          u"Sector 0: reset keys and access bits with key A 3 of 3"_s,
-                          u"Check whether the tag is still on the reader"_s}));
+                          u"Sector 0: reset keys and access bits with key A 3 of 3"_s}));
     QCOMPARE(m_conn->processes()->step(), QString());
 }
 

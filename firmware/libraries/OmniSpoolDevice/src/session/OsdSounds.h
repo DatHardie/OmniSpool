@@ -29,18 +29,18 @@ struct Tone
 struct SoundSettings
 {
     // Place in the stored settings
-    enum Event { Placed, Done, Failed, Question, EventCount };
+    enum Event { Placed, Done, Failed, Question, Lost, EventCount };
     static constexpr int MaxVolume = 5;
 
-    std::array<std::uint8_t, EventCount> tones = {1, 2, 3, 4}; // 0: off
-    std::uint8_t running = 1;                                  // while it reads or writes, 0: off
-    std::uint8_t volume = 3;                                   // 0: all off, up to MaxVolume
+    std::array<std::uint8_t, EventCount> tones = {1, 2, 3, 4, 7}; // 0: off
+    std::uint8_t running = 1;                                     // while it reads or writes, 0: off
+    std::uint8_t volume = 3;                                      // 0: all off, up to MaxVolume
 
     bool isSilent() const;
     // Stored form
     std::vector<std::uint8_t> save() const;
     // false: not valid, unchanged
-    bool load(const std::vector<std::uint8_t> &bytes);
+    bool load(std::vector<std::uint8_t> bytes);
 };
 
 // Number 1 is the first one
@@ -70,6 +70,7 @@ private:
     SoundSettings m_settings;
     int m_running = 0;
     bool m_works = false;
+    bool m_lost = false;
     long long m_fromMs = 0;
     unsigned m_laid = 0, m_shown = 0;
 };

@@ -232,7 +232,6 @@ std::vector<Text> CloneFlow::judge(const taganalysis::Report &report)
     const std::vector<Text> reasons = writecheck::bambuClone(report, m_dump);
     m_erase.wipeKeys();
     m_erase = m_isInUse && reasons.empty() ? tagreset::plan(report).classic : mfcreset::Request();
-    m_erase.isClone = true; // or may be one
     m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
 }
@@ -251,9 +250,9 @@ FlowNext CloneFlow::cleared()
 {
     if (m_state != State::Checked)
         return {};
-    FlowNext out = send(State::Select, OSC_STEP("BambuClone", "Detect tag type"),
-                        {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
-    return out;
+    m_result.card = m_checked;
+    m_result.path = m_path;
+    return chosen();
 }
 
 void CloneFlow::log(const Text &text)
@@ -311,8 +310,6 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
 {
     m_readerError = stringAt(reply.message, SP_KEY_ERROR);
     switch (m_state) {
-    case State::Select:
-        return onSelected(reply, answer);
     case State::Probe: {
         if (!m_takesBlock0) { // sent a select
             const tagid::Identity card = tagid::fromReply(tagid::selectReply(reply));
@@ -349,27 +346,15 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
     }
 }
 
-FlowNext CloneFlow::onSelected(const Reply &reply, bool answer)
+FlowNext CloneFlow::chosen()
 {
-    if (!reply.isOk())
-        return failReader(reply, answer);
-    m_result.card = tagid::fromReply(tagid::selectReply(reply));
-    const tagid::Identity &card = m_result.card;
-    if (!gate::isCheckedTag(m_checked, card.uid))
-        return fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
-    Text reason, text;
-    m_result.path = tagid::clonePath(card, &reason);
-    if (m_result.path == tagid::ClonePath::None && (m_isInUse || !m_rest.empty())
-        && tagid::clonePath(m_checked, nullptr) == m_result.path)
-        m_result.path = m_path; // only the check sees it
+    Text text;
     const ReaderInfo reader = m_hooks.reader();
     const auto withData = [this](const Text &text) {
         return m_isFilled ? Text("", "%1\n\n%2").arg(replaces()).arg(text) : text;
     };
     switch (m_result.path) {
-    case tagid::ClonePath::None:
-        return fail("not_possible", OSC_TR("BambuClone", "No Bambu clone possible: %1").arg(reason),
-                    reason.meaning() != Text::Meaning::Stays);
+    case tagid::ClonePath::None: // refused before
     case tagid::ClonePath::Unknown:
         // No probes: the reader lacks their frames
         //: %1 = reader chip, e.g. PN5180
@@ -476,7 +461,7 @@ FlowNext CloneFlow::emptied(const JobNext &job)
 FlowNext CloneFlow::writeUfuid()
 {
     return run(State::Write, OSC_STEP("BambuClone", "Write Bambu clone (UFUID)"),
-               magicclone::boundTo(m_result.card.uid, magicclone::ufuidWrite(m_dump.data)),
+               magicclone::boundTo(m_result.card.uid, magicclone::ufuidWrite(m_dump.data), m_dump.uid),
                {gate::keepTagHint()});
 }
 

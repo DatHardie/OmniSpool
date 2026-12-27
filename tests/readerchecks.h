@@ -201,6 +201,7 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
     const Bytes final{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x77, 0x8F, 0x08, 0x69, 9, 8, 7, 6, 5, 4};
     const Bytes newUid{0x01, 0x02, 0x03, 0x04, 0x04, 0x08};
     std::copy(newUid.begin(), newUid.end(), block0.begin());
+    const Bytes before5(16, 0);
     struct Case
     {
         const char *name;
@@ -216,6 +217,7 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
         {"data with key B, not stored", 5, data, 1, false, false, true, false, true, 2},
         {"data, not stored", 5, data, 1, false, false, false, false, true, 2},
         {"data, refused", 5, data, 0, true, false, false, false, false, 0},
+        {"data, refused, there already", 5, before5, 0, true, false, false, false, true, 0},
         {"trailer, stored", 7, newKeys, 2, false, false, false, false, true, 1},
         {"trailer, stored, key B hidden", 7, newKeys, 2, false, true, false, false, true, 1},
         {"trailer, not stored", 7, newKeys, 1, false, false, false, false, true, 2},
@@ -259,8 +261,8 @@ void lostWriteAnswer(Reader &rc, Chip &chip)
             chip.setTag(other);
         waited = 0;
         QVERIFY2(rc.mfcWriteAgain(c.block, c.data.data(), key, c.keyB, t, wait) == c.good, c.name);
-        // Block 0 and final trailers: one more write
-        const bool once = c.block == 0 || c.data == final;
+        // PN532 counts every try there
+        const bool once = !rc.seesNak() && (c.block == 0 || c.data == final);
         QCOMPARE(waited, (c.good || c.away ? 1 : once ? 2 : OSR_REFUSALS) * OSR_FRAME_MS);
         QCOMPARE(tag->writes, c.writes);
         QCOMPARE(other->writes, 0);

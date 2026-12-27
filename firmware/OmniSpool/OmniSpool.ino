@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1048 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1049 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -219,7 +219,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 58;
+static const int FW_VERSION = 59;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -974,21 +974,24 @@ static bool isNfcV() {
 #endif
 
 #if defined(__AVR__)
-// Up to five tries: nearing tags answer cut
+// Many tries: nearing tags answer cut
 static bool selectSure(uint16_t = 0) {
-  for (byte i = 0; i < 5; i++) {
+  for (byte i = 0; i < 60; i++) {
     if (selectCard()) return true;
     if (g_several != OSR_MAYBE_SEVERAL) return false;
     delay(20);
   }
 #else
+// One badly placed tag answers cut too
+static const uint16_t SEVERAL_MS = 1500;
+
 // Garbled frames are repeated; nearing tags answer cut
 // silentMs: how long a tag may miss them
 static bool selectSure(uint16_t silentMs = 100) {
   const uint32_t start = millis();
   OsrTag first;
-  bool seen = false;
-  for (byte cut = 0; cut < 16;) {
+  bool seen = false, cut = false;
+  while (!cut || millis() - start < SEVERAL_MS) {
     if (selectCard()) {
       // One of several may have missed the WUPA
       if (!cut || (seen && isTag(first))) return true;
@@ -1004,7 +1007,7 @@ static bool selectSure(uint16_t silentMs = 100) {
     g_garbled = true;
     if (g_several == OSR_SEVERAL) return false;
     if (g_several) {
-      cut++;
+      cut = true;
       delay(10);
     } else if (millis() - start >= silentMs) {
       return false;
@@ -1023,7 +1026,7 @@ static bool selectProbe(const OsrTag &tag) {
   if (g_several || !selectSure()) return false;
 #else
   if (g_several || g_lost) return false;
-  if (!selectSure(150)) {
+  if (!selectSure(150 * rdr->patience)) {
     // Twice: no search at further probes
     if (++g_missed == 2) g_lost = true;
     return false;
@@ -1056,10 +1059,18 @@ static void checkReader() {
 #endif
 
 #if !defined(__AVR__)
+// Often garbled: four times the tries
+static void setShaky(byte n) {
+  g_shaky = n;
+  rdr->patience = n >= 8 ? 4 : 1;
+}
+
+static byte patient(byte tries) { return tries * rdr->patience; }
+
 static void noteGarbled() {
   g_garbled = true;
   // One alone is forgotten after four commands
-  if (g_shaky <= 16) g_shaky += 4;
+  if (g_shaky <= 16) setShaky(g_shaky + 4);
 }
 #endif
 
@@ -1073,16 +1084,21 @@ static bool waitForCard(unsigned long timeoutMs) {
     if (selectSure(0)) {
       tagWait(false);
 #if !defined(__AVR__)
-      if (!isTag(g_lastTag)) g_shaky = 0;
-      else if (g_shaky) g_shaky--;
+      setShaky(!isTag(g_lastTag) || !g_shaky ? 0 : g_shaky - 1);
       g_lastTag = g_tag;
 #endif
       return true;
     }
     tagWait(true);
     // A silent tag, or settings no check covers
+#if defined(__AVR__)
     if (misses % 3 == 0 && !g_several) fieldReset();
     else delay(30);
+#else
+    // Bad contact: many tries in a short time
+    if (misses % (g_shaky ? 16 : 3) == 0 && !g_several) fieldReset();
+    else delay(g_shaky ? 2 : 30);
+#endif
   }
   // No tagWait(false): the screens search on
 #if WITH_CFG
@@ -1424,10 +1440,10 @@ static void mfcFail(const char *code, const __FlashStringHelper *msg, int block)
 static bool scanRead(byte blockAddr, byte *buf) {
   byte key[6];
   memcpy(key, g_foundKey, 6);
-  for (byte tries = OSR_TRIES; !rdr->read16(blockAddr, buf);) {
-    if (rdr->isRefused() || !--tries) return false;
+  for (byte tries = 0; !rdr->read16(blockAddr, buf);) {
+    if (rdr->isRefused() || ++tries >= patient(OSR_TRIES)) return false;
     noteGarbled();
-    byte logins = OSR_LOGINS;
+    byte logins = patient(OSR_LOGINS);
     do {
       if (!logins-- || !reselectCard()) return false;
     } while (!authWithKey(blockAddr, key, g_foundKeyIsB));
@@ -1580,8 +1596,8 @@ static const NtagModel *ntagDetect() {
   if (!ntagTransceive(&cmd, 1, v, sizeof(v))) return nullptr;
 #else
   g_refusals = 0;
-  for (byte tries = OSR_TRIES; !ntagTransceive(&cmd, 1, v, sizeof(v));)
-    if (!--tries || isRefusedTwice(g_refused) || !reselectCard()) return nullptr;
+  for (byte tries = 0; !ntagTransceive(&cmd, 1, v, sizeof(v));)
+    if (++tries >= patient(OSR_TRIES) || isRefusedTwice(g_refused) || !reselectCard()) return nullptr;
 #endif
   if ((v[2] & 0x0F) != 0x04) return nullptr; // NTAG, any vendor (AN10833 Table 1)
   for (const NtagModel &m : NTAG_MODELS)
@@ -1601,7 +1617,7 @@ static bool ntagRead16(byte page, byte *buf) { return rdr->read16(page, buf); }
 // (data sheet 8.4.4, 8.4.5)
 static bool ntagAgain() {
   byte pack[2];
-  for (byte tries = OSR_TRIES; tries--;) {
+  for (byte tries = patient(OSR_TRIES); tries--;) {
     if (!reselectCard()) return false;
     if (!g_loggedIn || ntagAuth(g_pwd, pack)) return true;
   }
@@ -1621,12 +1637,13 @@ static bool ntagWriteAgain(uint16_t ms) {
 
 static bool ntagRead16(byte page, byte *buf, byte tries = OSR_TRIES) {
   g_refusals = 0;
+  byte done = 0;
   bool sees = rdr->seesNak();
   // Repeated as a plain frame: shows the NAK
   for (; !(sees ? rdr->OsrReader::read16(page, buf) : rdr->read16(page, buf)); sees = true) {
     if (!rdr->isRefused()) noteGarbled();
     const bool ends = isRefusedTwice(rdr->isRefused() && sees);
-    if (!ntagAgain() || !--tries || ends) return false;
+    if (!ntagAgain() || ++done >= patient(tries) || ends) return false;
   }
   return true;
 }
@@ -1663,7 +1680,7 @@ static bool ntagWritePage(byte page, const byte *data) {
   return TO_TAG(rdr->ulWrite(page, data));
 #else
   g_refusals = 0;
-  return TO_TAG(rdr->ulWriteSure(page, data, ntagWriteAgain, OSR_TRIES));
+  return TO_TAG(rdr->ulWriteSure(page, data, ntagWriteAgain, patient(OSR_TRIES)));
 #endif
 }
 
@@ -1896,8 +1913,10 @@ static bool ntagConfigure(const NtagStep *s, byte n) {
 // Behind AUTH0 FFh: off after a field reset.
 // Never logs in: the password may have changed
 static bool ntagWriteOpen(const NtagModel *m, const NtagStep &s) {
-  for (byte tries = OSR_TRIES; !TO_TAG(rdr->ulWrite(s.page, s.data));) {
-    if (g_lost || !--tries) return false;
+  const byte most = patient(OSR_TRIES); // a dead page stays at six
+  for (byte tries = 0; !TO_TAG(rdr->ulWrite(s.page, s.data));) {
+    if (!rdr->isRefused()) noteGarbled();
+    if (g_lost || ++tries >= most) return false;
     delay(OSR_FRAME_MS); // until the tag is done
     fieldReset();
     g_loggedIn = false;
@@ -2087,6 +2106,8 @@ static const KnownAts GEN2_ATS[] = {
   { GEN2_ATS_NTAG213, sizeof(GEN2_ATS_NTAG213) },
 };
 
+static const uint16_t PROBES_MS = 4000; // no new round later
+
 // Probes after Proxmark3 MifareCIdent(), see PROTOCOL.md
 static void handleSelect() {
   if (!waitForCard(g_cardTimeoutMs)) { sendNoTag(); return; }
@@ -2127,6 +2148,10 @@ static void handleSelect() {
     ntag = st == OSR_OK || st == OSR_TIMEOUT;
   }
 #endif
+#if !defined(__AVR__)
+  // It would read as another type
+  if (g_lost) { sendError(SP_ERR_TAG_LOST, F("Tag lost")); return; }
+#endif
   const char *magic[9];
   byte magicCount = 0;
   byte rx[24];
@@ -2152,7 +2177,16 @@ static void handleSelect() {
 #if !defined(__AVR__)
   bool whole = false; // a round without a missed probe
   // Bad contact hides a magic tag: ask again
-  for (byte round = 0; round < (g_garbled && !g_lost ? OSR_LOGINS : 1); round++) {
+  const uint32_t start = millis();
+  bool gone = false;
+  for (byte round = 0; round < (g_garbled || !whole ? OSR_LOGINS : 1); round++) {
+  if (g_lost) {
+    // Slipped: the probes start again
+    if (millis() - start >= PROBES_MS) break;
+    gone = !selectSure(1000) || !isTag(tag);
+    if (gone) break;
+    g_lost = false;
+  }
   g_missed = 0;
 #endif
   fieldReset();
@@ -2225,8 +2259,10 @@ static void handleSelect() {
     }
   }
 #if !defined(__AVR__)
-  whole = whole || !g_missed;
+  whole = whole || (!g_missed && !g_lost);
   }
+  // Back after a whole round: its result counts
+  if (whole && g_lost && !gone && !g_several) g_lost = !selectSure(1000) || !isTag(tag);
   if (!whole) g_lost = true;
 #endif
   if (gen2) found(SP_MAGIC_GEN2);
@@ -2317,10 +2353,12 @@ static bool mfcAuth(const MfcRequest &r, int block) {
   return reselectCard() && authWithKey(block, r.key, r.keyB);
 }
 #else
-static const byte WPROBE_TRIES = OSR_TRIES;
+#define WPROBE_TRIES patient(OSR_TRIES)
+static const uint16_t UNKNOWN_KEY_MS = 400; // for one wrong key at bad contact
 // Goes on in the session, else new tries
 static bool mfcAuth(const MfcRequest &r, int block) {
   const int sector = sectorOf(block);
+  const uint32_t start = millis();
   for (byte tries = 1;; tries++) {
     const bool used = g_session;
     if (authWithKey(block, r.key, r.keyB)) {
@@ -2330,7 +2368,9 @@ static bool mfcAuth(const MfcRequest &r, int block) {
     }
     if (used) tries--;
     // Good contact: two refusals mean a wrong key
-    if (tries >= (sector == g_fitSector ? 2 * OSR_LOGINS : g_shaky ? OSR_LOGINS : 2) || !reselectCard()) return false;
+    const bool fits = sector == g_fitSector;
+    if (tries >= (fits ? patient(2 * OSR_LOGINS) : g_shaky ? patient(OSR_LOGINS) : 2)
+        || (!fits && tries >= OSR_LOGINS && millis() - start >= UNKNOWN_KEY_MS) || !reselectCard()) return false;
   }
 }
 #endif
@@ -2340,10 +2380,10 @@ static bool mfcReadSure(const MfcRequest &r, int block, byte *buf) {
   return rdr->read16(block, buf) || (mfcAuth(r, block) && rdr->read16(block, buf));
 #else
   byte refusals = 0;
-  for (byte tries = OSR_TRIES; !rdr->read16(block, buf);) {
+  for (byte tries = 0; !rdr->read16(block, buf);) {
     if (rdr->isRefused()) refusals++;
     else noteGarbled();
-    if (!--tries || refusals == OSR_REFUSALS || !reselectCard() || !mfcAuth(r, block)) return false;
+    if (++tries >= patient(OSR_TRIES) || refusals == OSR_REFUSALS || !reselectCard() || !mfcAuth(r, block)) return false;
   }
   return true;
 #endif

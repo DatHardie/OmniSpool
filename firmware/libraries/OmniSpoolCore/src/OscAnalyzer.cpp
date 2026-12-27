@@ -513,7 +513,7 @@ Analyzer::Next Analyzer::onNtag(const Reply &reply)
     const bool unlimited = m_password >= 0 && m_report.ntag.isValid() && !m_report.ntag.limitsPasswords();
     if (unlimited && reply.code() == SP_ERR_TAG_LOST && m_logins.refused()) {
         Next next = readNtag();
-        jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs)); // or it is gone
+        jsonInsert(&next.command, SP_KEY_TIMEOUT, jsonNumber(type5::SlipMs)); // or it is gone
         return next;
     }
     // Taken away: no password is wrong
@@ -627,7 +627,7 @@ Analyzer::Next Analyzer::readAgain(const std::string &code)
 {
     m_lost = code;
     JsonObject command = m_sent;
-    jsonInsert(&command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+    jsonInsert(&command, SP_KEY_TIMEOUT, jsonNumber(type5::SlipMs));
     return send(m_state, std::move(command));
 }
 

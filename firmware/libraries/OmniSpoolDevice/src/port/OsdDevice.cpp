@@ -335,6 +335,9 @@ void uiTask(void *)
             continue;
         }
         exchange();
+        const std::uint32_t since = g_waitsSince;
+        const int waitedMs = since ? static_cast<int>(millis() - since) + 1 : 0;
+        g_session->searches(waitedMs, now());
         g_wifi->tick(now());
         tellJoined();
         g_update->fromPc(g_pcDone, g_pcAll);
@@ -346,8 +349,7 @@ void uiTask(void *)
         confirm();
         g_ui->update();
         keepAwake();
-        const std::uint32_t since = g_waitsSince;
-        g_sounds.tick(g_session->view(), now(), since ? static_cast<int>(millis() - since) + 1 : 0);
+        g_sounds.tick(g_session->view(), now(), waitedMs);
 #if defined(OSD_SCRIPT)
         publishState();
         scriptCard();

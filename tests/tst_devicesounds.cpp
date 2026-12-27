@@ -59,6 +59,7 @@ private slots:
     void offAndOwnTone();
     void stored_data();
     void stored();
+    void storedBefore();
     void names();
     void tones_data();
     void tones();
@@ -66,6 +67,7 @@ private slots:
     void invalidTone();
     void runs();
     void runsWithTag();
+    void contactLost();
     void runningSound_data();
     void runningSound();
     void invalidRunning();
@@ -127,7 +129,7 @@ void TestDeviceSounds::offAndOwnTone()
     std::vector<std::pair<int, int>> played;
     Sounds sounds([&](int t, int volume) { played.push_back({t, volume}); }, [](int, int) {});
     SoundSettings settings;
-    settings.tones = {0, 6, 0, 7};
+    settings.tones = {0, 6, 0, 7, 0};
     settings.volume = 5;
     QVERIFY(!settings.isSilent());
     sounds.set(settings);
@@ -165,15 +167,16 @@ void TestDeviceSounds::stored_data()
 {
     QTest::addColumn<QByteArray>("bytes");
     QTest::addColumn<bool>("valid");
-    QTest::newRow("valid") << "050001070204"_ba << true;
-    QTest::newRow("all off") << "010000000000"_ba << true;
+    QTest::newRow("valid") << "05000107020604"_ba << true;
+    QTest::newRow("all off") << "01000000000000"_ba << true;
     QTest::newRow("empty") << ""_ba << false;
     QTest::newRow("too short") << "05000107"_ba << false;
-    QTest::newRow("too long") << "05000107020000"_ba << false;
-    QTest::newRow("volume off") << "000001070201"_ba << true;
-    QTest::newRow("volume 6") << "060001070201"_ba << false;
-    QTest::newRow("unknown tone") << "050001080201"_ba << false;
-    QTest::newRow("unknown running sound") << "050001070205"_ba << false;
+    QTest::newRow("too long") << "0500010702000000"_ba << false;
+    QTest::newRow("volume off") << "00000107020601"_ba << true;
+    QTest::newRow("volume 6") << "06000107020601"_ba << false;
+    QTest::newRow("unknown tone") << "05000108020601"_ba << false;
+    QTest::newRow("unknown tone for a lost contact") << "05000107020801"_ba << false;
+    QTest::newRow("unknown running sound") << "05000107020605"_ba << false;
     QTest::newRow("without the running sound") << "0500010702"_ba << false;
 }
 
@@ -187,6 +190,20 @@ void TestDeviceSounds::stored()
     const std::vector<std::uint8_t> before = settings.save();
     QCOMPARE(settings.load(stored), valid);
     QCOMPARE(settings.save(), valid ? stored : before);
+}
+
+// Without the lost contact: its usual tone
+void TestDeviceSounds::storedBefore()
+{
+    SoundSettings settings;
+    settings.tones = {};
+    QVERIFY(settings.load({5, 0, 1, 7, 2, 4}));
+    QCOMPARE(settings.save(), (std::vector<std::uint8_t>{5, 0, 1, 7, 2, 7, 4}));
+    const std::vector<std::uint8_t> before = settings.save();
+    for (const std::vector<std::uint8_t> &bad : {std::vector<std::uint8_t>{6, 0, 1, 7, 2, 4}, {5, 0, 1, 8, 2, 4}, {5, 0, 1, 7, 2, 5}}) {
+        QVERIFY(!settings.load(bad));
+        QCOMPARE(settings.save(), before);
+    }
 }
 
 void TestDeviceSounds::names()
@@ -330,6 +347,38 @@ void TestDeviceSounds::runsWithTag()
     view.state = View::State::Write;
     QCOMPARE(run(245, false), Calls());
     QCOMPARE(run(100, false), Calls{1});
+}
+
+// Once each time, then the sound goes on
+void TestDeviceSounds::contactLost()
+{
+    std::vector<int> calls; // running sound: 100 on, -100 off
+    Sounds sounds([&](int tone, int) { calls.push_back(tone); }, [&](int sound, int) { calls.push_back(sound ? 100 : -100); });
+    View view;
+    long long now = 1000;
+    using Calls = std::vector<int>;
+    for (const View::State state : {View::State::Check, View::State::Write}) {
+        view.state = state;
+        view.lost = false;
+        const auto run = [&](int ms, bool lost) {
+            view.lost = lost;
+            for (int waited = lost ? 500 : 0; ms > 0; ms -= 5, now += 5, waited += lost ? 5 : 0)
+                sounds.tick(view, now, waited);
+            return std::exchange(calls, {});
+        };
+        run(1000, false);
+        QCOMPARE(run(3000, true), (Calls{-100, 7}));
+        QCOMPARE(run(3000, false), Calls{100});
+        QCOMPARE(run(3000, true), (Calls{-100, 7}));
+        QCOMPARE(run(3000, false), Calls{100});
+    }
+    // Turned off
+    SoundSettings settings;
+    settings.tones[SoundSettings::Lost] = 0;
+    sounds.set(settings);
+    view.lost = true;
+    sounds.tick(view, now, 500);
+    QCOMPARE(calls, Calls{-100});
 }
 
 void TestDeviceSounds::runningSound_data()

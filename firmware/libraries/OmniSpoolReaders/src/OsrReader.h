@@ -114,12 +114,14 @@ public:
   static bool isRefusal(const uint8_t *rx, uint8_t len, uint8_t bits) {
     return len == 1 && bits == 4 && (rx[0] & 0x0B) == 0;
   }
+  // Factor for the tries at very bad contact
+  uint8_t patience = 1;
   // The last read16(), ack(), mfcWrite() got one
   bool isRefused() const { return refused_; }
   // false: read16() cannot tell refused from garbled
   virtual bool seesNak() const { return true; }
   // How long to look for a lost tag
-  virtual uint16_t searchMs() const { return 350; }
+  virtual uint16_t searchMs() const { return 1000; }
   // ISO/IEC 15693: 26 kbit/s, one subcarrier
   virtual bool i15() const { return false; }
   // Field on for ISO 15693; field(true) goes back
@@ -147,6 +149,7 @@ protected:
                    const OsrTag &tag, Wait wait, uint8_t tries = OSR_TRIES);
 
   bool refused_ = false;
+  bool sent_ = true; // mfcWrite() got to the data
 #endif
 
   OsrSeveral several_ = OSR_ONE;

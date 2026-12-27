@@ -74,8 +74,10 @@ wakes the display; that touch does nothing else.
 ### Tones
 
 The 2-pin connector takes a speaker, 8 Ω with 1.5 W or 4 Ω with 2 W. While the board works on a tag, a sound
-runs: hold the tag still until it ends. It also stops when the tag loses contact and during a question.
-Short tones tell a placed tag, success, a refusal or an error, and a question. Choose each sound, or none,
+runs: hold the tag still until it ends. It also stops during a question.
+When the tag slips away, a tone sounds and the screen asks for it: hold it to the reader again within
+5 seconds, and the work goes on. Short tones also tell a placed tag, success, a refusal or an error, and a
+question. Choose each sound, or none,
 and the volume under gear → **Tones**; volume **Off** silences them all. Commands from the PC make no sound, and reading on the start screen
 makes only the tone for the placed tag.
 

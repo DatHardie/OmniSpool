@@ -41,7 +41,7 @@ public:
     // SpoolmanDB and own colors of brand and material
     // shown: text of the field afterwards
     void fillColors(const QString &shown = {});
-    // Before writing; false: a dialog changed the form
+    // Before writing; false: the color code was cleared
     bool checkAll();
     // Current values count as checked
     void accept();
@@ -55,10 +55,10 @@ signals:
 
 private:
     // picked: chosen from the list, checks always
-    bool checkType(bool picked);
-    bool checkMaterial(bool picked);
+    void checkType(bool picked);
+    void checkMaterial(bool picked);
     bool checkColor(bool picked);
-    bool checkHex();
+    void checkHex();
     void takeColorCode();
     // After mouse release, only on a visible form
     void later(std::function<void()> check);

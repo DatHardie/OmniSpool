@@ -188,7 +188,7 @@ bool Again::wants(const Reply &reply, bool limited, JsonObject *command)
         if (likelyStored)
             jsonInsert(command, SP_KEY_PWD, jsonString(newPwd));
     }
-    jsonInsert(command, SP_KEY_TIMEOUT, jsonNumber(type5::AgainMs));
+    jsonInsert(command, SP_KEY_TIMEOUT, jsonNumber(type5::SlipMs));
     return true;
 }
 
