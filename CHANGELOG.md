@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-First release. Reader firmware 60, protocol 23, command line level 26. LCDWIKI ES3C40P: firmware 1050.
+First release. Reader firmware 61, protocol 23, command line level 26. LCDWIKI ES3C40P: firmware 1051.
 The program needs reader firmware 32 or newer and offers the update after connecting.
 What we have tried on real hardware: [test status](docs/test-status.md).
 
