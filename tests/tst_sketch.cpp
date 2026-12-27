@@ -1760,8 +1760,12 @@ private slots:
             {"select", "select", {}, none, [](const QJsonObject &r) {
                  return r["magic"_L1].toArray() == QJsonArray{u"gen2"_s} || !r.contains("magic"_L1);
              }, few},
-            // The key search tries each key once
-            {"scan", "scan", onUid, none, raw, few},
+            {"scan", "scan", onUid, none, [](const QJsonObject &r) {
+                 const QJsonArray sectors = r["sectors"_L1].toArray();
+                 return sectors.size() == 15 && std::all_of(sectors.begin(), sectors.end(), [](const QJsonValue &s) {
+                     return s["key"_L1] != "-"_L1;
+                 });
+             }, few},
             {"mfcwprobe", "mfcwprobe", {{u"block"_s, 0}, {u"key"_s, key}}, none,
              [](const QJsonObject &r) { return r["writable"_L1].toBool(); }, few},
             {"mfcread, 4 blocks", "mfcread", {{u"block"_s, 4}, {u"count"_s, 4}, {u"key"_s, key}}, none, readsBlocks(4, 4), few},
@@ -1813,7 +1817,7 @@ private slots:
                     if (got != u"ok"_s) {
                         failed[name]++;
                         codes[name][got + u' ' + QString::fromLatin1(wiring.chip)]++;
-                    } else if (!c.good(r) && (name.endsWith(u"select"_s) || name.endsWith(u"probe"_s))) { // not heard
+                    } else if (!c.good(r) && (name.endsWith(u"select"_s) || name.endsWith(u"probe"_s) || name.endsWith(u"scan"_s))) { // not heard
                         failed[name]++;
                         codes[name][u"incomplete "_s + QString::fromLatin1(wiring.chip)]++;
                     } else if (!c.good(r)) {

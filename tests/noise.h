@@ -91,6 +91,9 @@ public:
         const Reply r = Tag::handle(frame, txBits, readerCrypto);
         if (r && loses && loses(frame))
             return std::nullopt;
+        // Silence sounds like an ACK at times
+        if (!r && m_noise->hits() && !m_noise->below(4))
+            return nak(0x0A);
         return r && m_noise->hits() ? m_noise->garble(*r, !selecting) : r;
     }
     // Two exchanges, as MFAuthent does them

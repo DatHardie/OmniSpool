@@ -56,6 +56,10 @@ endif()
 if(_flags)
     list(APPEND _cli --build-property "compiler.cpp.extra_flags=${_flags}")
 endif()
+# 32 KB less: nothing here catches exceptions
+if(FQBN MATCHES "^esp32:")
+    list(APPEND _cli --build-property "compiler.optimization_flags=-Os -fno-exceptions")
+endif()
 # Two 6.25 MB app slots; no menu entry
 if(FQBN MATCHES "^esp32:.*FlashSize=16M")
     list(APPEND _cli --build-property build.partitions=default_16MB

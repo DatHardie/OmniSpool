@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1049 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1050 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -219,7 +219,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 59;
+static const int FW_VERSION = 60;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -1370,6 +1370,10 @@ static bool tryKeyAB(byte blockAddr, const byte *k) {
 // First key, then the dictionary
 static bool tryKeys(byte blockAddr, const byte *first) {
   byte k[6];
+#if !defined(__AVR__)
+  // Bad contact: the right key may have failed
+  for (byte round = 0; round < (g_shaky ? OSR_LOGINS : 1); round++) {
+#endif
   if (first) {
     if (tryKeyAB(blockAddr, first)) return true;
     if (g_lost) return false;
@@ -1379,6 +1383,9 @@ static bool tryKeys(byte blockAddr, const byte *first) {
     if (tryKeyAB(blockAddr, k)) return true;
     if (g_lost) return false;
   }
+#if !defined(__AVR__)
+  }
+#endif
   return false;
 }
 
@@ -2089,6 +2096,23 @@ static bool probeAck(byte cmd, byte bits) {
   return rxLen == 1 && rxBits == 4 && (rx[0] & 0x0F) == 0x0A;
 }
 
+// Gen 1 backdoor, without select
+static bool probeBackdoor() {
+#if defined(__AVR__)
+  fieldReset();
+  return probeAck(0x40, 7);
+#else
+  // Noise looks like an ACK at times
+  byte acks = 0;
+  for (byte tries = 6; tries && acks < 3; tries--) {
+    fieldReset();
+    if (probeAck(0x40, 7)) acks++;
+    else if (!acks) return false;
+  }
+  return acks == 3;
+#endif
+}
+
 // Known Gen 2 ATS (Proxmark3 mifarecmd.c:3571-3599)
 static const byte GEN2_ATS_MFC4[] PROGMEM = { 0x09,0x78,0x00,0x91,0x02,0xDA,0xBC,0x19,0x10 };
 static const byte GEN2_ATS_MFC7[] PROGMEM = { 0x0D,0x78,0x00,0x71,0x02,0x88,0x49,0xA1,0x30,0x20,0x15,0x06,0x08,0x56,0x3D };
@@ -2171,7 +2195,6 @@ static void handleSelect() {
     magic[magicCount++] = name;
   };
 #endif
-  // Gen1 backdoor, without select
   if (probe) {
   bool gen2 = false;
 #if !defined(__AVR__)
@@ -2189,8 +2212,7 @@ static void handleSelect() {
   }
   g_missed = 0;
 #endif
-  fieldReset();
-  if (probeAck(0x40, 7)) {
+  if (probeBackdoor()) {
     found(probeAck(0x43, 0) ? SP_MAGIC_GEN1A : SP_MAGIC_GEN1B);
     static const byte readCfg[] = { 0xE0, 0x00 };
     if (probeFrame(readCfg, 2, rx, sizeof(rx)) > 1) found(SP_MAGIC_USCUID);
