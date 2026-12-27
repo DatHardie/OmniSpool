@@ -194,17 +194,17 @@ public:
                     }
                     const bool lost = dataAllowed(b, useB, true) && fails(b);
                     if (!dataAllowed(b, useB, true) || (lost && !stores()))
-                        return error(reply, "write_failed", b);
+                        return error(reply, lost ? failCode : "write_failed", b);
                     memory.replace(b * 16, 16, data.mid(i * 16, 16));
                     if (lost)
-                        return error(reply, "write_failed", b);
+                        return error(reply, failCode, b);
                 }
                 if (trailer >= 0) {
                     // Only the writable parts change
                     const TrailerAccess t = trailerAccess(s, useB);
                     const bool lost = (t.keyA || t.bits || t.keyB) && fails(first + trailer);
                     if ((!t.keyA && !t.bits && !t.keyB) || (lost && !stores()))
-                        return error(reply, "write_failed", first + trailer);
+                        return error(reply, lost ? failCode : "write_failed", first + trailer);
                     const int at = (first + trailer) * 16;
                     const QByteArray in = data.mid(trailer * 16, 16);
                     if (t.keyA)
@@ -214,7 +214,7 @@ public:
                     if (t.keyB)
                         memory.replace(at + 10, 6, in.mid(10, 6));
                     if (lost)
-                        return error(reply, "write_failed", first + trailer);
+                        return error(reply, failCode, first + trailer);
                 }
             }
             reply.insert(QStringLiteral("status"), QStringLiteral("ok"));
@@ -242,9 +242,10 @@ public:
     bool probesMagic = true;     // false: reader without magic probes
     int reads = 0;
     int writes = 0;
-    // Writes of this block: write_failed so often
+    // Writes of this block: failCode so often
     int failBlock = -1;
     int failTimes = 0;
+    const char *failCode = "write_failed";
     bool failStores = false;     // stored all the same
     bool failStoresLast = false; // only at the last failure
     bool failDeafens = false;    // then the right key fails once

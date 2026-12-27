@@ -171,7 +171,7 @@ filament values do not work in this format.
 
 | Function | What it does |
 |---|---|
-| **Analyse tag** | Chip, UID, magic tag type, content, keys and protection in plain text, NTAG and ICODE SLIX2 tags that are no NXP original, and whether a reset is possible; writes nothing |
+| **Analyse tag** | Chip, UID, magic tag type, content, keys and protection in plain text, NTAG and ICODE SLIX2 tags that are no NXP original, which modes can use the tag and why others cannot, and whether a reset is possible; writes nothing |
 | **Sector scan** | Keys and access of every MIFARE Classic sector; asks first, because it writes the first block of each sector back unchanged; with unknown keys it takes more than a minute |
 | **NTAG details** | Type, protection, NDEF records and memory |
 | **Tools → Reset tag** | See [below](#reset-tag) |

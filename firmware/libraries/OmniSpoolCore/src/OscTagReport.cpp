@@ -333,22 +333,31 @@ std::vector<std::string> describe(const taganalysis::Report &report, const std::
     return out;
 }
 
-std::vector<Text> tagInfoLines(const tagid::Identity &identity)
+Field modesField(const tagid::Identity &identity)
 {
-    std::vector<Text> lines{tagid::describe(identity)};
-    for (const Text &line : tagid::magicDescriptions(identity))
-        lines.push_back(plain("  %1").arg(line));
-    lines.push_back(OSC_TR("tagreport", "Modes:"));
+    Field field{OSC_TR("tagreport", "Modes:"), {}};
     for (const tagid::ModeFit &fit : tagid::modes(identity)) {
         const Text fits = fit.possible ? OSC_TR("tagreport", "possible") : OSC_TR("tagreport", "not possible");
         // Without a note no empty brackets
         if (fit.note.isEmpty()) {
-            lines.push_back(plain("  %1: %2").arg(tagid::modeName(fit.mode)).arg(fits));
+            field.lines.push_back(plain("%1: %2").arg(tagid::modeName(fit.mode)).arg(fits));
         } else {
             //: %1 = mode, %2 = possible or not, %3 = note
-            lines.push_back(OSC_TR("tagreport", "  %1: %2 (%3)").arg(tagid::modeName(fit.mode)).arg(fits).arg(fit.note));
+            field.lines.push_back(OSC_TR("tagreport", "%1: %2 (%3)").arg(tagid::modeName(fit.mode)).arg(fits).arg(fit.note));
         }
     }
+    return field;
+}
+
+std::vector<Text> tagInfoLines(const tagid::Identity &identity)
+{
+    const Field modes = modesField(identity);
+    std::vector<Text> lines{tagid::describe(identity)};
+    for (const Text &line : tagid::magicDescriptions(identity))
+        lines.push_back(plain("  %1").arg(line));
+    lines.push_back(modes.label);
+    for (const Text &line : modes.lines)
+        lines.push_back(plain("  %1").arg(line));
     return lines;
 }
 

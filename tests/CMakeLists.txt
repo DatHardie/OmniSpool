@@ -124,7 +124,7 @@ function(add_window_size_test name width height)
         "{\"screens\":[{\"name\":\"Screen\",\"x\":0,\"y\":0,\"width\":${width},\"height\":${height},\"logicalDpi\":96,\"logicalBaseDpi\":96,\"dpr\":1}]}")
     add_test(NAME ${name} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
         COMMAND tst_mainwindow startSize fitsFullHd dialogsFitFullHd questionsFitFullHd formsShowWholeNames
-            formsUseTheWidth formsScroll tabsShowWrappedTextInFull longEntries)
+            formsUseTheWidth formsScroll formsFitAtStart tabsShowWrappedTextInFull longEntries)
     # Relative: Qt splits the value at every colon
     string(REPLACE "QT_QPA_PLATFORM=offscreen" "QT_QPA_PLATFORM=offscreen:configfile=${name}.json" _env
         "${_window_env}")

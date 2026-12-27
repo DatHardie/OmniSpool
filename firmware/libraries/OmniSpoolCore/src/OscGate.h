@@ -2,6 +2,7 @@
 #define OSC_GATE_H
 
 #include "OscFeatures.h"
+#include "OscMfc.h"
 #include "OscReply.h"
 #include "OscTagAnalysis.h"
 #include "OscTagReset.h"
@@ -39,9 +40,9 @@ Text tagChanged();
 // Before the first write; code: why it stopped
 Text nothingWritten(const std::string &code, const Text &error);
 // Block 0 of an original takes no write
-enum class Block0 { Writable, Fixed, Unknown };
+enum class Block0 { Writable, Fixed, Unknown, Again }; // Again: send the probe once more
 JsonObject block0Probe(const mfcreset::Request &clone);
-Block0 block0Answer(const Reply &reply);
+Block0 block0Answer(const Reply &reply, mfc::Logins *logins);
 // Shown when writing starts
 Text keepTagHint(bool sectors = true); // MIFARE Classic: a break can ruin one
 

@@ -5,6 +5,7 @@
 #include "OscFeatures.h"
 #include "OscFlow.h"
 #include "OscHkdf.h"
+#include "OscMfc.h"
 #include "OscMfcReset.h"
 #include "OscPasswordNames.h"
 #include "OscReaderInfo.h"
@@ -166,6 +167,7 @@ private:
     bool m_isInUse = false;  // needs m_reset first
     std::vector<bool> m_rest; // sectors a stopped clone lacks
     bool m_takesBlock0 = false;
+    mfc::Logins m_logins; // of the probe that is out
     // Tag of the AMS check: sector 0
     std::string m_amsUid;
     Bytes m_amsKeys[2];

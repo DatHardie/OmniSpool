@@ -28,6 +28,8 @@ Field resetField(const tagreset::Plan &plan);
 // Summary, then the sectors; columns need the translation
 std::vector<std::string> describe(const taganalysis::Report &report, const std::vector<Field> &extra,
                                   const Text::Translator &translate);
+// "Modes:" entry for describe()
+Field modesField(const tagid::Identity &identity);
 std::vector<Text> tagInfoLines(const tagid::Identity &identity);
 // sectors: the objects of a "scan" answer
 std::vector<Text> scanLines(const std::string &uid, const std::string &type,

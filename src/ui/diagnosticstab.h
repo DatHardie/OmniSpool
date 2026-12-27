@@ -61,7 +61,7 @@ private:
     void onAnalysisFinished(bool ok, const QString &error);
     // Analysis text, summary in view, log line
     void showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,
-                      const tagreset::Plan &plan);
+                      const std::vector<osc::tagreport::Field> &extra);
     void onResetFinished();
     QGroupBox *buildCloneBox(QWidget *page);
     void onCloneFinished();

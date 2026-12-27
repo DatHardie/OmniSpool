@@ -96,8 +96,11 @@ JsonObject block0Probe(const mfcreset::Request &clone)
             {SP_KEY_UID, jsonString(clone.uid)}};
 }
 
-Block0 block0Answer(const Reply &reply)
+Block0 block0Answer(const Reply &reply, mfc::Logins *logins)
 {
+    if (reply.code() == SP_ERR_AUTH_FAILED && logins->refused())
+        return Block0::Again;
+    logins->restart();
     const int answer = taganalysis::probeAnswer(reply);
     if (answer == 1)
         return Block0::Writable;

@@ -322,7 +322,9 @@ FlowNext CloneFlow::handle(const Reply &reply, bool answer)
                        ? empty()
                        : fail(SP_ERR_TAG_MISMATCH, gate::tagChanged());
         }
-        const gate::Block0 block0 = gate::block0Answer(reply);
+        const gate::Block0 block0 = gate::block0Answer(reply, &m_logins);
+        if (block0 == gate::Block0::Again)
+            return probeAgain();
         if (block0 == gate::Block0::Writable)
             return empty();
         if (block0 == gate::Block0::Fixed)
@@ -619,6 +621,9 @@ FlowNext CloneFlow::probeBlock0(bool keyB)
 
 FlowNext CloneFlow::onAmsProbe(bool keyB, const Reply &reply)
 {
+    if (reply.code() == SP_ERR_AUTH_FAILED && m_logins.refused())
+        return probeBlock0(keyB);
+    m_logins.restart();
     if (!reply.isOk()) {
         m_result.ams = Ams::NoResult;
 #if OSC_FEATURE_AMS_CHECK

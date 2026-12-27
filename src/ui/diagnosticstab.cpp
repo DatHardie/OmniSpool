@@ -65,7 +65,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     m_resetFlow = new TagResetFlow(m_connection, passwords, &m_asker, this);
     connect(m_resetFlow, &TagResetFlow::analysed, this,
             [this](const taganalysis::Report &report, const tagreset::Plan &plan) {
-                showAnalysis(m_toolsOut, report, plan);
+                showAnalysis(m_toolsOut, report, {tagreset::summary(plan)});
             });
     connect(m_resetFlow, &TagResetFlow::stepMessage, m_toolsOut, &QPlainTextEdit::appendPlainText);
     connect(m_resetFlow, &TagResetFlow::finished, this, [this] { onResetFinished(); });
@@ -439,14 +439,16 @@ void DiagnosticsTab::onAnalysisFinished(bool ok, const QString &error)
         return;
     }
     const taganalysis::Report &report = m_analyzer->report();
-    showAnalysis(m_analysisOut, report, tagreset::plan(report, m_analyzer->passwordSaved()));
+    showAnalysis(m_analysisOut, report,
+                 {tagreport::modesField(report.identity),
+                  tagreset::summary(tagreset::plan(report, m_analyzer->passwordSaved()))});
 }
 
 void DiagnosticsTab::showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,
-                                  const tagreset::Plan &plan)
+                                  const std::vector<osc::tagreport::Field> &extra)
 {
     const int first = out->document()->isEmpty() ? 0 : out->document()->blockCount();
-    out->appendPlainText(taganalysis::describe(report, {tagreset::summary(plan)}).join(u'\n'));
+    out->appendPlainText(taganalysis::describe(report, extra).join(u'\n'));
     // Show the summary, not the end
     out->moveCursor(QTextCursor::End);
     out->setTextCursor(QTextCursor(out->document()->findBlockByNumber(first)));

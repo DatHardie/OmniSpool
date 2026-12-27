@@ -194,19 +194,18 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     m_state->setSizePolicy(narrow);
     side->addWidget(m_state);
     side->addStretch(1);
-    columns->addLayout(side);
-    root->addLayout(columns);
-
     auto *dbBox = new QGroupBox(tr("TigerTag products"), this);
-    auto *dbLayout = new QHBoxLayout(dbBox);
+    auto *dbLayout = new QVBoxLayout(dbBox);
     m_dbInfo = new QLabel(dbBox);
     m_dbInfo->setObjectName(u"tigerDbInfo"_s);
     m_dbInfo->setWordWrap(true);
     m_dbUpdate = new QPushButton(dbBox);
     m_dbUpdate->setObjectName(u"tigerDbUpdate"_s);
-    dbLayout->addWidget(m_dbInfo, 1);
+    dbLayout->addWidget(m_dbInfo);
     dbLayout->addWidget(m_dbUpdate);
-    root->addWidget(dbBox);
+    side->addWidget(dbBox);
+    columns->addLayout(side);
+    root->addLayout(columns);
     root->addStretch(1);
 
     connect(m_brand, &QComboBox::currentIndexChanged, this, &TigerTagTab::onBrandChanged);

@@ -23,6 +23,7 @@
 #include "fakentag.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
+#include "core/tagreport.h"
 #include "core/tigertagdb.h"
 #include "mainwindow.h"
 #include "ui/bambutab.h"
@@ -273,6 +274,8 @@ private slots:
     void readerPanelShowsAllText();
     void tabsShowWrappedTextInFull();
     void formsScroll();
+    void formsFitAtStart_data();
+    void formsFitAtStart();
     void startSize_data();
     void startSize();
     void fitsFullHd_data();
@@ -285,6 +288,7 @@ private slots:
     void logLinksStartResetAndAnalysis();
     void openSpoolSelectRoutesTags();
     void analysisErrors();
+    void analysisModes();
     void openSpoolTemperatures();
     void openSpoolFormFromDatabase();
     void openSpoolWriteBlankTag();
@@ -3942,8 +3946,14 @@ void TestMainWindow::bambuAmsCheckButton()
     QCOMPARE(probe.value(u"key"_s).toString(), keyA);
     QCOMPARE(probe.value(u"uid"_s).toString(), u"C0FFEE01"_s);
     // Another tag: its keys do not fit
-    reply(probe, {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
-                  {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
+    const QJsonObject refused{{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
+                              {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}};
+    reply(probe, refused);
+    const QJsonObject again = sent(); // once more
+    QCOMPARE(again.value(u"cmd"_s).toString(), u"mfcwprobe"_s);
+    QCOMPARE(again.value(u"key"_s).toString(), keyA);
+    QVERIFY(!logText().contains(u"This is no Bambu Lab tag or clone."_s));
+    reply(again, refused);
     QVERIFY(logText().contains(u"This is no Bambu Lab tag or clone."_s));
     QVERIFY(m_device->takeWritten().isEmpty());
 
@@ -4959,6 +4969,40 @@ void TestMainWindow::formsScroll()
     QTRY_VERIFY(temp->hasFocus());
     QVERIFY(takesWheel(temp));
     QVERIFY(temp->value() < 200);
+}
+
+void TestMainWindow::formsFitAtStart_data()
+{
+    fitsFullHd_data();
+}
+
+// Start size: only the OpenPrintTag form scrolls
+void TestMainWindow::formsFitAtStart()
+{
+    QFETCH(bool, german);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+    }
+    MainWindow window;
+    window.show();
+    window.resize(MainWindow::StartSize);
+    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    int forms = 0;
+    for (int tab = 0; tab < tabs->count(); ++tab) {
+        tabs->setCurrentIndex(tab);
+        settle();
+        QCOMPARE(window.size(), MainWindow::StartSize);
+        const bool isLong = tabs->currentWidget()->findChild<QWidget *>(u"optWrite"_s);
+        int hidden = 0;
+        for (const QScrollArea *area : tabs->currentWidget()->findChildren<QScrollArea *>()) {
+            hidden += area->verticalScrollBar()->maximum();
+            ++forms;
+        }
+        QVERIFY2((hidden > 0) == isLong, qPrintable(u"%1: %2 pixels hidden"_s.arg(tabs->tabText(tab)).arg(hidden)));
+    }
+    QVERIFY(forms >= 3);
 }
 
 void TestMainWindow::startSize_data()
@@ -6305,6 +6349,38 @@ void TestMainWindow::analysisErrors()
     QVERIFY(out->toPlainText().contains(u"Error: No tag on the reader."_s));
 }
 
+// The same list as "tag info"
+void TestMainWindow::analysisModes()
+{
+    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    connectLoopback();
+    feedReader();
+    FakeClassic tag(64);
+    QTest::mouseClick(child<QPushButton>(u"analyseButton"_s), Qt::LeftButton);
+    QVERIFY(!out->toPlainText().contains(u"Modes:"_s));
+    QVERIFY(answerFake(tag).isEmpty());
+    const QString text = out->toPlainText();
+    QCOMPARE(text.count(u"Modes:"_s), 1);
+    QVERIFY2(text.contains(u"OpenSpool: possible (NDEF on MIFARE Classic"_s), qPrintable(text));
+    QVERIFY2(text.contains(u"TigerTag: not possible (needs an NTAG213, NTAG215 or NTAG216)"_s), qPrintable(text));
+    tagid::Identity identity;
+    identity.uid = tag.uid;
+    identity.type = u"MIFARE_1K"_s;
+    identity.sak = u"08"_s;
+    identity.magicChecked = true;
+    const QStringList info = tagreport::tagInfoLines(identity);
+    const qsizetype modes = info.indexOf(u"Modes:"_s);
+    QVERIFY(modes > 0 && modes < info.size() - 1);
+    for (const QString &line : info.mid(modes + 1))
+        QVERIFY2(text.contains(line.trimmed()), qPrintable(line + u'\n' + text));
+    // Before the reset, and not without a tag
+    QVERIFY(text.indexOf(u"Modes:"_s) < text.indexOf(u"Reset:"_s));
+    out->clear();
+    QTest::mouseClick(child<QPushButton>(u"analyseButton"_s), Qt::LeftButton);
+    reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"No tag"_s}});
+    QVERIFY(!out->toPlainText().contains(u"Modes:"_s));
+}
+
 void TestMainWindow::bambuReadSavesDump()
 {
     connectLoopback();
@@ -7289,8 +7365,13 @@ void TestMainWindow::bambuErrorsPointToReset()
     answerSelect("0E8976BB", "MIFARE_1K", "08", R"(["gen2"])");
     const QJsonObject clone = sent();
     QCOMPARE(clone.value(u"cmd"_s).toString(), u"mfcwrite"_s);
-    reply(clone, {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
-                  {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
+    const QJsonObject refused{{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
+                              {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}};
+    reply(clone, refused);
+    QJsonObject again = sent(); // once more
+    QCOMPARE(again.value(u"data"_s), clone.value(u"data"_s));
+    QCOMPARE(logText().count(hint), 0);
+    reply(again, refused);
     QCOMPARE(logText().count(hint), 1);
 
     // Empty and no magic tag: no reset helps

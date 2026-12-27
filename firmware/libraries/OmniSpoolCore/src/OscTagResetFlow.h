@@ -3,6 +3,7 @@
 
 #include "OscFlow.h"
 #include "OscJob.h"
+#include "OscMfc.h"
 #include "OscMfcReset.h"
 #include "OscOpenPrintTagFlow.h"
 #include "OscPasswordNames.h"
@@ -78,6 +79,7 @@ private:
     enum class State { Idle, Checking, Checked, Asking, Probing, Running };
 
     Question question() const;
+    FlowNext probe();
     FlowNext run();
     FlowNext forwarded(FlowNext next);
     FlowNext fail(const std::string &code, const Text &message);
@@ -88,6 +90,7 @@ private:
     std::string m_expected;
     std::string m_uid;
     Plan m_plan;
+    mfc::Logins m_logins; // of the probe
     std::string m_code; // own refusal of check()
     Text m_message;
 };

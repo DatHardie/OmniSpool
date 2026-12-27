@@ -28,6 +28,12 @@ Text lockedForGood()
     return OSC_TR("MfcNdefJob", "The tag is locked (read-only) for good.");
 }
 
+// A lost tag or answer is no refusal
+bool maybeWritten(const std::string &code)
+{
+    return code == SP_ERR_WRITE_FAILED || code == SP_ERR_VERIFY_FAILED || code == SP_ERR_TAG_LOST;
+}
+
 } // namespace
 
 JobNext Job::start(Request request)
@@ -72,7 +78,7 @@ JobNext Job::send(State state, JsonObject command)
     // Every state reports auth_failed itself
     next.quiet = {SP_ERR_AUTH_FAILED};
     if (state == State::Write && !m_locking && !m_repeated)
-        next.quiet.push_back(SP_ERR_WRITE_FAILED);
+        next.quiet.insert(next.quiet.end(), {SP_ERR_WRITE_FAILED, SP_ERR_VERIFY_FAILED, SP_ERR_TAG_LOST});
     return next;
 }
 
@@ -243,9 +249,9 @@ JobNext Job::reply(const Reply &reply)
         return ok || authFailed ? onKeyB(ok, data) : fail(errorText(reply.message));
     case State::Write:
         // Busy or no tag: nothing reached it
-        // A lock refused at its first block neither
+        // A login refused at its first block neither
         if (ok || !(notSentToTag(m_replyCode) || m_replyCode == SP_ERR_BUSY
-                    || (m_locking && authFailed && block == m_writes[m_write].block)))
+                    || (authFailed && block == m_writes[m_write].block)))
             sent();
         if (ok) {
             ++m_write;
@@ -255,10 +261,10 @@ JobNext Job::reply(const Reply &reply)
             m_repeated = false;
             return writeNext();
         }
-        if (block >= 0 && (authFailed || m_replyCode == SP_ERR_WRITE_FAILED) && !isWriting(block))
+        if (block >= 0 && (authFailed || maybeWritten(m_replyCode)) && !isWriting(block))
             return writeFailed(OSC_TR("MfcNdefJob", "The reader reported an unexpected block."));
-        // A lost answer is no refusal
-        if (m_replyCode == SP_ERR_WRITE_FAILED && !m_locking && !m_repeated)
+        // A final trailer is sent once
+        if (maybeWritten(m_replyCode) && !m_locking && !m_repeated)
             return writeAgain(block);
         return authFailed && block >= 0 ? onWriteAuthFailed(block) : writeFailed(errorText(reply.message));
     }
@@ -631,7 +637,7 @@ JobNext Job::writeFailed(const Text &error)
 
 JobNext Job::failSectorKey(int sector)
 {
-    if (m_locking)
+    if (m_locking || !m_written)
         return writeFailed(OSC_TR("MfcNdefJob", "The sector does not accept the key."));
     //: %1 = sector number
     const Text error = OSC_TR("MfcNdefJob", "Sector %1 does not accept the key. The tag may be partly written; write it "
@@ -655,7 +661,7 @@ JobNext Job::onWriteAuthFailed(int block)
     }
     mfc::startAt(&w, block);
     // Another key may log in without writing
-    if (!m_locking && m_logins.refused())
+    if (m_logins.refused())
         return writeNext();
     m_logins.restart();
     // Every sector tries all keys, sectors may differ
@@ -668,17 +674,19 @@ JobNext Job::writeAgain(int block)
     m_repeated = true;
     m_tried = 0;
     m_logins.restart();
-    mfc::Write w = m_writes[m_write];
-    const int sector = mfc::sectorOf(std::max(block, 0));
-    if (block >= 0 && mfc::startAt(&w, std::max(w.block, mfc::firstBlock(sector)))) {
-        // The sectors behind it keep their old key
-        mfc::Write rest = w;
-        if (mfc::startAt(&rest, mfc::trailerBlock(sector) + 1) && !rest.data.empty()) {
-            w.data.resize(w.data.size() - rest.data.size());
-            m_writes.insert(m_writes.begin() + std::ptrdiff_t(m_write) + 1, std::move(rest));
-        }
-        m_writes[m_write] = w;
+    const auto at = m_writes.begin() + std::ptrdiff_t(m_write);
+    std::vector<mfc::Write> parts{std::move(*at)};
+    mfc::startAt(&parts.back(), std::max(parts.back().block, mfc::firstBlock(mfc::sectorOf(std::max(block, 0)))));
+    // The sectors behind it keep their old key
+    for (mfc::Write rest = parts.back(); mfc::startAt(&rest, mfc::trailerBlock(mfc::sectorOf(rest.block)) + 1)
+                                         && !rest.data.empty();) {
+        parts.back().data.resize(parts.back().data.size() - rest.data.size());
+        parts.push_back(rest);
+        if (block >= 0)
+            break; // else any of them may
     }
+    const mfc::Write w = parts.front();
+    m_writes.insert(m_writes.erase(at), parts.begin(), parts.end());
     // Stored after all: its new key B fits
     const Key stored{w.data.substr(w.data.size() - 6), true};
     if (mfc::isTrailer(w.block + int(w.data.size() / 16) - 1) && !contains(m_keys, stored))

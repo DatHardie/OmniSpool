@@ -232,7 +232,8 @@ JobNext Job::reply(const Reply &reply)
         // Refused keys and a missing tag change nothing
         m_written = m_written || !(authFailed || notSentToTag(code) || code == SP_ERR_BUSY);
     }
-    if (authFailed && m_state != State::Idle && m_state != State::Present && m_logins.refused())
+    const bool readFailed = code == SP_ERR_READ_FAILED && (m_state == State::Look || m_state == State::Check);
+    if ((authFailed || readFailed) && m_state != State::Idle && m_state != State::Present && m_logins.refused())
         return again(m_repeated);
     m_logins.restart();
     // A lost answer is no refusal
@@ -275,11 +276,13 @@ JobNext Job::reply(const Reply &reply)
     case State::Unlock:
         if (ok || (authFailed && m_repeated)) // stored: key A is new
             return writeDataBlocks();
-        if (m_unsure && (authFailed || writeFailed))
+        if (m_unsure && authFailed)
             return nextKeyB(m_refusal);
         return writeFailed ? readTrailer(State::Look) : failChecked(errorText(reply.message));
     case State::Look: // the second write may be stored
-        return isTransport(reply) ? writeDataBlocks() : failChecked(errorText(m_refusal.message));
+        if (isTransport(reply))
+            return writeDataBlocks();
+        return m_unsure ? nextKeyB(m_refusal) : failChecked(errorText(m_refusal.message));
     case State::Data:
         if (m_unsure && authFailed)
             return nextKeyB(m_refusal);

@@ -299,6 +299,7 @@ public:
     Lines lines;
     bool yes = true;            // answer to questions
     int failAt = -1;            // job command without good answer
+    bool splits = false;        // long commands, as for real readers
     bool linkedOnly = false;    // analysis as in the app
     std::string chosen;         // likewise: one more to try
     std::string uid;            // for tests that link passwords
@@ -323,7 +324,22 @@ private:
             lines.push_back("flow still runs");
     }
 
-    osc::Reply answer(const osc::JsonObject &command) { return corebridge::toReply(m_tag(corebridge::toQJsonObject(command))); }
+    osc::Reply sendWhole(const osc::JsonObject &command) { return corebridge::toReply(m_tag(corebridge::toQJsonObject(command))); }
+    osc::Reply answer(const osc::JsonObject &command)
+    {
+        if (!splits)
+            return sendWhole(command);
+        osc::ReaderInfo info = fullReader();
+        info.maxLine = 300; // OmniSpool.ino
+        osc::Splitter splitter(hmac);
+        osc::Text error;
+        if (splitter.plan(command, info, 0, &error) != osc::Splitter::Plan::Split)
+            return sendWhole(splitter.command());
+        osc::Splitter::Next n = splitter.first(0);
+        while (n.send)
+            n = splitter.reply(sendWhole(n.command), {}, 0);
+        return n.reply;
+    }
 
     void show(const std::vector<osc::Text> &log)
     {
@@ -439,6 +455,11 @@ private:
 
     Handler m_tag;
 };
+
+QJsonObject loginFailed(int block)
+{
+    return {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}, {u"block"_s, block}};
+}
 
 // Magic tag, also sealed like a UFUID one
 Device::Handler magicTag(FakeClassic *tag)
@@ -599,6 +620,9 @@ private slots:
     void ndefLockStops();
     void ndefWriteFailsOnce_data();
     void ndefWriteFailsOnce();
+    void ndefPartGetsNoTag_data();
+    void ndefPartGetsNoTag();
+    void ndefFirstLoginRefused();
     void ndefWriteRefused();
     void ndefRepeatStops_data();
     void ndefRepeatStops();
@@ -923,15 +947,20 @@ void TestCoreFlow::ndefLockStops()
     QVERIFY(o.lockIncomplete);
     QCOMPARE(o.code, std::string("write_failed"));
     // A sector refuses the key while locking
-    FakeClassic refusing(64);
-    Device f(&refusing);
-    f.failAt = 6;
-    f.broken = [](osc::mfcndef::Job *job) {
-        return job->reply(corebridge::toReply({{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}, {u"block"_s, 11}}));
-    };
-    o = f.run(r);
-    QVERIFY(o.lockIncomplete);
-    QVERIFY(o.error.render().find(": The sector does not accept the key. Sectors") != std::string::npos);
+    for (const int times : {1, 2}) {
+        FakeClassic refusing(64);
+        int refused = 0;
+        Device f([&](const QJsonObject &c) {
+            const bool locks = c.value(u"cmd"_s) == u"mfcwrite"_s && c.value(u"block"_s).toInt() == 11;
+            return locks && refused < times ? (++refused, loginFailed(11)) : refusing.handle(c);
+        });
+        o = f.run(r);
+        QCOMPARE(refused, times);
+        QCOMPARE(o.ok, times == 1); // nothing was sent
+        QCOMPARE(o.lockIncomplete, times == 2);
+        QCOMPARE(refusing.access(2) == QByteArray::fromHex("078F0F"), times == 1);
+        QVERIFY(times == 1 || o.error.render().find(": The sector does not accept the key. Sectors") != std::string::npos);
+    }
 }
 
 void TestCoreFlow::ndefWriteFailsOnce_data()
@@ -983,20 +1012,29 @@ void TestCoreFlow::ndefWriteFailsOnce()
     for (int block = 1; block < blocks; ++block) {
         if (!message && !mfc::isTrailer(block))
             continue; // not written
-        for (const auto &[stored, deaf] : {std::pair(false, false), {true, false}, {false, true}, {true, true}}) {
+        const std::tuple<const char *, bool, bool, bool> faults[] = {
+            {"write_failed", false, false, false}, {"write_failed", true, false, false},
+            {"write_failed", false, true, false},  {"write_failed", true, true, false},
+            {"write_failed", false, false, true},  {"write_failed", true, true, true},
+            {"verify_failed", true, false, false}, {"tag_lost", false, false, false},
+            {"tag_lost", true, false, true}};
+        for (const auto &[code, stored, deaf, splits] : faults) {
             FakeClassic tag = start;
             tag.failBlock = block;
             tag.failTimes = 1;
+            tag.failCode = code;
             tag.failStores = stored;
             tag.failDeafens = deaf;
             Device d(&tag);
+            d.splits = splits;
             const osc::mfcndef::Outcome o = d.run(r);
-            const QByteArray where = "block " + QByteArray::number(block) + (stored ? ", stored" : "")
-                                     + (deaf ? ", login: " : ": ") + QByteArray::fromStdString(d.lines.back());
+            const QByteArray where = QByteArray(code) + ", block " + QByteArray::number(block) + (stored ? ", stored" : "")
+                                     + (splits ? ", split" : "") + (deaf ? ", login: " : ": ")
+                                     + QByteArray::fromStdString(d.lines.back());
             QCOMPARE(tag.failTimes + tag.lostLogins, 0);
             QVERIFY2(o.ok && o.keptMad.empty(), where.constData());
             QVERIFY2(tag.memory == whole.memory, where.constData());
-            if (!deaf)
+            if (!deaf && !splits)
                 most = std::max(most, tag.writes - whole.writes);
         }
     }
@@ -1013,6 +1051,100 @@ void TestCoreFlow::ndefWriteFailsOnce()
     // The sector again, its rest apart, keys twice
     QVERIFY2(most <= (locks ? 4 : 6), qPrintable(QString::number(most)));
     QVERIFY(whole.writes > writes);
+}
+
+void TestCoreFlow::ndefPartGetsNoTag_data()
+{
+    ndefWriteFailsOnce_data();
+}
+
+// Split command: later parts get no tag
+void TestCoreFlow::ndefPartGetsNoTag()
+{
+    QFETCH(int, blocks);
+    QFETCH(int, before);
+    QFETCH(bool, message);
+    QFETCH(int, protection);
+    FakeClassic start(blocks);
+    if (before >= 0) {
+        osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write, blocks);
+        r.protection = osc::mfc::Protection(before);
+        r.newKeyB = hex(KeyOne);
+        QVERIFY(Device(&start).run(r).ok);
+    }
+    osc::mfcndef::Request r = request(message ? osc::mfcndef::Kind::Write : osc::mfcndef::Kind::Protect, blocks);
+    if (message)
+        r.message = ::message("PETG");
+    r.protection = osc::mfc::Protection(protection);
+    r.newKeyB = hex(KeyTwo);
+    r.keyBCandidates = {hex(KeyOne)};
+    FakeClassic whole = start;
+    QVERIFY(Device(&whole).run(r).ok);
+    int parts = 0;
+    for (int at = 1, sent = at; sent >= at; ++at) {
+        for (const bool forGood : {false, true}) {
+            FakeClassic tag = start;
+            bool part = false, gone = false;
+            int end = -1; // of the command before
+            sent = 0;
+            Device d([&](const QJsonObject &o) {
+                if (o.value(u"cmd"_s) == u"mfcwrite"_s) {
+                    const int last = o.value(u"end"_s).toInt(-2);
+                    if (++sent == at)
+                        gone = part = last >= 0 && last == end;
+                    else if (!forGood)
+                        gone = false;
+                    end = last;
+                }
+                return gone ? QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}} : tag.handle(o);
+            });
+            d.splits = true;
+            const osc::mfcndef::Outcome o = d.run(r);
+            const QByteArray where = "part " + QByteArray::number(at) + ": " + QByteArray::fromStdString(d.lines.back());
+            QVERIFY2(o.ok == !(part && forGood), where.constData());
+            QCOMPARE(o.code, std::string(o.ok ? "" : "write_failed"));
+            QVERIFY2(!o.ok || tag.memory == whole.memory, where.constData());
+            QVERIFY(o.ok || o.error.render() == "No tag on the reader.");
+            parts += part ? 1 : 0;
+        }
+    }
+    QCOMPARE(parts > 0, message); // single trailers fit
+}
+
+// Nothing is sent before a login
+void TestCoreFlow::ndefFirstLoginRefused()
+{
+    FakeClassic start(64);
+    QVERIFY(Device(&start).run(request(osc::mfcndef::Kind::Write)).ok);
+    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+    r.message = message("PETG");
+    // Then no tag, or no key fits
+    for (const bool gone : {true, false}) {
+        for (const int block : {4, 20}) {
+            FakeClassic tag = start;
+            int refused = 0;
+            Device d([&](const QJsonObject &o) {
+                const int first = o.value(u"block"_s).toInt();
+                const int blocks = int(o.value(u"data"_s).toString().size() / 32);
+                if (o.value(u"cmd"_s) != u"mfcwrite"_s || block < first || block >= first + blocks)
+                    return tag.handle(o);
+                if (++refused > 1 && gone)
+                    return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}};
+                QJsonObject before = o;
+                before[u"data"_s] = o.value(u"data"_s).toString().left((block - first) * 32);
+                return block > first && !tag.handle(before).isEmpty() ? loginFailed(block) : loginFailed(first);
+            });
+            const osc::mfcndef::Outcome o = d.run(r);
+            QVERIFY(!o.ok && refused > 1);
+            const bool untouched = block == 4;
+            QCOMPARE(tag.memory == start.memory, untouched);
+            QCOMPARE(o.code, std::string(!untouched ? "write_failed" : gone ? "no_tag" : "auth_failed"));
+            QCOMPARE(o.error.render(), std::string(gone        ? "No tag on the reader."
+                                                   : untouched ? "The sector does not accept the key."
+                                                               : "Sector 5 does not accept the key. The tag may be partly "
+                                                                 "written; write it again."));
+        }
+    }
 }
 
 void TestCoreFlow::ndefWriteRefused()
@@ -1044,19 +1176,21 @@ void TestCoreFlow::ndefWriteRefused()
             QCOMPARE(tag.keyB(s), mfc::transportKey());
     }
     // A final trailer is sent once
-    FakeClassic tag(64);
-    Device d(&tag);
-    osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
-    QVERIFY(d.run(r).ok);
-    r.protection = osc::mfc::Protection::Lock;
-    d.commands = 0;
-    d.failAt = 2 + 16 + 2 + 3; // directory, bits, keys, data
-    d.broken = [](osc::mfcndef::Job *job) {
-        return job->reply(corebridge::toReply({{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s}, {u"block"_s, 19}}));
-    };
-    const osc::mfcndef::Outcome o = d.run(r);
-    QVERIFY(!o.ok && o.lockIncomplete);
-    QCOMPARE(count(d.lines, "> mfcwrite block 19 "), 1);
+    for (const auto &code : {u"write_failed"_s, u"verify_failed"_s, u"tag_lost"_s}) {
+        FakeClassic tag(64);
+        Device d(&tag);
+        osc::mfcndef::Request r = request(osc::mfcndef::Kind::Write);
+        QVERIFY(d.run(r).ok);
+        r.protection = osc::mfc::Protection::Lock;
+        d.commands = 0;
+        d.failAt = 2 + 16 + 2 + 3; // directory, bits, keys, data
+        d.broken = [&code](osc::mfcndef::Job *job) {
+            return job->reply(corebridge::toReply({{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"block"_s, 19}}));
+        };
+        const osc::mfcndef::Outcome o = d.run(r);
+        QVERIFY(!o.ok && o.lockIncomplete);
+        QCOMPARE(count(d.lines, "> mfcwrite block 19 "), 1);
+    }
 }
 
 void TestCoreFlow::ndefRepeatStops_data()
@@ -1170,11 +1304,6 @@ osc::mfcndef::Request foundRequest(Found found, bool write, int blocks)
     if (found == Found::HalfLocked)
         r.protection = osc::mfc::Protection::Lock;
     return r;
-}
-
-QJsonObject loginFailed(int block)
-{
-    return {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}, {u"block"_s, block}};
 }
 
 void TestCoreFlow::ndefReadLoginFailsOnce_data()
@@ -1380,8 +1509,10 @@ void TestCoreFlow::cloneWriteFailsOnce()
             QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
         }
     }
-    // Refused for good; block 0 is never repeated
-    for (const int block : {0, 5, 7}) {
+    // Refused for good; block 0 is written once
+    for (const auto &[block, code] : {std::pair(0, u"write_failed"_s), {5, u"write_failed"_s}, {7, u"write_failed"_s},
+                                      {0, u"auth_failed"_s}}) {
+        const bool login = code == u"auth_failed"_s;
         FakeClassic tag(64);
         tag.block0Writable = true;
         int sent = 0;
@@ -1392,14 +1523,28 @@ void TestCoreFlow::cloneWriteFailsOnce()
             if (o.value(u"cmd"_s) != u"mfcwrite"_s || block < first || block >= first + blocks)
                 return magic(o);
             ++sent;
-            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"write_failed"_s}, {u"block"_s, block},
-                               {u"message"_s, u"Write failed"_s}};
+            return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"block"_s, block},
+                               {u"message"_s, login ? u"Refused"_s : u"Write failed"_s}};
         });
         d.clone(dump);
         QCOMPARE(d.end.code, std::string("write_failed"));
-        QCOMPARE(d.end.message.render(), std::string("Writing the clone failed: Writing failed."));
-        QCOMPARE(sent, block == 0 ? 1 : 2);
+        QCOMPARE(d.end.message.render(), std::string(login ? "Writing the clone failed: Refused"
+                                                           : "Writing the clone failed: Writing failed."));
+        QCOMPARE(sent, block == 0 && !login ? 1 : 2);
     }
+    // One failed login at block 0
+    FakeClassic tag(64);
+    tag.block0Writable = true;
+    int sent = 0;
+    const Device::Handler magic = magicTag(&tag);
+    Device d([&](const QJsonObject &o) {
+        const bool block0 = o.value(u"cmd"_s) == u"mfcwrite"_s && o.value(u"block"_s).toInt() == 0;
+        return block0 && ++sent == 1 ? loginFailed(0) : magic(o);
+    });
+    d.clone(dump);
+    QCOMPARE(sent, 2);
+    QVERIFY2(d.cloner.result().verified, d.lines.back().c_str());
+    QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
 }
 
 void TestCoreFlow::ndefPartlyFormatted()
@@ -1748,10 +1893,10 @@ void TestCoreFlow::ndefOutOfOrder()
         return job.reply(corebridge::toReply(
             tag.handle({{u"cmd"_s, u"mfcread"_s}, {u"block"_s, 0}, {u"count"_s, 64}, {u"key"_s, u"FFFFFFFFFFFF"_s}})));
     };
-    for (const auto &code : {u"auth_failed"_s, u"write_failed"_s}) {
+    for (const auto &code : {u"auth_failed"_s, u"write_failed"_s, u"verify_failed"_s, u"tag_lost"_s}) {
         osc::JobNext n = firstWrite();
         QCOMPARE(osc::stringAt(n.command, "cmd"), std::string("mfcwrite"));
-        QCOMPARE(n.quiet, (std::vector<std::string>{"auth_failed", "write_failed"}));
+        QCOMPARE(n.quiet, (std::vector<std::string>{"auth_failed", "write_failed", "verify_failed", "tag_lost"}));
         const int first = osc::intAt(n.command, "block");
         const int end = first + int(osc::stringAt(n.command, "data").size() / 32);
         QVERIFY(first > 2);
@@ -3237,7 +3382,7 @@ void TestCoreFlow::writeClassicLockRefused()
         return tag.handle(o);
     });
     QVERIFY(d.write({data(), Protection::Lock, {}, false}));
-    QCOMPARE(refused, 1);
+    QCOMPARE(refused, 2);
     QCOMPARE(d.end.code, std::string("protect_failed"));
     for (int s = 0; s < 16; ++s)
         QVERIFY(tag.access(s) != QByteArray::fromHex("078F0F"));
@@ -4154,6 +4299,26 @@ void TestCoreFlow::cloneInUse()
     };
     QVERIFY(first("> mfcwprobe block 0 uid " + uid) < first("> mfcwrite"));
     QVERIFY(first("> mfcwrite") < first(KeepTag));
+    // One failed login at the block 0 test
+    FakeClassic again(64);
+    again.memory = before;
+    again.uid = QString::fromStdString(uid);
+    again.block0Writable = true;
+    again.extraMagic = tag.extraMagic;
+    int probes = 0;
+    const Device::Handler magic = magicTag(&again);
+    Device e([&](const QJsonObject &o) {
+        const bool probe = o.value(u"cmd"_s) == u"mfcwprobe"_s && o.value(u"uid"_s).toString() == QString::fromStdString(uid);
+        return probe && ++probes == 2 ? loginFailed(0) : magic(o); // the first is the analysis
+    });
+    if (content == 2)
+        e.saved = original("55667788");
+    if (content == 1)
+        e.names.secrets["one"] = d.names.secrets.at("one");
+    e.clone(dump);
+    QVERIFY2(e.end.kind == Do::Finished, e.end.message.render().c_str());
+    QCOMPARE(probes, 3);
+    QCOMPARE(corebridge::toBytes(again.memory), dump.data);
 }
 
 void TestCoreFlow::cloneInUseRefused()
@@ -4226,10 +4391,12 @@ void TestCoreFlow::cloneInUseSwapped()
     }
     clone.block0Writable = true;
     clone.extraMagic.clear();
-    for (const bool lifted : {false, true}) {
+    FakeClassic foreign(64); // same UID, other keys
+    for (FakeClassic *other : {&real, &foreign, static_cast<FakeClassic *>(nullptr)}) {
+        const bool lifted = !other;
         FakeClassic *tag = &clone;
         Device d([&](const QJsonObject &o) {
-            if (tag == &real && lifted)
+            if (!tag)
                 return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"None"_s}};
             const QJsonObject r = tag->handle(o);
             return r;
@@ -4240,15 +4407,21 @@ void TestCoreFlow::cloneInUseSwapped()
         QVERIFY(d.cloner.check(d.analyze()).empty());
         d.cloner.cleared();
         QVERIFY(d.cloner.reply(corebridge::toReply(clone.handle({{u"cmd"_s, u"select"_s}}))).kind == Do::Ask);
-        tag = &real; // while the question waits
+        tag = other; // while the question waits
         osc::FlowNext n = d.cloner.answered(true);
         QVERIFY(n.kind == Do::Send);
         QCOMPARE(osc::stringAt(n.command, SP_KEY_CMD), std::string(SP_CMD_MFC_WPROBE));
+        const std::string probe = osc::compactJson(n.command);
         n = d.cloner.reply(corebridge::toReply(d.handle(corebridge::toQJsonObject(n.command))));
+        if (other == &foreign) { // one failed login says nothing
+            QVERIFY(n.kind == Do::Send);
+            QCOMPARE(osc::compactJson(n.command), probe);
+            n = d.cloner.reply(corebridge::toReply(d.handle(corebridge::toQJsonObject(n.command))));
+        }
         QVERIFY(n.kind == Do::Failed && !resetHint(n));
         QCOMPARE(n.code, std::string(lifted ? "no_tag" : "tag_mismatch"));
     }
-    QCOMPARE(clone.writes + real.writes, 0);
+    QCOMPARE(clone.writes + real.writes + foreign.writes, 0);
 }
 
 // Emptied or not, the write does not start
@@ -4648,6 +4821,8 @@ void TestCoreFlow::cloneAms_data()
                                      << u"This reader cannot check for AMS safety."_s;
     QTest::newRow("not now") << 5 << int(Ams::NotChecked) << u"Later %1"_s;
     QTest::newRow("text, not true") << 6 << int(Ams::Safe) << u"The AMS cannot overwrite this tag."_s;
+    QTest::newRow("one failed login, key A") << 7 << int(Ams::Safe) << u"The AMS cannot overwrite this tag."_s;
+    QTest::newRow("one failed login, key B") << 8 << int(Ams::Safe) << u"The AMS cannot overwrite this tag."_s;
 }
 
 // The clone is fine whatever the check says
@@ -4658,13 +4833,15 @@ void TestCoreFlow::cloneAms()
     QFETCH(QString, text);
     FakeClassic tag(64);
     tag.gen4 = true;
+    int probes[2] = {}; // of the clone, per key
     Device d([&](const QJsonObject &o) {
         if (o.value(u"cmd"_s) == u"bamburead"_s)
             return readBambu(&tag);
         if (o.value(u"cmd"_s) != u"mfcwprobe"_s)
             return tag.handle(o);
         const bool keyB = o.value(u"keyb"_s).toBool();
-        if ((how == 1 && !keyB) || (how == 2 && keyB))
+        const bool first = o.value(u"uid"_s) == u"11223344"_s && ++probes[keyB] == 1;
+        if ((how == 1 && !keyB) || (how == 2 && keyB) || (first && how == (keyB ? 8 : 7)))
             return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s}};
         return QJsonObject{{u"status"_s, u"ok"_s}, {u"writable"_s, how == 6 ? QJsonValue(u"true"_s) : QJsonValue(how == 0 && keyB)}};
     });
@@ -4680,6 +4857,8 @@ void TestCoreFlow::cloneAms()
     QCOMPARE(int(d.cloner.result().ams), ams);
     QVERIFY2(QString::fromStdString(d.end.message.render()).startsWith(text), d.end.message.render().c_str());
     QCOMPARE(d.cloner.result().amsWarning.isEmpty(), how != 0);
+    if (how == 1 || how == 2 || how > 6)
+        QCOMPARE(probes[how == 2 || how == 8], 2);
 }
 
 void TestCoreFlow::cloneAmsAlone()
@@ -4696,6 +4875,15 @@ void TestCoreFlow::cloneAmsAlone()
     QVERIFY(!d.cloner.result().verified);
     // It reads the tag on the reader itself
     QCOMPARE(d.lines.front(), std::string("> select"));
+    // One failed login is no other tag
+    for (const bool keyB : {false, true}) {
+        tag.deafKeyB = keyB;
+        tag.deafSector = 0;
+        tag.deafTimes = 1;
+        d.checkAms();
+        QCOMPARE(tag.deafTimes, 0);
+        QVERIFY(d.cloner.result().ams == osc::bambu::Ams::Safe);
+    }
     // Any other tag: the keys do not fit
     FakeClassic blank(64);
     Device e = magicDevice(&blank);
@@ -4703,6 +4891,7 @@ void TestCoreFlow::cloneAmsAlone()
     QVERIFY(e.end.kind == Do::Failed);
     QCOMPARE(e.end.code, std::string("wrong_tag"));
     QCOMPARE(e.end.message.render(), std::string("This is no Bambu Lab tag or clone."));
+    QCOMPARE(count(e.lines, "> mfcwprobe"), 2);
     FakeNtag ntag(u"NTAG215"_s);
     Device f(&ntag);
     f.checkAms();
@@ -4851,7 +5040,8 @@ void TestCoreFlow::resetCloneSwapped()
     const QJsonObject gone{{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s}, {u"message"_s, u"None"_s}};
     const std::vector<std::pair<std::string, std::string>> cases{
         {"never", ""},         {"original", "tag_mismatch"},   {"other UID", "tag_mismatch"}, {"other keys", "tag_mismatch"},
-        {"lifted", "no_tag"},  {"odd answer", "tag_mismatch"}, {"silent", "no_answer"},       {"not sent", "busy"}};
+        {"lifted", "no_tag"},  {"odd answer", "tag_mismatch"}, {"silent", "no_answer"},       {"not sent", "busy"},
+        {"one failed login", ""}};
     for (const auto &one : cases) {
         const std::string when = one.first;
         FakeClassic clone(64), other(64);
@@ -4870,7 +5060,7 @@ void TestCoreFlow::resetCloneSwapped()
         flow.start({});
         QVERIFY(flow.check(d.analyze()).empty());
         QCOMPARE(flow.cleared().question.id, std::string("reset"));
-        if (when != "never")
+        if (when != "never" && when != "one failed login")
             tag = when == "lifted" ? nullptr : &other;
         osc::FlowNext n = flow.answered(true);
         QVERIFY(n.kind == Do::Send);
@@ -4882,8 +5072,14 @@ void TestCoreFlow::resetCloneSwapped()
         else if (when == "odd answer")
             n = flow.reply(corebridge::toReply({{u"status"_s, u"ok"_s}, {u"writable"_s, u"true"_s}}));
         else
+            n = flow.reply(when == "one failed login" ? corebridge::toReply(loginFailed(0))
+                                                      : corebridge::toReply(d.handle(corebridge::toQJsonObject(n.command))));
+        if (n.kind == Do::Send) { // one failed login says nothing
+            QVERIFY(when == "one failed login" || when == "other keys");
+            QCOMPARE(osc::stringAt(n.command, SP_KEY_CMD), std::string(SP_CMD_MFC_WPROBE));
             n = flow.reply(corebridge::toReply(d.handle(corebridge::toQJsonObject(n.command))));
-        if (when == "never") {
+        }
+        if (when == "never" || when == "one failed login") {
             QVERIFY(n.kind == Do::Run);
             QCOMPARE(n.logStarted.size(), size_t(2));
             osc::tagreset::Job job;

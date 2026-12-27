@@ -145,9 +145,12 @@ FlowNext Flow::answered(bool yes)
         return {};
     if (!yes)
         return fail(code::Declined, OSC_TR("TagResetFlow", "Reset cancelled; the tag was not changed."));
-    if (!m_plan.classic.isClone)
-        return run();
     // Its original may lie there now
+    return m_plan.classic.isClone ? probe() : run();
+}
+
+FlowNext Flow::probe()
+{
     m_state = State::Probing;
     FlowNext next;
     next.kind = FlowNext::Kind::Send;
@@ -173,7 +176,9 @@ FlowNext Flow::reply(const Reply &reply)
 {
     if (m_state != State::Probing)
         return forwarded(m_type5.reply(reply));
-    const gate::Block0 block0 = gate::block0Answer(reply);
+    const gate::Block0 block0 = gate::block0Answer(reply, &m_logins);
+    if (block0 == gate::Block0::Again)
+        return probe();
     if (block0 == gate::Block0::Writable)
         return run();
     if (block0 == gate::Block0::Fixed)

@@ -4,6 +4,7 @@
 #include "OscBambu.h"
 #include "OscHkdf.h"
 #include "OscJson.h"
+#include "OscMfc.h"
 #include "OscReply.h"
 #include "OscTagAnalysis.h"
 #include "OscTagKeys.h"
@@ -89,7 +90,7 @@ private:
     // Type 2 tag that names no chip
     Next readType2();
     Next onType2(const Reply &reply, const Bytes &frame);
-    Next probeBlock0(const Bytes &key);
+    Next probeBlock0();
     Next startType5();
     Next readType5();
     Next onType5(const Bytes &data);
@@ -112,6 +113,7 @@ private:
     int m_candidate = 0;
     bool m_again = false; // second look at unknown keys
     int m_typeProbe = 0; // key of the wrong-type probe
+    mfc::Logins m_logins; // of the probe that is out
     int m_password = -1; // NTAG: -1 without password
     size_t m_saved = 0;  // NTAG: without the factory password
     bool m_tryLimited = true;

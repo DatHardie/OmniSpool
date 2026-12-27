@@ -16,6 +16,8 @@ namespace tagreport {
 
 // Tag info: chip, magic features, modes
 QStringList tagInfoLines(const tagid::Identity &identity);
+// Entry for taganalysis::describe()
+osc::tagreport::Field modesField(const tagid::Identity &identity);
 // null: nothing there
 QJsonValue textJson(const QString &text);
 // The same object in every result

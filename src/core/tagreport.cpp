@@ -140,6 +140,11 @@ QStringList tagInfoLines(const tagid::Identity &identity)
     return corebridge::toQStringList(osc::tagreport::tagInfoLines(tagid::toCore(identity)));
 }
 
+osc::tagreport::Field modesField(const tagid::Identity &identity)
+{
+    return osc::tagreport::modesField(tagid::toCore(identity));
+}
+
 QJsonValue textJson(const QString &text)
 {
     return text.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(text);

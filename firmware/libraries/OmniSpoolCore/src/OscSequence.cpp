@@ -79,11 +79,13 @@ JobNext Sequence::writeAgain(const Reply &reply)
     JsonObject &command = m_steps[size_t(m_index)].command;
     mfc::Write write = writeOf(command);
     const int block = intAt(reply.message, SP_KEY_BLOCK, -1);
-    // Some tags take block 0 only once
-    if (stringAt(command, SP_KEY_CMD) != SP_CMD_MFC_WRITE || write.block <= 0 || block < 0)
+    if (stringAt(command, SP_KEY_CMD) != SP_CMD_MFC_WRITE || write.block < 0 || block < 0)
         return {};
     const int sector = mfc::sectorOf(block);
     const bool failed = reply.code() == SP_ERR_WRITE_FAILED;
+    // Some tags take block 0 only once
+    if (write.block == 0)
+        return !failed && m_logins.refused() ? send() : JobNext();
     const int from = std::max(write.block, mfc::firstBlock(sector));
     if (failed || from > write.block)
         m_logins.restart();
@@ -100,8 +102,9 @@ JobNext Sequence::writeAgain(const Reply &reply)
         return send();
     }
     const int trailer = mfc::trailerBlock(sector);
-    if (intAt(m_refusal.message, SP_KEY_BLOCK, -1) != trailer || !mfc::startAt(&write, trailer))
-        return {}; // not reached: its keys stay
+    const bool reached = (failed && block == trailer) || intAt(m_refusal.message, SP_KEY_BLOCK, -1) == trailer;
+    if (!reached || !mfc::startAt(&write, trailer))
+        return {}; // its keys stay
     m_logins.restart();
     return look(false);
 }
@@ -126,7 +129,7 @@ JobNext Sequence::look(bool keyB)
 
 JobNext Sequence::onTrailer(const Reply &reply)
 {
-    if (reply.code() == SP_ERR_AUTH_FAILED && m_logins.refused())
+    if ((reply.code() == SP_ERR_AUTH_FAILED || reply.code() == SP_ERR_READ_FAILED) && m_logins.refused())
         return look(m_lookB);
     JsonObject &command = m_steps[size_t(m_index)].command;
     mfc::Write write = writeOf(command);

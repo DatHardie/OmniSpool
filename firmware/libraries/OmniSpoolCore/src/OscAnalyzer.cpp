@@ -87,6 +87,7 @@ Analyzer::Next Analyzer::start(const tagkeys::Keys &moreKeys)
     m_keys = tagkeys::Keys();
     m_done = m_total = 0;
     m_readTries = 0;
+    m_logins.restart();
     return send(State::Select, {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
 }
 
@@ -218,22 +219,28 @@ Analyzer::Next Analyzer::reply(const Reply &reply)
         }
         return failed();
     case State::ProbeBlock0:
+        if (code == SP_ERR_AUTH_FAILED && m_logins.refused())
+            return probeBlock0();
+        m_logins.restart();
         if (const int answer = taganalysis::probeAnswer(reply); answer >= 0)
             m_report.block0Writable = answer;
         // Key A may only read
         if (m_report.wrongType() && m_report.block0Writable != 1 && !m_report.wrongTypeKeyB) {
             m_report.wrongTypeKeyB = true;
-            return probeBlock0(mfc::transportKey());
+            return probeBlock0();
         }
         return finish();
     case State::NtagRead:
         return onNtag(reply);
     case State::ProbeType:
+        if (code == SP_ERR_AUTH_FAILED && m_logins.refused())
+            return probeType();
+        m_logins.restart();
         if (ok && data.size() == 16) {
             m_report.wrongTypeBlock0 = data;
             m_report.wrongTypeKey = looseHex(TypeProbes[m_typeProbe].key);
             m_report.wrongTypeKeyB = TypeProbes[m_typeProbe].keyB;
-            return probeBlock0(m_report.wrongTypeKey);
+            return probeBlock0();
         }
         if (refused) {
             ++m_typeProbe;
@@ -433,14 +440,16 @@ Analyzer::Next Analyzer::nextSector()
     if (std::any_of(sectors.begin(), sectors.end(),
                     [](const Sector &s) { return !s.access.empty() && s.keyB.isEmpty(); }))
         m_report.ntagRefused = m_keys.ntagPasswords;
-    const Sector &first = sectors[0];
-    return first.opened() ? probeBlock0(first.keyA.key) : finish();
+    return sectors[0].opened() ? probeBlock0() : finish();
 }
 
-Analyzer::Next Analyzer::probeBlock0(const Bytes &key)
+Analyzer::Next Analyzer::probeBlock0()
 {
     if (!m_hooks.fullRaw || !m_hooks.fullRaw())
         return finish();
+    const Bytes key = m_report.wrongTypeKeyB ? mfc::transportKey()
+                      : m_report.wrongType() ? m_report.wrongTypeKey
+                                             : m_report.sectors[0].keyA.key;
     // Half write probe, nothing is written
     JsonObject command{{SP_KEY_CMD, jsonString(SP_CMD_MFC_WPROBE)},
                        {SP_KEY_BLOCK, jsonNumber(0)},
