@@ -231,8 +231,10 @@ int OsrPn532::exchange(const uint8_t *data, uint8_t len, uint8_t *resp, uint8_t 
   memcpy(c + 2, data, len);
   setTimeout(OSR_FRAME_MS);
   const int n = cmd(c, (uint8_t)(len + 2), resp, respMax, 2 * OSR_FRAME_MS + AckMs);
-  // No NAK code; 01h: timeout (UM0701-02 Table 13)
-  refused_ = n >= 1 && (resp[0] & 0x3F) > 0x01;
+  // 13h, 14h: perhaps a NAK; others: noise
+  // (UM0701-02 Table 13 names none for it)
+  const uint8_t error = n >= 1 ? resp[0] & 0x3F : 0;
+  refused_ = error == 0x13 || error == 0x14;
   return n >= 1 && (resp[0] & 0x3F) == 0 ? n : -1; // status: error code bits 5..0
 }
 

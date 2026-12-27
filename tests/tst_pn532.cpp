@@ -489,6 +489,43 @@ private slots:
         QCOMPARE(n, uint8_t(0));
     }
 
+    // CRC error or silence: noise; a NAK: refused
+    void garbledIsNoRefusal()
+    {
+        class Odd : public fake::Ntag
+        {
+        public:
+            using Ntag::Ntag;
+            fake::Reply handle(const Bytes &frame, uint8_t txBits, bool crypto) override
+            {
+                fake::Reply r = Ntag::handle(frame, txBits, crypto);
+                if (!r || frame[0] != 0x30 || !kind)
+                    return r;
+                if (kind == 1)
+                    r->bytes[3] ^= 0x10;
+                else if (kind == 2)
+                    return std::nullopt;
+                else
+                    return fake::Frame{{0x00}, 4};
+                return r;
+            }
+            int kind = 0;
+        };
+        const auto tag = std::make_shared<Odd>(Bytes{4, 7, 7, 7, 7, 7, 7}, uint8_t(0x83), uint8_t(0x11));
+        m_bus.chip.setTag(tag);
+        QVERIFY(m_pn->begin());
+        uint8_t out[16];
+        for (const auto &[kind, reads, refused] : {std::tuple{0, true, false}, {1, false, false}, {2, false, false}, {3, false, true}}) {
+            OsrTag t{};
+            tag->kind = 0;
+            m_pn->halt();
+            QVERIFY(m_pn->wakeup(t));
+            tag->kind = kind;
+            QCOMPARE(m_pn->read16(4, out), reads);
+            QCOMPARE(m_pn->isRefused(), refused);
+        }
+    }
+
     void badChecksum()
     {
         ntag215();

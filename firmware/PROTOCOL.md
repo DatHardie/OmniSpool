@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes the
 names of commands, keys or status values as string literals.
 
-This document describes **protocol 23** (firmware 57).
+This document describes **protocol 23** (firmware 58).
 
 ## Contents
 
@@ -102,7 +102,7 @@ Readers send upper case.
 `ping` carry the same fields:
 
 ```json
-{"status":"ready","device":"OmniSpool-RP2040","fw":57,"proto":23,
+{"status":"ready","device":"OmniSpool-RP2040","fw":58,"proto":23,
  "mcu":"RP2040","cmds":["ping","subscribe","scan","ntagread","ntagwrite",
  "ntagprotect","ntagunprotect","ntaglock","select","mfcread","mfcwrite","raw",
  "field","mfcwprobe","cfgget","cfgset","i15inv","i15xfer"],
@@ -240,7 +240,9 @@ values may be added; the app treats unknown values as unknown tags.
 built-in key list, each key as key A and then as key B; after a failed
 authentication it selects the tag again. **It writes:** it reads the first
 block of the sector and writes the same data back, because only a complete
-write proves that the sector is writable.
+write proves that the sector is writable. A disturbed answer to the read is
+asked for again up to five times (firmware 58, not on 8-bit AVR boards); the
+write is sent at most twice.
 
 With `keys` it first tries the key given for that sector, as key A and
 then as key B, and only then the built-in list. `keys` holds 12 hex
@@ -290,7 +292,7 @@ Behavior (NXP NTAG213/215/216 data sheet, Rev. 3.2):
   and verifies by reading back. CC bits are one-time programmable, so page 3
   is compared bit by bit (written bits must be set). A page without a valid
   answer is written again (not on 8-bit AVR boards), in `ntaglock` once, else
-  up to five times (firmware 57).
+  up to five times (firmware 57); two clear refusals end it (firmware 58).
 - `pwd` is sent again after a lost answer (firmware 57, not on 8-bit AVR
   boards), except if the tag counts wrong passwords (AUTHLIM) or its
   configuration cannot be read: then `auth_failed` can be a disturbed answer.

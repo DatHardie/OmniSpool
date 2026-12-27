@@ -32,8 +32,9 @@ enum : uint8_t {
 
 // Wait time of ordinary tag commands
 static const uint16_t OSR_FRAME_MS = 25;
-// WUPA to SELECT, HLTA and MIFARE login:
-// at most 1 ms (MF1S50YYX_V1 12.1, 14443-3)
+// WUPA to SELECT: 2.5 ms, login 1 ms
+// (MF1S50YYX_V1 Figure 4, Table 21)
+// HLTA: no answer
 #if defined(__AVR__)
 static const uint16_t OSR_SELECT_MS = OSR_FRAME_MS;
 #else
@@ -115,6 +116,8 @@ public:
   }
   // The last read16(), ack(), mfcWrite() got one
   bool isRefused() const { return refused_; }
+  // false: read16() cannot tell refused from garbled
+  virtual bool seesNak() const { return true; }
   // How long to look for a lost tag
   virtual uint16_t searchMs() const { return 350; }
   // ISO/IEC 15693: 26 kbit/s, one subcarrier

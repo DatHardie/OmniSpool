@@ -14,6 +14,9 @@ public:
   explicit OsrPn71xx(OsrFrameBus *bus) : bus_(bus) {}
   void setBus(OsrFrameBus *bus) { bus_ = bus; }
   uint32_t now() override { return bus_->ms(); }
+  // Two periods: a garbled poll is no absence
+  // 100 ms: halt and failed selection before them
+  uint16_t searchMs() const override { return (uint16_t)(2 * tFirst_ + 100); }
 
   bool begin() override;
   uint8_t version() override { return ver_; }

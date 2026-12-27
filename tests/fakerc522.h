@@ -57,8 +57,8 @@ public:
     virtual ~Tag14A() = default;
 
     virtual Bytes uid() const { return m_uid; }
-    void powerOn() { state = Idle; authSector = -1; m_cl = 1; onPower(); }
-    void powerOff() { state = Off; authSector = -1; onPower(); }
+    virtual void powerOn() { state = Idle; authSector = -1; m_cl = 1; onPower(); }
+    virtual void powerOff() { state = Off; authSector = -1; onPower(); }
     virtual void toIdle()
     {
         if (state != Off)
@@ -199,9 +199,16 @@ public:
             return std::nullopt;
         const Bytes &b = *body;
         const uint8_t auth0 = appliesLate ? m_auth0 : pages[m_cfg0 * 4 + 3];
-        if (b[0] == 0x60 && b.size() == 1)
+        if (b[0] == 0x60 && b.size() == 1) {
+            versions++;
+            if (noVersion) {
+                toIdle();
+                return nak(0x00);
+            }
             return Frame{withCrc({0x00, 0x04, 0x04, 0x02, 0x01, 0x00, m_storage, 0x03}), 0};
+        }
         if (b[0] == 0x30 && b.size() == 2) {
+            reads++;
             const bool hidden = (pages[(m_cfg0 + 1) * 4] & 0x80) && b[1] >= auth0 && !m_pwdOk; // PROT
             if (b[1] >= pageCount() || hidden) {
                 toIdle();
@@ -275,6 +282,8 @@ public:
     int writes = 0;           // A2h received
     int refusedPwds = 0;      // counted for AUTHLIM
     int logins = 0;           // PWD_AUTH received
+    int reads = 0, versions = 0; // READ, GET_VERSION received
+    bool noVersion = false;   // MIFARE Ultralight
     int badPage = -1;         // acknowledged, not stored
     bool appliesLate = false; // AUTH0 only from power-up on
 

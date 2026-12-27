@@ -260,8 +260,9 @@ private:
             const auto body = r && r->lastBits == 0 ? stripCrc(r->bytes) : std::nullopt;
             if (!r)
                 mute();
+            // NAK: guessed; CRC error: UM0701-02 Table 13
             if (!body || body->size() != 16)
-                return {uint8_t(r ? 0x14 : 0x01)};
+                return {uint8_t(!r ? 0x01 : r->lastBits ? 0x14 : 0x02)};
             Bytes out{0x00};
             out.insert(out.end(), body->begin(), body->end());
             return out;

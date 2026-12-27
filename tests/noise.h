@@ -67,6 +67,12 @@ public:
                 onAway();
             return std::nullopt;
         }
+        if (leaves && leaves(frame)) {
+            away = true;
+            if (onAway)
+                onAway();
+            return std::nullopt;
+        }
         frames++;
         if (onFrame)
             onFrame();
@@ -83,6 +89,8 @@ public:
         }
         const bool selecting = this->state != Tag14A::Active && !(frame.size() > 1 && frame[1] == 0x70);
         const Reply r = Tag::handle(frame, txBits, readerCrypto);
+        if (r && loses && loses(frame))
+            return std::nullopt;
         return r && m_noise->hits() ? m_noise->garble(*r, !selecting) : r;
     }
     // Two exchanges, as MFAuthent does them
@@ -101,11 +109,24 @@ public:
         return Tag::auth(data);
     }
 
+    // keepsPower: the field did not go off
+    void powerOff() override
+    {
+        if (!keepsPower || this->state != Tag14A::Active)
+            Tag::powerOff();
+    }
+    void powerOn() override
+    {
+        if (!keepsPower || this->state != Tag14A::Active)
+            Tag::powerOn();
+    }
+
     int awayAt = -1; // lifted at this frame
+    std::function<bool(const Bytes &)> leaves, loses; // lifted at it; its answer gets lost
     int frames = 0;
     bool away = false;
     std::function<void()> onAway, onFrame;
-    bool deafToHalt = false;
+    bool deafToHalt = false, keepsPower = false;
     Bytes heard; // first bytes while selected, and logins
 
 private:

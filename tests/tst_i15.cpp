@@ -150,9 +150,9 @@ private slots:
         put({tag});
         m_reader.garbleNext = 1;
         QCOMPARE(found().size(), size_t(1));
-        m_reader.garbleNext = 2;
+        m_reader.garbleNext = 5;
         QVERIFY(osrI15Present(m_reader, tag->uid.data()));
-        m_reader.garbleNext = 3;
+        m_reader.garbleNext = 6;
         QVERIFY(!osrI15Present(m_reader, tag->uid.data()));
     }
 

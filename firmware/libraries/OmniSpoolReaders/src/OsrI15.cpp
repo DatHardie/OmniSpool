@@ -86,8 +86,8 @@ uint8_t osrI15Inventory(OsrReader &r, OsrI15Tag *tags, uint8_t max) {
 
 bool osrI15Present(OsrReader &r, const uint8_t uid[8]) {
   OsrI15Tag t;
-  // One garbled answer is no absence
-  for (uint8_t i = 0; i < 3; i++)
+  // Garbled answers are no absence
+  for (uint8_t i = 0; i < OSR_TRIES; i++)
     if (ask(r, uid, 64, t) == OSR_OK) return true;
   return false;
 }

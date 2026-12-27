@@ -26,6 +26,7 @@ public:
   void setBus(OsrFrameBus *bus) { bus_ = bus; }
   uint32_t now() override { return bus_->ms(); }
   uint16_t searchMs() const override { return 250; } // the chip repeats too
+  bool seesNak() const override { return false; }
 
   bool begin() override;
   uint8_t version() override { return ver_; }

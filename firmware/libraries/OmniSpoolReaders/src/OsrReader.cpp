@@ -95,13 +95,14 @@ bool isFinal(const uint8_t trailer[16]) {
 bool OsrReader::find(const OsrTag &tag, Wait wait) {
   halt();
   const uint32_t start = now();
-  for (uint8_t tries = 0; tries < 2 || (tries < 40 && now() - start < searchMs()); tries++) {
+  for (uint16_t tries = 0; tries < 2 || (tries < 4000 && now() - start < searchMs()); tries++) {
     OsrTag found;
     if (wakeup(found)) {
       if (found.uidLen == tag.uidLen && memcmp(found.uid, tag.uid, tag.uidLen) == 0) return true;
       break;
     }
     if (several_) halt();
+    wait(1); // PN71xx: until its next poll
   }
   // Another tag may have missed the HLTA
   field(false);
