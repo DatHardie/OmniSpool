@@ -174,7 +174,7 @@ arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,P
     --libraries firmware/libraries --libraries build/libraries-download/lvgl-*/unpack \
     --output-dir build/device-script firmware/OmniSpool
 build/omnispool-cli --port /dev/ttyACM0 firmware flash --board esp32s3_lcdwiki_es3c40p \
-    --file build/device-script/OmniSpool.ino.bin
+    --file build/device-script/OmniSpool.ino.merged.bin
 python3 tests/device_script.py /dev/ttyACM0 "tap 292 56" "wait 5 page=2" state
 ```
 

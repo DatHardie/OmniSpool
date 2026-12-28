@@ -88,6 +88,7 @@ class Display:
         self.port, self.reader, self.wait = port, reader, wait
         self.queue = collections.deque()  # one at a time, its buffer is small
         self.current = None
+        self.asked = 0  # requests without a reply
 
     def pump(self, seconds):
         """Passes everything on that comes within this time or the first part of it."""
@@ -105,12 +106,15 @@ class Display:
     def take(self, line):
         if line.startswith("!request "):
             if self.reader:
+                self.asked += 1
                 self.reader.send(line.removeprefix("!request "))
         elif line.startswith("!") and self.current is not None:
             self.current[1].append(line)
             self.current = None
 
     def reply(self, line):
+        if '"event":' not in line:
+            self.asked = 0
         *first, last = parts(line, LINE - len("!reply+ "))
         for part in first:
             self.queue.append(("!reply+ " + part, []))
@@ -131,6 +135,12 @@ class Display:
         if text == "!error" or text in ("!sd unknown", "!net unknown", "!sd timeout", "!net timeout"):
             raise Failed(f"{line}: {text}")
         return text.partition(" ")[2] if command.split()[0] in SLOW + ("state",) else text
+
+    def settle(self):
+        """Waits for the last reply: the screens would wait two minutes for it."""
+        end = time.monotonic() + self.wait
+        while (self.asked or self.queue or self.current) and time.monotonic() < end:
+            self.pump(0.1)
 
     def release(self):
         """The screens ask their own reader again."""
@@ -207,6 +217,7 @@ def main():
                 if command and not command.startswith("#"):
                     print(f"{command}: {display.run(command)}", flush=True)
             if options.reader:
+                display.settle()
                 display.ask("reader 0")
         except BaseException:
             if options.reader:

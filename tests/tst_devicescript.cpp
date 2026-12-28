@@ -165,6 +165,22 @@ bool untilState(const char *key, const QByteArray &wanted)
     return until([&] { return value(script("!state"), key) == wanted; });
 }
 
+// A tap is lost while drawing
+bool drawn()
+{
+    QByteArray frames;
+    QElapsedTimer still;
+    const bool done = until([&] {
+        const QByteArray now = value(script("!state"), "frames");
+        if (!still.isValid() || now != frames)
+            still.start();
+        frames = now;
+        return still.elapsed() > 300;
+    });
+    fakeEsp().skippedUs += 1000000LL; // no tap right after a new screen
+    return done;
+}
+
 QTemporaryDir *g_card = nullptr;
 std::set<int> g_scrollStarts; // first rows sent to the panel
 
@@ -416,6 +432,7 @@ void TestDeviceScript::searchSound()
     QVERIFY(untilState("on", "1"));
     // Reset: its check does not end
     g_held = true;
+    QVERIFY(drawn());
     QCOMPARE(script("!tap 237 246"), "!ok"_ba);
     QVERIFY(untilState("state", "2"));
     QVERIFY(sounds("1"));
@@ -436,7 +453,7 @@ void TestDeviceScript::searchSound()
     QCOMPARE(value(script("!tone state"), "played"), played);
     g_tag = nullptr;
     g_held = false;
-    fakeEsp().skippedUs += 1000000LL; // no tap right after a new screen
+    QVERIFY(drawn());
     QCOMPARE(script("!tap 160 440"), "!ok"_ba); // cancel
     QVERIFY(untilState("state", "0"));
     QVERIFY(sounds("0"));
@@ -807,6 +824,21 @@ void TestDeviceScript::pcScriptReader()
     QVERIFY(!own.isEmpty());
     QCOMPARE(own.last(), own.first());
     QVERIFY(ownAnswers());
+    // Ends while the reader works
+    int searches = 0;
+    ended = runPython({u"wait 20 uid=04A1B2C3D4E5F7"_s, u"pause 1"_s}, [&searches](const QByteArray &line) {
+        const QJsonObject o = QJsonDocument::fromJson(line).object();
+        if (o.value(u"cmd"_s) != "select"_L1)
+            return answerTo(line);
+        if (++searches > 2)
+            QThread::msleep(2000);
+        return R"({"status":"ok","id":%1,"uid":"04A1B2C3D4E5F7","sak":"00","atqa":"4400","type":"NTAG215"})"_L1.toString()
+            .arg(o.value(u"id"_s).toInt()).toLatin1();
+    });
+    QVERIFY2(ended.code == 0, qPrintable(ended.out + ended.error));
+    QVERIFY(searches > 2);
+    const int before = g_requests;
+    QVERIFY(until([before] { return g_requests > before; }));
     // Also after a failure
     ended = runPython({u"wait 0.3 uid=X"_s}, answerTo);
     QVERIFY2(ended.code == 1, qPrintable(ended.out + ended.error));
