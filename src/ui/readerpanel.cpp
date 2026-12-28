@@ -244,7 +244,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         else if (wifi)
             fillNetwork(); // this chip first
         updateControls();
-        syncBus(); // toolhead boards may lack SPI
+        syncBus(); // some boards have one bus only
         rebuildPins();
     });
     // Another maker: its first chip with firmware
@@ -388,6 +388,11 @@ QString ReaderPanel::selectedReader() const
     return m_reader->currentData().toString();
 }
 
+bool ReaderPanel::hasBus(int bus) const
+{
+    return !hw::readerPins(selectedMcu(), selectedReader(), bus).isEmpty();
+}
+
 int ReaderPanel::selectedBus() const
 {
     const hw::Reader *reader = findReader(selectedReader());
@@ -395,11 +400,9 @@ int ReaderPanel::selectedBus() const
         return 0;
     if (reader->buses != (hw::BusSpi | hw::BusI2c))
         return reader->buses;
-    // Toolhead boards without SPI at the connectors
-    if (hw::readerPins(selectedMcu(), selectedReader(), hw::BusSpi).isEmpty()
-        && !hw::readerPins(selectedMcu(), selectedReader(), hw::BusI2c).isEmpty())
-        return hw::BusI2c;
-    return m_bus->currentData().toInt();
+    // Some boards have pins for one bus only
+    const bool spi = hasBus(hw::BusSpi), i2c = hasBus(hw::BusI2c);
+    return spi == i2c ? m_bus->currentData().toInt() : spi ? hw::BusSpi : hw::BusI2c;
 }
 
 int ReaderPanel::pinGpio(const QString &role) const
@@ -522,8 +525,7 @@ void ReaderPanel::fillReaders()
 void ReaderPanel::syncBus()
 {
     const hw::Reader *reader = findReader(selectedReader());
-    const bool both = reader && reader->buses == (hw::BusSpi | hw::BusI2c)
-                      && !hw::readerPins(selectedMcu(), selectedReader(), hw::BusSpi).isEmpty();
+    const bool both = reader && hasBus(hw::BusSpi) && hasBus(hw::BusI2c);
     const QSignalBlocker busBlocker(m_bus);
     const QSignalBlocker addressBlocker(m_i2cAddress);
     if (both) {

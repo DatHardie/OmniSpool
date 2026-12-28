@@ -57,6 +57,7 @@ private:
     void selectReportedMcu();
     void selectReportedReader();
     void applyReaderSetting(bool changed);
+    bool hasBus(int bus) const; // the board has pins for it
     void fillConnections();
     bool isWifi() const; // the chosen connection
     void refreshPorts();

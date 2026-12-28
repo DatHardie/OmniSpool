@@ -187,6 +187,7 @@ private slots:
     void readerFollowsReportedPn532();
     void clrc663Setting();
     void readerFollowsReportedClrc663();
+    void busNeedsPins();
     void pn5180Setting();
     void pn71xxSetting();
     void readerFollowsReportedPn71xx();
@@ -2779,6 +2780,56 @@ void TestMainWindow::rfid2Pins()
     // 8-bit AVR firmware has no I2C reader
     mcu->setCurrentIndex(mcu->findData(u"avr"_s));
     QCOMPARE(panel->pinGpio(u"SDA"_s), -1);
+}
+
+// No bus without pins for it
+void TestMainWindow::busNeedsPins()
+{
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    auto *reader = child<QComboBox>(u"readerCombo"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *bus = child<QComboBox>(u"busCombo"_s);
+    auto *box = child<QGroupBox>(u"pinsBox"_s);
+    int oneBus = 0, twoBuses = 0;
+    for (const int saved : {int(hw::BusI2c), int(hw::BusSpi)}) {
+        for (const hw::Reader &r : hw::readers()) {
+            reader->setCurrentIndex(reader->findData(r.id == u"pn532"_s ? u"rc522"_s : u"pn532"_s));
+            QSettings().setValue(u"reader/bus/%1"_s.arg(r.id), saved);
+            reader->setCurrentIndex(reader->findData(r.id));
+            for (const hw::Mcu &m : hw::mcus()) {
+                mcu->setCurrentIndex(mcu->findData(m.id));
+                QCOMPARE(panel->selectedMcu(), m.id);
+                QCOMPARE(panel->selectedReader(), r.id);
+                const QString where = m.id + u' ' + r.id;
+                const bool spi = !hw::readerPins(m.id, r.id, hw::BusSpi).isEmpty();
+                const bool i2c = !hw::readerPins(m.id, r.id, hw::BusI2c).isEmpty();
+                QVERIFY2(bus->isVisibleTo(panel) == (spi && i2c), qPrintable(where));
+                if (!spi && !i2c)
+                    continue;
+                (spi && i2c ? twoBuses : oneBus) += 1;
+                const int wanted = spi && i2c ? saved : spi ? int(hw::BusSpi) : int(hw::BusI2c);
+                QVERIFY2(panel->selectedBus() == wanted, qPrintable(where));
+                const QList<QLabel *> labels = box->findChildren<QLabel *>();
+                QVERIFY2(std::none_of(labels.begin(), labels.end(), [](const QLabel *l) {
+                    return l->text().contains(u"does not work with this microcontroller"_s);
+                }), qPrintable(where));
+                const QString role = wanted == hw::BusSpi ? u"SCK"_s : u"SCL"_s;
+                QVERIFY2(panel->pinGpio(role) >= 0, qPrintable(where));
+            }
+        }
+    }
+    QVERIFY(oneBus > 0 && twoBuses > 0);
+    // Uno, Nano: I2C from another board stays unused
+    reader->setCurrentIndex(reader->findData(u"pn532"_s));
+    QSettings().setValue(u"reader/bus/rc522"_s, int(hw::BusI2c));
+    reader->setCurrentIndex(reader->findData(u"rc522"_s));
+    mcu->setCurrentIndex(mcu->findData(u"avr"_s));
+    QVERIFY(!bus->isVisibleTo(panel));
+    QCOMPARE(panel->pinGpio(u"SCK"_s), 13);
+    // and is back on a board with both
+    mcu->setCurrentIndex(mcu->findData(u"rp2040"_s));
+    QVERIFY(bus->isVisibleTo(panel));
+    QCOMPARE(panel->selectedBus(), int(hw::BusI2c));
 }
 
 void TestMainWindow::pn532Pins()
