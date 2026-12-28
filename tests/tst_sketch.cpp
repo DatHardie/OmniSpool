@@ -1101,6 +1101,29 @@ private slots:
         QCOMPARE(r["sig"_L1].toString(), QString(64, u'5').replace(QRegularExpression(u"(.)."_s), u"\\1A"_s));
     }
 
+    // Key B is readable: only A works
+    void magicDespiteALostLogin()
+    {
+        struct Deaf : fake::Mfc1k
+        {
+            using Mfc1k::Mfc1k;
+            bool auth(const Bytes &data) override
+            {
+                if (data[0] == 0x60 && logins++ != lost)
+                    return Mfc1k::auth(data);
+                toIdle();
+                return false;
+            }
+            int logins = 0, lost = 0;
+        };
+        for (int lost = 0; lost < 3; lost++) {
+            const auto tag = std::make_shared<Deaf>(Bytes{0xDE, 0xAD, 0xBE, 0xEF}, true);
+            tag->lost = lost;
+            m_module.put(tag);
+            QCOMPARE(request(u"select"_s)["magic"_L1].toArray(), QJsonArray{u"gen2"_s});
+        }
+    }
+
     void magicKinds_data()
     {
         QTest::addColumn<int>("doors"); // 40h, then 43h answered
@@ -1638,6 +1661,31 @@ private slots:
             QCOMPARE(code(request(cmd, requests()[cmd].required)), u"several_tags"_s);
         QVERIFY(tag->blocks == before);
         QCOMPARE(tag->writes + tag->dataWrites + other->writes + other->dataWrites, 0);
+    }
+
+    // It answers cut too, each time elsewhere
+    void badlyPlacedIsNotSeveral()
+    {
+        struct Cut : fake::Mfc1k
+        {
+            using Mfc1k::Mfc1k;
+            fake::Reply handle(const Bytes &frame, uint8_t txBits, bool crypto) override
+            {
+                auto r = Mfc1k::handle(frame, txBits, crypto);
+                if (r && r->bytes.size() > 1) {
+                    r->bytes.resize(1);
+                    r->lastBits = moves ? uint8_t(5 + n++ % 3) : uint8_t(6);
+                }
+                return r;
+            }
+            bool moves = true;
+            int n = 0;
+        };
+        const auto tag = std::make_shared<Cut>(Bytes{0xDE, 0xAD, 0xBE, 0xEF}, false);
+        m_module.put(tag);
+        QCOMPARE(code(request(u"select"_s, {{u"timeout"_s, 3000}})), u"no_tag"_s);
+        tag->moves = false; // as two tags with other ATQA
+        QCOMPARE(code(request(u"select"_s, {{u"timeout"_s, 3000}})), u"several_tags"_s);
     }
 
     void waitsForTheTag()

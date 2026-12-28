@@ -84,7 +84,11 @@ bool OsrFrameReader<Chip>::activate(OsrTag &tag) {
   const uint8_t wupa = 0x52;
   uint8_t n = 2, bits = 0;
   const OsrStatus st = chip().xfer(&wupa, 1, 7, tag.atqa, &n, &bits, OSR_SELECT_MS);
-  if (!complete(st, n, bits, 2)) return false;
+  const bool whole = complete(st, n, bits, 2);
+#if !defined(__AVR__)
+  atqaCut_ = several_ ? (uint8_t)(8 * n + bits) : 0;
+#endif
+  if (!whole) return false;
   uint8_t buf[9];
   for (uint8_t level = 0; level < 3; level++) {
     if (!selectLevel(level, buf)) return false;

@@ -83,6 +83,10 @@ public:
   virtual bool wakeup(OsrTag &tag) = 0;
   // Why the last wakeup() failed: several tags
   OsrSeveral several() const { return several_; }
+#if !defined(__AVR__)
+  // Bits of a cut ATQA; 0: whole
+  uint8_t atqaCut() const { return atqaCut_; }
+#endif
   virtual void halt() = 0;
   // crc: add CRC_A, strip it from the reply
   virtual OsrStatus transceive(const uint8_t *tx, uint8_t txLen, uint8_t txBits, bool crc,
@@ -149,6 +153,7 @@ protected:
                    const OsrTag &tag, Wait wait, uint8_t tries = OSR_TRIES);
 
   bool refused_ = false;
+  uint8_t atqaCut_ = 0;
   bool sent_ = true; // mfcWrite() got to the data
 #endif
 

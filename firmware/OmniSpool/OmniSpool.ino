@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1051 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1052 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -219,7 +219,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 61;
+static const int FW_VERSION = 62;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -991,6 +991,8 @@ static bool selectSure(uint16_t silentMs = 100) {
   const uint32_t start = millis();
   OsrTag first;
   bool seen = false, cut = false;
+  byte lastCut = 0;
+  int moved = 0; // cut elsewhere than before
   while (!cut || millis() - start < SEVERAL_MS) {
     if (selectCard()) {
       // One of several may have missed the WUPA
@@ -1008,11 +1010,18 @@ static bool selectSure(uint16_t silentMs = 100) {
     if (g_several == OSR_SEVERAL) return false;
     if (g_several) {
       cut = true;
+      const byte at = rdr->atqaCut();
+      if (at && lastCut) moved += at == lastCut ? -1 : 1;
+      if (at) lastCut = at;
       delay(10);
     } else if (millis() - start >= silentMs) {
       return false;
     }
   }
+#endif
+#if !defined(__AVR__)
+  // A collision always cuts at the same bit
+  if (moved > 0) g_several = OSR_ONE;
 #endif
 #if WITH_CFG
   if (isNfcV()) g_several = OSR_ONE;
@@ -2261,9 +2270,9 @@ static void handleSelect() {
 #if defined(__AVR__)
       for (int useB = 0; useB < 2 && !gen2; useB++) {
 #else
-      // Bad contact: twice each key, or two NAKs
+      // One login may fail: twice each key
       byte refused = 0;
-      for (int i = 0; i < (g_shaky || g_garbled ? 4 : 2) && refused < 2 && !gen2; i++) {
+      for (int i = 0; i < 4 && refused < 2 && !gen2; i++) {
         const int useB = i % 2;
 #endif
         fieldReset();
