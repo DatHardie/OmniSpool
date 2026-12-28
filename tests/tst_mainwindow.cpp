@@ -188,6 +188,9 @@ private slots:
     void clrc663Setting();
     void readerFollowsReportedClrc663();
     void busNeedsPins();
+    void choicePerBoard();
+    void savedChoiceOutdated();
+    void reportedChipBringsItsReader();
     void pn5180Setting();
     void pn71xxSetting();
     void readerFollowsReportedPn71xx();
@@ -2793,11 +2796,11 @@ void TestMainWindow::busNeedsPins()
     int oneBus = 0, twoBuses = 0;
     for (const int saved : {int(hw::BusI2c), int(hw::BusSpi)}) {
         for (const hw::Reader &r : hw::readers()) {
-            reader->setCurrentIndex(reader->findData(r.id == u"pn532"_s ? u"rc522"_s : u"pn532"_s));
-            QSettings().setValue(u"reader/bus/%1"_s.arg(r.id), saved);
-            reader->setCurrentIndex(reader->findData(r.id));
             for (const hw::Mcu &m : hw::mcus()) {
                 mcu->setCurrentIndex(mcu->findData(m.id));
+                reader->setCurrentIndex(reader->findData(r.id == u"pn532"_s ? u"rc522"_s : u"pn532"_s));
+                QSettings().setValue(u"reader/bus/%1/%2"_s.arg(m.id, r.id), saved);
+                reader->setCurrentIndex(reader->findData(r.id));
                 QCOMPARE(panel->selectedMcu(), m.id);
                 QCOMPARE(panel->selectedReader(), r.id);
                 const QString where = m.id + u' ' + r.id;
@@ -2820,16 +2823,151 @@ void TestMainWindow::busNeedsPins()
     }
     QVERIFY(oneBus > 0 && twoBuses > 0);
     // Uno, Nano: I2C from another board stays unused
-    reader->setCurrentIndex(reader->findData(u"pn532"_s));
-    QSettings().setValue(u"reader/bus/rc522"_s, int(hw::BusI2c));
+    mcu->setCurrentIndex(mcu->findData(u"rp2040"_s));
     reader->setCurrentIndex(reader->findData(u"rc522"_s));
+    bus->setCurrentIndex(bus->findData(int(hw::BusI2c)));
     mcu->setCurrentIndex(mcu->findData(u"avr"_s));
+    QCOMPARE(panel->selectedReader(), u"rc522"_s);
     QVERIFY(!bus->isVisibleTo(panel));
     QCOMPARE(panel->pinGpio(u"SCK"_s), 13);
     // and is back on a board with both
     mcu->setCurrentIndex(mcu->findData(u"rp2040"_s));
     QVERIFY(bus->isVisibleTo(panel));
     QCOMPARE(panel->selectedBus(), int(hw::BusI2c));
+}
+
+// Maker: its chip; chip: its reader and bus
+void TestMainWindow::choicePerBoard()
+{
+    const auto choose = [this](const QString &combo, const QVariant &data) {
+        auto *c = child<QComboBox>(combo);
+        QVERIFY2(c->findData(data) >= 0, qPrintable(combo + u' ' + data.toString()));
+        c->setCurrentIndex(c->findData(data));
+    };
+    const auto panel = [this] { return child<ReaderPanel>(u"readerPanel"_s); };
+    // The user's boards, one after another
+    choose(u"mcuCombo"_s, u"esp32"_s);
+    choose(u"readerCombo"_s, u"pn532"_s);
+    choose(u"busCombo"_s, int(hw::BusI2c));
+    choose(u"vendorCombo"_s, u"arduino"_s);
+    QCOMPARE(panel()->selectedMcu(), u"avr"_s);
+    QCOMPARE(panel()->selectedReader(), u"rc522"_s); // the PN532 does not work here
+    choose(u"vendorCombo"_s, u"raspberrypi"_s);
+    choose(u"mcuCombo"_s, u"rp2350"_s);
+    choose(u"readerCombo"_s, u"pn532"_s);
+    choose(u"busCombo"_s, int(hw::BusSpi));
+    const auto check = [&] {
+        choose(u"vendorCombo"_s, u"espressif"_s);
+        QCOMPARE(panel()->selectedMcu(), u"esp32"_s);
+        QCOMPARE(panel()->selectedReader(), u"pn532"_s);
+        QCOMPARE(panel()->selectedBus(), int(hw::BusI2c));
+        choose(u"vendorCombo"_s, u"arduino"_s);
+        QCOMPARE(panel()->selectedReader(), u"rc522"_s);
+        choose(u"vendorCombo"_s, u"raspberrypi"_s);
+        QCOMPARE(panel()->selectedMcu(), u"rp2350"_s);
+        QCOMPARE(panel()->selectedReader(), u"pn532"_s);
+        QCOMPARE(panel()->selectedBus(), int(hw::BusSpi));
+    };
+    check();
+    const auto restart = [this] {
+        delete m_window;
+        m_window = new MainWindow;
+        m_device = new LoopbackDevice(m_window);
+    };
+    restart();
+    QCOMPARE(child<QComboBox>(u"vendorCombo"_s)->currentData().toString(), u"raspberrypi"_s);
+    QCOMPARE(panel()->selectedMcu(), u"rp2350"_s);
+    QCOMPARE(panel()->selectedReader(), u"pn532"_s);
+    QCOMPARE(panel()->selectedBus(), int(hw::BusSpi));
+    check();
+
+    // Every chip with another reader and bus
+    struct Choice
+    {
+        QString mcu, reader;
+        int bus;
+    };
+    QList<Choice> all;
+    for (const hw::Mcu &m : hw::mcus()) {
+        for (const hw::Reader &r : hw::readers()) {
+            for (const int bus : {hw::BusSpi, hw::BusI2c}) {
+                if (!hw::readerPins(m.id, r.id, bus).isEmpty())
+                    all << Choice{m.id, r.id, bus};
+            }
+        }
+    }
+    for (int turn = 0; turn < 3; ++turn) {
+        QHash<QString, Choice> last;
+        for (qsizetype i = turn; i < all.size(); i += 3)
+            last.insert(all[i].mcu, all[i]);
+        for (const Choice &c : std::as_const(last)) {
+            choose(u"mcuCombo"_s, c.mcu);
+            choose(u"readerCombo"_s, c.reader);
+            if (child<QComboBox>(u"busCombo"_s)->isVisibleTo(panel()))
+                choose(u"busCombo"_s, c.bus);
+        }
+        restart();
+        for (const Choice &c : std::as_const(last)) {
+            choose(u"mcuCombo"_s, c.mcu);
+            QCOMPARE(panel()->selectedReader(), c.reader);
+            QVERIFY2(panel()->selectedBus() == c.bus, qPrintable(c.mcu + u' ' + c.reader));
+        }
+    }
+}
+
+// Chip of another maker, unknown names, unusable reader
+void TestMainWindow::savedChoiceOutdated()
+{
+    QSettings().setValue(u"reader/mcu/arduino"_s, u"rp2040"_s);
+    QSettings().setValue(u"reader/mcu/raspberrypi"_s, u"gone"_s);
+    QSettings().setValue(u"reader/device/avr"_s, u"pn532"_s);
+    QSettings().setValue(u"reader/device/rp2040"_s, u"gone"_s);
+    QSettings().setValue(u"reader/bus/rp2040/rc522"_s, 77);
+    auto *vendor = child<QComboBox>(u"vendorCombo"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    vendor->setCurrentIndex(vendor->findData(u"arduino"_s));
+    QCOMPARE(vendor->currentData().toString(), u"arduino"_s);
+    QCOMPARE(panel->selectedMcu(), u"avr"_s);
+    QCOMPARE(panel->selectedReader(), u"rc522"_s);
+    vendor->setCurrentIndex(vendor->findData(u"raspberrypi"_s));
+    QCOMPARE(panel->selectedMcu(), u"rp2040"_s);
+    QCOMPARE(panel->selectedReader(), u"rc522"_s);
+    QCOMPARE(panel->selectedBus(), int(hw::BusSpi));
+}
+
+// Its own setting, never the last board's
+void TestMainWindow::reportedChipBringsItsReader()
+{
+    const auto choose = [this](const QString &combo, const QVariant &data) {
+        auto *c = child<QComboBox>(combo);
+        c->setCurrentIndex(c->findData(data));
+    };
+    choose(u"readerCombo"_s, u"pn532"_s); // ESP8266
+    choose(u"busCombo"_s, int(hw::BusI2c));
+    choose(u"mcuCombo"_s, u"avr"_s);
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    QCOMPARE(panel->selectedReader(), u"rc522"_s);
+    connectLoopback();
+    // Its reader answers: nothing to set
+    feedReaderSetting(R"([{"chip":"PN532","ver":"16","rf":["14a"],"bus":"i2c"}])", R"(["mfrc522","pn532"])");
+    QCOMPARE(panel->selectedMcu(), u"esp8266_d1mini"_s);
+    QCOMPARE(panel->selectedReader(), u"pn532"_s);
+    QCOMPARE(panel->selectedBus(), int(hw::BusI2c));
+    for (const QJsonObject &line : sentLines())
+        QVERIFY(line.value(u"cmd"_s).toString() != u"cfgset"_s);
+    m_window->connection()->close();
+    choose(u"mcuCombo"_s, u"avr"_s);
+    QCOMPARE(panel->selectedReader(), u"rc522"_s);
+    // None answers: only its own setting goes out
+    connectLoopback();
+    feedReaderSetting("[{}]", R"(["mfrc522","pn532"])");
+    QStringList settings;
+    for (const QJsonObject &line : sentLines()) {
+        if (line.value(u"cmd"_s).toString() == u"cfgset"_s)
+            settings << line.value(u"value"_s).toString();
+    }
+    QCOMPARE(settings.size(), 1);
+    QVERIFY2(settings.first().startsWith(u"pn532,i2c"_s), qPrintable(settings.first()));
 }
 
 void TestMainWindow::pn532Pins()
@@ -2864,6 +3002,8 @@ void TestMainWindow::pn532Pins()
     // 8-bit AVR firmware: MFRC522 only
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     mcu->setCurrentIndex(mcu->findData(u"avr"_s));
+    QCOMPARE(panel->selectedReader(), u"rc522"_s);
+    reader->setCurrentIndex(reader->findData(u"pn532"_s));
     QCOMPARE(panel->pinGpio(u"SDA / SS"_s), -1);
     QCOMPARE(panel->pinGpio(u"SDA"_s), -1);
     QVERIFY(!note->text().contains(u"PN532 module switches"_s));

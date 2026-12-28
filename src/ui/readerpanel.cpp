@@ -29,6 +29,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QSerialPortInfo>
 #include <QSettings>
@@ -237,6 +238,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_mcu, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(u"reader/mcu"_s, selectedMcu());
         syncVendor();
+        QSettings().setValue(u"reader/mcu/"_s + m_vendor->currentData().toString(), selectedMcu());
+        syncReader();
+        QSettings().setValue(readerKey(), selectedReader());
         const bool wifi = isWifi();
         fillConnections();
         if (isWifi() != wifi)
@@ -247,21 +251,23 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         syncBus(); // some boards have one bus only
         rebuildPins();
     });
-    // Another maker: its first chip with firmware
+    // Another maker: its last chip, else its first
     connect(m_vendor, &QComboBox::currentIndexChanged, this, [this] {
         const QString vendor = m_vendor->currentData().toString();
-        const hw::Mcu *current = hw::findMcu(selectedMcu());
-        for (int i = 0; i < m_mcu->count() && (!current || current->vendor != vendor); ++i) {
+        const QString last = QSettings().value(u"reader/mcu/"_s + vendor).toString();
+        int idx = -1;
+        for (int i = 0; i < m_mcu->count(); ++i) {
             const hw::Mcu *m = hw::findMcu(m_mcu->itemData(i).toString());
-            if (m && m->vendor == vendor) {
-                m_mcu->setCurrentIndex(i);
-                break;
-            }
+            if (m && m->vendor == vendor && (idx < 0 || m->id == last))
+                idx = i;
         }
+        const hw::Mcu *current = hw::findMcu(selectedMcu());
+        if (idx >= 0 && (!current || current->vendor != vendor))
+            m_mcu->setCurrentIndex(idx);
         syncVendor();
     });
     connect(m_reader, &QComboBox::currentIndexChanged, this, [this] {
-        QSettings().setValue(u"reader/device"_s, selectedReader());
+        QSettings().setValue(readerKey(), selectedReader());
         updateControls();
         syncBus();
         rebuildPins();
@@ -269,7 +275,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
             applyReaderSetting(true);
     });
     connect(m_bus, &QComboBox::currentIndexChanged, this, [this] {
-        QSettings().setValue(u"reader/bus/%1"_s.arg(selectedReader()), m_bus->currentData());
+        QSettings().setValue(busKey(), m_bus->currentData());
         m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
         rebuildPins();
         if (!m_syncingReader)
@@ -518,7 +524,27 @@ void ReaderPanel::fillReaders()
                                   Qt::ToolTipRole);
         }
     }
-    selectItem(m_reader, QSettings().value(u"reader/device"_s));
+    syncReader();
+}
+
+QString ReaderPanel::readerKey() const
+{
+    return u"reader/device/"_s + selectedMcu();
+}
+
+QString ReaderPanel::busKey() const
+{
+    return u"reader/bus/%1/%2"_s.arg(selectedMcu(), selectedReader());
+}
+
+// This chip's last reader, else one that works
+void ReaderPanel::syncReader()
+{
+    const QScopedValueRollback syncing(m_syncingReader, true);
+    if (const int idx = m_reader->findData(QSettings().value(readerKey())); idx >= 0)
+        m_reader->setCurrentIndex(idx);
+    for (int i = 0; i < m_reader->count() && !hasBus(hw::BusSpi) && !hasBus(hw::BusI2c); ++i)
+        m_reader->setCurrentIndex(i);
 }
 
 // Bus and address fields for the chosen reader
@@ -529,10 +555,7 @@ void ReaderPanel::syncBus()
     const QSignalBlocker busBlocker(m_bus);
     const QSignalBlocker addressBlocker(m_i2cAddress);
     if (both) {
-        const int saved = QSettings()
-                              .value(u"reader/bus/%1"_s.arg(selectedReader()),
-                                     reader->preferI2c ? hw::BusI2c : hw::BusSpi)
-                              .toInt();
+        const int saved = QSettings().value(busKey(), reader->preferI2c ? hw::BusI2c : hw::BusSpi).toInt();
         m_bus->setCurrentIndex(qMax(0, m_bus->findData(saved)));
     }
     m_i2cAddress->clear();

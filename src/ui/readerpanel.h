@@ -65,7 +65,10 @@ private:
     void fillNetwork();
     void askPassword(const QString &name, bool wrong);
     void fillReaders();
+    void syncReader();
     void syncBus();
+    QString readerKey() const; // per chip
+    QString busKey() const;    // per chip and reader
     void rebuildPins();
     void fitWidth();
     void updatePinNote();
