@@ -38,53 +38,107 @@ tag family (the value of `family` in the results), `openspool`, `openprinttag`, 
 
 Valid for every command:
 
-| Option | Meaning |
-|--------|---------|
-| `-p`, `--port <name>` | Serial port of the reader, e.g. `/dev/ttyUSB0` or `COM3`, or a reader in the network: `wifi:NAME` with its name, `wifi:ADDRESS` or `wifi:ADDRESS:PORT`, `wifi` for the only one there. Needed by every command that talks to the reader |
-| `--reader-password-stdin` | Read the access password of a reader in the network from the first line of stdin; for `wifi protect` the new one. After a login and after `wifi protect` its key is saved in the system keychain and the option no longer needed; without a matching key such a reader ends with `login_needed` |
-| `--json` | Print the result as one JSON object on stdout; `--help` stays text |
-| `--reply-timeout <ms>` | How long to wait for each reader reply, besides the wait for a tag (default 120000, at most 600000) |
-| `--confirm <id>` | Answer yes to this question; repeatable (see [Questions](#questions)) |
-| `-h`, `--help` | Help |
+- `-p`, `--port <name>`: the reader. Every command that talks to the reader needs it.
+  - Serial port: e.g. `/dev/ttyUSB0` or `COM3`.
+  - In the network: `wifi:NAME` with its name, `wifi:ADDRESS` or `wifi:ADDRESS:PORT`, `wifi` for the only one there.
+- `--reader-password-stdin`: read the access password of a reader in the network from the first line of stdin;
+  for `wifi protect` the new one.
+  - After a login and after `wifi protect` its key is saved in the system keychain and the option no longer needed.
+  - Without a matching key such a reader ends with `login_needed`.
+- `--json`: print the result as one JSON object on stdout. `--help` stays text.
+- `--reply-timeout <ms>`: how long to wait for each reader reply, besides the wait for a tag. Default 120000,
+  at most 600000.
+- `--confirm <id>`: answer yes to this question (see [Questions](#questions)). Repeatable.
+- `-h`, `--help`: help.
 
 Valid for the commands named; any other command refuses them with
 `invalid_argument`, so that a guard such as `--uid` never only seems to
-work:
+work.
 
-| Option | Commands | Meaning |
-|--------|----------|---------|
-| `--uid <hex>` | all that read a tag, `bambu keys` | Only this tag: another one ends with `tag_mismatch`, nothing is written. `spoolman link` and `spoolman find` then need no reader, and `--wait` and `--reader-setting` have no effect there; `bambu keys` requires it. 4, 7, 8 or 10 bytes; lower case and separators are fine |
-| `--wait <ms>` | all that read a tag | How long to wait for a tag, 100 to 60000 (default 10000) |
-| `--reader-setting <value>` | all that read a tag, `reader info`, `reader send` | Send this reader setting first (`cfgset`, e.g. `mfrc522,i2c,addr=40`, `pn532,spi,ss=15`, `clrc663,i2c,addr=43`, `pn5180,spi,ss=15,busy=16,rst=0`, `pn7160,i2c,addr=40,irq=16,rst=0`, `st25r3916,i2c,addr=80`, see [PROTOCOL.md](../firmware/PROTOCOL.md#device-settings)); not on 8-bit AVR boards (`not_supported`) |
-| `--data <file\|->` | `openspool write` | OpenSpool data as JSON, `-` for stdin; the keys of `openspool read`, also its whole `--json` output |
-| `--data <file\|->` | `openprinttag write` | OpenPrintTag data as JSON, `-` for stdin (see [below](#openprinttag-data)) |
-| `--data <file\|->` | `tigertag write` | TigerTag data as JSON, `-` for stdin (see [below](#tigertag-data)) |
-| `--brand` | `tigertag products` | Name of the brand as in `tigertag lists`, upper or lower case |
-| `--clear` | `openprinttag write` | New spool: empty main and aux before writing; a tag that held data gets a new `instance_uuid` unless `--data` names one. Fields in `--data` are written with it, too, also `consumed_weight`: leave it out for a full spool |
-| `--type`, `--brand`, `--color-hex`, `--min-temp`, `--max-temp`, `--color-name`, `--material`, `--weight`, `--diameter`, `--note` | `openspool write` | The fields; they win over `--data` |
-| `--protect keep\|none\|password\|lock` | `openspool write`, `openprinttag write` | Protection after writing. `keep` (default) leaves it as it is; a protected tag then needs its password. Only `none` removes a password. `openprinttag write`: `password` and `lock` on ICODE SLIX2 only |
-| `--password <name>` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | A password saved in the system keychain |
-| `--password <name>`, `--all` | `passwords send` | One saved password, or all of them |
-| `--password-stdin` | `openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect` | Instead of `--password`: read it from stdin (12 hex digits: PWD and PACK, or 8 with PACK `0000`), for this call only. OpenPrintTag uses the first 8. With `--protect password`, `FFFFFFFF` is an `invalid_argument`: tags are delivered with it |
-| `--no-save` | `bambu read` | Do not save the dump |
-| `--dump <uid>` | `bambu clone` | This dump. A FUID tag whose clone stopped halfway takes only the dump of its UID |
-| `--material`, `--variant` | `bambu clone` | Instead of `--dump`: random dump of this filament, as in the app. A FUID tag whose clone stopped halfway gets the dump of its UID |
-| `--source-uid <hex>` | `tag clone` | Read only this tag as the source; `--uid` names the target |
-| `--block <n>` | `type5 write` | The block |
-| `--hex <bytes>` | `type5 write` | Its new content, exactly one block; spaces, colons and dashes are fine |
-| `--server <url>`, `--user <name>` | `spoolman` commands | Spoolman server and user (HTTP basic authentication); default: as saved by the app |
-| `--spoolman-password-stdin` | `spoolman` commands | Read the Spoolman password from stdin, for this call; otherwise the one the app saved in the keychain, only for the server it was entered for |
-| `--spool <id>` | `spoolman link`, `spoolman unlink` | The spool |
-| `--archived` | `spoolman list` | Include archived spools |
-| `--board <id>` | `firmware check`, `firmware flash` | Board ID (e.g. `esp8266_d1mini`), when the reader does not report it or several boards fit; `missing_argument` then names them. The message for an unknown ID lists all |
-| `--file <path>` | `firmware flash` | This file instead of the shipped firmware |
-| `--release` | `firmware check`, `firmware flash` | The firmware of the latest release on GitHub, which the reader loads itself over Wi-Fi. Not with `--url`, `--board` or `--file` |
-| `--url <address>` | `firmware check`, `firmware flash` | Any other firmware file, which the reader loads itself over Wi-Fi: http or https, ends with `.bin`, at most 200 characters, no spaces or user name. Not with `--release`, `--board` or `--file` |
-| `--ssid <name>` | `wifi join` | The network, 2.4 GHz |
-| `--wifi-password-stdin` | `wifi join` | Read its password from stdin; without: an open network |
-| `--generate` | `passwords add` | Random password |
-| `--passphrase-stdin` | `passwords export`, `passwords import` | Read the export password from stdin |
-| `--for-device` | `passwords export` | A file the LCDWIKI ES3C40P can import: export password of 12 to 128 ASCII characters, names of at most 64 bytes. The device has room for 47 passwords with one tag each, more with short names. It is easier to crack than a normal export |
+### Options for reading a tag
+
+For all commands that read a tag:
+
+- `--uid <hex>`: only this tag. Another one ends with `tag_mismatch`, nothing is written.
+  - 4, 7, 8 or 10 bytes; lower case and separators are fine.
+  - `bambu keys` takes it, too, and requires it.
+  - With it, `spoolman link` and `spoolman find` need no reader, and `--wait` and `--reader-setting` have no effect
+    there.
+- `--wait <ms>`: how long to wait for a tag, 100 to 60000. Default 10000.
+- `--reader-setting <value>`: send this reader setting first (`cfgset`, see
+  [PROTOCOL.md](../firmware/PROTOCOL.md#device-settings)).
+  - Also for `reader info` and `reader send`.
+  - Not on 8-bit AVR boards (`not_supported`).
+  - Examples: `mfrc522,i2c,addr=40`, `pn532,spi,ss=15`, `clrc663,i2c,addr=43`, `pn5180,spi,ss=15,busy=16,rst=0`,
+    `pn7160,i2c,addr=40,irq=16,rst=0`, `st25r3916,i2c,addr=80`.
+
+### Options for writing a tag
+
+- `--data <file|->`: the data as JSON, `-` for stdin.
+  - `openspool write`: the keys of `openspool read`, also its whole `--json` output.
+  - `openprinttag write`: see [OpenPrintTag data](#openprinttag-data).
+  - `tigertag write`: see [TigerTag data](#tigertag-data).
+- `--type`, `--brand`, `--color-hex`, `--min-temp`, `--max-temp`, `--color-name`, `--material`, `--weight`,
+  `--diameter`, `--note` (`openspool write`): the fields. They win over `--data`.
+- `--clear` (`openprinttag write`): new spool. Empties main and aux before writing.
+  - A tag that held data gets a new `instance_uuid` unless `--data` names one.
+  - Fields in `--data` are written with it, too, also `consumed_weight`: leave it out for a full spool.
+- `--protect keep|none|password|lock` (`openspool write`, `openprinttag write`): protection after writing.
+  - `keep` (default) leaves it as it is; a protected tag then needs its password.
+  - Only `none` removes a password.
+  - `openprinttag write`: `password` and `lock` on ICODE SLIX2 only.
+- `--password <name>` (`openspool write`, `openspool unprotect`, `openprinttag write`, `openprinttag unprotect`):
+  a password saved in the system keychain.
+- `--password-stdin` (the same four commands): instead of `--password`, read it from stdin, for this call only.
+  - 12 hex digits (PWD and PACK), or 8 with PACK `0000`. OpenPrintTag uses the first 8.
+  - With `--protect password`, `FFFFFFFF` is an `invalid_argument`: tags are delivered with it.
+- `--source-uid <hex>` (`tag clone`): read only this tag as the source. `--uid` names the target.
+- `--block <n>` (`type5 write`): the block.
+- `--hex <bytes>` (`type5 write`): its new content, exactly one block; spaces, colons and dashes are fine.
+
+### Options for Bambu Lab and TigerTag
+
+- `--no-save` (`bambu read`): do not save the dump.
+- `--dump <uid>` (`bambu clone`): this dump. A FUID tag whose clone stopped halfway takes only the dump of its UID.
+- `--material`, `--variant` (`bambu clone`): instead of `--dump`, a random dump of this filament, as in the app.
+  A FUID tag whose clone stopped halfway gets the dump of its UID.
+- `--brand` (`tigertag products`): name of the brand as in `tigertag lists`, upper or lower case.
+
+### Options for Spoolman
+
+- `--server <url>`, `--user <name>` (all `spoolman` commands): Spoolman server and user (HTTP basic
+  authentication). Default: as saved by the app.
+- `--spoolman-password-stdin` (all `spoolman` commands): read the Spoolman password from stdin, for this call.
+  Without it: the one the app saved in the keychain, only for the server it was entered for.
+- `--spool <id>` (`spoolman link`, `spoolman unlink`): the spool.
+- `--archived` (`spoolman list`): include archived spools.
+
+### Options for the firmware
+
+- `--board <id>` (`firmware check`, `firmware flash`): board ID, e.g. `esp8266_d1mini`.
+  - Needed when the reader does not report it or several boards fit; `missing_argument` then names them.
+  - The message for an unknown ID lists all.
+- `--file <path>` (`firmware flash`): this file instead of the shipped firmware.
+- `--release` (`firmware check`, `firmware flash`): the firmware of the latest release on GitHub.
+- `--url <address>` (`firmware check`, `firmware flash`): any other firmware file. http or https, ends with `.bin`,
+  at most 200 characters, no spaces or user name.
+
+With `--release` and `--url` the reader loads the firmware itself over Wi-Fi. Only one of the two is allowed, and
+neither goes with `--board` or `--file`.
+
+### Options for Wi-Fi and passwords
+
+- `--ssid <name>` (`wifi join`): the network, 2.4 GHz.
+- `--wifi-password-stdin` (`wifi join`): read its password from stdin. Without it: an open network.
+- `--generate` (`passwords add`): random password.
+- `--passphrase-stdin` (`passwords export`, `passwords import`): read the export password from stdin.
+- `--for-device` (`passwords export`): a file the LCDWIKI ES3C40P can import.
+  - Export password of 12 to 128 ASCII characters, names of at most 64 bytes.
+  - The device has room for 47 passwords with one tag each, more with short names.
+  - It is easier to crack than a normal export.
+- `--password <name>`, `--all` (`passwords send`): one saved password, or all of them.
+
+### Secrets on stdin
 
 No option takes a password as its value: other users and the shell history
 would see it. `reader send` gets a line that holds a password or key from
@@ -96,56 +150,215 @@ stdin redirected it reads each of them once, from one line.
 
 ## Commands
 
-| Command | Reader | Result keys with `--json` |
-|---------|--------|---------------------------|
-| `version` | no | `app`, `cli`, `protocol` |
-| `capabilities` | no | `cli`, `commands`, `options`, `command_options` (command → its options besides the general ones), `questions`, `confirm_required`, `exit_codes` |
-| `ports` | no | `ports`: `name`, `location`, `description`, `manufacturer`, `vendor_id`, `product_id` |
-| `reader info` | yes | `reader`: `device`, `firmware`, `protocol`, `supported`, `mcu`, `board` (only firmware built with a board ID, else `null`), `max_line`, `max_data`, `commands`, `readers` (one per slot: `chip`, `version`, `rf`, `raw`, `bus`), `chips`, `events`; `board`, `shipped_firmware`, `update_available` (as in `firmware check`) |
-| `reader send <json\|->` | yes | `reply`: the reader's first reply, also an error reply. Sends the line as given, without any check of OmniSpool; `-` reads it from stdin |
-| `tag info` | yes | `tag`, `modes`: `mode`, `possible`, `note` |
-| `tag analyse` | yes | `tag`, `content`, `content_detail`, `type_mismatch`, `reset`: `possible`, `steps`, `keeps`, `blockers`; `text`, and the details under the name of the family (see below) |
-| `tag reset` | yes | `tag`, `steps`, `keeps`, `warnings` (e.g. an old password of an ICODE SLIX2 that could not be removed) |
-| `tag clone` | yes | `source`, `tag` (the target as found before writing), `method` (`memory`: the UID stays, `cuid`, `fuid`, `gen1`, `gen4`), `uid_cloned`, `written` (`false`: the target held the same content already), `verified`, `notes` (what the clone does not have, as text). Reads the source, then waits until it is taken away and the target is placed (see below) |
-| `classic scan` | yes | `tag`, `sectors`: `sector`, `key`, `slot`, `read`, `write`; `sectors_writable`. **Writes** the first block of each sector back unchanged to test writing; checked before like every write |
-| `type2 details` | yes | `tag` and the keys of `type2` (see below) |
-| `type5 details` | yes | `tag` and the keys of `type5` (see below) |
-| `type5 write` | yes | `tag`, `block`, `before` (its old content), `data`. Writes one block with WRITE SINGLE BLOCK and reads it back; needs `--block` and `--hex`. Refuses locked blocks, blocks a password protects, an ICODE SLIX2 that does not tell its protection, blocks whose lock status the tag does not tell, unreadable ones, blocks above 255 and block 79 of an ICODE SLIX2 (a counter) |
-| `openspool read` | yes | `tag`, `protection` (`none`, `password`, `lock` or `null`; MIFARE Classic: the strongest of all sectors), `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, `color_name`, `material`, `weight` (g), `diameter` (mm), `note` |
-| `openspool write` | yes | `tag`, `protection`, `warnings` |
-| `openspool unprotect` | yes | `tag` |
-| `openprinttag read` | yes | `tag`, `data` (`meta`, `main`, `aux`), `unknown_fields`, `uuids` (`brand_uuid`, `material_uuid`, `package_uuid`, `instance_uuid`: from the tag or derived, else `null`), `uri` (first URI record or `null`), `regions` (`meta`, `main`, `aux`: `offset`, `size` (`null`: overlaps another region or lies outside the data, not writable), `used`), `protection` (`none`, `password`, `lock` or `null`) |
-| `openprinttag write` | yes | `tag`, `initialized` (`true`: the tag was set up anew), `blocks_written`, `protection`, `warnings`. Needs `--data` |
-| `openprinttag unprotect` | yes | `tag`, `warnings` (e.g. privacy and destroy passwords that could not be changed). Removes the password protection of an ICODE SLIX2 |
-| `tigertag read` | yes | `tag`, `signature` (`valid`: certified TigerTag+ of a manufacturer, `none`, `invalid`: not made for this tag), `data` (see [below](#tigertag-data)) |
-| `tigertag write` | yes | `tag`, `data` (as written), `warnings`. Needs `--data`. Writes NTAG213, NTAG215 and NTAG216 without a password; the tag is never signed |
-| `tigertag products` | no | `brand`, `products` (each like `data`, without what only a tag has: `date` and `message` are `null`). Needs `--brand` |
-| `tigertag lists` | no | `materials`, `aspects` (names), `brands`: `name`, `products` (number) |
-| `database status` | no | `databases`: `name` (`tigertag`), `date` (of the data, `null`: not there), `products` |
-| `database update <name>` | no | `name`, `date`, `products`, `changed` (`false`: it was up to date). Loads what changed from the [source](../THIRD_PARTY_NOTICES.md); on an error the old data stays |
-| `bambu read` | yes | `tag`, `dump`: `uid`, `material`, `filament_name`, `variant_id`, `color_rgba`, `production_date`, `blocks` (64); `stored` (`not_saved`, `saved`, `already_stored`, `differs`, `save_failed`); `file` (of a new scan) |
-| `bambu clone` | yes | `dump_uid`, `tag` (as found before writing), `method` (`cuid`, `fuid`, `ufuid`, `gen4`), `verified`, `ams` (`safe`, `writable`, `no_result`, `skipped`, `not_checked`) |
-| `bambu keys` | no | `uid`, `keys_a` (16) |
-| `spoolman check` | no | `server`, `version`, `tags_supported`, `minimum_version` |
-| `spoolman list` | no | `spools`: `id`, `filament` (`id`, `name`, `vendor`, `material`, `color_hex`; several colors separated by commas), `remaining_weight`, `archived`, `tags` |
-| `spoolman link` | without `--uid` | `uid`, `spool_id`, `moved_from` (`spool_id` or `filament_id`, or `null`) |
-| `spoolman unlink` | no | `spool_id`, `unlinked` |
-| `spoolman find` | without `--uid` | `uid`, `spool` (as in `spoolman list`) or `null`, `filament` (as there, with `tags`) or `null`; exit code 0 also without a link |
-| `spoolman send` | yes | `server`, `user` (`null`: none), `password_sent`. Saves the Spoolman server and login on the LCDWIKI ES3C40P, with its microSD card inserted, and replaces those saved there; asks the server nothing. Confirm it on the screen of the board within 60 seconds |
-| `firmware check` | yes | `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol` (`null`: none shipped), `update_available` (`false` if the reader reports no firmware version); with `--release` or `--url` also `web_firmware` (`null`: the file has no description), `web_bytes` |
-| `firmware flash` | see below | `board`, `file`, `shipped_firmware` (`null`: own file), `port`, `reader_firmware`, `verified`; with `--release` or `--url` only `web_firmware` (as above), `reader_firmware`, `verified` |
-| `wifi search` | no | `readers`: `port` (for `--port`), `name`, `address`, `mcu`, `board`, `firmware`, `protocol` (`null`: not told), `protected`. Takes about 4 s |
-| `wifi status` | yes | `ssid` (`null`: no network), `name`, `address` (`null`: not connected now), `protected` (has an access password) |
-| `wifi join` | over USB | as `wifi status`. The reader keeps the network and its password, readable for anyone who has the board; stored only if it could be joined |
-| `wifi forget` | over USB | –. Removes the access password, too |
-| `wifi protect` | over USB | as `wifi status`. Sets the access password for programs in the network, 8 to 63 bytes; needs `--reader-password-stdin` |
-| `wifi unprotect` | over USB | as `wifi status`. Removes it |
-| `passwords list` | no | `passwords` (names only), `persistent` |
-| `passwords add <name>` | no | `name`. Reads the password from stdin like `--password-stdin`; `FFFFFFFF` is refused |
-| `passwords remove <name>` | no | `name` |
-| `passwords export <file>` | no | `file`, `count`; never overwrites a file |
-| `passwords import <file>` | no | `added`, `renamed` |
-| `passwords send` | yes | `count` (sent), `added`, `renamed`. Saves passwords on the LCDWIKI ES3C40P, with the UIDs of their tags; needs `--password` or `--all`; with `--all` one name the board cannot store (longer than 64 bytes or with control characters) ends it with `invalid_argument`, nothing is sent. Confirm it on the screen of the board within 60 seconds |
+| Group | Commands | Needs the reader |
+|-------|----------|------------------|
+| [General](#general-commands) | `version`, `capabilities`, `ports` | no |
+| [`reader`](#reader-commands) | `info`, `send` | yes |
+| [`tag`](#tag-commands) | `info`, `analyse`, `reset`, `clone` | yes |
+| [`classic`](#classic-type2-and-type5-commands) | `scan` | yes |
+| [`type2`](#classic-type2-and-type5-commands) | `details` | yes |
+| [`type5`](#classic-type2-and-type5-commands) | `details`, `write` | yes |
+| [`openspool`](#openspool-commands) | `read`, `write`, `unprotect` | yes |
+| [`openprinttag`](#openprinttag-commands) | `read`, `write`, `unprotect` | yes |
+| [`tigertag`](#tigertag-commands) | `read`, `write` | yes |
+| | `products`, `lists` | no |
+| [`database`](#database-commands) | `status`, `update` | no |
+| [`bambu`](#bambu-commands) | `read`, `clone` | yes |
+| | `keys` | no |
+| [`spoolman`](#spoolman-commands) | `check`, `list`, `unlink` | no |
+| | `link`, `find` | without `--uid` |
+| | `send` | yes |
+| [`firmware`](#firmware-commands) | `check` | yes |
+| | `flash` | [see below](#firmware-flash) |
+| [`wifi`](#wifi-commands) | `search` | no |
+| | `status` | yes |
+| | `join`, `forget`, `protect`, `unprotect` | over USB |
+| [`passwords`](#passwords-commands) | `list`, `add`, `remove`, `export`, `import` | no |
+| | `send` | yes |
+
+In the lists below, the first line of each command names its result keys with `--json`. The points under it
+explain the command and its keys.
+
+### General commands
+
+- **`version`**: `app`, `cli`, `protocol`
+- **`capabilities`**: `cli`, `commands`, `options`, `command_options`, `questions`, `confirm_required`, `exit_codes`
+  - `command_options`: command → its options besides the general ones
+- **`ports`**: `ports`
+  - `ports`: `name`, `location`, `description`, `manufacturer`, `vendor_id`, `product_id`
+
+### `reader` commands
+
+- **`reader info`**: `reader`, `board`, `shipped_firmware`, `update_available`
+  - `reader`: `device`, `firmware`, `protocol`, `supported`, `mcu`, `board`, `max_line`, `max_data`, `commands`,
+    `readers`, `chips`, `events`
+  - `board` in `reader`: only firmware built with a board ID, else `null`
+  - `readers` in `reader`: one per slot, with `chip`, `version`, `rf`, `raw`, `bus`
+  - `board`, `shipped_firmware`, `update_available`: as in `firmware check`
+- **`reader send <json|->`**: `reply`
+  - Sends the line as given, without any check of OmniSpool. `-` reads it from stdin.
+  - `reply`: the reader's first reply, also an error reply
+
+### `tag` commands
+
+- **`tag info`**: `tag`, `modes`
+  - `modes`: `mode`, `possible`, `note`
+- **`tag analyse`**: `tag`, `content`, `content_detail`, `type_mismatch`, `reset`, `text`, and the details under the
+  name of the family (see [Results](#results))
+  - `reset`: `possible`, `steps`, `keeps`, `blockers`
+- **`tag reset`**: `tag`, `steps`, `keeps`, `warnings`
+  - `warnings`: e.g. an old password of an ICODE SLIX2 that could not be removed
+- **`tag clone`**: `source`, `tag`, `method`, `uid_cloned`, `written`, `verified`, `notes`
+  - Reads the source, then waits until it is taken away and the target is placed (see [below](#tag-clone)).
+  - `tag`: the target as found before writing
+  - `method`: `memory` (the UID stays), `cuid`, `fuid`, `gen1` or `gen4`
+  - `written`: `false` if the target held the same content already
+  - `notes`: what the clone does not have, as text
+
+### `classic`, `type2` and `type5` commands
+
+- **`classic scan`**: `tag`, `sectors`, `sectors_writable`
+  - **Writes** the first block of each sector back unchanged to test writing. Checked before like every write.
+  - `sectors`: `sector`, `key`, `slot`, `read`, `write`
+- **`type2 details`**: `tag` and the keys of `type2` (see [Results](#results))
+- **`type5 details`**: `tag` and the keys of `type5` (see [Results](#results))
+- **`type5 write`**: `tag`, `block`, `before`, `data`
+  - Writes one block with WRITE SINGLE BLOCK and reads it back. Needs `--block` and `--hex`.
+  - `before`: the old content of the block
+  - Refuses locked blocks, unreadable ones, blocks a password protects and blocks whose lock status the tag does
+    not tell.
+  - Refuses blocks above 255 and block 79 of an ICODE SLIX2 (a counter).
+  - Refuses an ICODE SLIX2 that does not tell its protection.
+
+### `openspool` commands
+
+- **`openspool read`**: `tag`, `protection`, `data`
+  - `protection`: `none`, `password`, `lock` or `null`. MIFARE Classic: the strongest of all sectors.
+  - `data`: `type`, `brand`, `color_hex`, `min_temp`, `max_temp`, `color_name`, `material`, `weight` (g),
+    `diameter` (mm), `note`
+- **`openspool write`**: `tag`, `protection`, `warnings`
+- **`openspool unprotect`**: `tag`
+
+### `openprinttag` commands
+
+- **`openprinttag read`**: `tag`, `data`, `unknown_fields`, `uuids`, `uri`, `regions`, `protection`
+  - `data`: `meta`, `main`, `aux` (see [OpenPrintTag data](#openprinttag-data))
+  - `uuids`: `brand_uuid`, `material_uuid`, `package_uuid`, `instance_uuid`. From the tag or derived, else `null`.
+  - `uri`: first URI record or `null`
+  - `regions`: `meta`, `main`, `aux`, each with `offset`, `size`, `used`
+  - `size` in `regions`: `null` when the region overlaps another one or lies outside the data. It is not
+    writable then.
+  - `protection`: `none`, `password`, `lock` or `null`
+- **`openprinttag write`**: `tag`, `initialized`, `blocks_written`, `protection`, `warnings`
+  - Needs `--data` (see [below](#openprinttag-write)).
+  - `initialized`: `true` if the tag was set up anew
+- **`openprinttag unprotect`**: `tag`, `warnings`
+  - Removes the password protection of an ICODE SLIX2.
+  - `warnings`: e.g. privacy and destroy passwords that could not be changed
+
+### `tigertag` commands
+
+- **`tigertag read`**: `tag`, `signature`, `data`
+  - `signature`: `valid` (certified TigerTag+ of a manufacturer), `none` or `invalid` (not made for this tag)
+  - `data`: see [TigerTag data](#tigertag-data)
+- **`tigertag write`**: `tag`, `data`, `warnings`
+  - Needs `--data`. Writes NTAG213, NTAG215 and NTAG216 without a password. The tag is never signed.
+  - `data`: as written
+- **`tigertag products`**: `brand`, `products`
+  - Needs `--brand`.
+  - `products`: each like `data`, without what only a tag has: `date` and `message` are `null`
+- **`tigertag lists`**: `materials`, `aspects`, `brands`
+  - `materials`, `aspects`: names
+  - `brands`: `name`, `products` (number)
+
+### `database` commands
+
+- **`database status`**: `databases`
+  - `databases`: `name` (`tigertag`), `date` (of the data, `null`: not there), `products`
+- **`database update <name>`**: `name`, `date`, `products`, `changed`
+  - Loads what changed from the [source](../THIRD_PARTY_NOTICES.md). On an error the old data stays.
+  - `changed`: `false` if it was up to date
+
+### `bambu` commands
+
+- **`bambu read`**: `tag`, `dump`, `stored`, `file`
+  - `dump`: `uid`, `material`, `filament_name`, `variant_id`, `color_rgba`, `production_date`, `blocks` (64)
+  - `stored`: `not_saved`, `saved`, `already_stored`, `differs` or `save_failed`
+  - `file`: of a new scan
+- **`bambu clone`**: `dump_uid`, `tag`, `method`, `verified`, `ams`
+  - `tag`: as found before writing
+  - `method`: `cuid`, `fuid`, `ufuid` or `gen4`
+  - `ams`: `safe`, `writable`, `no_result`, `skipped` or `not_checked`
+- **`bambu keys`**: `uid`, `keys_a` (16)
+
+### `spoolman` commands
+
+- **`spoolman check`**: `server`, `version`, `tags_supported`, `minimum_version`
+- **`spoolman list`**: `spools`
+  - `spools`: `id`, `filament`, `remaining_weight`, `archived`, `tags`
+  - `filament` in `spools`: `id`, `name`, `vendor`, `material`, `color_hex` (several colors separated by commas)
+- **`spoolman link`**: `uid`, `spool_id`, `moved_from`
+  - `moved_from`: `spool_id` or `filament_id`, or `null`
+- **`spoolman unlink`**: `spool_id`, `unlinked`
+- **`spoolman find`**: `uid`, `spool`, `filament`
+  - `spool`: as in `spoolman list`, or `null`
+  - `filament`: as there, with `tags`, or `null`
+  - Exit code 0 also without a link.
+- **`spoolman send`**: `server`, `user`, `password_sent`
+  - Saves the Spoolman server and login on the LCDWIKI ES3C40P, with its microSD card inserted, and replaces those
+    saved there. Asks the server nothing.
+  - Confirm it on the screen of the board within 60 seconds.
+  - `user`: `null` if there is none
+
+### `firmware` commands
+
+- **`firmware check`**: `board`, `reader_firmware`, `reader_protocol`, `shipped_firmware`, `shipped_protocol`,
+  `update_available`; with `--release` or `--url` also `web_firmware`, `web_bytes`
+  - `shipped_firmware`, `shipped_protocol`: `null` if none is shipped
+  - `update_available`: `false` if the reader reports no firmware version
+  - `web_firmware`: `null` if the file has no description
+- **`firmware flash`**: `board`, `file`, `shipped_firmware`, `port`, `reader_firmware`, `verified`; with `--release`
+  or `--url` only `web_firmware`, `reader_firmware`, `verified`
+  - `shipped_firmware`: `null` for an own file
+  - `web_firmware`: as in `firmware check`
+  - More [below](#firmware-flash).
+
+### `wifi` commands
+
+- **`wifi search`**: `readers`
+  - Takes about 4 s.
+  - `readers`: `port` (for `--port`), `name`, `address`, `mcu`, `board`, `firmware`, `protocol`, `protected`
+  - `mcu`, `board`, `firmware`, `protocol`: `null` if not told
+- **`wifi status`**: `ssid`, `name`, `address`, `protected`
+  - `ssid`: `null` if there is no network
+  - `address`: `null` if not connected now
+  - `protected`: has an access password
+- **`wifi join`**: as `wifi status`
+  - The reader keeps the network and its password, readable for anyone who has the board.
+  - Stored only if it could be joined.
+- **`wifi forget`**: no keys
+  - Removes the access password, too.
+- **`wifi protect`**: as `wifi status`
+  - Sets the access password for programs in the network, 8 to 63 bytes. Needs `--reader-password-stdin`.
+- **`wifi unprotect`**: as `wifi status`
+  - Removes the access password.
+
+### `passwords` commands
+
+- **`passwords list`**: `passwords` (names only), `persistent`
+- **`passwords add <name>`**: `name`
+  - Reads the password from stdin like `--password-stdin`. `FFFFFFFF` is refused.
+- **`passwords remove <name>`**: `name`
+- **`passwords export <file>`**: `file`, `count`
+  - Never overwrites a file.
+- **`passwords import <file>`**: `added`, `renamed`
+- **`passwords send`**: `count` (sent), `added`, `renamed`
+  - Saves passwords on the LCDWIKI ES3C40P, with the UIDs of their tags. Needs `--password` or `--all`.
+  - Confirm it on the screen of the board within 60 seconds.
+  - With `--all` one name the board cannot store (longer than 64 bytes or with control characters) ends it with
+    `invalid_argument`. Nothing is sent.
+
+### Checks before writing
 
 Every command that writes onto a tag runs the read-only tag analysis first
 and refuses without a write command when the tag does not fit (exit code 3),
@@ -158,6 +371,8 @@ mismatches of filament type and material or of colour and colour code, and
 an NTAG that is no NXP original, as warnings (stderr and `warnings`); they
 do not stop it. `openprinttag write` does the same for an ICODE SLIX2 that is
 no NXP original.
+
+### `openprinttag write`
 
 `openprinttag write` changes only the fields given and keeps all others,
 also those OmniSpool does not know; with `--clear` it starts from empty main
@@ -172,12 +387,16 @@ net weight, length, density, filament or nozzle diameter or print
 temperature ends with `invalid_argument`; if the other temperature is the one
 on the tag, with `refused`.
 
+### `tag clone`
+
 `tag clone` needs both tags one after the other: when it logs "swap the
 tags" on stderr, take the source away and place the target. It waits up to
 60 s for that, or as long as `--wait` says; without a new tag it ends with
 `no_tag`. It overwrites a target that holds data, if every sector or block
 can be written, and refuses it otherwise. Started again with the same two
 tags it writes only what is missing.
+
+### `firmware flash`
 
 `firmware flash` needs the port of the board, except for boards flashed over
 their boot loader drive or DFU (UF2 boards, `ra4m1`).
@@ -198,6 +417,8 @@ With `--release` or `--url` the reader needs a firmware with `fwload` in `comman
 It loads the firmware, also an older one or the same again, and restarts; the command then
 compares the version.
 
+### Cancelling with Ctrl+C or `SIGTERM`
+
 Ctrl+C or `SIGTERM` while `firmware flash` writes cancels it and still prints the result, code `cancelled`. A reader that
 takes the firmware itself, over USB or Wi-Fi, keeps the one before; a flash tool may leave the board without working
 firmware. When a reader that takes the firmware itself has the last byte, it is too late to cancel: the firmware is
@@ -209,6 +430,8 @@ or `ok` if everything was written already. `classic scan` and `reader send` send
 
 After such a result the program ends by the signal on Linux and macOS (130 or 143 in a shell), on Windows with the
 exit code of the result. A second Ctrl+C or `SIGTERM` ends it at once, as the first one does everywhere else.
+
+### Reader chips and old firmware
 
 NFC-V tags (ISO 15693) need a reader chip with `15693` in `rf` (so far the
 PN5180, the CLRC663, the PN7150 and the PN7160). With one, every command
@@ -339,24 +562,34 @@ value as CBOR in lower-case hex. They go back unchanged with `--data`.
 `data` of `tigertag read`; `--data` of `tigertag write` takes the same keys or
 the whole `--json` output of `tigertag read`. Unknown keys are refused.
 
-| Key | Value |
-|-----|-------|
-| `kind` | `tigertag` (own values), `tigertag+` (a product of the database) or `init` (prepared, no data yet; not for writing) |
-| `product` | Product number of a TigerTag+, else `null`. With `--data` it fills in all other keys; those given win |
-| `series`, `name`, `sku` | Of the product, from the database; `--data` ignores them |
-| `type` | `filament`, `resin` or a number; only `filament` can be written |
-| `material`, `brand`, `aspect`, `aspect2` | Names as in `tigertag lists` |
-| `material_id`, `brand_id`, `aspect_id`, `aspect2_id` | Their numbers; in `--data` the number wins over the name |
-| `colors` | One to three, `#RRGGBB`; two or three need an aspect such as `Bicolor` or `Tricolor` |
-| `alpha` | Opacity, 0 to 255 |
-| `weight`, `remaining` | g; without `remaining` the spool is full |
-| `diameter` | 1.75 or 2.85 mm |
-| `min_temp`, `max_temp`, `bed_min_temp`, `bed_max_temp`, `dry_temp` | °C |
-| `dry_time` | h |
-| `td` | HueForge transmission distance, 1 to 100 |
-| `message` | Text of at most 28 bytes |
-| `date` | UTC, e.g. `2026-01-02T03:04:05Z`; without it the time of writing |
-| `tag_number`, `tag_count` | This tag and all tags of the spool, 1 to 15 |
+**Product**
+
+- `kind`: `tigertag` (own values), `tigertag+` (a product of the database) or `init` (prepared, no data yet; not for
+  writing)
+- `product`: product number of a TigerTag+, else `null`. With `--data` it fills in all other keys; those given win.
+- `series`, `name`, `sku`: of the product, from the database. `--data` ignores them.
+- `type`: `filament`, `resin` or a number. Only `filament` can be written.
+
+**Material, color and weight**
+
+- `material`, `brand`, `aspect`, `aspect2`: names as in `tigertag lists`
+- `material_id`, `brand_id`, `aspect_id`, `aspect2_id`: their numbers. In `--data` the number wins over the name.
+- `colors`: one to three, `#RRGGBB`. Two or three need an aspect such as `Bicolor` or `Tricolor`.
+- `alpha`: opacity, 0 to 255
+- `weight`, `remaining`: g. Without `remaining` the spool is full.
+
+**Printing and drying**
+
+- `diameter`: 1.75 or 2.85 mm
+- `min_temp`, `max_temp`, `bed_min_temp`, `bed_max_temp`, `dry_temp`: °C
+- `dry_time`: h
+- `td`: HueForge transmission distance, 1 to 100
+
+**This tag**
+
+- `message`: text of at most 28 bytes
+- `date`: UTC, e.g. `2026-01-02T03:04:05Z`. Without it the time of writing.
+- `tag_number`, `tag_count`: this tag and all tags of the spool, 1 to 15
 
 `null`: not given. The keys from `diameter` to `td` are missing for anything
 but filament. A new TigerTag needs at least `material`; without `brand` it is
@@ -369,15 +602,17 @@ but filament. A new TigerTag needs at least `material`; without `brand` it is
 
 ## Codes and exit codes
 
-| Exit code | Meaning | Codes |
-|-----------|---------|-------|
-| 0 | OK | |
-| 1 | Failed | all others |
-| 2 | Wrong call | `missing_argument`, `unknown_command`, `unknown_option`, `invalid_argument` |
-| 3 | Refused, nothing written | `refused` (write check), `declined` (question not confirmed), `tag_mismatch` (another tag than `--uid`, or than checked), `password_needed` (password missing or wrong), `not_possible`, `not_protected`, `not_linked` (spool without tag), `not_accepted` (not confirmed on the screen of the board) |
-| 4 | Reader | `connect_failed`, `login_needed` (access password missing or wrong), `not_identified`, `firmware_too_old`, `not_supported`, `no_reader` (no reader chip answers), `no_answer`, `unexpected_reply`, `busy` |
+| Exit code | Meaning |
+|-----------|---------|
+| 0 | OK |
+| 1 | Failed |
+| 2 | Wrong call |
+| 3 | Refused, nothing written |
+| 4 | Reader |
 
-The same situation has the same code in every command. Failed (1):
+The same situation has the same code in every command.
+
+**Failed (1)**, all codes that are not listed under 2, 3 or 4:
 
 - tag: `no_tag` (none within `--wait`), `several_tags` (only one may lie on the reader), `wrong_tag`, `tag_lost`, `no_data`
   (empty, not formatted, no Bambu Lab tag, no OpenPrintTag or TigerTag data), `invalid_data`, and the other
@@ -402,6 +637,36 @@ The same situation has the same code in every command. Failed (1):
   `cancelled` (stopped before the answer);
 - `failed`: anything else.
 
+**Wrong call (2)**
+
+- `missing_argument`
+- `unknown_command`
+- `unknown_option`
+- `invalid_argument`
+
+**Refused, nothing written (3)**
+
+- `refused`: write check
+- `declined`: question not confirmed
+- `tag_mismatch`: another tag than `--uid`, or than checked
+- `password_needed`: password missing or wrong
+- `not_possible`
+- `not_protected`
+- `not_linked`: spool without tag
+- `not_accepted`: not confirmed on the screen of the board
+
+**Reader (4)**
+
+- `connect_failed`
+- `login_needed`: access password missing or wrong
+- `not_identified`
+- `firmware_too_old`
+- `not_supported`
+- `no_reader`: no reader chip answers
+- `no_answer`
+- `unexpected_reply`
+- `busy`
+
 ## Questions
 
 Before risky steps the commands ask by a stable ID. In a terminal the
@@ -410,33 +675,57 @@ says yes. The question goes to stderr in every case, also when it is
 confirmed. Without a yes nothing is written (exit code 3, code `declined`,
 the message names the missing `--confirm`).
 
-| ID | Command | Asks before | |
-|----|---------|-------------|---|
-| `lock-permanent` | `openspool write --protect lock`, `openprinttag write --protect lock` | locking the tag for good | always |
-| `ntag-cc` | `openspool write`, `tag clone` | giving an NTAG its NDEF format (capability container, one-time programmable) | always |
-| `protection-remove` | `openspool write --protect none`, `openprinttag write --protect none` | removing the password of the tag | |
-| `magic-cuid` | `bambu clone` | writing a Gen 2/CUID tag (the AMS may ruin it); its data is erased first | |
-| `magic-fuid` | `bambu clone`, `tag clone` | writing a FUID tag (UID once, for good); `bambu clone` erases its data first | always |
-| `magic-ufuid` | `bambu clone` | writing and sealing a UFUID tag | always |
-| `magic-overwrite` | `bambu clone` | overwriting a Gen 4 tag that is not empty | |
-| `reset` | `tag reset` | resetting the tag | |
-| `reset-unrecoverable` | `tag reset` | resetting a tag whose content may be lost for good | always |
-| `plain-http` | `spoolman` commands except `spoolman send` | sending user name and password to an `http://` address | |
-| `spoolman-move` | `spoolman link` | moving a tag that another spool or filament holds | |
-| `spoolman-unlink` | `spoolman unlink` | unlinking all tags of the spool | |
-| `firmware-flash` | `firmware flash` | replacing the firmware on the controller | |
-| `password-remove` | `passwords remove` | deleting a saved password | |
-| `password-send` | `passwords send` | sending saved passwords to the board, in clear text over USB | |
-| `spoolman-send` | `spoolman send` | sending the Spoolman server and login to the board, the password in clear text over USB | |
-| `reader-send` | `reader send` | sending a command that skips every check | always |
-| `block-write` | `type5 write` | overwriting the block (shows old and new bytes) | |
-| `openprinttag-overwrite` | `openprinttag write` | setting up a tag anew that holds other data or whose OpenPrintTag regions are too small or overlap (their fields stay, except with `--clear`) | |
-| `openprinttag-replace` | `openprinttag write --clear` | replacing all OpenPrintTag data of the tag | |
-| `tag-clone` | `tag clone` | overwriting the target (says whether the UID comes along) | |
-| `tigertag-overwrite` | `tigertag write` | overwriting a tag that holds other data | |
-| `openspool-overwrite` | `openspool write` | overwriting a tag that holds other data | |
-| `sector-scan` | `classic scan` | trying keys on every sector and writing the first block of each back unchanged | |
-| `tigertag-signed` | `tigertag write`, `openspool write`, `tag clone` | overwriting a certified TigerTag+: its signature is lost for good | always |
+Each entry names the ID, its commands and what they ask before.
+
+**Writing a tag**
+
+- `openspool-overwrite` (`openspool write`): overwriting a tag that holds other data
+- `openprinttag-overwrite` (`openprinttag write`): setting up a tag anew that holds other data or whose
+  OpenPrintTag regions are too small or overlap. Their fields stay, except with `--clear`.
+- `openprinttag-replace` (`openprinttag write --clear`): replacing all OpenPrintTag data of the tag
+- `tigertag-overwrite` (`tigertag write`): overwriting a tag that holds other data
+- `tigertag-signed`, *always* (`tigertag write`, `openspool write`, `tag clone`): overwriting a certified TigerTag+.
+  Its signature is lost for good.
+- `ntag-cc`, *always* (`openspool write`, `tag clone`): giving an NTAG its NDEF format (capability container,
+  one-time programmable)
+- `block-write` (`type5 write`): overwriting the block. The question shows old and new bytes.
+
+**Protection of a tag**
+
+- `lock-permanent`, *always* (`openspool write --protect lock`, `openprinttag write --protect lock`): locking
+  the tag for good
+- `protection-remove` (`openspool write --protect none`, `openprinttag write --protect none`): removing the
+  password of the tag
+
+**Reset, clone and scan**
+
+- `reset` (`tag reset`): resetting the tag
+- `reset-unrecoverable`, *always* (`tag reset`): resetting a tag whose content may be lost for good
+- `tag-clone` (`tag clone`): overwriting the target. The question says whether the UID comes along.
+- `sector-scan` (`classic scan`): trying keys on every sector and writing the first block of each back unchanged
+
+**Magic tags**
+
+- `magic-cuid` (`bambu clone`): writing a Gen 2/CUID tag. The AMS may ruin it. Its data is erased first.
+- `magic-fuid`, *always* (`bambu clone`, `tag clone`): writing a FUID tag (UID once, for good). `bambu clone`
+  erases its data first.
+- `magic-ufuid`, *always* (`bambu clone`): writing and sealing a UFUID tag
+- `magic-overwrite` (`bambu clone`): overwriting a Gen 4 tag that is not empty
+
+**Spoolman**
+
+- `plain-http` (`spoolman` commands except `spoolman send`): sending user name and password to an `http://` address
+- `spoolman-move` (`spoolman link`): moving a tag that another spool or filament holds
+- `spoolman-unlink` (`spoolman unlink`): unlinking all tags of the spool
+- `spoolman-send` (`spoolman send`): sending the Spoolman server and login to the board, the password in clear text
+  over USB
+
+**Reader and passwords**
+
+- `firmware-flash` (`firmware flash`): replacing the firmware on the controller
+- `reader-send`, *always* (`reader send`): sending a command that skips every check
+- `password-remove` (`passwords remove`): deleting a saved password
+- `password-send` (`passwords send`): sending saved passwords to the board, in clear text over USB
 
 A write asks at most one question before `lock-permanent`. Its text can name a
 second effect, such as the password that goes; the `--confirm` of its own ID

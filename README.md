@@ -42,17 +42,18 @@ More is planned, see the [roadmap](ROADMAP.md).
 
 ## Supported tags and hardware
 
-| Tag | Spoolman | OpenSpool | OpenPrintTag | TigerTag | Bambu Lab |
-|---|---|---|---|---|---|
-| NTAG213 | ✅ tested with a clone | ✅ tested with a clone, if the data fits | ❌ | ✅ tested with a clone | ❌ |
-| NTAG215, NTAG216 | ✅ tested with a clone | ✅ tested with clones | ❌ | ✅ tested with clones | ❌ |
-| MIFARE Classic 1K | ☑️ | ✅ | ❌ | ❌ | ❌ |
-| Magic tag Gen 2/CUID | ✅ | ✅ | ❌ | ❌ | ✅ clone; the AMS can damage it |
-| Magic tag Gen 4, UFUID, FUID | ☑️ | ☑️ | ❌ | ❌ | ☑️ clone |
-| NFC-V (ISO 15693), e.g. ICODE SLIX2 | ☑️ | ❌ | ✅ tested with an ICODE SLIX2 | ❌ | ❌ |
+| Tag | OpenSpool | OpenPrintTag | TigerTag | Bambu Lab |
+|---|---|---|---|---|
+| NTAG213, 215, 216 | ✅ | ❌ | ✅ | ❌ |
+| MIFARE Classic 1K | ✅ | ❌ | ❌ | ❌ |
+| Magic Gen 2/CUID | ✅ | ❌ | ❌ | ✅ |
+| Magic Gen 4, UFUID, FUID | ☑️ | ❌ | ❌ | ☑️ |
+| ICODE SLIX2 (NFC-V) | ❌ | ✅ | ❌ | ❌ |
 
-✅ tested on hardware · ☑️ implemented, not tested · ❌ not possible ·
-[all tags](docs/supported-tags.md)
+✅ tested on hardware · ☑️ implemented, not tested · ❌ not possible
+
+Spoolman works with every tag. NTAGs were tested with clones only. The AMS can damage Gen 2/CUID tags.
+[All tags and their limits](docs/supported-tags.md)
 
 **Reader:** ESP8266, ESP32, Raspberry Pi Pico, Arduino and toolhead boards with one of eight
 reader modules: [hardware](docs/hardware/README.md), [tested so far](docs/test-status.md#boards-and-readers).

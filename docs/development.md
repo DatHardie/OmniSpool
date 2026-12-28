@@ -5,30 +5,47 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 
 ## Where things are
 
-| Folder | Content |
-|---|---|
-| `src/core/` | Qt without windows: wrappers around `OmniSpoolCore`, input and output, what only the PC does. Shared by app and command line |
-| `src/ui/`, `src/mainwindow.*` | The app: sidebar, one class per tab and dialog |
-| `src/cli/` | `omnispool-cli`, [interface](CLI.md) |
-| `firmware/OmniSpool/` | Reader firmware, one sketch for all boards |
-| `firmware/libraries/` | Protocol constants, reader chip drivers, `OmniSpoolCore` (shared logic, plain C++17 without Qt), `OmniSpoolUpdate` (updates of ESP boards), `OmniSpoolDevice` (display boards, LVGL) |
-| `firmware/images/` | Built firmware per board |
-| `data/`, `tools/` | Filament database, Bambu dumps, OpenPrintTag tables, TigerTag products, and the scripts that make them; `tools/devicetexts.*`, `tools/devicefilaments.*`, `tools/deviceopenprinttag.*` and `tools/devicetigertag.*` make the tables of the device screens |
-| `tests/` | Test programs, models of reader chips and tags |
-| `translations/` | German translation |
+- `src/core/`: Qt without windows. Wrappers around `OmniSpoolCore`, input and output, what only the PC does.
+  Shared by app and command line.
+- `src/ui/`, `src/mainwindow.*`: the app. Sidebar, one class per tab and dialog.
+- `src/cli/`: `omnispool-cli`, [interface](CLI.md).
+- `firmware/OmniSpool/`: reader firmware, one sketch for all boards.
+- `firmware/libraries/`: protocol constants, reader chip drivers and
+  - `OmniSpoolCore`: shared logic, plain C++17 without Qt
+  - `OmniSpoolUpdate`: updates of ESP boards
+  - `OmniSpoolDevice`: display boards, LVGL
+- `firmware/images/`: built firmware per board.
+- `data/`: filament database, Bambu dumps, OpenPrintTag tables, TigerTag products.
+- `tools/`: the scripts that make this data. `tools/devicetexts.*`, `tools/devicefilaments.*`,
+  `tools/deviceopenprinttag.*` and `tools/devicetigertag.*` make the tables of the device screens.
+- `tests/`: test programs, models of reader chips and tags.
+- `translations/`: German translation.
 
 ## Layers
 
 Every rule exists once. App, command line and display use the same one:
 
-| Layer | Holds | Does not hold |
-|---|---|---|
-| `OmniSpoolCore` (`osc::`) | Tag formats and their limits, tag analysis, checks before writing, flows with their questions and texts, password rules, Spoolman | Input and output, timers, Qt, Arduino |
-| `src/core/` | Qt wrappers, serial port, network connection and search, HTTP, files, keychain, processes; what only the PC does | A second version of a rule from `OmniSpoolCore`; widgets |
-| `src/ui/`, `src/cli/` | Forms, dialogs, output | Tag rules, commands that write |
-| `OmniSpoolDevice` (`osd::`) | Screens, sounds, storage of the board; `osd::Session` and the modes in `OsdMode.h` drive the flows | Tag rules |
-| `OmniSpoolUpdate` (`osu::`) | Second firmware in the flash memory, download of firmware files, the TCP server with DNS-SD and login; the same code for all ESP boards. Wi-Fi of boards without a screen | Rules and texts, they are in `osc::release`, `OscOnline.h` and `OscAccess.h` |
-| `firmware/OmniSpool/`, `OmniSpoolReaders` | Reader commands and chips; checks what it must refuse by itself | `OmniSpoolCore` for tag commands (8-bit boards cannot build it) |
+- **`OmniSpoolCore` (`osc::`)**
+  - Holds: tag formats and their limits, tag analysis, checks before writing, flows with their questions and texts,
+    password rules, Spoolman.
+  - Does not hold: input and output, timers, Qt, Arduino.
+- **`src/core/`**
+  - Holds: Qt wrappers, serial port, network connection and search, HTTP, files, keychain, processes; what only the
+    PC does.
+  - Does not hold: a second version of a rule from `OmniSpoolCore`, widgets.
+- **`src/ui/`, `src/cli/`**
+  - Hold: forms, dialogs, output.
+  - Do not hold: tag rules, commands that write.
+- **`OmniSpoolDevice` (`osd::`)**
+  - Holds: screens, sounds, storage of the board. `osd::Session` and the modes in `OsdMode.h` drive the flows.
+  - Does not hold: tag rules.
+- **`OmniSpoolUpdate` (`osu::`)**, the same code for all ESP boards
+  - Holds: second firmware in the flash memory, download of firmware files, the TCP server with DNS-SD and login,
+    Wi-Fi of boards without a screen.
+  - Does not hold: rules and texts. They are in `osc::release`, `OscOnline.h` and `OscAccess.h`.
+- **`firmware/OmniSpool/`, `OmniSpoolReaders`**
+  - Hold: reader commands and chips. The firmware checks what it must refuse by itself.
+  - Do not hold: `OmniSpoolCore` for tag commands (8-bit boards cannot build it).
 
 A rule that app and command line share is in `OmniSpoolCore`, also when the display has no use for
 it, such as the tag clone, the sector scan, the text reports of a tag, reading a TigerTag, the names
@@ -133,20 +150,31 @@ python3 tests/release_tests.py --reader /dev/ttyUSB0=04A1B2C3D4E5F6 --reader /de
     --spoolman http://127.0.0.1:7915 --keychain
 ```
 
-| Option | What it does |
-|---|---|
-| `--reader PORT=UID` | **Writes this tag about 10 to 20 times** and leaves it empty: every format it can hold, with and without a password, with refused calls in between, through `omnispool-cli` and, over a serial port, the app's window (ICODE SLIX2: only `omnispool-cli`). The tag must be empty and open. Name each type of tag you have, also several for one reader: it asks for the next one. NTAG213/215/216, MIFARE Classic, with a Gen 2/CUID tag also a Bambu Lab clone, ICODE SLIX2; also `wifi:NAME` as the port |
-| `--flash` | Flash the shipped firmware on these readers first |
-| `--endurance N` | Also every format a tag holds N times in random order: write, read back, reset; e.g. 10 |
-| `--settings` | Also try other reader settings; this drives the pins they name |
-| `--spoolman URL` | Link, move, find and unlink on an **empty** Spoolman server; one with data is refused. For example `podman run --rm -p 127.0.0.1:7915:8000 ghcr.io/donkie/spoolman:0.27.1` |
-| `--keychain` | `tst_keychain` with the system keychain |
-| `--build build` | Use this build instead of a fresh clone |
-| `--skip tests`, `--skip firmware` | Leave this part out |
-| `--output FOLDER` | For the clone, the build and all results instead of `build-release`; a folder of an earlier run is emptied first, any other must be empty |
-| `-j N` | Build and test jobs at once, at most 4 for the firmware; without it one per core |
-| `--yes` | Write the tags without asking |
-| `-DNAME=VALUE` | For CMake, e.g. `-DCMAKE_PREFIX_PATH=<Qt install path>`; `-DOMNISPOOL_BUILD_FIRMWARE=ON` for boards without a shipped image (Uno R4) |
+What to test:
+
+- `--reader PORT=UID`: **writes this tag about 10 to 20 times** and leaves it empty. The tag must be empty and open.
+  - It tries every format the tag can hold, with and without a password, with refused calls in between.
+  - It uses `omnispool-cli` and, over a serial port, the app's window (ICODE SLIX2: only `omnispool-cli`).
+  - Tags: NTAG213/215/216, MIFARE Classic, ICODE SLIX2; with a Gen 2/CUID tag also a Bambu Lab clone.
+  - Name each type of tag you have, also several for one reader: it asks for the next one.
+  - The port can also be `wifi:NAME`.
+- `--flash`: flash the shipped firmware on these readers first.
+- `--endurance N`: also every format a tag holds N times in random order: write, read back, reset; e.g. 10.
+- `--settings`: also try other reader settings; this drives the pins they name.
+- `--spoolman URL`: link, move, find and unlink on an **empty** Spoolman server; one with data is refused. For example
+  `podman run --rm -p 127.0.0.1:7915:8000 ghcr.io/donkie/spoolman:0.27.1`.
+- `--keychain`: `tst_keychain` with the system keychain.
+
+How it runs:
+
+- `--build build`: use this build instead of a fresh clone.
+- `--skip tests`, `--skip firmware`: leave this part out.
+- `--output FOLDER`: for the clone, the build and all results instead of `build-release`. A folder of an earlier run is
+  emptied first, any other must be empty.
+- `-j N`: build and test jobs at once, at most 4 for the firmware; without it one per core.
+- `--yes`: write the tags without asking.
+- `-DNAME=VALUE`: for CMake, e.g. `-DCMAKE_PREFIX_PATH=<Qt install path>`; `-DOMNISPOOL_BUILD_FIRMWARE=ON` for boards
+  without a shipped image (Uno R4).
 
 The round uses settings of its own and the firmware, data and flashing tools of the build (without them those in
 `PATH`), not yours. It asks before it writes a tag, except with `--yes`. Nothing permanent is ever confirmed: no lock, no capability container,
@@ -211,28 +239,39 @@ other tag sizes there; check them with `utils/rec_info.py --validate --opt-check
 
 Environment variables, also honored by the programs:
 
-| Variable | Purpose |
-|---|---|
-| `OMNISPOOL_NO_KEYCHAIN=1` | do not use the system keychain |
-| `OMNISPOOL_SETTINGS_DIR` | other folder for the settings, only `omnispool-cli` |
-| `OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_BAMBU_SCANS_DIR`, `OMNISPOOL_FILAMENT_DB` | other folders or file for the data |
-| `OMNISPOOL_TIGERTAG_DATA`, `OMNISPOOL_TIGERTAG_DIR`, `OMNISPOOL_TIGERTAG_URL` | other folder of the shipped TigerTag data, of its update, other source |
-| `OMNISPOOL_ESPTOOL`, `OMNISPOOL_AVRDUDE`, `OMNISPOOL_DFU_UTIL`, `OMNISPOOL_BOSSAC` | other flashing tools |
-| `OMNISPOOL_FIRMWARE_DIR`, `OMNISPOOL_UF2_DRIVES` | other firmware folder, boot loader drive |
+- `OMNISPOOL_NO_KEYCHAIN=1`: do not use the system keychain.
+- `OMNISPOOL_SETTINGS_DIR`: other folder for the settings, only `omnispool-cli`.
+- `OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_BAMBU_SCANS_DIR`, `OMNISPOOL_FILAMENT_DB`: other folders or file for the data.
+- `OMNISPOOL_TIGERTAG_DATA`: other folder of the shipped TigerTag data.
+- `OMNISPOOL_TIGERTAG_DIR`: other folder of its update.
+- `OMNISPOOL_TIGERTAG_URL`: other source of its update.
+- `OMNISPOOL_ESPTOOL`, `OMNISPOOL_AVRDUDE`, `OMNISPOOL_DFU_UTIL`, `OMNISPOOL_BOSSAC`: other flashing tools.
+- `OMNISPOOL_FIRMWARE_DIR`: other firmware folder.
+- `OMNISPOOL_UF2_DRIVES`: other boot loader drive.
 
 ## After a change
 
-| Changed | Command |
+Run `cmake --build build --target <target>`:
+
+| Changed | Target |
 |---|---|
-| Texts in the app | `cmake --build build --target update_translations`, then translate `translations/OmniSpool_de.ts` |
-| Texts of `OmniSpoolCore` or the device screens, or a feature around them | as for the app, then `cmake --build build --target update_device_texts` (`tst_devicetexts` fails while the table is stale) |
-| `data/filament_db.json` | `cmake --build build --target update_device_filaments` (`tst_devicefilaments` fails while the list is stale) |
-| `data/openprinttag.json` | `cmake --build build --target update_device_openprinttag` (`tst_deviceopenprinttag` fails while the tables are stale) |
-| `data/tigertag/` | `cmake --build build --target update_device_tigertag` (`tst_devicetigertag` fails while the names are stale) |
-| User interface | `cmake --build build --target update_screenshots` |
-| Device screens | `cmake --build build --target update_device_screenshots` |
-| `FW_VERSION` | `cmake --build build --target update_firmware_images` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and the Arduino cores of all shipped images) |
-| `FW_VERSION_<ID>` of a board image | `cmake --build build --target update_firmware_image_<id>` (needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and only that board's core) |
+| Texts in the app | `update_translations` |
+| Texts of `OmniSpoolCore` or the device screens | `update_device_texts` |
+| `data/filament_db.json` | `update_device_filaments` |
+| `data/openprinttag.json` | `update_device_openprinttag` |
+| `data/tigertag/` | `update_device_tigertag` |
+| User interface | `update_screenshots` |
+| Device screens | `update_device_screenshots` |
+| `FW_VERSION` | `update_firmware_images` |
+| `FW_VERSION_<ID>` of a board image | `update_firmware_image_<id>` |
+
+- **Texts in the app**: then translate `translations/OmniSpool_de.ts`.
+- **Texts of `OmniSpoolCore` or the device screens**, or a feature around them: first the steps for the app, then
+  `update_device_texts`.
+- **Stale tables**: `tst_devicetexts`, `tst_devicefilaments`, `tst_deviceopenprinttag` and `tst_devicetigertag` fail
+  until you run their target.
+- **`FW_VERSION`** needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and the Arduino cores of all shipped images.
+- **`FW_VERSION_<ID>`** needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and only that board's core.
 
 ## Filament data and Bambu dumps
 

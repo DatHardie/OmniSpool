@@ -119,11 +119,9 @@ since then; nothing is loaded without your click. There is no write protection f
 
 ## Write protection and passwords
 
-| Choice | Effect | Reversible |
-|--------|--------|------------|
-| None | Everyone can write the tag. Removes an existing password if you have it; OmniSpool asks first. | – |
-| Password | Everyone can read, writing needs the password. | yes |
-| Lock permanently | Nobody can ever write the tag again. OmniSpool asks first. | **no** |
+- **None**: everyone can write the tag. An existing password is removed if you have it; OmniSpool asks first.
+- **Password**: everyone can read, writing needs the password. You can remove it again.
+- **Lock permanently**: nobody can ever write the tag again. This **cannot be undone**; OmniSpool asks first.
 
 A password has 12 hex characters and is generated or typed; `FFFFFFFF`, with which tags are
 delivered, is not accepted. **Remember** is set: the password
@@ -150,14 +148,14 @@ normal export: choose a long export password and delete the file after the impor
   with its UID, onto a magic tag. A tag in use is emptied first, after a question. Some Gen 2/CUID tags with an
   older clone need [Reset tag](#reset-tag) first; the message says so.
 
-  | Tag | Result |
-  |-----|--------|
-  | Gen 4 GTU | Clone, can be rewritten. |
-  | UFUID / USCUID | Clone, then sealed for good (asks first); the AMS ignores unsealed tags. |
-  | FUID | Clone, the UID can be written only once (asks first). If writing stops, write the same filament and color again. |
-  | Gen 2 / CUID | Clone with a warning: the AMS can overwrite these tags and make them unusable ([issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)). |
-  | Gen 1a/1b | Refused, the AMS rejects them. |
-  | Gen 3, GDM | Not supported yet. |
+  - **Gen 4 GTU**: can be rewritten.
+  - **UFUID/USCUID**: sealed for good after writing, OmniSpool asks first. The AMS ignores unsealed tags.
+  - **FUID**: the UID can be written only once, OmniSpool asks first. If writing stops, write the same filament
+    and color again.
+  - **Gen 2/CUID**: works, with a warning: the AMS can overwrite these tags and make them unusable
+    ([issue #41](https://github.com/Bambu-Research-Group/RFID-Tag-Guide/issues/41)).
+  - **Gen 1a/1b**: refused, the AMS rejects them.
+  - **Gen 3, GDM**: not supported yet.
 
 - **Check AMS safety** tests whether the AMS could overwrite the tag on the reader, without
   writing. It also runs after every clone.
@@ -169,16 +167,22 @@ filament values do not work in this format.
 
 ![Diagnostics tab](screenshots/diagnostics.png)
 
-| Function | What it does |
-|---|---|
-| **Analyse tag** | Chip, UID, magic tag type, content, keys and protection in plain text, NTAG and ICODE SLIX2 tags that are no NXP original, which modes can use the tag and why others cannot, and whether a reset is possible; writes nothing |
-| **Sector scan** | Keys and access of every MIFARE Classic sector; asks first, because it writes the first block of each sector back unchanged; with unknown keys it takes more than a minute |
-| **NTAG details** | Type, protection, NDEF records and memory |
-| **Tools → Reset tag** | See [below](#reset-tag) |
-| **Tools → Clone tag** | See [below](#clone-tag) |
-| **Tools → NFC-V tags** | Reads the memory and writes single blocks; only with a [reader](hardware/README.md#reader-modules) for ISO 15693 |
-| **Tools → Derive Bambu keys** | The keys of a Bambu Lab tag from its UID; needs neither reader nor tag |
-| **Raw console** | Sends [protocol](../firmware/PROTOCOL.md) commands by hand, without any check by OmniSpool; asks before the first one of a connection. Tag passwords are shown as `***`, except inside `raw` frames. Some commands lock or ruin a tag for good |
+- **Analyse tag** writes nothing and shows:
+  - chip, UID and magic tag type, and NTAG and ICODE SLIX2 tags that are no NXP original
+  - content, keys and protection in plain text
+  - which modes can use the tag, why others cannot, and whether a reset is possible
+- **Sector scan** shows keys and access of every MIFARE Classic sector. It asks first, because it writes the
+  first block of each sector back unchanged. With unknown keys it takes more than a minute.
+- **NTAG details** shows type, protection, NDEF records and memory.
+- **Tools → Reset tag**: see [below](#reset-tag).
+- **Tools → Clone tag**: see [below](#clone-tag).
+- **Tools → NFC-V tags** reads the memory and writes single blocks, only with a
+  [reader](hardware/README.md#reader-modules) for ISO 15693.
+- **Tools → Derive Bambu keys** shows the keys of a Bambu Lab tag from its UID, without reader and tag.
+- **Raw console** sends [protocol](../firmware/PROTOCOL.md) commands by hand, without any check by OmniSpool.
+  - It asks before the first command of a connection.
+  - Tag passwords are shown as `***`, except inside `raw` frames.
+  - Some commands lock or ruin a tag for good.
 
 ### Reset tag
 

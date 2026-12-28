@@ -8,19 +8,36 @@ All readers use 3.3 V signals. On 5 V boards (Uno, Nano, Mega, Leonardo, Nano
 Every, Uno R4) put a level shifter in between. What is tested on hardware:
 [test status](../test-status.md#boards-and-readers).
 
-| Reader | SPI wires | I²C address | Settings on the module |
+SPI always needs SDA (SS), SCK, MOSI and MISO, I²C needs SDA and SCL. The table names what comes on top. The
+M5Stack RFID2 and the PN7150 work only over I²C, the PN5180 only over SPI.
+
+| Reader | Extra wires | I²C address | Supply |
 |---|---|---|---|
-| RC522 | SDA (SS), SCK, MOSI, MISO, RST | 0x28–0x2F, only modules changed for I²C | 3.3 V only, **never 5 V** |
-| M5Stack RFID2 | – | 0x28 | 5 V supply |
-| PN532 (Elechouse V3) | SS, SCK, MOSI, MISO | 0x24 | SPI: switch 1 OFF, 2 ON. I²C: 1 ON, 2 OFF. On 3.3 V boards supply it with 3.3 V |
-| PN532 with the switches SET0, SET1 (ITEAD) | SS, SCK, MOSI, MISO | 0x24 | SPI: SET0 on L, SET1 on H. I²C: SET0 on H, SET1 on L. On 3.3 V boards supply it with 3.3 V |
-| CLRC663 (Elechouse V1) | SS, SCK, MOSI, MISO | 0x2B; 0x28–0x2A with J1, J2 bridged | SPI: switch 1 OFF, 2 OFF. I²C: 1 ON, 2 ON. 5 V on pin 5V |
-| CLRC663 with the pins NSS/SDA, SCK/SCL, SD and 3.3V | NSS, SCK, MOSI, MISO | – | SPI as delivered. SD to GND, supply 3.3 V |
-| MFRC630, MFRC631 | SS, SCK, MOSI, MISO | 0x28–0x2B | Supply and switches: see the module. In the sidebar pick **CLRC663 / MFRC630** |
-| PN5180 | SS, SCK, MOSI, MISO, BUSY, RST | – | 5 V (up to 250 mA) **and** 3.3 V |
-| PN7150 (Elechouse) | – | 0x28–0x2B, plus IRQ, VEN | VBAT 3–5 V, PVDD 3.3 V |
-| PN7160 (Elechouse) | SS, SCK, MOSI, MISO, IRQ, VEN | 0x28–0x2B, plus IRQ, VEN | VDD 3.3 V, VANT 3.3 V or 5 V |
-| ST25R3916 (Elechouse), M5Stack NFC Unit | SS, SCK, MOSI, MISO, IRQ optional | 0x50 | 5 V supply. I²C: close the solder pad "I2C" |
+| RC522 | RST (SPI) | 0x28–0x2F | 3.3 V, **never 5 V** |
+| M5Stack RFID2 | – | 0x28 | 5 V |
+| PN532 | – | 0x24 | 3.3–5 V |
+| CLRC663 | – | 0x28–0x2B | 3.3 V or 5 V |
+| MFRC630, 631 | – | 0x28–0x2B | see the module |
+| PN5180 | BUSY, RST | – | 5 V **and** 3.3 V |
+| PN7150 | IRQ, VEN | 0x28–0x2B | 3.3 V **and** 3–5 V |
+| PN7160 | IRQ, VEN | 0x28–0x2B | 3.3 V |
+| ST25R3916 | IRQ, optional | 0x50 | 5 V |
+
+## Settings on the module
+
+- **RC522**: I²C only with modules changed for it.
+- **PN532 (Elechouse V3)**: for SPI switch 1 OFF and 2 ON, for I²C 1 ON and 2 OFF.
+- **PN532 with SET0 and SET1 (ITEAD)**: for SPI SET0 on L and SET1 on H, for I²C SET0 on H and SET1 on L.
+- **Every PN532** on a 3.3 V board: supply it with 3.3 V.
+- **CLRC663 (Elechouse V1)**: for SPI both switches OFF, for I²C both ON. 5 V on pin 5V. The I²C address is
+  0x2B, with J1 and J2 bridged 0x28 to 0x2A.
+- **CLRC663 with the pins NSS/SDA, SCK/SCL, SD and 3.3V**: only SPI, set as delivered. SD to GND, supply 3.3 V.
+- **MFRC630, MFRC631**: switches as the module says. In the sidebar pick **CLRC663 / MFRC630**.
+- **PN5180**: the 5 V need up to 250 mA.
+- **PN7150 (Elechouse)**: 3–5 V on VBAT, 3.3 V on PVDD.
+- **PN7160 (Elechouse)**: 3.3 V on VDD, 3.3 V or 5 V on VANT.
+- **ST25R3916 (Elechouse)**: SPI as delivered, for I²C close the solder pad "I2C".
+- **M5Stack NFC Unit** (ST25R3916): only I²C, it has no IRQ pin.
 
 ## Check before you apply power
 

@@ -24,7 +24,8 @@ picked them in OmniSpool, and forgets that at every restart.
 |---|---|
 | SDA | IIC connector, IO16 |
 | SCL | IIC connector, IO15 |
-| IRQ, VEN (PN7150, PN7160) | the other connector: IRQ to IO3, VEN to IO2 |
+| IRQ (PN7150, PN7160) | other connector, IO3 |
+| VEN (PN7150, PN7160) | other connector, IO2 |
 | 3.3 V, GND | IIC connector |
 
 | SPI | Board |
@@ -33,8 +34,9 @@ picked them in OmniSpool, and forgets that at every restart.
 | SCK (SCL) | IO14 |
 | MOSI | IO2 |
 | MISO | IO3 |
-| 3.3 V, GND | IIC connector (not tested); the connector with IO2 to IO21 carries only signals |
+| 3.3 V, GND | IIC connector |
 
+- With SPI, 3.3 V and GND from the IIC connector are not tested. The connector with IO2 to IO21 carries only signals.
 - Connect RST of an RC522 to 3.3 V.
 - The PN5180 does not fit this board, and the PN7160 fits only over I²C.
 

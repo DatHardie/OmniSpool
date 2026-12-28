@@ -33,12 +33,12 @@ This document describes **protocol 23** (firmware 62).
 
 ### Requests (app → reader)
 
-| Key | Type | Meaning |
-|-----|------|---------|
-| `cmd` | string | Command name, required |
-| `id` | integer 1–2147483647 | Optional request number, echoed in the reply and in events of this command |
-| `reader` | integer | Index into `readers` (default 0), for tag commands and for `cfgget` and `cfgset` |
-| `timeout` | integer, ms | How long to wait for a tag (default 10000, range 100–60000); for `raw` how long to wait for the answer |
+- `cmd` (string): command name, required.
+- `id` (integer, 1–2147483647): optional request number, echoed in the reply and in events of this
+  command.
+- `reader` (integer, default 0): index into `readers`, for tag commands and for `cfgget` and `cfgset`.
+- `timeout` (integer, ms): how long to wait for a tag (default 10000, range 100–60000); for `raw` how
+  long to wait for the answer.
 
 Requests are JSON as in RFC 8259. Anything else the firmware happens to
 accept may be refused later. `\u0000` in a string is `invalid_json`.
@@ -114,21 +114,38 @@ Readers send upper case.
 
 (One line on the wire; wrapped here.)
 
-| Key | Meaning |
-|-----|---------|
-| `device` | Free text naming firmware and platform |
-| `fw` | Firmware version of this platform; the image of the LCDWIKI ES3C40P counts on its own |
-| `proto` | Feature level of the protocol |
-| `mcu` | Microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `RP2350`, `ATMEGA328P` |
-| `board` | Only builds that define a board ID send it (of the shipped images the LCDWIKI ES3C40P and the toolhead boards): the ID of its image in `firmware/images`. The app then flashes such a reader only with this image. Missing: the app chooses the board by `mcu` and USB ID |
-| `cmds` | All commands this connection may use, including `ping`. A single front end may still refuse one with `not_supported` |
-| `readers` | One object per reader slot; the index is the request key `reader` and never shifts. A slot without a reader chip is `{}`. Otherwise `chip` (e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`), `ver` (chip version, hex), `rf` (air interfaces: `14a`, `15693`), `raw` (see below) and, except on 8-bit AVR boards, `bus` (`spi` or `i2c`) |
-| `chips` | Chips the setting [`reader`](#device-settings) accepts on this board; missing without `cfgset` |
-| `maxline` | Longest accepted request line |
-| `maxdata` | Most data bytes in one reply |
-| `events` | Events the reader can send (may be empty) |
-| `name`, `address` | Boards with Wi-Fi only: name and IPv4 address [in the network](#in-the-network) |
-| `opts` | Reserved for optional request keys added later, as `<command>.<key>`; missing while there are none |
+**Firmware and board**
+
+- `device`: free text naming firmware and platform.
+- `fw`: firmware version of this platform. The image of the LCDWIKI ES3C40P counts on its own.
+- `proto`: feature level of the protocol.
+- `mcu`: microcontroller, e.g. `ESP8266`, `ESP32-S3`, `RP2040`, `RP2350`, `ATMEGA328P`.
+- `board`: ID of the board's image in `firmware/images`. Only builds that define a board ID send it; of
+  the shipped images these are the LCDWIKI ES3C40P and the toolhead boards. The app then flashes such a
+  reader only with this image. Missing: the app chooses the board by `mcu` and USB ID.
+- `name`: name [in the network](#in-the-network). Boards with Wi-Fi only.
+- `address`: IPv4 address in the network. Boards with Wi-Fi only.
+
+**Reader chips**
+
+- `readers`: one object per reader slot. The index is the request key `reader` and never shifts. A slot
+  without a reader chip is `{}`, otherwise it has:
+  - `chip`: e.g. `MFRC522`, `PN532`, `PN5180`, `ST25R3916`
+  - `ver`: chip version, hex
+  - `rf`: air interfaces (`14a`, `15693`)
+  - `raw`: frames it can send, see below
+  - `bus`: `spi` or `i2c`, not on 8-bit AVR boards
+- `chips`: chips the setting [`reader`](#device-settings) accepts on this board. Missing without `cfgset`.
+
+**Commands and limits**
+
+- `cmds`: all commands this connection may use, including `ping`. A single front end may still refuse one
+  with `not_supported`.
+- `events`: events the reader can send (may be empty).
+- `maxline`: longest accepted request line.
+- `maxdata`: most data bytes in one reply.
+- `opts`: reserved for optional request keys added later, as `<command>.<key>`. Missing while there are
+  none.
 
 `readers[].raw` says which frames the [`raw`](#raw-frames) command can send
 on this front end: `crc` (whole bytes with CRC_A), `bits` (last byte with
@@ -159,35 +176,63 @@ released; the app only recognizes it and offers the update.
   failed: `block` (MIFARE Classic) or `page` (NTAG). For `ntagprotect` and
   `ntaglock` the page names the step. `tagcode`: see `tag_error`.
 
-| Code | Meaning |
-|------|---------|
-| `invalid_json` | Line is not a JSON object |
-| `line_too_long` | Line longer than `maxline` |
-| `unknown_command` | `cmd` missing or not known |
-| `invalid_argument` | A key has a wrong type, range or format; checked before the wait for a tag where possible |
-| `missing_argument` | A required key is missing or `null` (a `uid` that is `null`: `invalid_argument`) |
-| `not_supported` | Known command or option, but not on this reader, front end or tag |
-| `no_tag` | No tag found within the timeout |
-| `several_tags` | Several ISO 14443-A tags answer; none was used. Only one may lie on the reader. An NFC-V tag beside them can hide it: its noise looks the same, so the answer may be `no_tag` |
-| `wrong_tag` | Tag found, but the command needs another kind (`type` names it) |
-| `tag_mismatch` | Another tag than the requested `uid` is on the reader |
-| `tag_lost` | The tag left the field during the command, or another one took its place |
-| `auth_failed` | Password or key not accepted |
-| `read_failed` | Reading failed |
-| `write_failed` | Writing failed |
-| `verify_failed` | Read-back after writing differs |
-| `locked` | Tag or configuration is locked |
-| `busy` | The screen of the device, or an app on the other connection (USB or network), uses the reader; nothing was done, try again later. Tag commands, `cfgset`, `pwdsave`, `spoolsave`, `fwupdate`, `fwload`, `fwcheck`, `wifiset` and `wifipwd` only. The other one gets the reader no earlier than 3 seconds after the last of them. As first line of a TCP connection: another app is connected |
-| `cancelled` | `pwdsave`, `spoolsave`, `wifiset`, `fwcheck` or `fwload` withdrawn by the app |
-| `internal` | Firmware error |
-| `no_reader` | No reader chip answers at the configured pins, or it stopped answering while in use (firmware 46, not on 8-bit AVR boards) |
-| `tag_error` | The tag itself refused the request of `i15xfer`; `tagcode` is its error code as 2 hex digits, missing if it sent none |
-| `not_accepted` | `pwdsave`, `spoolsave`: the user declined on the screen, or did not answer in time |
-| `no_storage` | `pwdsave`, `spoolsave`: the device cannot save it (no card, another card, no room); `message` says why. `fwupdate`: no room for a second firmware. `wifipwd`: the flash memory did not take it. As first line of a TCP connection: the access password cannot be read, set it again over USB |
-| `wifi_failed` | The network cannot be joined; `message` says why |
-| `login_needed` | The reader has an access password: only `login` is possible ([login](#login)) |
-| `download_failed` | The address cannot be reached, its server answers with an error, or the download broke off; `message` says why; the firmware did not change |
-| `update_refused` | No firmware at the address, another version than `fw`, or the file is for another board, damaged, too large, not usable or could not be written; `message` says why; the firmware did not change |
+**Request**
+
+- `invalid_json`: the line is not a JSON object.
+- `line_too_long`: the line is longer than `maxline`.
+- `unknown_command`: `cmd` is missing or not known.
+- `invalid_argument`: a key has a wrong type, range or format. Checked before the wait for a tag where
+  possible.
+- `missing_argument`: a required key is missing or `null`. A `uid` that is `null` is `invalid_argument`.
+- `not_supported`: known command or option, but not on this reader, front end or tag.
+
+**Tag**
+
+- `no_tag`: no tag found within the timeout.
+- `several_tags`: several ISO 14443-A tags answer; none was used. Only one may lie on the reader. An NFC-V
+  tag beside them can hide it: its noise looks the same, so the answer may be `no_tag`.
+- `wrong_tag`: tag found, but the command needs another kind (`type` names the one found).
+- `tag_mismatch`: another tag than the requested `uid` is on the reader.
+- `tag_lost`: the tag left the field during the command, or another one took its place.
+- `auth_failed`: password or key not accepted.
+- `read_failed`: reading failed.
+- `write_failed`: writing failed.
+- `verify_failed`: the read-back after writing differs.
+- `locked`: tag or configuration is locked.
+- `tag_error`: the tag itself refused the request of `i15xfer`. `tagcode` is its error code as 2 hex
+  digits, missing if it sent none.
+
+**Reader**
+
+- `no_reader`: no reader chip answers at the configured pins, or it stopped answering while in use
+  (firmware 46, not on 8-bit AVR boards).
+- `busy`: the screen of the device, or an app on the other connection (USB or network), uses the reader.
+  Nothing was done, try again later.
+  - Only tag commands, `cfgset`, `pwdsave`, `spoolsave`, `fwupdate`, `fwload`, `fwcheck`, `wifiset` and
+    `wifipwd` answer it.
+  - The other one gets the reader no earlier than 3 seconds after the last of these commands.
+  - As first line of a TCP connection: another app is connected.
+- `cancelled`: the app withdrew `pwdsave`, `spoolsave`, `wifiset`, `fwcheck` or `fwload`.
+- `internal`: firmware error.
+
+**Saving on the device**
+
+- `not_accepted`: the user declined `pwdsave` or `spoolsave` on the screen, or did not answer in time.
+- `no_storage`: the reason depends on the command.
+  - `pwdsave`, `spoolsave`: the device cannot save it (no card, another card, no room). `message` says why.
+  - `fwupdate`: no room for a second firmware.
+  - `wifipwd`: the flash memory did not take it.
+  - As first line of a TCP connection: the access password cannot be read, set it again over USB.
+
+**Network and firmware from the web**
+
+- `wifi_failed`: the network cannot be joined. `message` says why.
+- `login_needed`: the reader has an access password; only `login` is possible ([login](#login)).
+- `download_failed`: the address cannot be reached, its server answers with an error, or the download
+  broke off. `message` says why; the firmware did not change.
+- `update_refused`: no firmware at the address, another version than `fw`, or the file is for another
+  board, damaged, too large, not usable or could not be written. `message` says why; the firmware did not
+  change.
 
 ## Events
 
@@ -195,16 +240,15 @@ Events are unsolicited messages with status `event`. A reader sends them
 only after a subscription. It applies to the whole device and ends with a
 reset of the reader; the app subscribes again after every `ready`.
 
-| Request | Reply |
-|---------|-------|
-| `{"cmd":"subscribe","events":["progress"]}` | `ok` + `events` = the events now active |
+`{"cmd":"subscribe","events":["progress"]}` is answered with `ok` and `events`, the events now active.
 
 Names the reader does not know are left out of the reply, not an error.
 An empty list ends all subscriptions.
 
-| Event | Keys | Commands |
-|-------|------|----------|
-| `progress` | `cmd`, `id` of the running command, `done`, `total` (steps, e.g. sectors; `fwload`: bytes) | `scan`, `mfcread`, `mfcwrite`, `fwload` |
+The event `progress` comes during `scan`, `mfcread`, `mfcwrite` and `fwload`. Its keys:
+
+- `cmd`, `id`: those of the running command.
+- `done`, `total`: steps, e.g. sectors; for `fwload` bytes.
 
 Events are never replies: they do not end the running command. The app
 ignores events and keys it does not know.
@@ -232,9 +276,8 @@ values may be added; the app treats unknown values as unknown tags.
 
 ### Sector scan
 
-| Command | Request | Reply keys |
-|---------|---------|------------|
-| `scan` | `uid`, optional `keys` | `uid`, `type`, `sectors` = list of `{"s","key","slot","read","write"}` |
+`scan` needs `uid` and takes optional `keys`. The reply has `uid`, `type` and `sectors`, a list of
+`{"s","key","slot","read","write"}`.
 
 `scan` checks every sector of a MIFARE Classic tag from 1 on with its
 built-in key list, each key as key A and then as key B; after a failed
@@ -256,13 +299,16 @@ reading with it.
 
 ### NTAG213/215/216 (OpenSpool)
 
-| Command | Request | Reply keys |
-|---------|---------|------------|
-| `ntagread` | optional `page` and `count` | see below |
-| `ntagwrite` | `uid`, `page`, `data`, optional `end` | `uid`, `type`, `model`, `bytes` |
-| `ntagprotect` | `uid`, `newpwd` (8 hex), `pack` (4 hex), `auth0` (0–255) | `uid`, `type`, `model` |
-| `ntagunprotect` | `uid`, `pwd` | `uid`, `type`, `model` |
-| `ntaglock` | `uid` | `uid`, `type`, `model` |
+| Command | Required keys | Optional keys |
+|---------|---------------|---------------|
+| `ntagread` | – | `page`, `count`, `pwd`, `uid` |
+| `ntagwrite` | `uid`, `page`, `data` | `end`, `pwd` |
+| `ntagprotect` | `uid`, `newpwd`, `pack`, `auth0` | `pwd` |
+| `ntagunprotect` | `uid`, `pwd` | – |
+| `ntaglock` | `uid` | `pwd` |
+
+- `newpwd` has 8 hex characters, `pack` 4; `auth0` is 0–255.
+- Every reply has `uid`, `type` and `model`. `ntagwrite` adds `bytes`, `ntagread` more keys (below).
 
 All of them accept `pwd` (8 hex characters, authenticates with PWD_AUTH
 before the command); `ntagunprotect` requires it. Tags other than
@@ -338,14 +384,20 @@ commands). Bambu Lab tags have no command of their own: the app derives the
 keys from the UID (HKDF-SHA256), reads them sector by sector with `mfcread`
 and writes clones with `mfcwrite`.
 
-| Command | Request (besides `cmd`, `id`, `reader`) | Reply keys |
-|---------|------------------------------------------|------------|
-| `select` | – (option `timeout`) | `uid`, `atqa`, `sak`, `type`, optional `getver`, `ats`, `sig`, `magic` |
-| `mfcread` | `block`, `count`, `key`, optional `keyb`, `uid`, `anytype` | `uid`, `type`, `block`, `data` |
-| `mfcwrite` | `uid`, `block`, `data`, `key`, optional `keyb`, `block0`, `anytype` | `uid`, `type`, `bytes` |
-| `raw` | `data`, optional `bits`, `crc`, `wupa` (option `timeout`) | `data`, `bits`, `uid` (with `wupa`) |
-| `field` | `on` | `on` |
-| `mfcwprobe` | `block`, `key`, optional `keyb`, `uid`, `anytype` | `uid`, `type`, `block`, `writable` |
+Keys besides `cmd`, `id` and `reader`:
+
+| Command | Required | Optional | Reply |
+|---------|----------|----------|-------|
+| `select` | – | `timeout` | [see below](#select) |
+| `mfcread` | `block`, `count`, `key` | `keyb`, `uid`, `anytype` | `block`, `data` |
+| `mfcwrite` | `uid`, `block`, `data`, `key` | `keyb`, `block0`, `anytype` | `bytes` |
+| `mfcwprobe` | `block`, `key` | `keyb`, `uid`, `anytype` | `block`, `writable` |
+| `raw` | `data` | `bits`, `crc`, `wupa` | `data`, `bits` |
+| `field` | `on` | – | `on` |
+
+- The replies to `select` and the three `mfc` commands also have `uid` and `type`.
+- `raw` also takes the option `timeout`. With `wupa` its reply also has `uid`.
+- `mfcwrite` also takes the option `end` ([below](#mfcwrite)).
 
 ### select
 
@@ -381,17 +433,33 @@ Proxmark3 `MifareCIdent()` (RfidResearchGroup/proxmark3 @b1dbc19a,
 `armsrc/mifarecmd.c:3488-3712`) and its magic card notes
 (`doc/magic_cards_notes.md`), with the changes noted.
 
-| Value | Probe | Result |
-|-------|-------|--------|
-| `gen1a`, `gen1b` | `40` (7 bits), then `43`, both without CRC | `0A` to both: `gen1a`; to `40` only: `gen1b` |
-| `uscuid` | after a `0A` to `40`: `E0 00`+CRC (read configuration) | more than 1 byte back |
-| `gen4gtu` | `CF 00000000 CC`+CRC (version with the default password) | reply with valid CRC. Proxmark3 sends `C6`, which can change the configuration of some cards (`magic_cards_notes.md`, UMC section), so OmniSpool uses `CC` |
-| `fuid` | RATS `E0 50`+CRC | UID `AA55C396` (write-once card, UID not written yet) |
-| `gen2` | RATS `E0 50`+CRC | ATS is one of the known Gen 2 answers (`mifarecmd.c:3571-3599`) |
-| `ntag21x` | SAK `00` only: `30 F0`+CRC (READ page F0h) | 16 data bytes back (a genuine NTAG21x has no page F0h) |
-| `gen3` | MIFARE Classic only: `30 00`+CRC (READ block 0 without authentication) | 16 data bytes back |
-| `gdm` | MIFARE Classic only: `80 00`+CRC (magic authentication) | 4-byte nonce back; the authentication is not completed |
-| `gen2` | MIFARE Classic only, if not already found: authenticate block 0 with key A `FFFFFFFFFFFF`, else key B `FFFFFFFFFFFF`, then the first part of WRITE (`A0 00`) | ACK `0A`: `gen2`. The field is switched off at once, so no data is sent and nothing is written. Skipped if neither key works |
+| Value | Frame sent | Found if |
+|-------|------------|----------|
+| `gen1a` | `40`, then `43` | `0A` to both |
+| `gen1b` | `40`, then `43` | `0A` to `40` only |
+| `uscuid` | `E0 00`+CRC | more than 1 byte back |
+| `gen4gtu` | `CF 00000000 CC`+CRC | reply with valid CRC |
+| `fuid` | RATS `E0 50`+CRC | the UID is `AA55C396` |
+| `gen2` | RATS `E0 50`+CRC | the ATS is a known Gen 2 answer |
+| `ntag21x` | READ `30 F0`+CRC | 16 data bytes back |
+| `gen3` | READ `30 00`+CRC | 16 data bytes back |
+| `gdm` | `80 00`+CRC | 4-byte nonce back |
+| `gen2` | WRITE `A0 00` | ACK `0A` |
+
+- `gen1a`, `gen1b` (backdoor): `40` has 7 bits; both frames go out without CRC.
+- `uscuid`: only after a `0A` to `40`. The frame reads the configuration.
+- `gen4gtu`: asks for the version with the default password. Proxmark3 sends `C6`, which can change the
+  configuration of some cards (`magic_cards_notes.md`, UMC section), so OmniSpool uses `CC`.
+- `fuid`: a write-once card whose UID is not written yet.
+- `gen2` by RATS: the known answers are those in `mifarecmd.c:3571-3599`.
+- `ntag21x`: only with SAK `00`. The frame reads page F0h, which a genuine NTAG21x does not have.
+- `gen3`: MIFARE Classic only. The frame reads block 0 without authentication.
+- `gdm`: MIFARE Classic only. The frame is the magic authentication, which is not completed.
+- `gen2` by WRITE: MIFARE Classic only, if not already found.
+  - The reader first authenticates block 0 with key A `FFFFFFFFFFFF`, else key B `FFFFFFFFFFFF`. If neither
+    works, the probe is skipped.
+  - It sends only the first part of WRITE and switches the field off at once, so no data is sent and
+    nothing is written.
 
 The probes never send a write command with data. Tested on MIFARE
 Classic 1K, Gen 2/CUID and NTAG clones; **not tested** on other magic cards
@@ -536,10 +604,14 @@ PN5180, from firmware 34 the CLRC663 and from firmware 35 the PN7150,
 PN7160 and PN7161); all others answer `not_supported`. Not on 8-bit AVR
 boards.
 
-| Command | Request (besides `cmd`, `id`, `reader`) | Reply keys |
-|---------|------------------------------------------|------------|
-| `i15inv` | – (option `timeout`) | `tags`: list of `{"uid","dsfid"}` |
-| `i15xfer` | `data`, `uid`, optional `flags` (option `timeout`) | `uid`, `data` |
+Keys besides `cmd`, `id` and `reader`:
+
+| Command | Required | Optional | Reply |
+|---------|----------|----------|-------|
+| `i15inv` | – | `timeout` | `tags` |
+| `i15xfer` | `data`, `uid` | `flags`, `timeout` | `uid`, `data` |
+
+`tags` is a list of `{"uid","dsfid"}`. Codes that only read also work without `uid` ([below](#i15xfer)).
 
 UIDs are written as printed in data sheets, `E0` first; the firmware turns
 them around for the air. Frames, flags and error codes: ISO/IEC 15693-3 as
@@ -592,10 +664,13 @@ the field off and back to that standard.
 A reader without `cfgget` and `cfgset` in `cmds` (8-bit AVR boards) uses
 its built-in pins.
 
-| Command | Request | Reply |
-|---------|---------|-------|
-| `cfgget` | `name` | `ok` + `name`, `value` |
-| `cfgset` | `name`, `value` (string) | `ok` + `name`, `value` as applied; `no_reader` if no chip answers |
+| Command | Request keys | Reply keys |
+|---------|--------------|------------|
+| `cfgget` | `name` | `name`, `value` |
+| `cfgset` | `name`, `value` | `name`, `value` |
+
+`value` is a string. The reply to `cfgset` has the value as applied, or the error `no_reader` if no chip
+answers.
 
 Setting `reader`: chip, bus and pins of the reader chip, a comma-separated
 string. The firmware applies it at once and forgets it on restart; the app
@@ -670,9 +745,8 @@ sent last; tag commands answer `no_reader`.
 
 Only boards that save tag passwords themselves list `pwdsave` in `cmds`.
 
-| Command | Request | Reply |
-|---------|---------|-------|
-| `pwdsave` | `name`, `pwd` (8 hex), `pack` (4 hex), optional `uid`, `index`, `count` | `ok` + `index`; after the last line `ok` + `added`, `renamed` |
+`pwdsave` needs `name`, `pwd` (8 hex) and `pack` (4 hex); `uid`, `index` and `count` are optional. The reply
+is `ok` with `index`, after the last line `ok` with `added` and `renamed`.
 
 ```json
 {"cmd":"pwdsave","id":7,"index":0,"count":2,"name":"Shelf","pwd":"11223344","pack":"AABB","uid":"04A1B2C3D4E5F6"}
@@ -705,9 +779,7 @@ Only boards that save tag passwords themselves list `pwdsave` in `cmds`.
 
 Only boards that work with Spoolman themselves list `spoolsave` in `cmds`.
 
-| Command | Request | Reply |
-|---------|---------|-------|
-| `spoolsave` | `url` of the server, optional `user`, `password` | `ok` |
+`spoolsave` needs `url`, the address of the server; `user` and `password` are optional. The reply is `ok`.
 
 ```json
 {"cmd":"spoolsave","id":7,"timeout":60000,"url":"http://spoolman.local:7912","user":"hans","password":"…"}
@@ -763,12 +835,16 @@ Boards that can take a new firmware while the old one runs list `fwupdate` in
 ESP8266 and ESP32 boards with Wi-Fi load a firmware from the web themselves, except boards with a
 screen, where the user does it there. They need a [network](#in-the-network).
 
-| Command | Request | Reply keys |
-|---------|---------|------------|
-| `fwcheck` | optional `url` of a firmware file (http or https, ends with `.bin`, at most 200 bytes, missing: the latest release) | `size` (bytes of the file), `fw` (missing if not told) |
-| `fwload` | optional `url`; optional `fw`: only this version, else `update_refused` | the same. The board has loaded the firmware and restarts with it after the reply (`ready`) |
+| Command | Optional keys | Reply keys |
+|---------|---------------|------------|
+| `fwcheck` | `url` | `size`, `fw` |
+| `fwload` | `url`, `fw` | `size`, `fw` |
 
-- They take up to 30 s to join the network if it was lost, `fwcheck` then about 30 s more. `fwload` takes
+- `url`: a firmware file (http or https, ends with `.bin`, at most 200 bytes). Missing: the latest release.
+- `fw` in the request: only this version, else `update_refused`.
+- `size` is the size of the file in bytes, `fw` its version, missing if not told.
+- When `fwload` replies, the board has loaded the firmware; it restarts with it after the reply (`ready`).
+- Both take up to 30 s to join the network if it was lost, `fwcheck` then about 30 s more. `fwload` takes
   minutes and sends `progress`, `done` and `total` in bytes.
 - Any line from the app, also an empty one, withdraws the running command
   (`cancelled`).
@@ -787,12 +863,29 @@ screen, where the user does it there. They need a [network](#in-the-network).
 ESP8266 and ESP32 boards with Wi-Fi stay in the stored network and take the same lines over TCP, port
 7920. They try again by themselves when they lose it, at most 60 s apart.
 
-| Command | Request | Reply keys |
-|---------|---------|------------|
-| `wifiget` | – | `ssid` of the stored network, `""`: none; `name`; `address` (IPv4, missing: not connected now); `protected`: has an access password |
-| `wifiset` | `ssid` (1 to 32 bytes, `""`: forget the network and the access password), optional `password` (8 to 63 characters, missing: open network) | as `wifiget` |
-| `wifipwd` | `key` (64 hex), `salt` (32 hex), `rounds` (100000 to 5000000); without `key`: no access password | as `wifiget` |
-| `login` | `proof` (64 hex) | status `ready` with the keys of [`ready`](#identification-and-capabilities) |
+| Command | Request keys | Reply |
+|---------|--------------|-------|
+| `wifiget` | – | `ssid`, `name`, `address`, `protected` |
+| `wifiset` | `ssid`, `password` | as `wifiget` |
+| `wifipwd` | `key`, `salt`, `rounds` | as `wifiget` |
+| `login` | `proof` | status `ready` |
+
+Request keys:
+
+- `ssid`: 1 to 32 bytes. `""` forgets the network and the access password.
+- `password` (optional): 8 to 63 characters. Missing: open network.
+- `key` (64 hex), `salt` (32 hex), `rounds` (100000 to 5000000): the values for the access password, see
+  [Login](#login). A `wifipwd` without `key` means: no access password.
+- `proof`: 64 hex, see [Login](#login).
+
+Reply keys:
+
+- `ssid`: the stored network, `""` if there is none.
+- `name`, `address`: name and IPv4 address. A missing `address` means not connected now.
+- `protected`: whether the reader has an access password.
+- `login` returns the keys of [`ready`](#identification-and-capabilities).
+
+Behavior:
 
 - `wifiset` stores a network only after it could join it, else the one before stays. Up to 30 s; any line
   from the app, also an empty one, withdraws it (`cancelled`). The password goes over the cable in clear text
@@ -846,17 +939,22 @@ With an access password the first line is an error with what the app needs:
   firmware it ships when that has a higher `fw` than the reader, and asks
   right away if the reader reports an older protocol.
 
-| Protocol | Changes |
-|----------|---------|
-| 1–15 | development, never released |
-| 16 | first level for a release (firmware 32) |
-| 17 | `i15inv`, `i15xfer`, error `tag_error` (firmware 33) |
-| 18 | `select`: `sig`; `ntagwrite`, `mfcwrite`: `end`; NTAG configuration applies at once, `ntagprotect` checks the protection (firmware 36) |
-| 19 | `ready`, `ping`: `board` (firmware 38) |
-| 20 | `pwdsave`, errors `not_accepted`, `no_storage`; `ntagprotect` turns the protection off first (firmware 39) |
-| 21 | error `several_tags` (firmware 41) |
-| 22 | `fwupdate`, `wifiget`, `wifiset`, `wifipwd`, `login`, `fwcheck`, `fwload`, errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`; `ready`, `ping`: `name`, `address`; TCP (firmware 42) |
-| 23 | `spoolsave` (firmware 54, LCDWIKI ES3C40P 1042) |
+Changes per protocol level:
+
+- **1–15**: development, never released.
+- **16** (firmware 32): first level for a release.
+- **17** (firmware 33): `i15inv`, `i15xfer`, error `tag_error`.
+- **18** (firmware 36): `select`: `sig`; `ntagwrite`, `mfcwrite`: `end`. The NTAG configuration applies at
+  once, and `ntagprotect` checks the protection.
+- **19** (firmware 38): `ready`, `ping`: `board`.
+- **20** (firmware 39): `pwdsave`, errors `not_accepted`, `no_storage`. `ntagprotect` turns the protection
+  off first.
+- **21** (firmware 41): error `several_tags`.
+- **22** (firmware 42): TCP, and these new names:
+  - Commands `fwupdate`, `wifiget`, `wifiset`, `wifipwd`, `login`, `fwcheck`, `fwload`
+  - Errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`
+  - `ready`, `ping`: `name`, `address`
+- **23** (firmware 54, LCDWIKI ES3C40P 1042): `spoolsave`.
 
 ### Compatibility rule
 

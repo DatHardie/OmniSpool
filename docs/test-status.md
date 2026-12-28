@@ -14,23 +14,34 @@ devices and counts as **not tested**. Reports are welcome.
 
 ## Functions
 
-| Function | Works with | Not tested |
-|---|---|---|
-| OpenSpool, also with a password | MIFARE Classic 1K, Gen 2/CUID, clones of NTAG213, NTAG215 and NTAG216 | reading with OpenSpool's ESPHome firmware |
-| OpenPrintTag, also with a password | ICODE SLIX2 | tags written by others, reading ours with other programs |
-| TigerTag | clones of NTAG213, NTAG215 and NTAG216; a certified TigerTag+ read | reading ours with apps and printers |
-| Bambu Lab | an original tag read, clones on Gen 2/CUID | clones on Gen 4, UFUID and FUID |
-| Spoolman | version 0.27.1 | HTTPS, login |
-| Analysis | all tags above | |
-| Reset | MIFARE Classic 1K, Gen 2/CUID, NTAG clones, ICODE SLIX2 | |
-| Tag slips off and is put back | – | on real readers |
-| Clone a tag, sector scan | Gen 2/CUID | cloning onto a second tag, cloning NTAG and NFC-V |
-| Permanent lock | Gen 2/CUID, with an early version | the current version, all other tags |
-| Wi-Fi, also for updates | ESP32, LCDWIKI ES3C40P | ESP8266, other ESP32 chips |
-| Flashing | all boards above, on Linux | other boards, Windows, macOS |
+| Function | Works with |
+|---|---|
+| OpenSpool, also with a password | MIFARE Classic 1K, Gen 2/CUID, NTAG |
+| OpenPrintTag, also with a password | ICODE SLIX2 |
+| TigerTag | NTAG; a certified TigerTag+ read |
+| Bambu Lab | Gen 2/CUID; an original tag read |
+| Spoolman | version 0.27.1 |
+| Analysis | all tags above |
+| Reset | all but the TigerTag+ and the original |
+| Clone a tag, sector scan | Gen 2/CUID |
+| Permanent lock | Gen 2/CUID, with an early version |
+| Wi-Fi, also for updates | ESP32, LCDWIKI ES3C40P |
+| Flashing | all boards above, on Linux |
 
-**Tags we do not have:** NTAG from NXP, MIFARE Classic 4K and Mini, magic tags other than Gen 2/CUID, NFC-V
-other than ICODE SLIX2.
+NTAG means clones of NTAG213, NTAG215 and NTAG216.
+
+**Not tested:**
+
+- **Tags we do not have**: NTAG from NXP, MIFARE Classic 4K and Mini, magic tags other than Gen 2/CUID, NFC-V tags
+  other than the ICODE SLIX2
+- **Other programs**: our tags in OpenSpool's ESPHome firmware and in the apps and printers for TigerTag and
+  OpenPrintTag; OpenPrintTag tags written by others
+- **Permanent lock** with the current version
+- **Clone a tag** onto a second tag, NTAG and NFC-V
+- **A tag that slips off** and is put back
+- **Spoolman** with HTTPS or a login
+- **Wi-Fi** on the ESP8266 and other ESP32 chips
+- **Flashing** other boards, and from Windows or macOS
 
 ### LCDWIKI ES3C40P
 

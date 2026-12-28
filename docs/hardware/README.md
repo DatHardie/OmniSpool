@@ -14,33 +14,32 @@ writes tags by itself.
 
 ## Boards
 
-| Boards | Page |
-|---|---|
-| ESP8266 (NodeMCU, D1 mini) and ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4, -S31 | [ESP8266 and ESP32](esp.md) |
-| LCDWIKI ES3C40P, ESP32-S3 with a touch display | [Reader with a display](lcdwiki-es3c40p.md) |
-| Raspberry Pi Pico, Pico W, Pico 2, Pico 2 W | [Raspberry Pi Pico](raspberry-pi-pico.md) |
-| Arduino Uno, Nano, Mega 2560, Leonardo, Nano Every, Uno R4 ¹ | [Arduino](arduino.md) |
-| BTT EBB SB2209 USB, LDO Nitehawk-SB V1, Mellow Fly SB2040 and SHT36 V3, MKS THR, all with an RP2040 | [Toolhead boards](toolhead-boards.md) |
-
-¹ The licenses do not allow us to ship the firmware for the Uno R4.
-[Build it yourself](../building.md#boards-without-a-shipped-image).
+- [ESP8266 and ESP32](esp.md): ESP8266 (NodeMCU, D1 mini), ESP32, -S2, -S3, -C3, -C5, -C6, -H2, -P4 and -S31
+- [LCDWIKI ES3C40P](lcdwiki-es3c40p.md): an ESP32-S3 with a touch display
+- [Raspberry Pi Pico](raspberry-pi-pico.md): Pico, Pico W, Pico 2 and Pico 2 W
+- [Arduino](arduino.md): Uno, Nano, Mega 2560, Leonardo, Nano Every and Uno R4. The licenses do not allow us to
+  ship the firmware for the Uno R4, [build it yourself](../building.md#boards-without-a-shipped-image).
+- [Toolhead boards](toolhead-boards.md) with an RP2040: BTT EBB SB2209 USB, LDO Nitehawk-SB V1, Mellow Fly SB2040
+  and SHT36 V3, MKS THR
 
 ## Reader modules
 
-| Reader | Bus | Extra wires | Supply | MIFARE Classic | NTAG | Magic tags | NFC-V |
-|---|---|---|---|---|---|---|---|
-| RC522 | SPI, I²C | RST | 3.3 V | ✅ | ✅ | ✅ | ❌ |
-| M5Stack RFID2 | I²C | – | 5 V | ☑️ | ☑️ | ☑️ | ❌ |
-| PN532 | SPI, I²C | – | 3.3–5 V | ✅ | ✅ | ✅ | ❌ |
-| CLRC663 | SPI, I²C | – | 3.3 V or 5 V, see the module | ✅ | ✅ | ✅ | ✅ |
-| MFRC630, MFRC631 | SPI, I²C | – | see the module | ☑️ | ☑️ | ☑️ | ❌ |
-| PN5180 | SPI | BUSY, RST | 5 V and 3.3 V | ☑️ | ☑️ | not yet | ☑️ |
-| PN7150, PN7160 | I²C, PN7160 also SPI | IRQ, VEN | 3.3 V, RF part up to 5 V | ☑️ | ☑️ | ❌ | ☑️ |
-| ST25R3916 | SPI, I²C | IRQ (optional) | 5 V | ☑️ | ☑️ | not yet | ⏳ |
+| Reader | MIFARE Classic | NTAG | Magic tags | NFC-V |
+|---|---|---|---|---|
+| RC522 | ✅ | ✅ | ✅ | ❌ |
+| PN532 | ✅ | ✅ | ✅ | ❌ |
+| CLRC663 | ✅ | ✅ | ✅ | ✅ |
+| M5Stack RFID2 | ☑️ | ☑️ | ☑️ | ❌ |
+| MFRC630, MFRC631 | ☑️ | ☑️ | ☑️ | ❌ |
+| PN5180 | ☑️ | ☑️ | ⏳ | ☑️ |
+| PN7150, PN7160 | ☑️ | ☑️ | ❌ | ☑️ |
+| ST25R3916 | ☑️ | ☑️ | ⏳ | ⏳ |
 
-✅ [tested on hardware](../test-status.md#boards-and-readers) · ☑️ implemented, not tested · not yet: switched off until tested · ❌ not possible · ⏳ planned
+✅ [tested on hardware](../test-status.md#boards-and-readers) · ☑️ implemented, not tested · ❌ not possible · ⏳ planned
 
-Wiring and switch positions: [Reader modules](readers.md). The Uno, Nano, Mega,
+Magic tags with the PN5180 and the ST25R3916 are switched off until someone has tested them.
+
+Wiring, supply and switch positions: [Reader modules](readers.md). The Uno, Nano, Mega,
 Leonardo and Nano Every work only with the RC522 over SPI.
 
 Planned: [roadmap](../../ROADMAP.md#more-hardware).

@@ -106,11 +106,12 @@ board.
 
 ## If it does not work
 
-| What you see | What to check |
-|---|---|
-| No *Reader ready* | Right port? Other program on the port? Flash the firmware, press EN/RST. |
-| *Could not open ...* on Linux | Your user may lack access to the port: [Serial port on Linux](#serial-port-on-linux). |
-| *The board does not start* | Unplug USB, remove the wires of the reader, plug in again. On an ESP32 no wire may be on CMD, CLK or SD0 to SD3. |
-| Firmware too old | Tag functions are refused below firmware 32; click **Update firmware**. |
-| Reader buttons are disabled | No reader connected, or another action is running (status bar). |
-| *No reader chip found (check the wiring)* | The board answers, the reader chip does not: check wiring, 3.3 V and the reader chosen in the sidebar. |
+- **No *Reader ready***: Is it the right port? Does another program use it? Flash the firmware and press EN/RST.
+- ***Could not open ...* on Linux**: your user may lack access to the port, see
+  [Serial port on Linux](#serial-port-on-linux).
+- ***The board does not start***: unplug USB, remove the wires of the reader and plug in again. On an ESP32 no wire
+  may be on CMD, CLK or SD0 to SD3.
+- **Firmware too old**: tag functions are refused below firmware 32; click **Update firmware**.
+- **Reader buttons are disabled**: no reader is connected, or another action is running (status bar).
+- ***No reader chip found (check the wiring)***: the board answers, the reader chip does not. Check the wiring,
+  3.3 V and the reader chosen in the sidebar.

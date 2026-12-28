@@ -3,9 +3,18 @@
 The Pico is [tested](../test-status.md#boards-and-readers); the Pico 2 is
 **experimental**. Pico and Pico W use the entry *RP2040*, Pico 2 and Pico 2 W *RP2350*.
 
-| Board | SDA (SS) | SCK | MOSI | MISO | RST | I²C SDA / SCL | Supply |
-|-------|---------:|----:|-----:|-----:|----:|---|---|
-| Pico, Pico W, Pico 2, Pico 2 W | GP17 | GP18 | GP19 | GP16 | GP20 | GP4 / GP5 | 3V3(OUT), GND |
+All four boards use the same pins:
+
+| Reader | Pico |
+|---|---|
+| SDA (SS) | GP17 |
+| SCK | GP18 |
+| MOSI | GP19 |
+| MISO | GP16 |
+| RST | GP20 |
+| I²C SDA | GP4 |
+| I²C SCL | GP5 |
+| Supply | 3V3(OUT), GND |
 
 ## Flashing
 

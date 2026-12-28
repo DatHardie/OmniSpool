@@ -24,10 +24,12 @@ avrdude, dfu-util and bossac, and two optional libraries if they are not install
 download fails, it builds without that part and says so. Where no flashing tool exists for your
 platform (e.g. avrdude on macOS ARM), OmniSpool uses the one in `PATH`.
 
-| Optional library | Without it |
-|---------|------------|
-| [QtKeychain](https://github.com/frankosterfeld/qtkeychain) | passwords are kept only until OmniSpool closes |
-| [libsodium](https://libsodium.org) 1.0.13 or newer | passwords cannot be exported or imported; `tst_deviceport` and `tst_devicescript` do not run |
+The optional libraries:
+
+- [QtKeychain](https://github.com/frankosterfeld/qtkeychain): without it, passwords are kept only until OmniSpool
+  closes.
+- [libsodium](https://libsodium.org) 1.0.13 or newer: without it, passwords cannot be exported or imported, and
+  `tst_deviceport` and `tst_devicescript` do not run.
 
 Packages: Arch `qtkeychain-qt6 libsodium`, Debian/Ubuntu
 `qtkeychain-qt6-dev libsodium-dev`, Homebrew `qtkeychain libsodium`. To build QtKeychain
@@ -35,12 +37,15 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
 
 ## Options
 
-| Option | Default | What it does |
-|--------|---------|--------------|
-| `OMNISPOOL_WITH_KEYCHAIN`, `OMNISPOOL_WITH_SODIUM` | `ON` | `OFF` builds without QtKeychain or libsodium |
-| `OMNISPOOL_FETCH_LIBRARIES` | `ON` | `OFF` uses only installed QtKeychain and libsodium and leaves out `tst_deviceui`, `tst_deviceport` and `tst_devicescript`: for them the build downloads [LVGL](https://github.com/lvgl/lvgl) 9.6.1 and the font [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015 (SHA-256 checked) |
-| `OMNISPOOL_FETCH_ESPTOOL`, `OMNISPOOL_FETCH_ARDUINO_TOOLS` | `ON` | `OFF` downloads no flashing tools; OmniSpool then uses `esptool` (version 5 or newer), `avrdude`, `dfu-util` and `bossac` from `PATH` |
-| `OMNISPOOL_BUILD_FIRMWARE` | `OFF` | `ON` builds the reader firmware instead of using the shipped images; the LCDWIKI ES3C40P needs LVGL and Noto Sans, too |
+- `OMNISPOOL_WITH_KEYCHAIN`, `OMNISPOOL_WITH_SODIUM` (default `ON`): `OFF` builds without QtKeychain or libsodium.
+- `OMNISPOOL_FETCH_LIBRARIES` (default `ON`): `OFF` uses only installed QtKeychain and libsodium. It also leaves out
+  `tst_deviceui`, `tst_deviceport` and `tst_devicescript`: for them the build downloads
+  [LVGL](https://github.com/lvgl/lvgl) 9.6.1 and the font
+  [Noto Sans](https://github.com/notofonts/latin-greek-cyrillic) 2.015 (SHA-256 checked).
+- `OMNISPOOL_FETCH_ESPTOOL`, `OMNISPOOL_FETCH_ARDUINO_TOOLS` (default `ON`): `OFF` downloads no flashing tools.
+  OmniSpool then uses `esptool` (version 5 or newer), `avrdude`, `dfu-util` and `bossac` from `PATH`.
+- `OMNISPOOL_BUILD_FIRMWARE` (default `OFF`): `ON` builds the reader firmware instead of using the shipped images. The
+  LCDWIKI ES3C40P needs LVGL and Noto Sans, too.
 
 ## Reader firmware
 
@@ -64,11 +69,19 @@ arduino-cli core install esp8266:esp8266@3.1.2 --additional-urls https://arduino
 arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/libraries --upload -p /dev/ttyUSB0 firmware/OmniSpool
 ```
 
-| Board | Core | Package index for `--additional-urls` | `--fqbn` |
-|---|---|---|---|
-| ESP32-S3, **not** the LCDWIKI ES3C40P (only with `-DOMNISPOOL_BUILD_FIRMWARE=ON`) | `esp32:esp32@4.0.0` | `https://espressif.github.io/arduino-esp32/package_esp32_index.json` | `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs` |
-| Raspberry Pi Pico | `rp2040:rp2040@6.5.0` | `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json` | `rp2040:rp2040:rpipico`, Pico 2: `rp2040:rp2040:rpipico2` |
-| all others | `_fw_core_versions` in [cmake/firmware.cmake](../cmake/firmware.cmake) | | `_fw_targets` there |
+For another board, change the core, the package index (`--additional-urls`) and `--fqbn`:
+
+- **ESP32-S3**, **not** the LCDWIKI ES3C40P (only with `-DOMNISPOOL_BUILD_FIRMWARE=ON`)
+  - Core: `esp32:esp32@4.0.0`
+  - Package index: `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
+  - `--fqbn`: `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=default,PartitionScheme=min_spiffs`
+- **Raspberry Pi Pico**
+  - Core: `rp2040:rp2040@6.5.0`
+  - Package index:
+    `https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json`
+  - `--fqbn`: `rp2040:rp2040:rpipico`, Pico 2: `rp2040:rp2040:rpipico2`
+- **All others**: see [cmake/firmware.cmake](../cmake/firmware.cmake), the core in `_fw_core_versions`, `--fqbn` in
+  `_fw_targets`.
 
 The shipped images are built with these versions of the cores. `+NAME` at the end of an entry in `_fw_targets` is not part
 of the FQBN: pass `--build-property compiler.cpp.extra_flags=-DNAME` instead. Without it a toolhead board gets the

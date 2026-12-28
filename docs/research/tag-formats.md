@@ -29,41 +29,66 @@ Abbreviations: MFC = MIFARE Classic 1K; T2 = NFC Forum Type 2 tag
 All formats below need only these generic reader operations. Key
 derivation (HKDF, AES), signature checks and parsing can run in the app.
 
-| # | Operation | Needed by |
-|---|-----------|-----------|
-| 1 | ISO 14443-A select, returning UID, ATQA and SAK | all 14443-A formats |
-| 2 | T2: read a page range, write pages | OpenSpool, OpenTag3D, TigerTag, Anycubic, Elegoo, Eryone, XYZprinting |
-| 3 | T2: raw page read without assuming an NDEF TLV | UltiMaker |
-| 4 | T2: PWD_AUTH (0x1B) with a password from the host | XYZprinting, Elegoo (if its guide is right) |
-| 5 | MFC: authenticate a sector with key A or B from the host, read and write blocks | Bambu Lab, Snapmaker, Creality, QIDI |
-| 6 | ISO 15693: inventory plus raw addressed transceive, incl. NXP custom commands (IC manufacturer code 04h) | OpenPrintTag, MakerBot |
+1. ISO 14443-A select, returning UID, ATQA and SAK.
+   Needed by all 14443-A formats.
+2. T2: read a page range, write pages.
+   Needed by OpenSpool, OpenTag3D, TigerTag, Anycubic, Elegoo, Eryone, XYZprinting.
+3. T2: raw page read without assuming an NDEF TLV.
+   Needed by UltiMaker.
+4. T2: PWD_AUTH (0x1B) with a password from the host.
+   Needed by XYZprinting, Elegoo (if its guide is right).
+5. MFC: authenticate a sector with key A or B from the host, read and write blocks.
+   Needed by Bambu Lab, Snapmaker, Creality, QIDI.
+6. ISO 15693: inventory plus raw addressed transceive, incl. NXP custom commands (IC manufacturer code 04h).
+   Needed by OpenPrintTag, MakerBot.
 
 Number of keys: Snapmaker 16 different keys, Creality one derived key plus
 `FFFFFFFFFFFF`, Bambu Lab 16 UID-derived keys.
 
 ## Overview
 
-| Format | Tag | Protection | Third-party tags | Specification |
-|--------|-----|------------|------------------|---------------|
-| [OpenSpool](#openspool) | NTAG215/216 | none | yes | official |
-| [OpenPrintTag](#openprinttag) | ISO 15693, ICODE SLIX2 | optional password or lock | yes | official, MIT |
-| [OpenTag3D](#opentag3d) | NTAG215/216 | none | yes | official, GPL-3.0 |
-| [TigerTag](#tigertag) | NTAG213/215 | optional ECDSA signature | yes, unsigned | official, CC-BY-4.0 |
-| [Eryone](#eryone) | NTAG213 | none | yes | official, no license |
-| [SpoolEase](#spoolease) | NFC, type not verified | none | not verified | via OpenRFID |
-| [DFID](#dfid-draft) | NTAG213/215, maybe MFC | CRC32, optional RSA, optional encryption | unknown | draft, MIT |
-| [Bambu Lab](#bambu-lab) | MFC (FM11RF08S) | UID-derived keys, RSA signature | genuine dumps only | RE, no license |
-| [Snapmaker U1](#snapmaker-u1) | MFC | UID-derived keys, RSA signature | no | vendor source, GPL-3.0 |
-| [Creality CFS](#creality-cfs) | MFC | AES-derived key, AES data | not verified | RE, no license |
-| [Anycubic ACE Pro](#anycubic-ace-pro) | Ultralight C, NTAG21x | none | yes (SimplyPrint) | RE, no license |
-| [QIDI Box](#qidi-box) | MFC | default key | yes (SimplyPrint) | official wiki |
-| [Elegoo CANVAS](#elegoo-canvas) | NTAG213 | none (guide: password) | yes | official guide + RE |
-| [UltiMaker](#ultimaker) | NTAG216 | CRC-8 only | community app | RE, GPL-3.0 app |
-| [MakerBot METHOD](#makerbot-method) | ISO 15693 | none seen | unknown | RE, GPL-3.0 cloner |
-| [XYZprinting](#xyzprinting) | NTAG213 | UID-derived password | no known way | RE (forum) |
-| [Dremel 3D45](#dremel-3d45) | unknown | unknown | only Dremel spools | FAQ only |
-| [Raise3D Pro3 HS](#raise3d-pro3-hs) | unknown | unknown | unknown | release notes only |
-| [Flashforge AD5X / IFS](#flashforge-ad5x--ifs) | no RFID found | – | – | – |
+**Open formats**
+
+| Format | Tag | Protection | Specification |
+|---|---|---|---|
+| [OpenSpool](#openspool) | NTAG215/216 | none | official |
+| [OpenPrintTag](#openprinttag) | ISO 15693, ICODE SLIX2 | optional | official, MIT |
+| [OpenTag3D](#opentag3d) | NTAG215/216 | none | official, GPL-3.0 |
+| [TigerTag](#tigertag) | NTAG213/215 | optional | official, CC-BY-4.0 |
+| [Eryone](#eryone) | NTAG213 | none | official, no license |
+| [SpoolEase](#spoolease) | NFC, type not verified | none | via OpenRFID |
+| [DFID](#dfid-draft) | NTAG213/215, maybe MFC | CRC32 | draft, MIT |
+
+- **Third-party tags**: yes for OpenSpool, OpenPrintTag, OpenTag3D and Eryone, for TigerTag unsigned. Not verified for
+  SpoolEase, unknown for DFID.
+- **Optional protection**: OpenPrintTag password or lock, TigerTag ECDSA signature, DFID RSA and encryption.
+
+**Printer vendor formats**
+
+| Format | Tag | Protection | Third-party tags |
+|---|---|---|---|
+| [Bambu Lab](#bambu-lab) | MFC (FM11RF08S) | UID-derived keys, RSA signature | genuine dumps only |
+| [Snapmaker U1](#snapmaker-u1) | MFC | UID-derived keys, RSA signature | no |
+| [Creality CFS](#creality-cfs) | MFC | AES-derived key, AES data | not verified |
+| [Anycubic ACE Pro](#anycubic-ace-pro) | Ultralight C, NTAG21x | none | yes |
+| [QIDI Box](#qidi-box) | MFC | default key | yes |
+| [Elegoo CANVAS](#elegoo-canvas) | NTAG213 | none | yes |
+| [UltiMaker](#ultimaker) | NTAG216 | CRC-8 only | community app |
+| [MakerBot METHOD](#makerbot-method) | ISO 15693 | none seen | unknown |
+| [XYZprinting](#xyzprinting) | NTAG213 | UID-derived password | no known way |
+
+- **Anycubic, QIDI**: "yes" according to SimplyPrint.
+- **Elegoo**: the official guide names a password.
+- **[Dremel 3D45](#dremel-3d45)**: tag and protection unknown, only Dremel spools.
+- **[Raise3D Pro3 HS](#raise3d-pro3-hs)**: tag, protection and third-party tags unknown.
+- **[Flashforge AD5X / IFS](#flashforge-ad5x--ifs)**: no RFID found.
+
+Where the vendor formats are described:
+
+- By the vendor: Snapmaker U1 (source, GPL-3.0), QIDI Box (official wiki), Elegoo CANVAS (official guide + RE).
+- RE without a license: Bambu Lab, Creality CFS, Anycubic ACE Pro.
+- Other RE: UltiMaker (GPL-3.0 app), MakerBot METHOD (GPL-3.0 cloner), XYZprinting (forum).
+- Dremel 3D45: FAQ only. Raise3D Pro3 HS: release notes only.
 
 ## Open formats
 

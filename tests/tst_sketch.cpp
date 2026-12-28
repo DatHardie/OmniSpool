@@ -569,7 +569,7 @@ private slots:
 
     // --- Identification ------------------------------------------------
 
-    // The table of PROTOCOL.md, key by key
+    // The list of PROTOCOL.md, key by key
     void readyAndPing_data() { wirings(); }
     void readyAndPing()
     {

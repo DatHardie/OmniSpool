@@ -40,16 +40,14 @@ inline QString protocol()
     return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
 }
 
-// Table of "ready" and "ping" in PROTOCOL.md
+// Keys of "ready" and "ping" in PROTOCOL.md
 inline QSet<QString> documentedKeys()
 {
-    const QString table = protocol().section(u"\n## Identification and capabilities\n"_s, 1).section(u"\n## "_s, 0, 0);
+    const QString list = protocol().section(u"\n## Identification and capabilities\n"_s, 1).section(u"\n## "_s, 0, 0);
     QSet<QString> keys;
-    static const QRegularExpression row(u"^\\| (`[^|]+) \\|"_s, QRegularExpression::MultilineOption), name(u"`(\\w+)`"_s);
-    for (auto it = row.globalMatch(table); it.hasNext();) {
-        for (auto n = name.globalMatch(it.next().captured(1)); n.hasNext();)
-            keys << n.next().captured(1);
-    }
+    static const QRegularExpression entry(u"^- `(\\w+)`:"_s, QRegularExpression::MultilineOption);
+    for (auto it = entry.globalMatch(list); it.hasNext();)
+        keys << it.next().captured(1);
     return keys;
 }
 

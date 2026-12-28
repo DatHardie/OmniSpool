@@ -38,16 +38,36 @@ the MFRC522 over SPI and no `cfgset` (flash full). Tested on hardware with a
 MIFARE Classic tag and NTAG clones: the MFRC522 over SPI, the PN532 over I²C and the CLRC663 over SPI
 ([test status](../docs/test-status.md)).
 
-| Driver | After | Details taken from other projects (no code copied unless noted) |
-|---|---|---|
-| `OsrMfrc522` | NXP MFRC522 Rev. 3.9 | |
-| `OsrPn532` | NXP UM0701-02 | |
-| `OsrClrc663` (also MFRC630, MFRC631) | NXP CLRC663 Rev. 5.4 | NXP NFC Reader Library v05.19.00, `phhalHw_Rc663_Int.c`: no ISO 15693 on MFRC630/631, TxClkMode 001 is ASK 100 %. Own measurements behind the settings that differ from the data sheet: [research](../docs/research/readers-and-controllers.md#clrc663-measured-settings-2026-12). The driver reads its settings back before every command |
-| `OsrPn5180` | NXP PN5180A0xx/C3,C4 Rev. 4.3 | |
-| `OsrPn71xx` (PN7150, PN7160, PN7161) | NXP UM10936 Rev. 2.0, UM11495 Rev. 1.8, NCI 1.0 | Electronic Cats PN7150 library 3.1.1 and Happy-Hare: CORE_INIT_CMD `20 01 02 00 00` (`Electroniccats_PN7150.cpp:222`, `pn7160_driver.py:33`), offsets in RF_INTF_ACTIVATED_NTF (`Electroniccats_PN7150.cpp:1308-1317`, `pn7160_driver.py:1305-1345`), status 0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`). Linux `include/net/nfc/nci.h`: NCI 2.0 values for ISO 15693 |
-| `OsrSt25r3916` (also ST25R3916B) | ST DS12484 Rev. 8, DS13541 Rev. 11 | M5Unit-NFC 0.2.0, `unit_ST25R3916_nfca.cpp`: received parity (`:616`, `:761-762`) |
-| `OsrCrypto1` (cipher for the ST25R3916) | | code adapted from M5Unit-NFC 0.2.0 and M5Utility 0.3.1 (MIT) |
-| `OsrI15` (ISO 15693 for all chips) | ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.2 | |
+| Driver | Written after |
+|---|---|
+| `OsrMfrc522` | NXP MFRC522 Rev. 3.9 |
+| `OsrPn532` | NXP UM0701-02 |
+| `OsrClrc663` | NXP CLRC663 Rev. 5.4 |
+| `OsrPn5180` | NXP PN5180A0xx/C3,C4 Rev. 4.3 |
+| `OsrPn71xx` | NXP UM10936 Rev. 2.0, UM11495 Rev. 1.8, NCI 1.0 |
+| `OsrSt25r3916` | ST DS12484 Rev. 8, DS13541 Rev. 11 |
+| `OsrI15` | ST DS13519 Rev. 9, NXP SL2S2602 Rev. 4.2 |
+
+- `OsrClrc663` is also for the MFRC630 and MFRC631, `OsrSt25r3916` also for the ST25R3916B.
+- `OsrPn71xx` is for the PN7150, PN7160 and PN7161.
+- `OsrI15` holds ISO 15693 for all chips.
+
+Details taken from other projects, no code copied unless noted:
+
+- **`OsrClrc663`**: NXP NFC Reader Library v05.19.00, `phhalHw_Rc663_Int.c`
+  - No ISO 15693 on MFRC630/631.
+  - TxClkMode 001 is ASK 100 %.
+- **`OsrPn71xx`**: Electronic Cats PN7150 library 3.1.1, Happy-Hare and Linux
+  - CORE_INIT_CMD `20 01 02 00 00` (`Electroniccats_PN7150.cpp:222`, `pn7160_driver.py:33`).
+  - Offsets in RF_INTF_ACTIVATED_NTF (`Electroniccats_PN7150.cpp:1308-1317`, `pn7160_driver.py:1305-1345`).
+  - Status 0x14 after a 4-bit ACK (`ISO14443-3A_write_block.ino:50`).
+  - NCI 2.0 values for ISO 15693 (Linux `include/net/nfc/nci.h`).
+- **`OsrSt25r3916`**: M5Unit-NFC 0.2.0, `unit_ST25R3916_nfca.cpp`
+  - Received parity (`:616`, `:761-762`).
+- **`OsrCrypto1`**, the cipher for the ST25R3916: code adapted from M5Unit-NFC 0.2.0 and M5Utility 0.3.1 (MIT).
+
+`OsrClrc663` reads its settings back before every command. Own measurements behind the settings that differ from the
+data sheet: [research](../docs/research/readers-and-controllers.md#clrc663-measured-settings-2026-12).
 
 `OsrFrameReader` holds selection of a tag, halt and CRC for the chips that only exchange frames:
 MFRC522, CLRC663 and PN5180.

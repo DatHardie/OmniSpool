@@ -8,18 +8,35 @@ chips are **experimental**.
 For the ESP8266 the labels on the board, for all others GPIO numbers. Supply: 3.3 V and GND (NodeMCU: 3V
 and G).
 
-| Chip | SDA (SS) | SCK | MOSI | MISO | RST | I²C SDA / SCL | Boot pins (level at power-up) |
-|------|---------:|----:|-----:|-----:|----:|---|-------------------------------|
-| ESP8266 (NodeMCU, D1 mini) | D8 | D5 | D7 | D6 | D3 | D2 / D1 | D3 and D4 HIGH, D8 LOW |
-| ESP32 | 5 | 18 | 23 | 19 | 4 | 21 / 22 | GPIO0 HIGH, GPIO12 LOW |
-| ESP32-S2 | 34 | 36 | 35 | 37 | 4 | 8 / 9 | GPIO0 HIGH, GPIO45 LOW |
-| ESP32-S3 | 10 | 12 | 11 | 13 | 4 | 8 / 9 | GPIO0 HIGH, GPIO45 LOW |
-| ESP32-C3 | 7 | 4 | 6 | 5 | 3 | 8 / 9 | GPIO2 and GPIO9 HIGH |
-| ESP32-C5 | 6 | 10 | 8 | 9 | 4 | 0 / 1 | GPIO28 HIGH |
-| ESP32-C6 | 18 | 21 | 19 | 20 | 3 | 23 / 22 | GPIO9 HIGH |
-| ESP32-H2 | 0 | 10 | 25 | 11 | 4 | 12 / 22 | GPIO9 HIGH |
-| ESP32-P4 | 26 | 36 | 32 | 33 | 4 | 7 / 8 | GPIO35 HIGH |
-| ESP32-S31 | 37 | 40 | 38 | 39 | 4 | 2 / 3 | GPIO61 HIGH |
+**SPI**
+
+| Chip | SDA (SS) | SCK | MOSI | MISO | RST |
+|---|---:|---:|---:|---:|---:|
+| ESP8266 | D8 | D5 | D7 | D6 | D3 |
+| ESP32 | 5 | 18 | 23 | 19 | 4 |
+| ESP32-S2 | 34 | 36 | 35 | 37 | 4 |
+| ESP32-S3 | 10 | 12 | 11 | 13 | 4 |
+| ESP32-C3 | 7 | 4 | 6 | 5 | 3 |
+| ESP32-C5 | 6 | 10 | 8 | 9 | 4 |
+| ESP32-C6 | 18 | 21 | 19 | 20 | 3 |
+| ESP32-H2 | 0 | 10 | 25 | 11 | 4 |
+| ESP32-P4 | 26 | 36 | 32 | 33 | 4 |
+| ESP32-S31 | 37 | 40 | 38 | 39 | 4 |
+
+**I²C, and the boot pins** with the level they need at power-up
+
+| Chip | SDA | SCL | HIGH | LOW |
+|---|---:|---:|---|---|
+| ESP8266 | D2 | D1 | D3, D4 | D8 |
+| ESP32 | 21 | 22 | GPIO0 | GPIO12 |
+| ESP32-S2 | 8 | 9 | GPIO0 | GPIO45 |
+| ESP32-S3 | 8 | 9 | GPIO0 | GPIO45 |
+| ESP32-C3 | 8 | 9 | GPIO2, GPIO9 | – |
+| ESP32-C5 | 0 | 1 | GPIO28 | – |
+| ESP32-C6 | 23 | 22 | GPIO9 | – |
+| ESP32-H2 | 12 | 22 | GPIO9 | – |
+| ESP32-P4 | 7 | 8 | GPIO35 | – |
+| ESP32-S31 | 2 | 3 | GPIO61 | – |
 
 On the ESP32 leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free. They belong to the flash
 chip: with a wire on them the board does not start (`flash read err`). CMD is next to 5V.

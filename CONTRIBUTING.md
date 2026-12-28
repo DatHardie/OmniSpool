@@ -127,15 +127,16 @@ After a change that users can see:
   NFC tag is "das Tag";
 - update the documentation, each fact in one place only:
 
-  | What changed | Where |
-  |---|---|
-  | What OmniSpool can do, a new source or project we use | [README.md](README.md), under 1000 words; what an Arduino core, LVGL or a flashing tool contains only in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
-  | How a tab or tool works | [docs/user-guide.md](docs/user-guide.md) |
-  | Tags, boards, reader modules, wiring | [docs/supported-tags.md](docs/supported-tags.md), [docs/hardware/](docs/hardware/README.md) |
-  | A test on real hardware | [docs/test-status.md](docs/test-status.md) |
-  | Build options, folders, layers, tests | [docs/building.md](docs/building.md), [docs/development.md](docs/development.md) |
-  | Command line, protocol | [docs/CLI.md](docs/CLI.md), [firmware/PROTOCOL.md](firmware/PROTOCOL.md) |
-  | Anything users notice | one line in [CHANGELOG.md](CHANGELOG.md); finished items leave [ROADMAP.md](ROADMAP.md) |
+  - What OmniSpool can do, a new source or project we use: [README.md](README.md), under 1000 words. What an Arduino
+    core, LVGL or a flashing tool contains goes only into [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+  - How a tab or tool works: [docs/user-guide.md](docs/user-guide.md).
+  - Tags, boards, reader modules, wiring: [docs/supported-tags.md](docs/supported-tags.md),
+    [docs/hardware/](docs/hardware/README.md).
+  - A test on real hardware: [docs/test-status.md](docs/test-status.md).
+  - Build options, folders, layers, tests: [docs/building.md](docs/building.md),
+    [docs/development.md](docs/development.md).
+  - Command line, protocol: [docs/CLI.md](docs/CLI.md), [firmware/PROTOCOL.md](firmware/PROTOCOL.md).
+  - Anything users notice: one line in [CHANGELOG.md](CHANGELOG.md). Finished items leave [ROADMAP.md](ROADMAP.md).
 
   User pages say what to do and what to watch out for, not how it works inside: no test logs, no
   history, no data sheet references.
@@ -219,47 +220,106 @@ the pull request on which platforms you built and tested; the rest is
 
 These are binding for the formats OmniSpool reads and writes:
 
-| Topic | Source |
-|-------|--------|
-| Reader protocol | [firmware/PROTOCOL.md](firmware/PROTOCOL.md) |
-| OpenSpool format | [spuder/OpenSpool](https://github.com/spuder/OpenSpool), [openspool.io](https://openspool.io); known readers: OpenSpool firmware, [Snapmaker U1 extended firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware) |
-| NTAG213/215/216 | NXP data sheet "NTAG213/215/216", Rev. 3.2 |
-| NDEF, Type 2 Tag | NFC Forum NDEF and Type 2 Tag specifications |
-| Tag identification (ATQA, SAK, GET_VERSION) | NXP AN10833 "MIFARE type identification procedure" |
-| NFC-V tags (ISO/IEC 15693-3) | ST data sheet DS13519 (ST25DVxxKC), Rev. 9 |
-| ICODE SLIX2 | NXP data sheet SL2S2602, Rev. 4.2 |
-| MIFARE Classic | NXP data sheets MF1S50YYX_V1 (1K) and MF1S70YYX_V1 (4K), Rev. 3.2: access conditions §8.7 |
-| NDEF on MIFARE Classic | NXP AN1304 "NFC Type MIFARE Classic Tag Operation", NXP AN10787 "MIFARE Application Directory (MAD)" |
-| Magic cards | Proxmark3 [`doc/magic_cards_notes.md`](https://github.com/RfidResearchGroup/proxmark3/blob/master/doc/magic_cards_notes.md) and `armsrc/mifarecmd.c` (facts only, see §11) |
-| Bambu Lab tags | [Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide); magic cards and the AMS: [docs/WriteTags.md](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide/blob/main/docs/WriteTags.md) in queengooborg's fork |
-| Spoolman API | [Spoolman](https://github.com/Donkie/Spoolman) REST API v1 (`spoolman/api/v1/`); native tags from 0.27.0 |
-| OpenPrintTag | [openprinttag.org](https://openprinttag.org), [specs.openprinttag.org](https://specs.openprinttag.org) |
-| TigerTag | [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), README and `database/` |
+**Reader and Spoolman**
+
+- Reader protocol: [firmware/PROTOCOL.md](firmware/PROTOCOL.md)
+- Spoolman API: [Spoolman](https://github.com/Donkie/Spoolman) REST API v1 (`spoolman/api/v1/`); native tags from
+  0.27.0
+
+**Filament formats**
+
+- OpenSpool: [spuder/OpenSpool](https://github.com/spuder/OpenSpool), [openspool.io](https://openspool.io). Known
+  readers: OpenSpool firmware,
+  [Snapmaker U1 extended firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware).
+- OpenPrintTag: [openprinttag.org](https://openprinttag.org),
+  [specs.openprinttag.org](https://specs.openprinttag.org)
+- TigerTag: [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide), README and `database/`
+- Bambu Lab: [Bambu Research Group RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide). Magic
+  cards and the AMS:
+  [docs/WriteTags.md](https://github.com/queengooborg/Bambu-Lab-RFID-Tag-Guide/blob/main/docs/WriteTags.md) in
+  queengooborg's fork.
+
+**Tags**
+
+- Tag identification (ATQA, SAK, GET_VERSION): NXP AN10833 "MIFARE type identification procedure"
+- NDEF, Type 2 Tag: NFC Forum NDEF and Type 2 Tag specifications
+- NTAG213/215/216: NXP data sheet "NTAG213/215/216", Rev. 3.2
+- MIFARE Classic: NXP data sheets MF1S50YYX_V1 (1K) and MF1S70YYX_V1 (4K), Rev. 3.2; access conditions in §8.7
+- NDEF on MIFARE Classic: NXP AN1304 "NFC Type MIFARE Classic Tag Operation" and NXP AN10787 "MIFARE Application
+  Directory (MAD)"
+- Magic cards: Proxmark3
+  [`doc/magic_cards_notes.md`](https://github.com/RfidResearchGroup/proxmark3/blob/master/doc/magic_cards_notes.md)
+  and `armsrc/mifarecmd.c` (facts only, see §11)
+- NFC-V tags (ISO/IEC 15693-3): ST data sheet DS13519 (ST25DVxxKC), Rev. 9
+- ICODE SLIX2: NXP data sheet SL2S2602, Rev. 4.2
 
 ## 10. Contributing to the projects we use
 
 Fixes and data that belong to another project go there, following that
 project's rules. Before working on anything that comes from or goes to
 another project, read its current rules (`CONTRIBUTING.md`, `AGENTS.md`,
-templates, wiki); for forks, those of the original repository. The table is
+templates, wiki); for forks, those of the original repository. The list is
 a summary, not a replacement:
 
-| Project | Rules |
-|---------|-------|
-| [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) | [CONTRIBUTING.md](https://github.com/Donkie/SpoolmanDB/blob/main/CONTRIBUTING.md) (as of 2026-12-03): one manufacturer per PR, sources for every value, **no AI-generated data**, `spool_weight` only if measured. |
-| [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) | README, section "Contributing" (as of 2026-12-03): real tag dumps in the documented folder structure. |
-| [OpenSpool](https://github.com/spuder/OpenSpool) | No contribution guide (as of 2026-12-03); open an issue first. |
-| [Spoolman](https://github.com/Donkie/Spoolman) | Translations via Weblate; filament data via SpoolmanDB (as of 2026-12-03). |
-| [Qt](https://www.qt.io/) | [Qt Contribution Guidelines](https://wiki.qt.io/Qt_Contribution_Guidelines) (Gerrit, not GitHub; as of 2026-12-03). |
-| [ESP8266 Arduino core](https://github.com/esp8266/Arduino) | README, section "Contributing" (as of 2026-12-03): discuss larger changes in an issue first, squash fix-up commits, one topic per PR. |
-| [Arduino core for ESP32](https://github.com/espressif/arduino-esp32) | [Contributions Guide](https://github.com/espressif/arduino-esp32/blob/master/docs/en/contributing.rst) (as of 2026-12-11): English only, own work or LGPL-2.1-compatible license, one major change per PR, fix-up commits squashed. |
-| [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide) | No license, no contribution guide (as of 2026-12-11); README, section "How to contribute": tag data via Discord. Use only its documented facts (§11). |
-| [arduino-pico](https://github.com/earlephilhower/arduino-pico) | [Contributing Guide](https://github.com/earlephilhower/arduino-pico/blob/master/docs/contrib.rst) (as of 2026-12-11): one change per PR, 4-space indent formatted with `tests/restyle.sh`, `boards.txt` generated by `tools/makeboards.py`, never edited by hand. |
-| [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk) | [CONTRIBUTING.md](https://github.com/raspberrypi/pico-sdk/blob/master/CONTRIBUTING.md) (as of 2026-12-11): pull requests against `develop`, not `master`; BSD-3 license for contributions. |
-| [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) | [Contributing](https://github.com/prusa3d/OpenPrintTag/blob/main/docs_src/contributing.md) (as of 2026-12-18): specification changes by pull request, arbitration solely by Prusa; reviews by the original author (`CODEOWNERS`); pre-commit hooks (trailing whitespace, end of file, LF line endings, YAML check, large files, ruff format). |
-| [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) | [CONTRIBUTING.md](https://github.com/TigerTag-Project/TigerTag-RFID-Guide/blob/main/CONTRIBUTING.md) (as of 2026-12-24): corrections by pull request, changes of the format only by an issue (TEP), no pull requests for `database/` (generated); its `AGENTS.md` wants no mention of AI in commits and pull requests there. |
-| [ndeflib](https://github.com/nfcpy/ndeflib) | [CONTRIBUTING.rst](https://github.com/nfcpy/ndeflib/blob/master/CONTRIBUTING.rst) (as of 2026-12-18): tests with every patch, PEP 8 and PEP 257; last change 2020. |
-| [PyYAML](https://github.com/yaml/pyyaml) | README (as of 2026-12-18): bug reports and feature requests in its issue tracker. |
+**Filament data and tag formats**
+
+- [SpoolmanDB](https://github.com/Donkie/SpoolmanDB):
+  [CONTRIBUTING.md](https://github.com/Donkie/SpoolmanDB/blob/main/CONTRIBUTING.md) (as of 2026-12-03)
+  - One manufacturer per PR, sources for every value.
+  - **No AI-generated data**, `spool_weight` only if measured.
+- [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library): README, section "Contributing"
+  (as of 2026-12-03)
+  - Real tag dumps in the documented folder structure.
+- [OpenSpool](https://github.com/spuder/OpenSpool): no contribution guide (as of 2026-12-03)
+  - Open an issue first.
+- [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag):
+  [Contributing](https://github.com/prusa3d/OpenPrintTag/blob/main/docs_src/contributing.md) (as of 2026-12-18)
+  - Specification changes by pull request, arbitration solely by Prusa.
+  - Reviews by the original author (`CODEOWNERS`).
+  - Pre-commit hooks: trailing whitespace, end of file, LF line endings, YAML check, large files, ruff format.
+- [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide):
+  [CONTRIBUTING.md](https://github.com/TigerTag-Project/TigerTag-RFID-Guide/blob/main/CONTRIBUTING.md)
+  (as of 2026-12-24)
+  - Corrections by pull request, changes of the format only by an issue (TEP).
+  - No pull requests for `database/` (generated).
+  - Its `AGENTS.md` wants no mention of AI in commits and pull requests there.
+- [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide): no license, no contribution guide
+  (as of 2026-12-11)
+  - README, section "How to contribute": tag data via Discord.
+  - Use only its documented facts (§11).
+
+**Arduino cores and SDK**
+
+- [ESP8266 Arduino core](https://github.com/esp8266/Arduino): README, section "Contributing" (as of 2026-12-03)
+  - Discuss larger changes in an issue first.
+  - One topic per PR, squash fix-up commits.
+- [Arduino core for ESP32](https://github.com/espressif/arduino-esp32):
+  [Contributions Guide](https://github.com/espressif/arduino-esp32/blob/master/docs/en/contributing.rst)
+  (as of 2026-12-11)
+  - English only, own work or LGPL-2.1-compatible license.
+  - One major change per PR, fix-up commits squashed.
+- [arduino-pico](https://github.com/earlephilhower/arduino-pico):
+  [Contributing Guide](https://github.com/earlephilhower/arduino-pico/blob/master/docs/contrib.rst)
+  (as of 2026-12-11)
+  - One change per PR, 4-space indent formatted with `tests/restyle.sh`.
+  - `boards.txt` is generated by `tools/makeboards.py`, never edited by hand.
+- [Raspberry Pi Pico SDK](https://github.com/raspberrypi/pico-sdk):
+  [CONTRIBUTING.md](https://github.com/raspberrypi/pico-sdk/blob/master/CONTRIBUTING.md) (as of 2026-12-11)
+  - Pull requests against `develop`, not `master`.
+  - BSD-3 license for contributions.
+
+**Programs and libraries**
+
+- [Spoolman](https://github.com/Donkie/Spoolman) (as of 2026-12-03)
+  - Translations via Weblate, filament data via SpoolmanDB.
+- [Qt](https://www.qt.io/): [Qt Contribution Guidelines](https://wiki.qt.io/Qt_Contribution_Guidelines)
+  (as of 2026-12-03)
+  - Gerrit, not GitHub.
+- [ndeflib](https://github.com/nfcpy/ndeflib):
+  [CONTRIBUTING.rst](https://github.com/nfcpy/ndeflib/blob/master/CONTRIBUTING.rst) (as of 2026-12-18)
+  - Tests with every patch, PEP 8 and PEP 257. Last change 2020.
+- [PyYAML](https://github.com/yaml/pyyaml): README (as of 2026-12-18)
+  - Bug reports and feature requests in its issue tracker.
 
 Projects without written rules (QtKeychain, libsodium; M5Unit-NFC 0.2.0
 and M5Utility 0.3.1 ship none): issue first, small focused pull requests.
