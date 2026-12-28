@@ -193,12 +193,10 @@ const ChipPins *findChip(const std::string &mcuId)
 
 const std::vector<Vendor> &vendors()
 {
-    // Arduino boards: chips of Microchip and Renesas
     static const std::vector<Vendor> list = {
         {"espressif", "Espressif", {}},
         {"raspberrypi", "Raspberry Pi", "Pico, BTT, LDO, Mellow, MKS"},
-        {"microchip", "Microchip", "Arduino"},
-        {"renesas", "Renesas", "Arduino Uno R4"},
+        {"arduino", "Arduino", {}},
     };
     return list;
 }
@@ -211,7 +209,7 @@ const std::vector<Mcu> &mcus()
         {"esp8266_d1mini", "ESP8266 (NodeMCU / D1 mini)", "espressif", true},
         {"esp32", "ESP32", "espressif", true},
         {"esp32s2", "ESP32-S2", "espressif", true, true},
-        {"esp32s3", "ESP32-S3", "espressif", true, true},
+        {"esp32s3", "ESP32-S3", "espressif", true},
         {"esp32c3", "ESP32-C3", "espressif", true, true},
         {"esp32c5", "ESP32-C5", "espressif", true, true},
         {"esp32c6", "ESP32-C6", "espressif", true, true},
@@ -222,12 +220,12 @@ const std::vector<Mcu> &mcus()
         {"rp2040", "RP2040 (Pico / Pico W)", "raspberrypi", true},
         {"rp2350", "RP2350 (Pico 2 / Pico 2 W)", "raspberrypi", true, true},
         // Arduino boards; Uno R4 WiFi radio: ESP32-S3 module
-        {"avr", "ATmega328P (Arduino Uno / Nano)", "microchip", false, true},
-        {"atmega2560", "ATmega2560 (Arduino Mega 2560)", "microchip", false, true},
-        {"atmega32u4", "ATmega32U4 (Arduino Leonardo)", "microchip", false, true},
-        {"atmega4809", "ATmega4809 (Arduino Nano Every)", "microchip", false, true},
-        {"ra4m1", "RA4M1 (Arduino Uno R4 Minima)", "renesas", false, true},
-        {"ra4m1_wifi", "RA4M1 (Arduino Uno R4 WiFi)", "renesas", true, true},
+        {"avr", "ATmega328P (Arduino Uno / Nano)", "arduino", false, true},
+        {"atmega2560", "ATmega2560 (Arduino Mega 2560)", "arduino", false, true},
+        {"atmega32u4", "ATmega32U4 (Arduino Leonardo)", "arduino", false, true},
+        {"atmega4809", "ATmega4809 (Arduino Nano Every)", "arduino", false, true},
+        {"ra4m1", "RA4M1 (Arduino Uno R4 Minima)", "arduino", false, true},
+        {"ra4m1_wifi", "RA4M1 (Arduino Uno R4 WiFi)", "arduino", true, true},
         // Toolhead boards, used over USB
         {"rp2040_mellow_sb2040_v3", "RP2040 (Mellow Fly SB2040 V3 / Pro V3)", "raspberrypi", false, true},
         {"rp2040_mellow_sb2040_v1", "RP2040 (Mellow Fly SB2040 V1 / V2 / Pro)", "raspberrypi", false, true},
@@ -248,10 +246,10 @@ const std::vector<Reader> &readers()
          {0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F}},
         {"rfid2", "M5Stack RFID2 (WS1850S, I²C)", BusI2c, {0x28}, true},
         // PN532 I2C address fixed (UM0701-02 6.2.4)
-        {"pn532", "PN532", BusSpi | BusI2c, {0x24}, true},
+        {"pn532", "PN532", BusSpi | BusI2c, {0x24}},
         // 01010xx (CLRC663 Rev. 5.4 8.4.4.6); Elechouse: 0x2B
         {"clrc663", "CLRC663 / MFRC630", BusSpi | BusI2c,
-         {0x2B, 0x2A, 0x29, 0x28}, true},
+         {0x2B, 0x2A, 0x29, 0x28}},
         {"pn5180", "PN5180", BusSpi, {}, true},
         // 01010xx (UM10936 Table 3, PN7160 Table 14)
         {"pn7150", "PN7150", BusI2c, {0x28, 0x29, 0x2A, 0x2B}, true},

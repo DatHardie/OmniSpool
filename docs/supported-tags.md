@@ -61,4 +61,4 @@ invalid: such a tag may behave differently. Boards with an 8-bit AVR do not read
 - **OpenPrintTag**: ICODE SLIX2, the tag the format is made for.
 - **TigerTag**: NTAG213, NTAG215 or NTAG216; the data needs 144 bytes.
 - **Spoolman**: any tag, only its UID is used.
-- **Bambu Lab clones**: a magic tag from the table above.
+- **Bambu Lab**: a magic tag from the table above.

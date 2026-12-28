@@ -510,7 +510,7 @@ void ReaderPanel::fillReaders()
         if (r.experimental) {
             m_reader->setItemData(m_reader->count() - 1, r.name, ui::NameRole);
             m_reader->setItemData(m_reader->count() - 1,
-                                  tr("Experimental: the driver is not or only partly tested on hardware."),
+                                  tr("Experimental: the driver is not tested on hardware yet."),
                                   Qt::ToolTipRole);
         }
     }

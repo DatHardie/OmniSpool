@@ -1,6 +1,7 @@
 # ESP8266 and ESP32
 
-ESP8266 and ESP32 are [tested](../test-status.md#boards-and-readers); the other chips are **experimental**.
+ESP8266, ESP32 and ESP32-S3 (on the LCDWIKI ES3C40P) are [tested](../test-status.md#boards-and-readers); the other
+chips are **experimental**.
 
 ## Wiring
 

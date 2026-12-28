@@ -6562,52 +6562,52 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>nicht belegt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="635"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="633"/>
         <source>%1 and %2 use the same pin.</source>
         <translation>%1 und %2 nutzen denselben Pin.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="641"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="639"/>
         <source>%1 is a boot pin and must be LOW at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten LOW sein.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="644"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="642"/>
         <source>%1 is a boot pin and must be HIGH at power-up.</source>
         <translation>%1 ist ein Boot-Pin und muss beim Einschalten HIGH sein.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="656"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="654"/>
         <source>SDA and SCL must belong to the same I²C block: SDA on GPIO 0, 4, 8 … with SCL on GPIO 1, 5, 9 …, or SDA on GPIO 2, 6, 10 … with SCL on GPIO 3, 7, 11 …</source>
         <translation>SDA und SCL müssen zum selben I²C-Block gehören: SDA an GPIO 0, 4, 8 … mit SCL an GPIO 1, 5, 9 … oder SDA an GPIO 2, 6, 10 … mit SCL an GPIO 3, 7, 11 …</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="660"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="658"/>
         <source>The usual RC522 module is wired for SPI; I²C needs changes on the module.</source>
         <translation>Das übliche RC522-Modul ist für SPI verdrahtet; für I²C muss das Modul umgebaut werden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="664"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="662"/>
         <source>PN532 module switches: 1 ON, 2 OFF for I²C.</source>
         <translation>Schalter am PN532-Modul: 1 ON, 2 OFF für I²C.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="665"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="663"/>
         <source>PN532 module switches: 1 OFF, 2 ON for SPI.</source>
         <translation>Schalter am PN532-Modul: 1 OFF, 2 ON für SPI.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="667"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="665"/>
         <source>Modules with the switches SET0 and SET1: SET0 on H, SET1 on L for I²C.</source>
         <translation>Module mit den Schaltern SET0 und SET1: SET0 auf H, SET1 auf L für I²C.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="668"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="666"/>
         <source>Modules with the switches SET0 and SET1: SET0 on L, SET1 on H for SPI.</source>
         <translation>Module mit den Schaltern SET0 und SET1: SET0 auf L, SET1 auf H für SPI.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="669"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="667"/>
         <source>On boards with 3.3 V signals, supply the PN532 with 3.3 V.</source>
         <translation>An Boards mit 3,3-V-Signalen den PN532 mit 3,3 V versorgen.</translation>
     </message>
@@ -6664,93 +6664,93 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Datei auswählen ...</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="673"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="671"/>
         <source>CLRC663 module switches: 1 ON, 2 ON for I²C; address 0x2B unless J1 or J2 is bridged.</source>
         <translation>Schalter am CLRC663-Modul: 1 ON, 2 ON für I²C; Adresse 0x2B, solange J1 und J2 offen sind.</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="513"/>
-        <source>Experimental: the driver is not or only partly tested on hardware.</source>
-        <translation>Experimentell: Der Treiber ist an Hardware nicht oder nur teilweise getestet.</translation>
+        <source>Experimental: the driver is not tested on hardware yet.</source>
+        <translation>Experimentell: Der Treiber ist auf Hardware noch nicht getestet.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="675"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="673"/>
         <source>CLRC663 module switches: 1 OFF, 2 OFF for SPI.</source>
         <translation>Schalter am CLRC663-Modul: 1 OFF, 2 OFF für SPI.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="677"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="675"/>
         <source>CLRC663 modules with a pin SD: connect SD to GND.</source>
         <translation>CLRC663-Module mit einem Pin SD: SD mit GND verbinden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="683"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="681"/>
         <source>The connector with IO2 to IO21 carries only signals: GND and 3.3 V are on the IIC connector.</source>
         <translation>Der Stecker mit IO2 bis IO21 führt nur Signale: GND und 3,3 V liegen am IIC-Stecker.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="686"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="684"/>
         <source>Connect RST of the RC522 to 3.3 V.</source>
         <translation>RST des RC522 mit 3,3 V verbinden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="689"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="687"/>
         <source>The connector supplies 5 V; a 3.3 V reader needs a 3.3 V regulator.</source>
         <translation>Der Stecker liefert 5 V; ein 3,3-V-Reader braucht einen 3,3-V-Regler.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="691"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="689"/>
         <source>The connector supplies 3.3 V for the reader.</source>
         <translation>Der Stecker liefert 3,3 V für den Reader.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="693"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="691"/>
         <source>The pads carry no supply voltage; take 5 V from another connector through a 3.3 V regulator.</source>
         <translation>Die Lötpads führen keine Versorgungsspannung; 5 V von einem anderen Stecker über einen 3,3-V-Regler nehmen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="696"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="694"/>
         <source>The reader pins are solder pads without a connector.</source>
         <translation>Die Reader-Pins sind Lötpads ohne Stecker.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="698"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="696"/>
         <source>The I²C pins are on the fan board header; remove the fan board first.</source>
         <translation>Die I²C-Pins liegen am Stecker der Lüfterplatine; die Lüfterplatine vorher abnehmen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="701"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="699"/>
         <source>A level shifter on the board puts 5 V signals on the I²C connector.</source>
         <translation>Ein Pegelwandler auf dem Board legt 5-V-Signale an den I²C-Stecker.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="704"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="702"/>
         <source>The board runs only with 24 V at its power input; USB alone does not power it.</source>
         <translation>Das Board läuft nur mit 24 V am Versorgungseingang; USB allein versorgt es nicht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="708"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="706"/>
         <source>Powered over USB only with the jumper %1 set.</source>
         <extracomment>%1 = jumper name on the board, e.g. &quot;J1 USBPWR&quot;</extracomment>
         <translation>Versorgung über USB nur mit gestecktem Jumper %1.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="711"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="709"/>
         <source>ST25R3916 on I²C: M5Stack NFC Unit (5 V, no IRQ pin), or the Elechouse module with its solder pad I2C closed.</source>
         <translation>ST25R3916 an I²C: M5Stack NFC Unit (5 V, kein IRQ-Pin) oder das Elechouse-Modul mit geschlossenem Lötpad I2C.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="713"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="711"/>
         <source>ST25R3916 on SPI: the Elechouse module as delivered.</source>
         <translation>ST25R3916 an SPI: das Elechouse-Modul im Lieferzustand.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="714"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="712"/>
         <source>The Elechouse module needs 5 V; its signals are 3.3 V.</source>
         <translation>Das Elechouse-Modul braucht 5 V; seine Signale haben 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="730"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="728"/>
         <source>The PN7160 module has no I²C pull-ups: 2.2 kΩ from SDA and SCL to 3.3 V.</source>
         <translation>Das PN7160-Modul hat keine I²C-Pull-ups: 2,2 kΩ von SDA und SCL nach 3,3 V.</translation>
     </message>
@@ -6780,37 +6780,37 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Dieser Reader funktioniert mit diesem Mikrocontroller noch nicht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="650"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="648"/>
         <source>Leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free, otherwise the ESP32 does not start.</source>
         <translation>Die Pins CMD, CLK und SD0 bis SD3 (D0 bis D3) frei lassen, sonst startet der ESP32 nicht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="676"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="674"/>
         <source>Pin 3V3 of the CLRC663 module may be an output: connect only 5 V and measure it before wiring it.</source>
         <translation>Pin 3V3 des CLRC663-Moduls ist vielleicht ein Ausgang: nur 5 V anschließen und ihn vor dem Verdrahten messen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="715"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="713"/>
         <source>IRQ may stay unconnected.</source>
         <translation>IRQ darf offen bleiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="719"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="717"/>
         <source>The PN5180 module needs 5 V (up to 250 mA) and 3.3 V (about 40 mA); its signals are 3.3 V.</source>
         <translation>Das PN5180-Modul braucht 5 V (bis 250 mA) und 3,3 V (etwa 40 mA); seine Signale haben 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="723"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="721"/>
         <source>IRQ and VEN must both be connected.</source>
         <translation>IRQ und VEN müssen beide angeschlossen sein.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="725"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="723"/>
         <source>PN7150 module: VBAT 3 to 5 V, PVDD 3.3 V.</source>
         <translation>PN7150-Modul: VBAT 3 bis 5 V, PVDD 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="727"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscHardware.cpp" line="725"/>
         <source>PN7160 module: VDD 3.3 V, VANT 3.3 V or 5 V, DWL left open. Before 5 V on VANT check that VDD and VANT are not connected (bridge R25).</source>
         <translation>PN7160-Modul: VDD 3,3 V, VANT 3,3 V oder 5 V, DWL offen lassen. Vor 5 V an VANT prüfen, dass VDD und VANT nicht verbunden sind (Brücke R25).</translation>
     </message>

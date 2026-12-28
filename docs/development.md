@@ -154,7 +154,7 @@ no FUID or UFUID tag, no writing over a signed TigerTag+. The only question of t
 itself. After a failure it removes the password, resets the tag and goes on with the next tag. If that is not possible, it
 says `NOT CLEAN` and names what is needed by hand: the passwords, always the two in `release_round.py`, and block 0 of a
 cloned tag. The summary, also in `build-release/summary.txt`, names what failed and what did not run. The exit code is 1 if
-something failed. Enter the results in the [test status](test-status.md); hardware you do not have is no obstacle.
+something failed. Update firmware and date in the [test status](test-status.md), without a log of the test; hardware you do not have is no obstacle.
 
 #### By hand
 

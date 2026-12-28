@@ -1320,12 +1320,11 @@ void TestMainWindow::vendorListFiltersChips()
     auto *view = qobject_cast<QListView *>(mcu->view());
     QVERIFY(view);
     // Makers with firmware
-    QCOMPARE(vendor->count(), 4);
+    QCOMPARE(vendor->count(), 3);
     QCOMPARE(vendor->itemText(0), u"Espressif"_s);
     QCOMPARE(vendor->itemText(1), u"Raspberry Pi (Pico, BTT, LDO, Mellow, MKS)"_s);
-    QCOMPARE(vendor->itemText(2), u"Microchip (Arduino)"_s);
-    QCOMPARE(vendor->itemText(3), u"Renesas (Arduino Uno R4)"_s);
-    for (const QString &id : {u"espressif"_s, u"raspberrypi"_s, u"microchip"_s, u"renesas"_s})
+    QCOMPARE(vendor->itemText(2), u"Arduino"_s);
+    for (const QString &id : {u"espressif"_s, u"raspberrypi"_s, u"arduino"_s})
         QVERIFY2(enabled(vendor, id), qPrintable(id));
 
     // Default: ESP8266, only Espressif chips shown
@@ -1391,10 +1390,10 @@ void TestMainWindow::mcuFollowsReader()
     // Arduino chips; Uno R4 without USB IDs: Minima
     m_device->feed(R"({"status":"ready","device":"OmniSpool-AVR","fw":32,"proto":16,"mcu":"ATMEGA328P"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"avr"_s);
-    QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
+    QCOMPARE(vendor->currentData().toString(), u"arduino"_s);
     m_device->feed(R"({"status":"ready","device":"OmniSpool-RA4M1","fw":32,"proto":16,"mcu":"RA4M1"})" "\n");
     QCOMPARE(mcu->currentData().toString(), u"ra4m1"_s);
-    QCOMPARE(vendor->currentData().toString(), u"renesas"_s);
+    QCOMPARE(vendor->currentData().toString(), u"arduino"_s);
     // Board image: the board, not the chip
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32-S3","fw":1001,"proto":19,"mcu":"ESP32-S3",)"
                    R"("board":"esp32s3_lcdwiki_es3c40p"})" "\n");
@@ -1435,9 +1434,9 @@ void TestMainWindow::mcuSearch()
     };
     // Boards, chips and makers, any case
     QCOMPARE(found(u"uno"_s),
-             (QStringList{u"ATmega328P (Arduino Uno / Nano) \u00b7 Microchip"_s,
-                          u"RA4M1 (Arduino Uno R4 Minima) \u00b7 Renesas"_s,
-                          u"RA4M1 (Arduino Uno R4 WiFi) \u00b7 Renesas"_s}));
+             (QStringList{u"ATmega328P (Arduino Uno / Nano) \u00b7 Arduino"_s,
+                          u"RA4M1 (Arduino Uno R4 Minima) \u00b7 Arduino"_s,
+                          u"RA4M1 (Arduino Uno R4 WiFi) \u00b7 Arduino"_s}));
     QCOMPARE(found(u"D1 MINI"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
     QCOMPARE(found(u"nodemcu"_s), QStringList{u"ESP8266 (NodeMCU / D1 mini) \u00b7 Espressif"_s});
     QCOMPARE(found(u"pico 2"_s), QStringList{u"RP2350 (Pico 2 / Pico 2 W) \u00b7 Raspberry Pi"_s});
@@ -1447,8 +1446,8 @@ void TestMainWindow::mcuSearch()
     QCOMPARE(found(u"lcdwiki"_s).size(), 1);
     QVERIFY(found(u"xyz"_s).isEmpty());
     // Words apart, in any order
-    const QString nano = u"ATmega328P (Arduino Uno / Nano) \u00b7 Microchip"_s;
-    const QString every = u"ATmega4809 (Arduino Nano Every) \u00b7 Microchip"_s;
+    const QString nano = u"ATmega328P (Arduino Uno / Nano) \u00b7 Arduino"_s;
+    const QString every = u"ATmega4809 (Arduino Nano Every) \u00b7 Arduino"_s;
     QCOMPARE(found(u"Arduino Nano"_s), (QStringList{nano, every}));
     QCOMPARE(found(u" nano  arduino "_s), (QStringList{nano, every}));
     QCOMPARE(found(u"nano every"_s), QStringList{every});
@@ -1473,7 +1472,7 @@ void TestMainWindow::mcuSearch()
     QVERIFY(leonardo.flags() & Qt::ItemIsEnabled);
     emit completer->activated(leonardo);
     QCOMPARE(mcu->currentData().toString(), u"atmega32u4"_s);
-    QCOMPARE(vendor->currentData().toString(), u"microchip"_s);
+    QCOMPARE(vendor->currentData().toString(), u"arduino"_s);
     mcu->setCurrentIndex(mcu->findData(u"rp2350"_s));
 
     // Locked while connected
@@ -1530,8 +1529,9 @@ void TestMainWindow::plannedEntriesDisabled()
     QCOMPARE(mcu->currentData().toString(), u"esp8266_d1mini"_s);
     QVERIFY(enabled(mcu, u"esp8266_d1mini"_s));
     // Tested with a reader and tags, docs/test-status.md
-    const QStringList tested{u"esp8266_d1mini"_s, u"esp32"_s, u"rp2040"_s, u"esp32s3_lcdwiki_es3c40p"_s};
-    const QStringList experimental{u"esp32s2"_s, u"esp32s3"_s, u"esp32c3"_s,
+    const QStringList tested{u"esp8266_d1mini"_s, u"esp32"_s, u"esp32s3"_s, u"rp2040"_s,
+                             u"esp32s3_lcdwiki_es3c40p"_s};
+    const QStringList experimental{u"esp32s2"_s, u"esp32c3"_s,
                                    u"esp32c5"_s, u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s,
                                    u"esp32s31"_s, u"rp2350"_s, u"avr"_s,
                                    u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s,
@@ -1546,7 +1546,7 @@ void TestMainWindow::plannedEntriesDisabled()
         QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).toString().contains(u"not tested on hardware"_s),
                  qPrintable(id));
     }
-    QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3"_s)), u"ESP32-S3 (experimental)"_s);
+    QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3"_s)), u"ESP32-S3"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"esp32s3_lcdwiki_es3c40p"_s)),
              u"ESP32-S3 (LCDWIKI ES3C40P)"_s);
     QCOMPARE(mcu->itemText(mcu->findData(u"rp2040"_s)), u"RP2040 (Pico / Pico W)"_s);
@@ -1564,15 +1564,14 @@ void TestMainWindow::plannedEntriesDisabled()
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     QVERIFY(enabled(reader, u"rc522"_s));
     QVERIFY(!reader->itemText(reader->findData(u"rc522"_s)).contains(u"experimental"_s));
-    // PN532: driver only partly tested on hardware
     QVERIFY(enabled(reader, u"pn532"_s));
-    QCOMPARE(reader->itemText(reader->findData(u"pn532"_s)), u"PN532 (experimental)"_s);
+    QCOMPARE(reader->itemText(reader->findData(u"pn532"_s)), u"PN532"_s);
     QVERIFY(reader->itemText(reader->findData(u"rfid2"_s)).contains(u"experimental"_s));
-    QVERIFY(reader->itemData(reader->findData(u"pn532"_s), Qt::ToolTipRole)
+    QVERIFY(reader->itemData(reader->findData(u"rfid2"_s), Qt::ToolTipRole)
                 .toString()
-                .contains(u"not or only partly tested on hardware"_s));
+                .contains(u"not tested on hardware"_s));
     QVERIFY(enabled(reader, u"clrc663"_s));
-    QCOMPARE(reader->itemText(reader->findData(u"clrc663"_s)), u"CLRC663 / MFRC630 (experimental)"_s);
+    QCOMPARE(reader->itemText(reader->findData(u"clrc663"_s)), u"CLRC663 / MFRC630"_s);
     QVERIFY(enabled(reader, u"pn5180"_s));
     QCOMPARE(reader->itemText(reader->findData(u"pn5180"_s)), u"PN5180 (experimental)"_s);
     QVERIFY(enabled(reader, u"pn7150"_s));
