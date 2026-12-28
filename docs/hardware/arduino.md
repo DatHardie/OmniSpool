@@ -1,7 +1,7 @@
 # Arduino boards
 
-**Experimental.** The Uno, Nano, Mega 2560, Leonardo and Nano Every work only with the
-RC522 over SPI at these pins:
+The Uno, Nano, Mega 2560, Leonardo and Nano Every work only with the RC522 over SPI at these
+pins. All boards but the Uno and Nano are **experimental**.
 
 | Board | SDA (SS) | SCK | MOSI | MISO | RST |
 |-------|---------:|----:|-----:|-----:|----:|

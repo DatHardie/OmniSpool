@@ -7,9 +7,10 @@ devices and counts as **not tested**. Reports are welcome.
 
 | Board | Reader | Last test |
 |---|---|---|
-| Raspberry Pi Pico | RC522 over SPI | firmware 62, 2026-12-28 |
+| Raspberry Pi Pico | RC522 over SPI | firmware 63, 2026-12-28 |
 | ESP32 | PN532 over I²C | firmware 62, 2026-12-28 |
 | LCDWIKI ES3C40P (ESP32-S3) | CLRC663 over SPI | firmware 1052, 2026-12-28 |
+| Arduino Nano | RC522 over SPI | firmware 63, 2026-12-28 |
 | NodeMCU (ESP8266) | RC522 over SPI | firmware 38, 2026-12-22 |
 
 ## Functions

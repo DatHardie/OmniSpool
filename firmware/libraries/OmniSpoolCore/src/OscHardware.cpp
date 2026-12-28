@@ -220,7 +220,7 @@ const std::vector<Mcu> &mcus()
         {"rp2040", "RP2040 (Pico / Pico W)", "raspberrypi", true},
         {"rp2350", "RP2350 (Pico 2 / Pico 2 W)", "raspberrypi", true, true},
         // Arduino boards; Uno R4 WiFi radio: ESP32-S3 module
-        {"avr", "ATmega328P (Arduino Uno / Nano)", "arduino", false, true},
+        {"avr", "ATmega328P (Arduino Uno / Nano)", "arduino", false},
         {"atmega2560", "ATmega2560 (Arduino Mega 2560)", "arduino", false, true},
         {"atmega32u4", "ATmega32U4 (Arduino Leonardo)", "arduino", false, true},
         {"atmega4809", "ATmega4809 (Arduino Nano Every)", "arduino", false, true},

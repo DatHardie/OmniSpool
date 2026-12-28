@@ -1531,11 +1531,11 @@ void TestMainWindow::plannedEntriesDisabled()
     QVERIFY(enabled(mcu, u"esp8266_d1mini"_s));
     // Tested with a reader and tags, docs/test-status.md
     const QStringList tested{u"esp8266_d1mini"_s, u"esp32"_s, u"esp32s3"_s, u"rp2040"_s,
-                             u"esp32s3_lcdwiki_es3c40p"_s};
+                             u"esp32s3_lcdwiki_es3c40p"_s, u"avr"_s};
     const QStringList experimental{u"esp32s2"_s, u"esp32c3"_s,
                                    u"esp32c5"_s, u"esp32c6"_s, u"esp32h2"_s, u"esp32p4"_s,
-                                   u"esp32s31"_s, u"rp2350"_s, u"avr"_s,
-                                   u"atmega2560"_s, u"atmega32u4"_s, u"atmega4809"_s,
+                                   u"esp32s31"_s, u"rp2350"_s, u"atmega2560"_s,
+                                   u"atmega32u4"_s, u"atmega4809"_s,
                                    u"ra4m1"_s, u"ra4m1_wifi"_s};
     for (const QString &id : tested + experimental)
         QVERIFY2(enabled(mcu, id), qPrintable(id));
@@ -2265,7 +2265,7 @@ void TestMainWindow::longEntries()
         }
     }
     QVERIFY(usual > 10 && shortened > 0);
-    for (const auto &[id, own] : {std::pair{u"avr"_s, u"ATmega328P (Arduino Uno / Nano)"_s},
+    for (const auto &[id, own] : {std::pair{u"atmega4809"_s, u"ATmega4809 (Arduino Nano Every)"_s},
                                   {u"atmega2560"_s, u"ATmega2560 (Arduino Mega 2560)"_s}}) {
         mcu->setCurrentIndex(mcu->findData(id));
         settle();
