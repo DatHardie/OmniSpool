@@ -26,7 +26,7 @@ const QList<Vendor> &vendors()
     static const QList<Vendor> list = [] {
         QList<Vendor> out;
         for (const osc::hw::Vendor &v : osc::hw::vendors())
-            out.append({fromStd(v.id), fromStd(v.name), fromStd(v.boards)});
+            out.append({fromStd(v.id), fromStd(v.name)});
         return out;
     }();
     return list;
@@ -37,7 +37,7 @@ const QList<Mcu> &mcus()
     static const QList<Mcu> list = [] {
         QList<Mcu> out;
         for (const osc::hw::Mcu &m : osc::hw::mcus())
-            out.append({fromStd(m.id), fromStd(m.name), fromStd(m.vendor), m.wifi, m.experimental});
+            out.append({fromStd(m.id), fromStd(m.name), fromStd(m.vendor), m.wifi, m.experimental, fromStd(m.boards)});
         return out;
     }();
     return list;

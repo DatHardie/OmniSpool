@@ -194,19 +194,19 @@ const ChipPins *findChip(const std::string &mcuId)
 const std::vector<Vendor> &vendors()
 {
     static const std::vector<Vendor> list = {
-        {"espressif", "Espressif", {}},
-        {"raspberrypi", "Raspberry Pi", "Pico, BTT, LDO, Mellow, MKS"},
-        {"arduino", "Arduino", {}},
+        {"espressif", "Espressif"},
+        {"raspberrypi", "Raspberry Pi"},
+        {"arduino", "Arduino"},
     };
     return list;
 }
 
 const std::vector<Mcu> &mcus()
 {
-    // id, name, vendor, Wi-Fi, experimental
+    // id, name, vendor, Wi-Fi, experimental, boards
     // ESP32 Wi-Fi: SOC_WIFI_SUPPORTED in soc_caps.h
     static const std::vector<Mcu> list = {
-        {"esp8266_d1mini", "ESP8266 (NodeMCU / D1 mini)", "espressif", true},
+        {"esp8266_d1mini", "ESP8266", "espressif", true, false, "NodeMCU / D1 mini"},
         {"esp32", "ESP32", "espressif", true},
         {"esp32s2", "ESP32-S2", "espressif", true, true},
         {"esp32s3", "ESP32-S3", "espressif", true},

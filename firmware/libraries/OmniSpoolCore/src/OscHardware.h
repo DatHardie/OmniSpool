@@ -18,12 +18,11 @@ namespace osc::hw {
 // GPIO by role, e.g. "SDA / SS"
 using Pins = std::map<std::string, int>;
 
-// Chip maker, first sidebar list
+// Maker, first sidebar list
 struct Vendor
 {
     std::string id;
     std::string name;
-    std::string boards;  // hint, e.g. Arduino boards
 };
 
 struct Mcu
@@ -33,6 +32,7 @@ struct Mcu
     std::string vendor;  // Vendor::id
     bool wifi;       // of the chip, or of one beside it
     bool experimental = false; // not tested on hardware
+    std::string boards = {};   // only the search shows them
 };
 
 // Buses of a reader module (flags)

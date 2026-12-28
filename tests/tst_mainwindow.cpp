@@ -1322,7 +1322,7 @@ void TestMainWindow::vendorListFiltersChips()
     // Makers with firmware
     QCOMPARE(vendor->count(), 3);
     QCOMPARE(vendor->itemText(0), u"Espressif"_s);
-    QCOMPARE(vendor->itemText(1), u"Raspberry Pi (Pico, BTT, LDO, Mellow, MKS)"_s);
+    QCOMPARE(vendor->itemText(1), u"Raspberry Pi"_s);
     QCOMPARE(vendor->itemText(2), u"Arduino"_s);
     for (const QString &id : {u"espressif"_s, u"raspberrypi"_s, u"arduino"_s})
         QVERIFY2(enabled(vendor, id), qPrintable(id));
@@ -1559,7 +1559,7 @@ void TestMainWindow::plannedEntriesDisabled()
         QVERIFY2(!mcu->itemText(idx).contains(u"experimental"_s), qPrintable(id));
         QVERIFY2(mcu->itemData(idx, Qt::ToolTipRole).isNull(), qPrintable(id));
     }
-    QCOMPARE(mcu->itemText(mcu->findData(u"esp8266_d1mini"_s)), u"ESP8266 (NodeMCU / D1 mini)"_s);
+    QCOMPARE(mcu->itemText(mcu->findData(u"esp8266_d1mini"_s)), u"ESP8266"_s);
 
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     QVERIFY(enabled(reader, u"rc522"_s));
@@ -3997,7 +3997,7 @@ void TestMainWindow::flashWithoutShippedFirmware()
             qunsetenv(name);
     });
     qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8());
-    const QString missing = u"This program has no firmware for the ESP8266 (NodeMCU / D1 mini)."_s;
+    const QString missing = u"This program has no firmware for the ESP8266."_s;
     connectLoopback();
     feedReader(); // current enough: no word about it
     QVERIFY(!logText().contains(missing));
@@ -4504,7 +4504,7 @@ void TestMainWindow::firmwareUpdateNamesBoard()
     connectLoopback();
     old("ESP8266");
     QVERIFY(box());
-    QVERIFY2(box()->text().contains(u"ESP8266 (NodeMCU / D1 mini)"_s), qPrintable(box()->text()));
+    QVERIFY2(box()->text().contains(u"ESP8266"_s), qPrintable(box()->text()));
     QVERIFY(!box()->text().contains(u"other boards"_s));
     QVERIFY(!box()->text().contains(u"file manager"_s)); // flashed over the port
     QCOMPARE(box()->defaultButton()->text(), u"Update now"_s);

@@ -422,7 +422,7 @@ QString ReaderPanel::pinNote() const
 void ReaderPanel::fillVendors()
 {
     for (const hw::Vendor &v : hw::vendors())
-        m_vendor->addItem(v.boards.isEmpty() ? v.name : u"%1 (%2)"_s.arg(v.name, v.boards), v.id);
+        m_vendor->addItem(v.name, v.id);
 }
 
 // Every chip with its maker
@@ -435,7 +435,8 @@ void ReaderPanel::fillSearch()
             if (v.id == m.vendor)
                 maker = v.name;
         }
-        const QString text = u"%1 \u00b7 %2"_s.arg(m.name, maker);
+        const QString name = m.boards.isEmpty() ? m.name : u"%1 (%2)"_s.arg(m.name, m.boards);
+        const QString text = u"%1 \u00b7 %2"_s.arg(name, maker);
         auto *item = new QStandardItem(text);
         item->setData(m.id, Qt::UserRole);
         model->appendRow(item);

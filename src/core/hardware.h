@@ -13,12 +13,11 @@
 // Known controllers, readers and board pins
 namespace hw {
 
-// Chip maker, first sidebar list
+// Maker, first sidebar list
 struct Vendor
 {
     QString id;
     QString name;
-    QString boards;  // hint, e.g. Arduino boards
 };
 
 struct Mcu
@@ -28,6 +27,7 @@ struct Mcu
     QString vendor;  // Vendor::id
     bool wifi;       // of the chip, or of one beside it
     bool experimental = false; // not tested on hardware
+    QString boards = {};       // only the search shows them
 };
 
 // Buses of a reader module (flags)

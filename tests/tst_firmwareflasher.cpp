@@ -2792,7 +2792,7 @@ void TestFirmwareFlasher::boardGuard()
     QTRY_COMPARE(connection.readerInfo().board(), u"esp8266_d1mini"_s);
     QVERIFY(!update.canStart(u"esp32s3"_s, u"OMNISPOOL_TEST_NO_PORT"_s));
     QCOMPARE(update.result().code, u"wrong_board"_s);
-    QVERIFY(update.result().message.contains(u"ESP8266 (NodeMCU / D1 mini)"_s));
+    QVERIFY(update.result().message.contains(u"ESP8266"_s));
     QVERIFY(update.result().message.contains(u"ESP32-S3"_s));
     // UF2 without port: refused too
     QVERIFY(!update.canStart(u"rp2040"_s, QString()));
