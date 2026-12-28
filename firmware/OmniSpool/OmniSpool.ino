@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1052 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1053 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -219,7 +219,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 62;
+static const int FW_VERSION = 63;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -1112,6 +1112,8 @@ static bool waitForCard(unsigned long timeoutMs) {
   // No tagWait(false): the screens search on
 #if WITH_CFG
   if (!g_several) checkReader();
+#else
+  if (!g_several) rdr->begin(); // the chip may have restarted
 #endif
   return false;
 }
@@ -1148,6 +1150,12 @@ static void sendError(const char *code, const __FlashStringHelper *msg, bool wit
   errorEnd(withTag);
 }
 
+// Reply last: AVR holds 64 bytes meanwhile
+static void refuseTag(const char *code, const __FlashStringHelper *msg) {
+  rdr->halt();
+  sendError(code, msg, true);
+}
+
 // After waitForCard() or selectCard()
 static void sendNoTag() {
 #if WITH_CFG
@@ -1161,8 +1169,7 @@ static void sendNoTag() {
 static bool wrongUid() {
   const char *uid = reqStr(RK_UID);
   if (!uid[0] || uidMatches(uid)) return false;
-  sendError(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"), true);
-  rdr->halt();
+  refuseTag(SP_ERR_TAG_MISMATCH, F("Another tag is on the reader"));
   return true;
 }
 
@@ -1438,10 +1445,11 @@ static void failAt(const char *code, const __FlashStringHelper *msg, int at, con
     code = SP_ERR_TAG_LOST;
     msg = F("Tag lost");
   }
-  if (at < 0) sendError(code, msg);
-  else sendErrorAt(code, msg, at, key);
   resetAuth();
   rdr->halt();
+  // Last, as in refuseTag()
+  if (at < 0) sendError(code, msg);
+  else sendErrorAt(code, msg, at, key);
 }
 
 static void mfcFail(const char *code, const __FlashStringHelper *msg, int block) {
@@ -1525,7 +1533,7 @@ static void handleScan() {
     return;
   }
   if (!waitForCard(g_cardTimeoutMs)) { sendNoTag(); return; }
-  if (!isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); rdr->halt(); return; }
+  if (!isMifareClassic()) { refuseTag(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag")); return; }
   if (wrongUid()) return;
   // Moved behind the results, request no longer needed
   byte *keys = (byte *)g_line + (MAX_LINE + 1) - SCAN_MAX_KEYS * 6;
@@ -1763,7 +1771,7 @@ static const NtagModel *ntagBegin(bool needUid, bool needPwd) {
   if (g_lost) return ntagFail(nullptr, nullptr);
 #endif
   if (!m && !reselectCard()) return ntagFail(nullptr, nullptr);
-  if (!m) { sendError(SP_ERR_WRONG_TAG, F("Not an NTAG213/215/216 tag"), true); rdr->halt(); return nullptr; }
+  if (!m) { refuseTag(SP_ERR_WRONG_TAG, F("Not an NTAG213/215/216 tag")); return nullptr; }
   if (wrongUid()) return nullptr;
 #if defined(__AVR__)
   byte pack[2];
@@ -1787,12 +1795,12 @@ static bool ntagRestart() {
 }
 
 static void sendNtagOk(const NtagModel *m) {
+  rdr->halt();
   jBegin(SP_ST_OK);
   jUid(g_tag);
   jStrP(SP_KEY_TYPE, tagTypeName());
   jStrP(SP_KEY_MODEL, m->name);
   jEnd();
-  rdr->halt();
 }
 
 // Optional page range
@@ -1817,11 +1825,11 @@ static void handleNtagRead() {
   byte *user = (byte *)g_line; // request no longer needed
   const int userPages = ranged ? count : m->lastUser - 3;
   if (ranged && first + count - 1 > m->lastUser) {
+    rdr->halt();
     errorBegin(SP_ERR_INVALID_ARGUMENT);
     g_out->print(F("Page range outside the user memory of the "));
     g_out->print((const __FlashStringHelper *)m->name);
     errorEnd(false);
-    rdr->halt();
     return;
   }
   if (userPages > maxPages) {
@@ -1835,6 +1843,7 @@ static void handleNtagRead() {
   }
   byte lock[5] = { head[10], head[11], cfg[0], cfg[1], cfg[2] };
 
+  rdr->halt();
   jBegin(SP_ST_OK);
   jUid(g_tag);
   jStrP(SP_KEY_TYPE, tagTypeName());
@@ -1847,7 +1856,6 @@ static void handleNtagRead() {
   if (ranged) jInt(SP_KEY_PAGE, first);
   jHex(SP_KEY_DATA, user, userPages * 4);
   jEnd();
-  rdr->halt();
 }
 
 // Page 3 (CC) to last user page, verified
@@ -1875,11 +1883,11 @@ static void handleNtagWrite() {
   const NtagModel *m = ntagBegin(true, false);
   if (!m) return;
   if (last > m->lastUser) {
+    rdr->halt();
     errorBegin(SP_ERR_INVALID_ARGUMENT);
     g_out->print(F("Page range outside the user memory of the "));
     g_out->print((const __FlashStringHelper *)m->name);
     errorEnd(false);
-    rdr->halt();
     return;
   }
   for (int i = 0; i < pages; i++) {
@@ -1902,13 +1910,13 @@ static void handleNtagWrite() {
       }
     }
   }
+  rdr->halt();
   jBegin(SP_ST_OK);
   jUid(g_tag);
   jStrP(SP_KEY_TYPE, tagTypeName());
   jStrP(SP_KEY_MODEL, m->name);
   jInt(SP_KEY_BYTES, (int)len);
   jEnd();
-  rdr->halt();
 }
 
 // True after an error reply
@@ -2367,9 +2375,9 @@ static bool mfcBegin(MfcRequest &r, int count, bool needUid = false, bool withEn
   (void)withEnd;
 #endif
   if (!waitForCard(g_cardTimeoutMs)) { sendNoTag(); return false; }
-  if (!reqBool(RK_ANYTYPE, false) && !isMifareClassic()) { sendError(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag"), true); rdr->halt(); return false; }
+  if (!reqBool(RK_ANYTYPE, false) && !isMifareClassic()) { refuseTag(SP_ERR_WRONG_TAG, F("Not a MIFARE Classic tag")); return false; }
   if (wrongUid()) return false;
-  if (last >= mfcBlockCount()) { sendError(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag"), true); rdr->halt(); return false; }
+  if (last >= mfcBlockCount()) { refuseTag(SP_ERR_INVALID_ARGUMENT, F("Block range outside the tag")); return false; }
   resetAuth();
 #if !defined(__AVR__)
   g_fitSector = -1;
@@ -2567,8 +2575,7 @@ static void handleMfcWrite() {
   MfcRequest r;
   if (!mfcBegin(r, count, true, true)) return;
   if (block0 && g_tag.uidLen != 4) {
-    sendError(SP_ERR_WRONG_TAG, F("Block 0 is written only on tags with a 4-byte UID"), true);
-    rdr->halt();
+    refuseTag(SP_ERR_WRONG_TAG, F("Block 0 is written only on tags with a 4-byte UID"));
     return;
   }
   int total = sectorsIn(r.block, r.count), done = 0;

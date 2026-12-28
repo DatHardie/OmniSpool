@@ -46,10 +46,9 @@ bool OsrMfrc522::begin() {
 
 uint8_t OsrMfrc522::version() { return reg(VersionReg); }
 
+// Twice: one write in 120 left Tx1 off
 void OsrMfrc522::field(bool on) {
-  const uint8_t v = reg(TxControlReg);
-  if (on && (v & 0x03) != 0x03) reg(TxControlReg, v | 0x03);
-  if (!on) reg(TxControlReg, v & ~0x03);
+  for (uint8_t i = 0; i < 2; i++) reg(TxControlReg, on ? 0x83 : 0x80);
 }
 
 bool OsrMfrc522::fieldIsOn() { return (reg(TxControlReg) & 0x03) == 0x03; }

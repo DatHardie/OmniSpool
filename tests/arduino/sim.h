@@ -64,6 +64,7 @@ struct Port
 {
     std::deque<uint8_t> toBoard;
     std::string fromBoard;
+    uint64_t wrote = 0; // us of the last byte sent
     uint32_t baud = 0;
     bool open = false;
     size_t rxSize = 256;          // as the ESP32 core

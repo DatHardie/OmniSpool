@@ -364,9 +364,15 @@ private:
     }
 
 private slots:
-    void init() { start(Wirings[0]); }
+    void init()
+    {
+        start(Wirings[0]);
+        m_deaf = 0;
+    }
     void cleanup()
     {
+        // The app sends at once; AVR buffers little
+        QVERIFY2(!m_deaf, qPrintable(u"%1 us after a reply"_s.arg(m_deaf)));
         QCOMPARE(sim::errors, 0);
         QCOMPARE(m_module.faults(), 0);
         QCOMPARE(m_module.searched(), m_probed);

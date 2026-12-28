@@ -125,6 +125,7 @@ public:
     size_t write(uint8_t b) override
     {
         sim::serial.fromBoard += char(b);
+        sim::serial.wrote = sim::us;
         if (b == '\n')
             sim::serial.speeds.push_back(sim::serial.baud);
         return 1;

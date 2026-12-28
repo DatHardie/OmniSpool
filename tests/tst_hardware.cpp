@@ -60,6 +60,8 @@ private:
     bool open(ReaderConnection &conn);
     QJsonObject call(ReaderConnection &conn, const QJsonObject &cmd, int waitMs = 20000);
     QJsonObject rawCall(ReaderConnection &conn, const QByteArray &line);
+    // 8-bit AVR boards ignore "end" and would write
+    static bool knowsEnd(const ReaderInfo &info) { return info.supports(proto::str(SP_CMD_CFG_SET)); }
     static QString error(const QJsonObject &r) { return r.value(u"message").toString(); }
     static QString status(const QJsonObject &r) { return r.value(u"status").toString(); }
     static QString code(const QJsonObject &r) { return r.value(u"code").toString(); }
@@ -463,6 +465,8 @@ void TestHardware::firmwareRejectsInvalidInput()
         {{{u"cmd"_s, u"gibtsnicht"_s}}, u"Unknown command"_s, "unknown_command"_L1},
     };
     for (const auto &c : cases) {
+        if (c.cmd.contains(u"end") && !knowsEnd(conn.readerInfo()))
+            continue;
         const QJsonObject r = call(conn, c.cmd);
         QVERIFY2(status(r) == "error"_L1 && error(r).contains(c.part) && code(r) == c.code,
                  qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
@@ -766,8 +770,10 @@ void TestHardware::firmwareTagAccess()
         const QJsonObject r = call(conn, c.cmd);
         // The write probe needs incomplete frames
         const bool missing = !info.hasFullRaw() && c.cmd.value(u"cmd").toString() == "mfcwprobe"_L1;
-        QVERIFY2(status(r) == "error"_L1 && code(r) == (missing ? "not_supported"_L1 : c.code),
-                 qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
+        const bool refused = !knowsEnd(info) && c.cmd.contains(u"end") // no tag has this uid
+            ? QStringList{u"wrong_tag"_s, u"tag_mismatch"_s, u"no_tag"_s}.contains(code(r))
+            : code(r) == (missing ? "not_supported"_L1 : c.code);
+        QVERIFY2(status(r) == "error"_L1 && refused, qPrintable(compact(c.cmd) + u" -> "_s + compact(r)));
     }
     // 65 blocks: the app refuses, too long raw
     QVERIFY(call(conn, {{u"cmd"_s, u"mfcwrite"_s}, {u"uid"_s, none}, {u"block"_s, 4}, {u"data"_s, block.repeated(65)},
@@ -816,7 +822,7 @@ void TestHardware::firmwareTagAccess()
         qInfo("  sig %s: %s", id.sig.toHex().toUpper().constData(),
               id.origin() == ntagsig::Origin::Nxp ? "NXP original" : "no NXP original");
     // MIFARE Classic 1K: range past the tag, unwritten
-    if (tagid::toCore(id).classicBlocks() == 64) {
+    if (tagid::toCore(id).classicBlocks() == 64 && knowsEnd(info)) {
         // Transport, NDEF or MAD key, as tests left
         QJsonObject read4, before;
         for (const QString &k : {key, u"D3F7D3F7D3F7"_s, u"A0A1A2A3A4A5"_s}) {

@@ -68,8 +68,12 @@ public:
     virtual QList<QByteArray> talk(const QByteArray &data)
     {
         sim::serial.toBoard.insert(sim::serial.toBoard.end(), data.begin(), data.end());
-        for (int i = 0; i < 3 || !sim::serial.toBoard.empty(); i++)
+        for (int i = 0; i < 3 || !sim::serial.toBoard.empty(); i++) {
+            const size_t before = sim::serial.fromBoard.size();
             loop();
+            if (sim::serial.fromBoard.size() != before)
+                m_deaf = qMax(m_deaf, sim::us - sim::serial.wrote);
+        }
         return takeLines();
     }
     // Exactly one reply, events aside
@@ -118,6 +122,7 @@ public:
 
     QList<QJsonObject> m_events; // before the last reply
     int m_id = 0;
+    uint64_t m_deaf = 0; // us from a reply to reading again, worst
 };
 
 #endif // SKETCHBOARD_H
