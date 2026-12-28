@@ -23,7 +23,7 @@ import time
 import tty
 
 LINE = 300  # longest line, MAX_LINE of the sketch
-SLOW = ("sd", "net", "web", "ota", "tiger", "tone")  # the screens answer
+SLOW = ("sd", "net", "web", "ota", "data", "tiger", "tone")  # the screens answer
 
 
 class Failed(Exception):

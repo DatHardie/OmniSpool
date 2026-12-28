@@ -5,7 +5,7 @@ data/sources.json names each source with a fixed commit.
 Its archive is loaded (only .json files,
 or the endings in "extensions"),
 then converted by tools/parsers/<parser>.py.
-The parser "openprinttag" needs PyYAML.
+The parsers "openprinttag" and "openprinttagdb" need PyYAML.
 
 Call from the project folder:
   python tools/update_sources.py                 all sources, fixed commits
@@ -44,7 +44,7 @@ def http_get(url):
 def latest_commit(repo, ref):
     with http_get(f"{API}/repos/{repo}/commits/{ref}") as r:
         data = json.load(r)
-    return data["sha"], data["commit"]["committer"]["date"][:10]
+    return data["sha"], data["commit"]["committer"]["date"]
 
 
 def fetch(name, src):
@@ -93,8 +93,8 @@ def convert(src, src_dir, source):
         os.replace(old, out)
     remove(part)
     try:
-        if out.is_dir():
-            shutil.copytree(out, part)  # parsers compare with it
+        if out.exists():  # parsers compare with it
+            (shutil.copytree if out.is_dir() else shutil.copyfile)(out, part)
         stats = load_parser(src["parser"]).parse(src_dir, part, source)
         remove(old)
         if out.is_dir():  # only a file is replaced at once
@@ -136,8 +136,9 @@ def main(argv=None):
         if name not in local and not re.fullmatch(r"[0-9a-f]{40}", str(src.get("commit"))):
             ap.error(f"{name}: commit is no SHA-1 in data/sources.json")
         src_dir = Path(local[name]) if name in local else fetch(name, src)
-        # Local copy: commit unknown, date of today
-        used = src | {"commit": "", "date": datetime.date.today().isoformat()} if name in local else src
+        # Local copy: commit unknown, date of now
+        now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        used = src | {"commit": "", "date": now} if name in local else src
         stats = convert(src, src_dir, used)
         print(f"[{name}] {used['commit'][:7] or 'local'}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
         if args.bump:  # after each source, to match data/

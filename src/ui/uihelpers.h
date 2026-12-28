@@ -9,6 +9,7 @@
 #include <functional>
 
 class QComboBox;
+class QDialog;
 class QHBoxLayout;
 class QLineEdit;
 class QObject;
@@ -50,6 +51,8 @@ void showStart(QComboBox *editable);
 int entryWidth(const QComboBox *combo, const QStringList &entries);
 // Text of a dialog: long words can wrap
 QString breakable(QString text);
+// Room for texts that wrap, as they change
+void fitHeight(QDialog *dialog);
 // "from – to", both equally wide
 QHBoxLayout *rangeRow(QWidget *from, QWidget *to);
 // Shows the code of edit, opens a dialog

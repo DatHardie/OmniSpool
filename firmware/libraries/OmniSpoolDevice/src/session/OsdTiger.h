@@ -28,6 +28,8 @@ public:
     Storage::State state() const { return m_storage.state(); }
     // Each time anew: the card may have changed
     void load();
+    // Hold it while card() is copied
+    std::shared_ptr<void> memory() const { return m_memory ? m_memory() : nullptr; }
     bool hasProducts() const { return !m_card.files.empty(); }
     const osc::tigerdb::Tables &card() const { return m_card; }
     // The newer ones
@@ -41,72 +43,6 @@ private:
     Storage m_storage;
     Memory m_memory;
     osc::tigerdb::Tables m_builtIn, m_card;
-};
-
-struct TigerReply
-{
-    bool changed = false;
-    osc::Text error; // empty: all of it is there
-};
-
-// Where the database comes from
-struct TigerSource
-{
-    osc::JsonParser parse;
-    // One file; empty: complete. status: of HTTP
-    std::function<osc::Text(const std::string &url, const std::function<bool(const char *, std::size_t)> &take, int *status)>
-        get;
-    std::function<bool()> stop; // the user gave up
-    std::function<void(std::size_t done, std::size_t all)> loaded; // bytes
-};
-// Loads what changed; blocks for minutes
-// current: index of the card, may be empty
-TigerReply loadTiger(const Storage &storage, const osc::tigerdb::Tables &current, const TigerSource &source);
-
-// By the port; calls never wait
-struct TigerPort
-{
-    std::function<void(const osc::tigerdb::Tables &current)> start;
-    std::function<bool(TigerReply *)> next; // of the last start
-    std::function<std::size_t(std::size_t *all)> loaded;
-    std::function<void()> abandon; // no reply to the last start
-    std::function<bool()> busy;    // one given up still ends
-};
-
-struct TigerView
-{
-    enum class State { Idle, Loading, Done, Failed };
-    State state = State::Idle;
-    std::size_t loaded = 0, size = 0; // size 0: not known yet
-    bool changed = false; // Done: else it was up to date
-    osc::Text message;    // of Failed
-};
-
-// Updates the products on the card, on request
-class TigerUpdate
-{
-public:
-    TigerUpdate(TigerPort port, TigerData *data) : m_port(std::move(port)), m_data(data) {}
-    TigerUpdate(const TigerUpdate &) = delete;
-    TigerUpdate &operator=(const TigerUpdate &) = delete;
-
-    const TigerView &view() const { return m_view; }
-    unsigned revision() const { return m_revision; } // not for loaded
-
-    void start(bool online);
-    void cancel(); // also forgets a result
-    void tick();
-    bool busy() const { return m_port.busy(); } // also one given up
-
-private:
-    void to(TigerView::State state);
-    void fail(const osc::Text &message);
-
-    TigerPort m_port;
-    TigerData *m_data;
-    TigerView m_view;
-    unsigned m_revision = 0;
-    bool m_ending = false; // one given up
 };
 
 } // namespace osd

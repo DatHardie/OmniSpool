@@ -4,9 +4,9 @@
 #include "core/networkreader.h"
 #include "core/processtracker.h"
 #include "core/readerconnection.h"
+#include "uihelpers.h"
 
 #include <QDialogButtonBox>
-#include <QEvent>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -113,6 +113,7 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     m_cancel->setObjectName(u"wifiCancel"_s);
     buttons->addButton(QDialogButtonBox::Close);
     root->addWidget(buttons);
+    ui::fitHeight(this);
     // Enter belongs to the field in focus
     for (QPushButton *b : findChildren<QPushButton *>())
         b->setAutoDefault(false);
@@ -210,15 +211,6 @@ void WifiDialog::reject()
         return;
     }
     QDialog::reject();
-}
-
-// The window alone ignores how texts wrap
-bool WifiDialog::event(QEvent *event)
-{
-    const bool done = QDialog::event(event);
-    if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)
-        setMinimumHeight(layout()->totalHeightForWidth(width()));
-    return done;
 }
 
 void WifiDialog::say(const QString &text)

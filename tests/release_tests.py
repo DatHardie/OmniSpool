@@ -17,6 +17,10 @@ sys.dont_write_bytecode = True
 from release_round import Cli, Failed, Round, writes  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools" / "parsers"))
+from bambu import read_pack  # noqa: E402
+
+DUMPS = ROOT / "data" / "bambu_dumps.bin"
 EXE = ".exe" if os.name == "nt" else ""
 MARK = ".release-tests"  # only a folder with it is replaced
 NOTE = "OmniSpool release test"
@@ -247,15 +251,15 @@ def own_cli(folder, scratch):
     """omnispool-cli with firmware, data and tools of this build, whatever the shell names."""
     cli = Cli(folder / f"omnispool-cli{EXE}", scratch, plain_env())
     data = folder / "data"
-    cli.env.update(OMNISPOOL_FIRMWARE_DIR=str(folder / "firmware"), OMNISPOOL_BAMBU_DUMPS_DIR=str(data / "bambu_dumps"),
-                   OMNISPOOL_FILAMENT_DB=str(data / "filament_db.json"), OMNISPOOL_TIGERTAG_DATA=str(data / "tigertag"))
+    cli.env.update(OMNISPOOL_FIRMWARE_DIR=str(folder / "firmware"), OMNISPOOL_BAMBU_DUMPS=str(data / "bambu_dumps.bin"),
+                   OMNISPOOL_FILAMENT_DB=str(data / "filament_db.json"),
+                   OMNISPOOL_OPENPRINTTAG_DB=str(data / "openprinttag_db.json"), OMNISPOOL_TIGERTAG_DATA=str(data / "tigertag"))
     return cli
 
 
 def readers(options, cli, folder, scratch):
     """One round per --reader, one after the other. Returns the tags still on their readers."""
-    index = json.loads((ROOT / "data" / "bambu_dumps" / "index.json").read_text(encoding="utf-8"))
-    dumps = [uid for variants in index["materials"].values() for uids in variants.values() for uid in uids]
+    dumps = list(read_pack(DUMPS)[2])
     random.shuffle(dumps)
     good, flashed = {}, set()
     for port, uid in options.reader:

@@ -423,15 +423,17 @@ esp_err_t esp_http_client_close(esp_http_client_handle_t client);
 // ---- ROM: inflate, here only stored blocks
 
 constexpr std::size_t TINFL_LZ_DICT_SIZE = 32768;
-constexpr std::uint32_t TINFL_FLAG_HAS_MORE_INPUT = 2;
-enum tinfl_status { TINFL_STATUS_FAILED = -1, TINFL_STATUS_DONE = 0, TINFL_STATUS_NEEDS_MORE_INPUT = 1,
+constexpr std::uint32_t TINFL_FLAG_PARSE_ZLIB_HEADER = 1, TINFL_FLAG_HAS_MORE_INPUT = 2;
+using mz_uint32 = std::uint32_t;
+enum tinfl_status { TINFL_STATUS_ADLER32_MISMATCH = -2, TINFL_STATUS_FAILED = -1, TINFL_STATUS_DONE = 0, TINFL_STATUS_NEEDS_MORE_INPUT = 1,
                     TINFL_STATUS_HAS_MORE_OUTPUT = 2 };
 struct tinfl_decompressor
 {
     std::uint8_t head[5];
     int headSize;
     std::size_t left;
-    bool last;
+    bool last, begun;
+    std::uint32_t low, high; // Adler-32, low less one
 };
 #define tinfl_init(state) (*(state) = tinfl_decompressor{})
 tinfl_status tinfl_decompress(tinfl_decompressor *state, const std::uint8_t *in, std::size_t *inSize, std::uint8_t *outStart,

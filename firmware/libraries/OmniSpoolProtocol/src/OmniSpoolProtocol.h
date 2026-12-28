@@ -10,7 +10,7 @@
 // USB serial at 115200 baud; see firmware/PROTOCOL.md
 // ---------------------------------------------------------------------------
 
-#define SP_PROTOCOL_VERSION 23
+#define SP_PROTOCOL_VERSION 24
 
 // Arduino: names stay in flash; SP_NO_PROGMEM: plain C++
 #if defined(ARDUINO) && !defined(SP_NO_PROGMEM)
@@ -102,10 +102,12 @@ static const char SP_KEY_INDEX[] SP_PROGMEM = "index"; // pwdsave: line of "coun
 static const char SP_KEY_ADDED[] SP_PROGMEM = "added"; // pwdsave: new passwords
 static const char SP_KEY_RENAMED[] SP_PROGMEM = "renamed"; // pwdsave: of them, names were taken
 static const char SP_KEY_BUS[] SP_PROGMEM   = "bus";   // readers entry: SP_BUS_*
-static const char SP_KEY_SIZE[] SP_PROGMEM  = "size";  // fwupdate: bytes of the new firmware
+static const char SP_KEY_SIZE[] SP_PROGMEM  = "size";  // fwupdate, datasave: bytes when unpacked
+static const char SP_KEY_PACKED[] SP_PROGMEM = "packed"; // datasave: bytes of the zlib stream
+static const char SP_KEY_SHA256[] SP_PROGMEM = "sha256"; // datasave: of the unpacked file, hex
 static const char SP_KEY_MD5[] SP_PROGMEM   = "md5";   // fwupdate: checksum of the new firmware as hex
 static const char SP_KEY_BAUD[] SP_PROGMEM  = "baud";  // fwupdate: serial port speed until the end
-static const char SP_KEY_OFFSET[] SP_PROGMEM = "offset"; // fwupdate: position of the data; reply: next one
+static const char SP_KEY_OFFSET[] SP_PROGMEM = "offset"; // position of the data; reply: next one
 static const char SP_KEY_URL[] SP_PROGMEM   = "url";   // fwcheck, fwload: firmware file; spoolsave: Spoolman server
 static const char SP_KEY_SSID[] SP_PROGMEM  = "ssid";  // wifiset, wifiget: name of the network
 static const char SP_KEY_PASSWORD[] SP_PROGMEM = "password"; // wifiset: of the network; spoolsave: of the user
@@ -149,6 +151,8 @@ static const char SP_CMD_I15_INV[] SP_PROGMEM  = "i15inv";   // ISO 15693: find 
 static const char SP_CMD_I15_XFER[] SP_PROGMEM = "i15xfer";  // ISO 15693: one request to a tag
 static const char SP_CMD_PWD_SAVE[] SP_PROGMEM = "pwdsave";  // display boards: save tag passwords
 static const char SP_CMD_SPOOL_SAVE[] SP_PROGMEM = "spoolsave"; // display boards: save the Spoolman server
+static const char SP_CMD_DATA_GET[] SP_PROGMEM  = "dataget";  // display boards: dates of their filament data
+static const char SP_CMD_DATA_SAVE[] SP_PROGMEM = "datasave"; // display boards: one data file
 static const char SP_CMD_FW_UPDATE[] SP_PROGMEM = "fwupdate"; // new firmware over the serial line
 static const char SP_CMD_WIFI_GET[] SP_PROGMEM = "wifiget"; // stored network
 static const char SP_CMD_WIFI_SET[] SP_PROGMEM = "wifiset"; // join and store a network, or forget it

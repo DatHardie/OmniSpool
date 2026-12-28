@@ -16,7 +16,9 @@ namespace osd {
 struct Filament
 {
     osc::openspool::Data data;
-    int color = -1; // of the table, -1: own color
+    bool listed = false; // a color of the list
+    bool ownCode = true; // the list has no usable color code
+    filaments::Values values = {}; // of the listed color
     std::string materialType;  // of OpenPrintTag, empty: not set
     bool typicalTemps = false; // of the type, not the product
     // Of TigerTag; 0: by the product's name
@@ -32,9 +34,9 @@ struct Filament
     // Maker and material may stay empty
     void pickSpool(const filaments::Table &table, const osc::spoolman::Spool &spool);
     // With temperatures of the color or type
-    void pickType(const filaments::Table &table, const std::string &type);
+    void pickType(const std::string &type);
     // For OpenPrintTag; an own product takes its name
-    void pickMaterialType(const filaments::Table &table, const std::string &type);
+    void pickMaterialType(const std::string &type);
     // Material as shown
     const std::string &product() const { return data.material.empty() ? data.type : data.material; }
 };
@@ -42,12 +44,11 @@ struct Filament
 // 175 -> "1.75"
 std::string diameterText(int hundredths);
 // New spool; only values known of this product
-osc::opt::Request openPrintTagRequest(const Filament &filament, const filaments::Table &table,
-                                      osc::TagProtection protection);
+osc::opt::Request openPrintTagRequest(const Filament &filament, osc::TagProtection protection);
 // Own values, no product of the database
 // errors: gets what no value stands for
-osc::tiger::Data tigerTagData(const Filament &filament, const filaments::Table &table,
-                              const osc::tigerdb::Tables &names, std::vector<osc::Text> *errors = nullptr);
+osc::tiger::Data tigerTagData(const Filament &filament, const osc::tigerdb::Tables &names,
+                              std::vector<osc::Text> *errors = nullptr);
 
 } // namespace osd
 

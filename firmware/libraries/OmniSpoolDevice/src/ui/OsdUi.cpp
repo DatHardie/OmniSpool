@@ -58,8 +58,8 @@ std::string contentTitle(Content content)
 
 } // namespace
 
-Ui::Ui(Session &session, Settings settings, Hooks hooks, const filaments::Table &table)
-    : m_session(session), m_settings(std::move(settings)), m_hooks(std::move(hooks)), m_table(table),
+Ui::Ui(Session &session, Settings settings, Hooks hooks)
+    : m_session(session), m_settings(std::move(settings)), m_hooks(std::move(hooks)),
       m_dumps(m_hooks.parseJson)
 {
 }
@@ -104,8 +104,12 @@ void Ui::update()
         m_stale = true;
     if (m_page == Page::Firmware && m_updateRevision != m_hooks.update->revision())
         m_stale = true;
-    if (m_page == Page::TigerUpdate && m_tigerRevision != m_hooks.tigerUpdate->revision())
+    if (m_page == Page::Databases && m_databasesRevision != m_hooks.databases->revision())
         m_stale = true;
+    // Once: it goes on without the page, too
+    const bool pc = m_hooks.databases && m_hooks.databases->view().state == DataView::State::FromPc;
+    if (std::exchange(m_pcShown, pc) != pc && pc && m_page != Page::Databases)
+        openDatabases(m_page);
     // The PC took the reader: nothing runs here
     if (m_page != Page::Firmware && m_hooks.update->view().state == UpdateView::State::FromPc)
         open(Page::Firmware);
@@ -119,11 +123,13 @@ void Ui::update()
         updateFit();
     }
     if (m_loadBar)
-        m_page == Page::TigerUpdate ? showTigerLoaded() : showLoaded();
+        m_page == Page::Databases ? showDatabaseLoaded() : showLoaded();
     if (m_changed)
         inputChanged();
     if (m_loading && m_hooks.now() - m_shownAt >= DrawnMs)
         m_page == Page::TigerProducts ? loadTigerProducts() : loadCollection();
+    else if (m_page == Page::Reading && m_hooks.now() - m_shownAt >= DrawnMs)
+        readList();
     else if (m_scanWanted >= 0)
         loadScan();
     if (m_stepRevision != m_session.stepRevision())
@@ -145,8 +151,8 @@ void Ui::rebuild()
     m_filesRevision = m_hooks.passwordFiles ? m_hooks.passwordFiles->revision() : 0;
     m_transferRevision = m_hooks.transfer ? m_hooks.transfer->revision() : 0;
     m_updateRevision = m_hooks.update->revision();
-    m_tigerRevision = m_hooks.tigerUpdate ? m_hooks.tigerUpdate->revision() : 0;
-    m_loadBar = m_loadText = nullptr;
+    m_databasesRevision = m_hooks.databases ? m_hooks.databases->revision() : 0;
+    m_loadBar = m_loadText = m_loadLeft = nullptr;
     m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
     m_changed = false;
     if (m_form)
@@ -207,8 +213,8 @@ std::array<int, 4> Ui::shownNow() const
         shown[2] = static_cast<int>(m_passwordsState);
     } else if (m_page == Page::Firmware) {
         shown[2] = static_cast<int>(m_hooks.update->view().state);
-    } else if (m_page == Page::TigerUpdate) {
-        shown[2] = static_cast<int>(m_hooks.tigerUpdate->view().state);
+    } else if (m_page == Page::Databases) {
+        shown[2] = static_cast<int>(m_hooks.databases->view().state);
     } else if (m_page == Page::TigerProducts) {
         shown[2] = m_loading;
     }
@@ -330,8 +336,10 @@ void Ui::pageScreen()
         return tigerMaterialsScreen();
     case Page::TigerFinishes:
         return tigerFinishesScreen();
-    case Page::TigerUpdate:
-        return tigerUpdateScreen();
+    case Page::Databases:
+        return databasesScreen();
+    case Page::Reading:
+        return readingScreen();
     }
 }
 
@@ -440,7 +448,7 @@ void Ui::progress(int y)
 }
 
 void Ui::row(lv_obj_t *list, int y, int height, const std::string &name, const std::string &value, bool more,
-             Action action)
+             Action action, const char *sign)
 {
     const int text = (height - 26) / 2;
     lv_obj_t *r = box(list, 0, y, 296, height - 1, color::Background);
@@ -456,7 +464,7 @@ void Ui::row(lv_obj_t *list, int y, int height, const std::string &name, const s
         lv_obj_set_style_text_align(v, LV_TEXT_ALIGN_RIGHT, 0);
     }
     if (more)
-        label(r, 272, text, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
+        label(r, 272, text, 0, sign, Size::Medium, color::Muted);
     box(list, 0, y + height - 1, 296, 1, color::Line);
     if (action)
         tapped(r, std::move(action));
@@ -480,11 +488,7 @@ void Ui::startScreen()
     label(m_screen, 16, 38, 0, "OmniSpool", Size::Large, color::Text);
     lv_obj_t *gear = box(m_screen, 264, 28, 56, 56, color::Background);
     lv_obj_center(label(gear, 0, 0, 0, LV_SYMBOL_SETTINGS, Size::Large, color::Text));
-    tapped(gear, [this] {
-        if (m_hooks.tiger)
-            m_hooks.tiger->load(); // the card may be another one
-        open(Page::Settings);
-    });
+    tapped(gear, [this] { open(Page::Settings); });
     tagCard();
     const View &view = m_session.view();
     const Card &card = view.card;
@@ -763,9 +767,9 @@ void Ui::settingsScreen()
             [this] { openTagPasswords(); });
         y += 56;
     }
-    if (m_hooks.tiger) {
-        row(list, y, 56, render(OSC_TR("OsdUi", "TigerTag products")), tigerSetting(), true,
-            [this] { openTigerUpdate(Page::Settings); });
+    if (m_hooks.databases) {
+        row(list, y, 56, render(OSC_TR("OsdUi", "Databases")), {}, true,
+            [this] { openDatabases(Page::Settings); });
         y += 56;
     }
     const std::uint32_t known = knownModes(), shown = known & ~m_settings.hiddenModes;

@@ -2,11 +2,14 @@
 // Behind imitated screens: the real Transfer
 #include "fakecard.h"
 #include "fakewifi.h"
+#include "fakedata.h"
 #include "fakehttp.h"
 #include "sketchesp.h"
 
 #include <OmniSpoolDevice.h>
 #include <OsdArbiter.h>
+#include <OsdDataInbox.h>
+#include <OsdDumps.h>
 #include <OsdPasswords.h>
 #include <OsdTransfer.h>
 
@@ -26,6 +29,8 @@ struct Screens
     osd::Spoolman spoolman{server.http(), secrets(), card.storage()};
     osd::Transfer transfer{&passwords, &spoolman};
     osd::Arbiter arbiter;
+    osd::DataClaim claim;
+    osd::DataInbox inbox{card.storage(), fakedata::unpack, &claim};
     User user = User::Away;
     int asked = 0;
 };
@@ -102,6 +107,27 @@ SaveReply saveServer(const char *address, const char *user, const char *password
     Transfer::Server server{address, user, password, waitMs};
     return await(&server, waitMs, port);
 }
+bool dataDates(DataDate dates[DataKinds], std::string *noCard)
+{
+    const Storage card = g_screens->card.storage();
+    *noCard = cardError(card.state()).render();
+    for (const osc::database::Kind kind : osc::database::Kinds)
+        *dates++ = {osc::database::name(kind), dataDate(card, kind)};
+    return noCard->empty();
+}
+DataAnswer beginData(const char *name, std::uint32_t size, std::uint32_t packed, const char *sha256)
+{
+    const DataInbox::Answer answer = g_screens->inbox.begin(name, size, packed, sha256);
+    return {answer.code ? answer.code : "", answer.message};
+}
+DataAnswer addData(std::uint32_t offset, const std::uint8_t *data, std::size_t size)
+{
+    const DataInbox::Answer answer = g_screens->inbox.add(offset, reinterpret_cast<const char *>(data), size);
+    return {answer.code ? answer.code : "", answer.message};
+}
+std::uint32_t dataOffset() { return g_screens->inbox.offset(); }
+bool isTakingData() { return g_screens->inbox.runs(); }
+void dropData() { g_screens->inbox.drop(); }
 } // namespace osd
 
 namespace {
@@ -109,6 +135,22 @@ namespace {
 const QString Url = u"http://spoolman.test:7912"_s, Secret = u"correct horse"_s;
 const QJsonObject Password{{u"name"_s, u"Shelf"_s}, {u"pwd"_s, u"11223344"_s}, {u"pack"_s, u"AABB"_s}};
 const QJsonObject Server{{u"url"_s, Url}, {u"user"_s, u"hans"_s}, {u"password"_s, Secret}};
+
+constexpr int BlockBytes = 2048, UsualRoom = MaxLine + 2;
+const std::string ListPath = "/OmniSpool/filament_db.json";
+
+// "datasave" without data
+QJsonObject startOf(const std::string &content, const QString &name = u"filament_db.json"_s)
+{
+    return {{u"name"_s, name}, {u"size"_s, int(content.size())}, {u"packed"_s, int(content.size() + 1)},
+            {u"sha256"_s, QString::fromStdString(osc::toHex(osc::sha256(content)))}};
+}
+
+QJsonObject block(const std::string &content, int offset, int size = BlockBytes)
+{
+    const std::string packed = fakedata::pack(content);
+    return {{u"offset"_s, offset}, {u"data"_s, QString::fromStdString(osc::toHex(packed.substr(size_t(offset), size_t(size))))}};
+}
 
 } // namespace
 
@@ -127,6 +169,13 @@ private:
         g_joined = true;
         talk({});
         QVERIFY(sim::listens);
+    }
+
+    // Nothing left of a transfer, short lines again
+    bool isOver()
+    {
+        return !g_screens->inbox.runs() && !g_screens->claim.isTaken() && sim::usb.room == UsualRoom
+            && g_screens->arbiter.admitScreens(sim::ms() + osd::Arbiter::HoldMs) && code(request(u"ping"_s)) == "ok"_L1;
     }
 
     fake::Rc522Spi m_rc;
@@ -157,8 +206,258 @@ private slots:
         const QJsonObject r = request(u"ping"_s);
         QCOMPARE(r["board"_L1].toString(), u"esp32s3_lcdwiki_es3c40p"_s);
         QCOMPARE(r["readers"_L1].toArray().size(), 1);
-        for (const QString &cmd : {u"pwdsave"_s, u"spoolsave"_s})
+        for (const QString &cmd : {u"pwdsave"_s, u"spoolsave"_s, u"dataget"_s, u"datasave"_s})
             QVERIFY(r["cmds"_L1].toArray().contains(cmd));
+    }
+
+    // First: the long buffer is kept
+    void dataWithoutMemory()
+    {
+        sim::psram = false;
+        QCOMPARE(code(request(u"datasave"_s, startOf("new"))), u"internal"_s);
+        QVERIFY(isOver());
+        QVERIFY(g_screens->card.files.empty());
+    }
+
+    void dataGet()
+    {
+        const QJsonObject none{{u"status"_s, u"ok"_s}, {u"openspool"_s, QString()}, {u"openprinttag"_s, QString()},
+                               {u"tigertag"_s, QString()}, {u"bambu"_s, QString()}};
+        QCOMPARE(request(u"dataget"_s), none);
+        g_screens->card.files[ListPath] = fakedata::listFile({});
+        g_screens->card.files[fakedevice::PackPath] = fakedevice::packFile("{}");
+        QCOMPARE(request(u"dataget"_s), merged(none, {{u"openspool"_s, u"2099-01-02T03:04:05Z"_s}, {u"bambu"_s, u"2026-01-02T03:04:05Z"_s}}));
+        g_screens->card.state = osd::Storage::State::NoCard;
+        const QJsonObject r = request(u"dataget"_s);
+        QCOMPARE(code(r), u"no_storage"_s);
+        QVERIFY(!r["message"_L1].toString().isEmpty());
+    }
+
+    void dataSave_data()
+    {
+        QTest::addColumn<bool>("net");
+        QTest::newRow("USB") << false;
+        QTest::newRow("Wi-Fi") << true;
+    }
+    void dataSave()
+    {
+        QFETCH(bool, net);
+        std::unique_ptr<NetApp> app;
+        SketchLine *line = this;
+        if (net) {
+            join();
+            app = std::make_unique<NetApp>();
+            QVERIFY(app->firstLine()["cmds"_L1].toArray().contains(u"datasave"_s));
+            line = app.get();
+        }
+        g_screens->card.files[ListPath] = "old";
+        const std::string content(10000, 'c');
+        QCOMPARE(line->request(u"datasave"_s, startOf(content)),
+                 (QJsonObject{{u"status"_s, u"ok"_s}, {u"offset"_s, 0}, {u"maxline"_s, 4236}}));
+        QVERIFY(!g_screens->arbiter.admitScreens(sim::ms() + osd::Arbiter::HoldMs));
+        for (int at = 0; at <= int(content.size()); at += BlockBytes) {
+            const int next = std::min(at + BlockBytes, int(content.size()) + 1);
+            QCOMPARE(line->request(u"datasave"_s, block(content, at)), (QJsonObject{{u"status"_s, u"ok"_s}, {u"offset"_s, next}}));
+            // Sent again: nothing twice
+            if (next <= int(content.size())) {
+                QCOMPARE(line->request(u"datasave"_s, block(content, at)), (QJsonObject{{u"status"_s, u"ok"_s}, {u"offset"_s, next}}));
+                QCOMPARE(g_screens->card.files[ListPath], "old");
+            }
+        }
+        QVERIFY(g_screens->card.files[ListPath] == content);
+        QVERIFY(isOver());
+        QCOMPARE(code(line->request(u"datasave"_s, block(content, 0, 100))), u"invalid_argument"_s);
+        // The next file at once
+        QCOMPARE(code(line->request(u"datasave"_s, startOf("new", u"tigertag/7.tsv"_s))), u"ok"_s);
+        QCOMPARE(line->request(u"datasave"_s, block("new", 0))["offset"_L1].toInt(), 4);
+        QCOMPARE(g_screens->card.files["/OmniSpool/tigertag/7.tsv"], "new");
+        QVERIFY(isOver());
+    }
+
+    void dataRefused_data()
+    {
+        QTest::addColumn<QString>("key");
+        QTest::addColumn<QJsonValue>("value"); // undefined: left out
+        QTest::addColumn<QString>("error");
+        const QString invalid = u"invalid_argument"_s, missing = u"missing_argument"_s;
+        for (const char *key : {"name", "size", "packed", "sha256"}) {
+            const QString k = QLatin1StringView(key);
+            QTest::addRow("%s missing", key) << k << QJsonValue(QJsonValue::Undefined) << missing;
+            QTest::addRow("%s null", key) << k << QJsonValue(QJsonValue::Null) << missing;
+            QTest::addRow("%s empty", key) << k << QJsonValue(QString()) << invalid;
+            QTest::addRow("%s a bool", key) << k << QJsonValue(true) << invalid;
+            QTest::addRow("%s a list", key) << k << QJsonValue(QJsonArray{1}) << invalid;
+        }
+        for (const char *key : {"size", "packed"}) {
+            const QString k = QLatin1StringView(key);
+            QTest::addRow("%s negative", key) << k << QJsonValue(-1) << invalid;
+            QTest::addRow("%s a fraction", key) << k << QJsonValue(1.5) << invalid;
+            QTest::addRow("%s too large", key) << k << QJsonValue(64 * 1024 * 1024 + 1) << invalid;
+            QTest::addRow("%s beyond 32 bits", key) << k << QJsonValue(4294967299.0) << invalid;
+        }
+        QTest::newRow("size 0") << u"size"_s << QJsonValue(0) << invalid;
+        for (const char *name : {"device-key.txt", "../filament_db.json", "tigertag/x.tsv", "bambu_scans/3A1C6DAE.json"})
+            QTest::newRow(name) << u"name"_s << QJsonValue(QString::fromLatin1(name)) << invalid;
+        QTest::newRow("name a number") << u"name"_s << QJsonValue(7) << invalid;
+        QTest::newRow("short hash") << u"sha256"_s << QJsonValue(u"aabb"_s) << invalid;
+        QTest::newRow("no hash") << u"sha256"_s << QJsonValue(QString(64, u'x')) << invalid;
+    }
+    void dataRefused()
+    {
+        QFETCH(QString, key);
+        QFETCH(QJsonValue, value);
+        QFETCH(QString, error);
+        QJsonObject line = startOf("new");
+        line.insert(key, value);
+        const QJsonObject r = request(u"datasave"_s, line);
+        QCOMPARE(code(r), error);
+        QVERIFY(!r["message"_L1].toString().isEmpty());
+        QVERIFY(isOver());
+        QVERIFY(g_screens->card.files.empty());
+    }
+
+    void dataBlockRefused_data()
+    {
+        QTest::addColumn<QJsonObject>("line");
+        QTest::addColumn<QString>("error");
+        const QJsonObject good = block("new", 0);
+        const QString invalid = u"invalid_argument"_s;
+        QTest::newRow("no offset") << QJsonObject{{u"data"_s, good["data"_L1]}} << u"missing_argument"_s;
+        for (const QJsonValue &offset : {QJsonValue(u"0"_s), QJsonValue(-1), QJsonValue(0.5), QJsonValue(4294967296.0)})
+            QTest::newRow(("offset " + offset.toVariant().toByteArray()).constData()) << merged(good, {{u"offset"_s, offset}}) << invalid;
+        for (const QJsonValue &data : {QJsonValue(QString()), QJsonValue(u"5"_s), QJsonValue(u"5A6"_s), QJsonValue(u"5AXX"_s),
+                                       QJsonValue(7), QJsonValue(true), QJsonValue(QString(2 * 5, u'5'))})
+            QTest::newRow(("data " + data.toVariant().toByteArray()).constData()) << merged(good, {{u"data"_s, data}}) << invalid;
+        QTest::newRow("too long") << merged(good, {{u"data"_s, QString(2 * BlockBytes + 2, u'5')}}) << invalid;
+    }
+    // Refused, but the file goes on
+    void dataBlockRefused()
+    {
+        QFETCH(QJsonObject, line);
+        QFETCH(QString, error);
+        QCOMPARE(code(request(u"datasave"_s, startOf("new"))), u"ok"_s);
+        QCOMPARE(code(request(u"datasave"_s, line)), error);
+        QCOMPARE(request(u"datasave"_s, block("new", 0))["offset"_L1].toInt(), 4);
+        QCOMPARE(g_screens->card.files[ListPath], "new");
+        QVERIFY(isOver());
+    }
+
+    void dataFails_data()
+    {
+        QTest::addColumn<QString>("fault");
+        QTest::addColumn<QString>("error");
+        QTest::newRow("other content") << u"content"_s << u"verify_failed"_s;
+        QTest::newRow("no zlib stream") << u"zlib"_s << u"verify_failed"_s;
+        QTest::newRow("card full") << u"full"_s << u"write_failed"_s;
+        QTest::newRow("card pulled out") << u"pulled"_s << u"write_failed"_s;
+        QTest::newRow("no card") << u"none"_s << u"no_storage"_s;
+        QTest::newRow("download from the internet") << u"claim"_s << u"busy"_s;
+    }
+    void dataFails()
+    {
+        QFETCH(QString, fault);
+        QFETCH(QString, error);
+        Screens &s = *g_screens;
+        s.card.files[ListPath] = "old";
+        const std::string content(3000, 'c');
+        if (fault == "none"_L1)
+            s.card.state = osd::Storage::State::NoCard;
+        if (fault == "claim"_L1)
+            QVERIFY(s.claim.take());
+        QJsonObject r = request(u"datasave"_s, startOf(content));
+        if (code(r) == "ok"_L1) {
+            QJsonObject first = block(content, 0);
+            if (fault == "zlib"_L1)
+                first = merged(first, {{u"data"_s, u"00"_s + first["data"_L1].toString().mid(2)}});
+            if (fault == "full"_L1)
+                s.card.room = 1000;
+            r = request(u"datasave"_s, first);
+        }
+        if (code(r) == "ok"_L1) {
+            if (fault == "pulled"_L1)
+                s.card.state = osd::Storage::State::NoCard;
+            r = request(u"datasave"_s, block(std::string(3000, fault == "content"_L1 ? 'x' : 'c'), BlockBytes));
+        }
+        QCOMPARE(code(r), error);
+        QVERIFY(!r["message"_L1].toString().isEmpty());
+        if (fault == "claim"_L1) {
+            QVERIFY(s.claim.isTaken()); // still the other's
+            s.claim.free();
+        }
+        QVERIFY(isOver());
+        QCOMPARE(s.card.files.size(), size_t(1));
+        QCOMPARE(s.card.files[ListPath], "old");
+    }
+
+    void dataGivenUp_data()
+    {
+        QTest::addColumn<QString>("how");
+        for (const char *how : {"by the app", "silence", "connection", "update"})
+            QTest::newRow(how) << QString::fromLatin1(how);
+    }
+    void dataGivenUp()
+    {
+        QFETCH(QString, how);
+        g_screens->card.files[ListPath] = "old";
+        const std::string content(3000, 'c'), firmware(3000, 'x');
+        join();
+        NetApp app;
+        QCOMPARE(code(app.firstLine()), u"ready"_s);
+        SketchLine &line = how == "connection"_L1 || how == "update"_L1 ? static_cast<SketchLine &>(app) : *this;
+        QCOMPARE(code(line.request(u"datasave"_s, startOf(content))), u"ok"_s);
+        QCOMPARE(code(line.request(u"datasave"_s, block(content, 0))), u"ok"_s);
+        if (how == "by the app"_L1) {
+            QCOMPARE(request(u"datasave"_s, {{u"packed"_s, 0}}), (QJsonObject{{u"status"_s, u"ok"_s}}));
+        } else if (how == "silence"_L1) {
+            sim::us += 9000000;
+            talk({});
+            QVERIFY(g_screens->inbox.runs());
+            talk(QByteArray(2500, '{')); // breaks off within a line
+            sim::us += 10100000;
+            talk({});
+            QVERIFY(talk("\n").isEmpty());
+        } else if (how == "connection"_L1) {
+            app.socket->open = false;
+            talk({});
+        } else {
+            QCOMPARE(code(app.request(u"fwupdate"_s, {{u"size"_s, 3000}, {u"md5"_s, QString::fromStdString(sim::md5(firmware))}})), u"ok"_s);
+            QVERIFY(!g_screens->inbox.runs() && !g_screens->claim.isTaken());
+            QCOMPARE(code(app.request(u"datasave"_s, startOf(content))), u"busy"_s);
+            QCOMPARE(code(app.request(u"fwupdate"_s, {{u"size"_s, 0}})), u"ok"_s);
+        }
+        QVERIFY(isOver());
+        QCOMPARE(g_screens->card.files.size(), size_t(1));
+        QCOMPARE(g_screens->card.files[ListPath], "old");
+        sim::us += 5000000; // the reader is free again
+        QCOMPARE(code(request(u"datasave"_s, block(content, BlockBytes, 100))), u"invalid_argument"_s);
+        QCOMPARE(code(request(u"datasave"_s, startOf("new"))), u"ok"_s);
+        QCOMPARE(code(request(u"datasave"_s, block("new", 0))), u"ok"_s);
+        QCOMPARE(g_screens->card.files[ListPath], "new");
+    }
+
+    // One app sends, another only looks
+    void dataFromTwoApps()
+    {
+        join();
+        NetApp app;
+        QCOMPARE(code(app.firstLine()), u"ready"_s);
+        const std::string content(3000, 'c');
+        QCOMPARE(code(app.request(u"datasave"_s, startOf(content))), u"ok"_s);
+        sim::us += 5000000; // longer than a reader is kept
+        for (const QJsonObject &line : {startOf("new"), block(content, 0, 100), QJsonObject{{u"packed"_s, 0}}})
+            QCOMPARE(code(request(u"datasave"_s, line)), u"busy"_s);
+        QCOMPARE(code(request(u"select"_s, {{u"timeout"_s, 100}})), u"busy"_s);
+        QCOMPARE(code(request(u"dataget"_s)), u"ok"_s);
+        QCOMPARE(sim::usb.room, size_t(UsualRoom));
+        QCOMPARE(app.request(u"datasave"_s, block(content, 0))["offset"_L1].toInt(), BlockBytes);
+        QCOMPARE(app.request(u"datasave"_s, block(content, BlockBytes))["offset"_L1].toInt(), 3001);
+        QVERIFY(g_screens->card.files[ListPath] == content);
+        QVERIFY(isOver());
+        // A process on the screens comes first
+        sim::us += 5000000;
+        QVERIFY(g_screens->arbiter.claim(sim::ms()));
+        QCOMPARE(code(request(u"datasave"_s, startOf("new"))), u"busy"_s);
+        g_screens->arbiter.release();
     }
 
     void savesPasswords()

@@ -1,9 +1,10 @@
 #ifndef OSD_UI_H
 #define OSD_UI_H
 
-#include "../data/OsdFilaments.h"
 #include "../i18n/OsdTexts.h"
+#include "../session/OsdDatabases.h"
 #include "../session/OsdFilament.h"
+#include "../session/OsdLists.h"
 #include "../session/OsdPasswordFiles.h"
 #include "../session/OsdSession.h"
 #include "../session/OsdSpoolman.h"
@@ -72,9 +73,9 @@ struct Hooks
     std::function<void(const SoundSettings &)> setSounds; // stores them
     std::function<void(int tone, int volume)> play;
     std::function<void(int sound, int volume)> tryRunning; // for a moment, 0: stop
-    // Both null: no TigerTags
-    TigerData *tiger = nullptr;
-    TigerUpdate *tigerUpdate = nullptr;
+    TigerData *tiger = nullptr; // null: no TigerTags
+    Lists *lists = nullptr; // null: only the built-in one
+    Databases *databases = nullptr; // null: no page for them
 };
 
 // Last row of a list: own entry
@@ -94,12 +95,12 @@ public:
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
         PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume,
-        TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, TigerUpdate
+        TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, Databases, Reading
     };
     enum class Format { OpenSpool, OpenPrintTag, TigerTag };
     static constexpr size_t MaxMakers = 5; // last used
 
-    Ui(Session &session, Settings settings, Hooks hooks, const filaments::Table &table = filaments::shipped());
+    Ui(Session &session, Settings settings, Hooks hooks);
 
     void create(lv_obj_t *screen);
     // After lv_timer_handler: taps and changes
@@ -130,8 +131,9 @@ private:
     lv_obj_t *actionButton(int index, int count, const std::string &text, std::uint32_t background, Action action);
     void progress(int y);
     static void styleBar(lv_obj_t *bar, int y);
+    // more: sign at the right end
     void row(lv_obj_t *list, int y, int height, const std::string &name, const std::string &value, bool more,
-             Action action);
+             Action action, const char *sign = LV_SYMBOL_RIGHT);
     void choice(lv_obj_t *list, int index, const std::string &name, bool selected, Action action);
     // Screens
     void pageScreen();
@@ -187,6 +189,14 @@ private:
     std::vector<osc::Text> tagReasons(Format format, bool *present) const;
     Tile writeTile(const osc::Text &title, const char *brief, Format format);
     void makersScreen();
+    // Of the current form
+    DataKind listKind() const { return m_format == Format::OpenPrintTag ? DataKind::OpenPrintTag : DataKind::OpenSpool; }
+    const filaments::Table &table(DataKind kind) const;
+    const filaments::Table &table() const { return table(listKind()); }
+    // Reads a new list of the card first
+    void withList(DataKind kind, const std::string &title, Page from, Action then);
+    void readingScreen();
+    void readList();
     void pickMaker(const std::string &name);
     void openMaterials(int maker);
     void openColors(int material);
@@ -304,8 +314,6 @@ private:
     osc::tiger::Data tigerData() const;
     Subject tigerSubject() const;
     osc::Text tigerHint() const;
-    std::string tigerSetting() const;
-    void openTigerUpdate(Page from);
     void tigerForm();
     void openTigerOwn();
     void openTigerBrands();
@@ -317,8 +325,13 @@ private:
     void tigerMaterialsScreen();
     void tigerFinishesScreen();
     std::vector<int> searchTiger() const;
-    void tigerUpdateScreen();
-    void showTigerLoaded();
+    // Data of all tag types (OsdUiDatabases.cpp)
+    void openDatabases(Page from);
+    void leaveDatabases();
+    std::string databaseDate(DataKind kind) const;
+    void databasesScreen();
+    void loadDatabases(std::vector<DataKind> kinds);
+    void showDatabaseLoaded();
     // Tones (OsdUiSounds.cpp)
     std::string soundSetting() const;
     void soundsScreen();
@@ -363,9 +376,9 @@ private:
     int m_soundEvent = 0; // of page Sound
     lv_obj_t *m_loadBar = nullptr;
     lv_obj_t *m_loadText = nullptr;
+    lv_obj_t *m_loadLeft = nullptr;
 
     // Data to write, kept until the next start
-    const filaments::Table &m_table;
     Filament m_filament;
     Format m_format = Format::OpenSpool;
     Page m_formFrom = Page::Start;
@@ -378,6 +391,9 @@ private:
     // Picked so far, before the color
     bool m_chain = false; // else one value of the form
     int m_maker = -1;     // of the table, -1: own one
+    std::string m_readTitle; // while the list is read
+    Page m_readFrom = Page::Form;
+    Action m_readThen;
     int m_material = -1;
     std::string m_ownMaker;
     std::string m_ownMaterial;
@@ -416,6 +432,7 @@ private:
     // Bambu Lab clones
     DumpIndex m_dumps;
     bool m_loading = false;   // reads the card after the next drawing
+    bool m_noDumps = false;   // m_dumpsError: load them
     osc::Text m_dumpsError;   // of the index
     bool m_noScans = false; // none saved, no error
     osc::Text m_scansError;
@@ -434,9 +451,14 @@ private:
         std::string uid;
         osc::bambu::Dump dump;
         osc::Text error; // empty: the dump can be written
+        bool damaged = false; // the collection, load it again
         bool used = false;
     };
     Source m_source;
+    // Data of all tag types
+    unsigned m_databasesRevision = 0;
+    Page m_databasesFrom = Page::Settings;
+    bool m_pcShown = false; // what the PC sends
     // Tag passwords
     std::vector<TagPassword> m_tagPasswords;
     std::string m_newName;
@@ -451,8 +473,6 @@ private:
     osc::Text m_removed; // after an import
     // TigerTag
     std::optional<osc::tigerdb::Product> m_product; // of a TigerTag+, else own values
-    unsigned m_tigerRevision = 0;
-    Page m_productsFrom = Page::Settings;
     std::vector<osc::tigerdb::Brand> m_tigerBrands; // with products
     std::uint16_t m_tigerBrand = 0; // products of this one
     struct TigerProduct

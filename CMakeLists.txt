@@ -60,6 +60,11 @@ qt_add_library(omnispool_core STATIC
     src/core/bamburead.cpp src/core/bamburead.h
     src/core/commandsequence.cpp src/core/commandsequence.h
     src/core/corebridge.h
+    src/core/databases.cpp src/core/databases.h
+    src/core/databasesender.cpp src/core/databasesender.h
+    src/core/databasetransfer.cpp src/core/databasetransfer.h
+    src/core/databaseupdate.cpp src/core/databaseupdate.h
+    src/core/datafiles.cpp src/core/datafiles.h
     src/core/exportcrypto.cpp src/core/exportcrypto.h
     src/core/filamentcheck.cpp src/core/filamentcheck.h
     src/core/filamentcolors.cpp src/core/filamentcolors.h
@@ -116,12 +121,15 @@ qt_add_library(omnispool_core STATIC
     src/core/tigertagwrite.cpp src/core/tigertagwrite.h
     src/core/type5.cpp src/core/type5.h
     src/core/type5write.cpp src/core/type5write.h
+    src/core/webfetch.cpp src/core/webfetch.h
 )
 # Field tables of the OpenPrintTag specification
 qt_add_resources(omnispool_core "openprinttag_data" PREFIX "/" FILES data/openprinttag.json)
 # User interface as a library, for the tests
 qt_add_library(omnispool_lib STATIC
     src/ui/bambutab.cpp src/ui/bambutab.h
+    src/ui/databaserow.cpp src/ui/databaserow.h
+    src/ui/databasesdialog.cpp src/ui/databasesdialog.h
     src/ui/diagnosticstab.cpp src/ui/diagnosticstab.h
     src/ui/filamentchecks.cpp src/ui/filamentchecks.h
     src/ui/logview.cpp src/ui/logview.h

@@ -61,7 +61,7 @@ void Ui::dataChanged()
 
 osc::opt::Request Ui::request() const
 {
-    osc::opt::Request r = openPrintTagRequest(m_filament, m_table, m_protection);
+    osc::opt::Request r = openPrintTagRequest(m_filament, m_protection);
     r.newInstanceUuid = randomUuid({}); // for the size, replaced later
     return r;
 }
@@ -82,7 +82,7 @@ std::vector<osc::Text> Ui::dataErrors(Format format) const
     if (format == Format::TigerTag) {
         std::vector<osc::Text> errors;
         const osc::tiger::Data data =
-            m_product ? m_product->data : tigerTagData(m_filament, m_table, m_hooks.tiger->names(), &errors);
+            m_product ? m_product->data : tigerTagData(m_filament, m_hooks.tiger->names(), &errors);
         const std::vector<osc::Text> more = osc::tigertag::inputErrors(data);
         errors.insert(errors.end(), more.begin(), more.end());
         return errors;
@@ -152,7 +152,7 @@ void Ui::formScreen()
     });
     if (!hasFilament())
         return;
-    const bool own = m_filament.color < 0;
+    const bool own = !m_filament.listed;
 
     m_form = scrollArea(m_screen, 12, 180, 304, 224);
     int y = 0;
@@ -185,10 +185,12 @@ void Ui::formScreen()
     value(render(OSC_TR("OsdUi", "Weight")), orNotSet(d.weight, " g"), [this] { open(Page::Weight); });
     value(render(OSC_TR("OsdUi", "Diameter")), orNotSet(decimal(d.diameter), " mm"), [this] { open(Page::Diameter); });
     // Own color or entry without usable code
-    if (own || m_table.colors[m_filament.color].digits != 6)
+    if (m_filament.ownCode)
         value(render(OSC_TR("OsdUi", "Color code")), orNotSet(d.colorHex, ""),
               [this] { open(Page::Palette); });
-    if (own)
+    // Names of the list may be too long
+    const size_t most = nameBytes(m_format == Format::OpenPrintTag, "material_name");
+    if (own || (most && d.colorName.size() > most))
         value(render(OSC_TR("OsdUi", "Color name")), orNotSet(d.colorName, ""),
               [this] { openInput(Page::ColorName, m_filament.data.colorName, Keys::Layout::Letters); });
     m_fit = label(m_form, 4, y + 10, 288, "", Size::Small, color::Muted);
@@ -252,11 +254,46 @@ void Ui::writeTag()
 
 // ---- Brand, material, color
 
+const filaments::Table &Ui::table(DataKind kind) const
+{
+    return m_hooks.lists ? m_hooks.lists->table(kind) : filaments::shipped();
+}
+
+void Ui::withList(DataKind kind, const std::string &title, Page from, Action then)
+{
+    // Another table has other rows
+    m_maker = m_material = -1;
+    m_found.clear();
+    if (!m_hooks.lists || m_hooks.lists->prepare(kind))
+        return then();
+    m_readTitle = title;
+    m_readFrom = from;
+    m_readThen = std::move(then);
+    open(Page::Reading);
+}
+
+void Ui::readingScreen()
+{
+    statusBar();
+    header(m_readTitle, [this] { open(m_readFrom); });
+    emblem(120, Tone::Neutral, LV_SYMBOL_SD_CARD, render(OSC_TR("OsdUi", "Reading the card ...")));
+}
+
+// One piece per turn
+void Ui::readList()
+{
+    m_hooks.lists->tick();
+    if (m_hooks.lists->isReady())
+        std::exchange(m_readThen, nullptr)();
+}
+
 void Ui::openMakers()
 {
-    m_text.clear();
-    m_searching = false;
-    open(Page::Makers);
+    withList(listKind(), render(OSC_TR("OsdUi", "Brand")), Page::Form, [this] {
+        m_text.clear();
+        m_searching = false;
+        open(Page::Makers);
+    });
 }
 
 void Ui::makersScreen()
@@ -269,7 +306,7 @@ void Ui::makersScreen()
             r->name = m_settings.makers[static_cast<size_t>(FirstRecent - found)];
             r->detail = render(OSC_TR("OsdUi", "last used"));
         } else {
-            r->name = m_table.makers[found].name;
+            r->name = table().makers[found].name;
         }
     };
     searchList(render(OSC_TR("OsdUi", "Brand")), {}, [this] { open(Page::Form); }, fill, [this](int found) {
@@ -284,7 +321,7 @@ void Ui::makersScreen()
 
 void Ui::pickMaker(const std::string &name)
 {
-    const int maker = filaments::findMaker(m_table, name);
+    const int maker = filaments::findMaker(table(), name);
     if (maker >= 0) {
         openMaterials(maker);
         return;
@@ -297,8 +334,8 @@ void Ui::pickMaker(const std::string &name)
 void Ui::openMaterials(int maker)
 {
     m_maker = maker;
-    m_ownMaker = m_table.makers[maker].name;
-    const filaments::Range range = filaments::materials(m_table, maker);
+    m_ownMaker = table().makers[maker].name;
+    const filaments::Range range = filaments::materials(table(), maker);
     if (range.count == 1)
         openColors(range.first);
     else
@@ -307,11 +344,11 @@ void Ui::openMaterials(int maker)
 
 void Ui::materialsScreen()
 {
-    const filaments::Range range = filaments::materials(m_table, m_maker);
+    const filaments::Range range = filaments::materials(table(), m_maker);
     statusBar();
     header(render(OSC_TR("OsdUi", "Material")), [this] { openMakers(); }, m_ownMaker);
     const auto fill = [this, range](int index, List::Row *r) {
-        r->name = m_table.materials[range.first + index].name;
+        r->name = table().materials[range.first + index].name;
     };
     m_list = std::make_unique<List>(m_screen, 92, 388, fill, [this, range](int index) {
         m_pending = [this, material = range.first + index] { openColors(material); };
@@ -322,7 +359,7 @@ void Ui::materialsScreen()
 void Ui::openColors(int material)
 {
     m_material = material;
-    m_ownMaterial = m_table.materials[material].name;
+    m_ownMaterial = table().materials[material].name;
     m_text.clear();
     m_searching = false;
     open(Page::Colors);
@@ -336,23 +373,23 @@ void Ui::colorsScreen()
             r->name = render(OSC_TR("OsdUi", "Other color ..."));
             return;
         }
-        const filaments::Color &c = m_table.colors[found];
+        const filaments::Color &c = table().colors[found];
         const std::string code = filaments::hex(c);
         r->name = c.name;
         r->detail = code.empty() ? std::string() : "#" + code;
         r->dot = true;
         r->colorHex = c.digits == 6 ? code : std::string();
-        if (const filaments::Values *v = filaments::values(m_table, found))
+        if (const filaments::Values *v = filaments::values(table(), found))
             append(&r->detail, temperatures(v->minTemp, v->maxTemp));
     };
-    const bool several = filaments::materials(m_table, m_maker).count > 1;
+    const bool several = filaments::materials(table(), m_maker).count > 1;
     searchList(render(OSC_TR("OsdUi", "Color")), m_ownMaker + " · " + m_ownMaterial,
                [this, several] { several ? open(Page::Materials) : openMakers(); }, fill, [this](int found) {
                    if (found == OwnRow) {
                        open(Page::Palette);
                        return;
                    }
-                   m_filament.pickColor(m_table, m_maker, m_material, found);
+                   m_filament.pickColor(table(), m_maker, m_material, found);
                    picked();
                });
 }
@@ -406,7 +443,7 @@ void Ui::search(bool keepPlace)
     m_found.clear();
     std::vector<std::uint16_t> found;
     if (m_page == Page::Makers) {
-        found = filaments::searchMakers(m_table, m_text);
+        found = filaments::searchMakers(table(), m_text);
         for (size_t i = 0; m_text.empty() && i < m_settings.makers.size(); ++i)
             m_found.push_back(FirstRecent - static_cast<int>(i));
     } else if (m_page == Page::Spools) {
@@ -414,7 +451,7 @@ void Ui::search(bool keepPlace)
     } else if (m_page == Page::TigerBrands || m_page == Page::TigerProducts) {
         m_found = searchTiger();
     } else {
-        found = filaments::searchColors(m_table, filaments::colors(m_table, m_material), m_text);
+        found = filaments::searchColors(table(), filaments::colors(table(), m_material), m_text);
     }
     m_found.insert(m_found.end(), found.begin(), found.end());
     m_found.push_back(OwnRow);
@@ -467,9 +504,9 @@ void Ui::typesScreen()
             }
             // Same type: own temperatures stay
             if (openPrintTag && type != m_filament.materialType)
-                m_filament.pickMaterialType(m_table, type);
+                m_filament.pickMaterialType(type);
             else if (!openPrintTag && type != m_filament.data.type)
-                m_filament.pickType(m_table, type);
+                m_filament.pickType(type);
             dataChanged();
             open(Page::Form);
         };
@@ -616,11 +653,9 @@ void Ui::weightScreen()
     header(render(OSC_TR("OsdUi", "Weight")), [this] { open(Page::Form); });
     lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
     std::vector<std::string> weights;
-    if (const filaments::Values *v = filaments::values(m_table, m_filament.color)) {
-        for (const std::uint16_t w : v->weights) {
-            if (w > 0)
-                weights.push_back(std::to_string(w));
-        }
+    for (const std::uint16_t w : m_filament.values.weights) {
+        if (w > 0)
+            weights.push_back(std::to_string(w));
     }
     const std::string current = m_filament.data.weight;
     if (!current.empty() && std::find(weights.begin(), weights.end(), current) == weights.end())

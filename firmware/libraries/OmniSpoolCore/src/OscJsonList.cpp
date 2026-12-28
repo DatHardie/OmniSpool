@@ -5,10 +5,16 @@ namespace osc {
 bool JsonList::feed(const char *data, std::size_t size)
 {
     for (std::size_t i = 0; i < size && m_state != State::Bad; ++i) {
-        // Texts in one go: most of the bytes
+        // What take() only appends, in one go
         std::size_t plain = i;
-        while (m_quoted && !m_escaped && plain < size && data[plain] != '"' && data[plain] != '\\')
-            ++plain;
+        if (m_quoted) {
+            while (!m_escaped && plain < size && data[plain] != '"' && data[plain] != '\\')
+                ++plain;
+        } else if (m_depth > 0) {
+            const auto counts = [](char c) { return c == '"' || c == '{' || c == '}' || c == '[' || c == ']'; };
+            while (plain < size && !counts(data[plain]))
+                ++plain;
+        }
         m_text.append(data + i, plain - i);
         i = plain;
         if (m_text.size() > m_max || (i < size && !take(data[i])))

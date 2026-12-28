@@ -42,13 +42,19 @@ bool writeJson(const QString &path, const QJsonObject &object)
     return writeFile(path, QJsonDocument(object).toJson(QJsonDocument::Compact));
 }
 
+constexpr QLatin1StringView Between(" / "); // name and color
+
 // Key as in tools/parsers/bambu.py
-void addEntry(QJsonObject &index, const QString &uid, const QJsonObject &entry)
+QString variantKey(const QString &name, const QString &color)
 {
-    const QString name = entry.value(u"name").toString();
-    const QString key = (name.isEmpty() ? u"(unknown)"_s : name) + u" / "_s
-                        + entry.value(u"color").toString();
-    const QString material = entry.value(u"material").toString();
+    return (name.isEmpty() ? u"(unknown)"_s : name) + Between + color;
+}
+
+// Adds to the index of the scans
+void addToIndex(QJsonObject &index, const QString &uid, const QString &material, const QString &name,
+                const QString &color)
+{
+    const QString key = variantKey(name, color);
     QJsonObject materials = index.take(u"materials").toObject();
     QJsonObject meta = index.take(u"meta").toObject();
     QJsonObject variants = materials.take(material).toObject();
@@ -56,9 +62,36 @@ void addEntry(QJsonObject &index, const QString &uid, const QJsonObject &entry)
     list.append(uid);
     variants[key] = list;
     materials[material] = variants;
-    meta[uid] = entry;
+    meta[uid] = QJsonObject{{u"material"_s, material}, {u"name"_s, name}, {u"color"_s, color}, {u"source"_s, u"scan"_s}};
     index[u"materials"] = materials;
     index[u"meta"] = meta;
+}
+
+// Part of the collection
+osc::bambu::ReadAt reader(QFile *file)
+{
+    return [file](std::size_t at, std::size_t size, osc::Bytes *out) {
+        if (!file->seek(qint64(at)))
+            return false;
+        *out = corebridge::toBytes(file->read(qint64(size)));
+        return out->size() == size;
+    };
+}
+
+// false: not one, or cut off
+// Each time: another program may have replaced it
+bool openPack(QFile *file, osc::bambu::PackHead *head)
+{
+    return file->open(QIODevice::ReadOnly)
+           && osc::bambu::parsePackHead(file->read(osc::bambu::PackHead::Size).toStdString(), head)
+           && file->size() == qint64(head->dumpAt(head->count));
+}
+
+bool isPack(const QString &path)
+{
+    QFile file(path);
+    osc::bambu::PackHead head;
+    return openPack(&file, &head);
 }
 
 } // namespace
@@ -145,20 +178,20 @@ BambuDump BambuDump::fromJsonBlocks(const QString &uid, const QJsonArray &blocks
 // ---------------------------------------------------------------------------
 // BambuDumpStore
 // ---------------------------------------------------------------------------
-BambuDumpStore::BambuDumpStore(const QString &dir, const QString &scanDir)
-    : m_dir(dir)
-    , m_scanDir(scanDir)
+BambuDumpStore::BambuDumpStore(const QString &collection, const QString &scanDir)
+    : m_scanDir(scanDir)
 {
+    if (isPack(collection))
+        m_collection = collection;
 }
 
-QString BambuDumpStore::defaultDir()
+datafiles::File BambuDumpStore::collectionFile()
 {
-    // Tests keep the real collection untouched
-    const QString overrideDir = qEnvironmentVariable("OMNISPOOL_BAMBU_DUMPS_DIR");
-    if (!overrideDir.isEmpty())
-        return overrideDir;
-
-    return QCoreApplication::applicationDirPath() + u"/data/bambu_dumps"_s;
+    for (const datafiles::File &file : datafiles::files(osc::database::Kind::Bambu)) {
+        if (isPack(file.path))
+            return file;
+    }
+    return {};
 }
 
 // User data: builds and updates leave it alone
@@ -179,21 +212,47 @@ QString BambuDumpStore::scanDir() const
 
 bool BambuDumpStore::load()
 {
-    m_index = readJsonObject(QDir(m_dir).filePath(u"index.json"_s));
+    m_materials.clear();
+    m_entries.clear();
+    QFile file(m_collection);
+    osc::bambu::PackHead head;
+    osc::Bytes index;
+    if (!m_collection.isEmpty() && openPack(&file, &head))
+        reader(&file)(osc::bambu::PackHead::indexAt(), head.indexSize, &index);
+    const QJsonObject materials =
+        QJsonDocument::fromJson(corebridge::toQByteArray(index)).object().value(u"materials").toObject();
+    for (auto m = materials.begin(); m != materials.end(); ++m) {
+        const QJsonObject variants = m.value().toObject();
+        for (auto v = variants.begin(); v != variants.end(); ++v) {
+            for (const QJsonValue &uid : v.value().toArray())
+                addEntry(uid.toString(), {m.key(), v.key()});
+        }
+    }
+    const bool found = !m_entries.isEmpty();
     m_scanIndex = m_scanDir.isEmpty() ? QJsonObject()
                                       : readJsonObject(QDir(m_scanDir).filePath(u"index.json"_s));
     addScans();
     adoptLooseScans();
-    return !m_index.isEmpty();
+    return found;
 }
 
-// Own scans after the collection, each UID once
+// Each UID once
+void BambuDumpStore::addEntry(const QString &uid, const Entry &entry)
+{
+    if (m_entries.contains(uid))
+        return;
+    m_entries.insert(uid, entry);
+    m_materials[entry.material][entry.variant].append(uid);
+}
+
+// Own scans after the collection
 void BambuDumpStore::addScans()
 {
     const QJsonObject scans = m_scanIndex.value(u"meta").toObject();
     for (auto it = scans.begin(); it != scans.end(); ++it) {
-        if (!m_index.value(u"meta").toObject().contains(it.key()))
-            addEntry(m_index, it.key(), it.value().toObject());
+        const QJsonObject o = it.value().toObject();
+        addEntry(it.key(), {o.value(u"material").toString(),
+                            variantKey(o.value(u"name").toString(), o.value(u"color").toString())});
     }
 }
 
@@ -208,7 +267,7 @@ void BambuDumpStore::adoptLooseScans()
     const QStringList files = QDir(m_scanDir).entryList({u"*.json"_s}, QDir::Files, QDir::Name);
     for (const QString &file : files) {
         const QString uid = name.match(file).captured(1);
-        if (uid.isEmpty() || m_index.value(u"meta").toObject().contains(uid))
+        if (uid.isEmpty() || m_entries.contains(uid))
             continue;
         const BambuDump dump = readDump(uid);
         if (!dump.isValid() || dump.uid != uid || !dump.data.startsWith(QByteArray::fromHex(uid.toLatin1())))
@@ -222,31 +281,38 @@ void BambuDumpStore::adoptLooseScans()
 
 QStringList BambuDumpStore::materials() const
 {
-    QStringList names = m_index.value(u"materials").toObject().keys();
-    names.sort();
-    return names;
+    return m_materials.keys();
 }
 
 QStringList BambuDumpStore::variants(const QString &material) const
 {
-    QStringList names = m_index.value(u"materials").toObject().value(material).toObject().keys();
-    names.sort();
-    return names;
+    return m_materials.value(material).keys();
 }
 
 QStringList BambuDumpStore::uids(const QString &material, const QString &variant) const
 {
-    QStringList out;
-    const QJsonArray arr = m_index.value(u"materials").toObject().value(material).toObject()
-                               .value(variant).toArray();
-    for (const QJsonValue &v : arr)
-        out << v.toString();
-    return out;
+    return m_materials.value(material).value(variant);
 }
 
 int BambuDumpStore::totalDumps() const
 {
-    return m_index.value(u"meta").toObject().size();
+    return int(m_entries.size());
+}
+
+osc::bambu::Found BambuDumpStore::findInCollection(const QString &uid, BambuDump *dump) const
+{
+    using osc::bambu::Found;
+    if (m_collection.isEmpty())
+        return Found::None;
+    QFile file(m_collection);
+    osc::bambu::PackHead head;
+    if (!openPack(&file, &head))
+        return Found::Kept;
+    osc::bambu::Dump here;
+    const Found found = osc::bambu::findInPack(head, reader(&file), corebridge::toStd(uid), &here);
+    if (found == Found::Dump)
+        *dump = {corebridge::fromStd(here.uid), corebridge::toQByteArray(here.data)};
+    return found;
 }
 
 osc::bambu::Found BambuDumpStore::find(const QString &uid, BambuDump *dump) const
@@ -254,21 +320,17 @@ osc::bambu::Found BambuDumpStore::find(const QString &uid, BambuDump *dump) cons
     using osc::bambu::Found;
     if (!osc::bambu::isFileName(corebridge::toStd(uid)))
         return Found::None;
-    Found found = Found::None;
-    for (const QString &dir : {m_dir, m_scanDir}) {
-        QFile f(QDir(dir).filePath(uid + u".json"_s));
-        if (dir.isEmpty() || !f.exists())
-            continue;
+    BambuDump here;
+    Found found = findInCollection(uid, &here);
+    if (QFile f(QDir(m_scanDir).filePath(uid + u".json"_s)); found != Found::Dump && !m_scanDir.isEmpty() && f.exists()) {
         const bool readable = f.open(QIODevice::ReadOnly);
         const QJsonObject o = QJsonDocument::fromJson(readable ? f.readAll() : QByteArray()).object();
-        BambuDump here = BambuDump::fromJsonBlocks(o.value(u"uid").toString(), o.value(u"blocks").toArray());
-        const Found one = osc::bambu::judge(corebridge::toStd(uid), readable, toCore(here), dir == m_scanDir);
-        if (one == Found::Dump) {
-            here.addDerivedKeys();
-            *dump = here;
-            return one;
-        }
-        found = std::max(found, one);
+        here = BambuDump::fromJsonBlocks(o.value(u"uid").toString(), o.value(u"blocks").toArray());
+        found = std::max(found, osc::bambu::judge(corebridge::toStd(uid), readable, toCore(here), true));
+    }
+    if (found == Found::Dump) {
+        here.addDerivedKeys();
+        *dump = here;
     }
     return found;
 }
@@ -336,39 +398,30 @@ bool BambuDumpStore::addScan(const BambuDump &dump, const QList<First> &firsts)
 {
     // Key: name (block 4) / RGBA (block 5)
     QString material = dump.material();
-    if (material.isEmpty() || m_index.value(u"meta").toObject().contains(dump.uid))
+    if (material.isEmpty() || m_entries.contains(dump.uid))
         return false;
     QString name = dump.filamentName();
     QString color = dump.colorRgba();
     // Collection entry found: use its color name
-    const QJsonObject match =
-        m_index.value(u"meta").toObject().value(matchingDump(dump, firsts)).toObject();
-    if (!match.isEmpty()) {
-        material = match.value(u"material").toString();
-        name = match.value(u"name").toString();
-        color = match.value(u"color").toString();
+    if (const auto match = m_entries.constFind(matchingDump(dump, firsts)); match != m_entries.constEnd()) {
+        const qsizetype at = match->variant.lastIndexOf(Between);
+        material = match->material;
+        name = match->variant.left(at);
+        color = match->variant.mid(at + Between.size());
     }
-    const QJsonObject entry{{u"material"_s, material}, {u"name"_s, name},
-                            {u"color"_s, color}, {u"source"_s, u"scan"_s}};
-    addEntry(m_index, dump.uid, entry);
-    addEntry(m_scanIndex, dump.uid, entry);
+    addEntry(dump.uid, {material, variantKey(name, color)});
+    addToIndex(m_scanIndex, dump.uid, material, name, color);
     return true;
 }
 
 QList<BambuDumpStore::First> BambuDumpStore::firstDumps() const
 {
     QList<First> list;
-    const QJsonObject materials = m_index.value(u"materials").toObject();
-    for (auto m = materials.begin(); m != materials.end(); ++m) {
-        const QJsonObject variants = m.value().toObject();
-        for (auto v = variants.begin(); v != variants.end(); ++v) {
-            const QJsonArray uids = v.value().toArray();
-            if (uids.isEmpty())
-                continue;
-            const QString uid = uids.first().toString();
-            const BambuDump dump = readDump(uid);
+    for (const QMap<QString, QStringList> &variants : m_materials) {
+        for (const QStringList &uids : variants) {
+            const BambuDump dump = readDump(uids.first());
             if (dump.isValid())
-                list.append({uid, dump, uids.size()});
+                list.append({uids.first(), dump, uids.size()});
         }
     }
     return list;

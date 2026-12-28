@@ -14,6 +14,24 @@
 
 namespace fakedevice {
 
+inline const std::string PackPath = "/OmniSpool/bambu_dumps.bin";
+
+// Collection as tools/parsers/bambu.py writes it
+inline osc::Bytes packFile(const std::string &index, std::vector<osc::bambu::Dump> dumps = {},
+                           const std::string &date = "2026-01-02T03:04:05Z")
+{
+    std::sort(dumps.begin(), dumps.end(), [](const auto &a, const auto &b) { return a.data < b.data; });
+    osc::Bytes file = "OSBAMBU1" + date;
+    for (std::size_t n : {index.size(), dumps.size()}) {
+        for (int i = 0; i < 4; ++i, n >>= 8)
+            file += static_cast<char>(n & 0xFF);
+    }
+    file += index;
+    for (const osc::bambu::Dump &dump : dumps)
+        file += dump.data;
+    return file;
+}
+
 // Behaves as port/OsdSd.cpp, tst_deviceport compares both
 class CardFiles
 {
@@ -60,6 +78,17 @@ public:
                 if (!take(it->second.data() + at, std::min(Piece, it->second.size() - at)))
                     break;
             }
+            return Read::Ok;
+        };
+        storage.part = [this](const std::string &path, std::size_t at, std::size_t size, osc::Bytes *content) {
+            content->clear();
+            if (!isReady() || parts++ == failingPart || readFaults-- > 0)
+                return Read::Failed;
+            const auto it = files.find(path);
+            if (it == files.end())
+                return Read::Missing;
+            if (at < it->second.size()) // else: behind the end
+                *content = it->second.substr(at, size);
             return Read::Ok;
         };
         storage.list = [this](const std::string &dir, std::size_t max, std::vector<std::string> *names) {
@@ -131,6 +160,8 @@ public:
     int readFaults = 0; // the next reads that fail
     int pieces = 0;     // read so far
     int failingPiece = -1;
+    int parts = 0; // read by position
+    int failingPart = -1;
     int writes = 0;
 
 private:

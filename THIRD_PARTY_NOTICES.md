@@ -9,11 +9,10 @@ components and data.
 ### Data and lists
 
 - **[Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library)**
-  - Used in: `data/bambu_dumps/` (tag dumps, converted by `tools/parsers/bambu.py`)
+  - Used in: `data/bambu_dumps.bin` (tag dumps, converted by `tools/parsers/bambu.py`), and the branch `data`
   - License: GPL-3.0
 - **[SpoolmanDB](https://github.com/Donkie/SpoolmanDB)**
-  - Used in: `data/filament_db.json`, compiled by `tools/parsers/spoolmandb.py`, updated by the program from
-    https://donkie.github.io/SpoolmanDB
+  - Used in: `data/filament_db.json`, compiled by `tools/parsers/spoolmandb.py`, and the branch `data`
   - Used in: reader firmware binary (LCDWIKI ES3C40P), filament list of the screens
   - License: MIT
 - **[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag)**
@@ -21,6 +20,9 @@ components and data.
     the program)
   - Used in: reader firmware binary (LCDWIKI ES3C40P)
   - Used in: `tests/openprinttag/` (test vectors)
+  - License: MIT
+- **[OpenPrintTag Material Database](https://github.com/OpenPrintTag/openprinttag-database)**
+  - Used in: `data/openprinttag_db.json`, compiled by `tools/parsers/openprinttagdb.py`, and the branch `data`
   - License: MIT
 - **[TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide)**
   - Used in: `data/tigertag/` (products, brands and materials, compiled by `tools/parsers/tigertag.py`), updated by the
@@ -36,7 +38,7 @@ components and data.
     `firmware/libraries/OmniSpoolCore/src/OscOpenSpool.cpp`, also in the reader firmware binary (LCDWIKI ES3C40P)
   - License: AGPL-3.0
 - **[PyYAML](https://github.com/yaml/pyyaml)**
-  - Used in: `tools/update_sources.py` for the OpenPrintTag source; not shipped
+  - Used in: `tools/update_sources.py` for the two OpenPrintTag sources; not shipped
   - License: MIT
 
 ### App
@@ -201,10 +203,13 @@ Release binaries, shipped next to the app for "Flash firmware" (separate program
 
 ## Bambu-Lab-RFID-Library
 
-The Bambu Lab tag dumps in `data/bambu_dumps/` are converted from the collection
-by queengooborg and contributors, published under the GNU General Public
-License v3.0. The conversion keeps only the UID and the 64 data blocks of
-each dump (`hf-mf-<UID>-dump.json` → `<UID>.json`) and adds `index.json`.
+The Bambu Lab tag dumps in `data/bambu_dumps.bin` are converted from the
+collection by queengooborg and contributors, published under the GNU General
+Public License v3.0. The conversion puts all dumps
+(`hf-mf-<UID>-dump.json`) into one file with an index, keeps only their 64
+data blocks and leaves out keys that follow from the UID. The branch `data`
+has the same file, compressed, from newer commits.
+License text: `data/GPL-3.0.txt`
 Source: https://github.com/queengooborg/Bambu-Lab-RFID-Library
 
 ## SpoolmanDB
@@ -212,7 +217,8 @@ Source: https://github.com/queengooborg/Bambu-Lab-RFID-Library
 `data/filament_db.json` is compiled from the SpoolmanDB manufacturer files
 (`filaments/*.json`). The pinned commits of all data sources are listed in
 `data/sources.json`. `firmware/libraries/OmniSpoolDevice/src/data/OsdFilamentData.cpp`
-is generated from this file.
+is generated from this file. The branch `data` has the same file,
+compressed, from newer commits.
 
 ```
 MIT License
@@ -246,6 +252,11 @@ OpenPrintTag specification (`data/*.yaml`);
 generated from this file. `tests/openprinttag/` holds the
 test vectors of `tests/encode_decode/`, the YAML files converted to JSON,
 with the license text. The pinned commit is listed in `data/sources.json`.
+
+`data/openprinttag_db.json` is compiled from the brands, materials, packages
+and containers of the OpenPrintTag Material Database (`data/**/*.yaml`). The
+branch `data` has the same file, compressed, from newer commits. This license
+applies to both repositories:
 
 ```
 Copyright 2025 PRUSA RESEARCH A.S.

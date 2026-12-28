@@ -3,6 +3,7 @@
 #include "core/bambuclone.h"
 #include "core/bamburead.h"
 #include "core/readerconnection.h"
+#include "databaserow.h"
 #include "uihelpers.h"
 
 #include <QBuffer>
@@ -88,13 +89,12 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     buttons->addStretch(1);
     root->addLayout(buttons);
 
-    m_dbInfo = new QLabel(this);
-    m_dbInfo->setObjectName(u"bambuDbInfo"_s);
-    m_dbInfo->setWordWrap(true);
-    root->addWidget(m_dbInfo);
+    m_database = new DatabaseRow(u"bambu"_s, this);
+    root->addWidget(m_database);
     root->addStretch(1);
 
     connect(m_material, &QComboBox::currentIndexChanged, this, &BambuTab::refreshVariants);
+    connect(m_database, &DatabaseRow::opened, this, &BambuTab::databasesRequested);
     connect(m_read, &QPushButton::clicked, this, &BambuTab::readTag);
     connect(m_clone, &QPushButton::clicked, this, &BambuTab::writeClone);
     connect(m_amsCheck, &QPushButton::clicked, this, [this] { m_cloner->checkAms(); });
@@ -124,7 +124,7 @@ void BambuTab::reloadStore()
     m_store = BambuDumpStore();
     m_store.load();
     refreshMaterials();
-    updateDatabaseInfo();
+    m_database->showDate(BambuDumpStore::collectionFile().date.left(10));
 }
 
 void BambuTab::refreshMaterials()
@@ -141,6 +141,7 @@ void BambuTab::refreshMaterials()
 void BambuTab::refreshVariants()
 {
     const QSignalBlocker blocker(m_variant);
+    const QString current = m_variant->currentText();
     m_variant->clear();
     m_variant->addItem(QString());
     const QString material = m_material->currentText();
@@ -153,13 +154,8 @@ void BambuTab::refreshVariants()
         if (color.isValid())
             m_variant->setItemData(m_variant->count() - 1, color, Qt::DecorationRole);
     }
+    m_variant->setCurrentIndex(qMax(0, m_variant->findText(current)));
     m_offerClone();
-}
-
-void BambuTab::updateDatabaseInfo()
-{
-    m_dbInfo->setText(tr("No dumps"));
-    m_dbInfo->setVisible(m_store.totalDumps() == 0);
 }
 
 void BambuTab::showDump()
@@ -201,10 +197,8 @@ void BambuTab::onReadFinished(bool ok, const QString &error)
     const BambuRead::Result &r = m_reader->result();
     m_dump = r.dump;
     showDump();
-    if (r.stored == BambuRead::Stored::Saved) {
+    if (r.stored == BambuRead::Stored::Saved)
         refreshMaterials();
-        updateDatabaseInfo();
-    }
 }
 
 void BambuTab::writeClone()

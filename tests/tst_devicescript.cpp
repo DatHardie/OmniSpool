@@ -4,6 +4,7 @@
 
 #include <OmniSpoolCore.h>
 #include <OmniSpoolDevice.h>
+#include <OsdFilaments.h>
 #include <OscProtocol.h>
 
 #include <sodium.h>
@@ -47,6 +48,7 @@ private slots:
     void commands();
     void touch();
     void card();
+    void dataFiles();
     void cardFaults();
     void readerOnPc();
     void tagAway();
@@ -300,11 +302,15 @@ void TestDeviceScript::commands_data()
     row("!net drop", "!net dropped");
     row("!web state", "!net state=0 action=0 .*stored=0 .*");
     row("!web cancel", "!net state=0 .*");
-    row("!tiger state", "!net state=0 loaded=0 .*files=0 products=0 date= text=.*");
+    row("!data state", "!net ok=1 state=0 kind=openspool loaded=0 size=0 left=- changed=0 busy=0 ms=0/0/0/0 clearing=0 .*");
+    row("!data dates", "!net openspool=\\d{4}-.+\\* openprinttag= tigertag= bambu=");
+    row("!data start bambu", "!net ok=1 state=4 .*text=.+"); // no network
+    row("!data start nothing", "!net ok=0 .*");
+    row("!data cancel", "!net ok=1 state=0 .*");
+    row("!data list openspool", "!net ms=\\d+ slowest=\\d+ makers=\\d\\d+ .*builtin=1 .*");
+    row("!data nothing", "!net ok=0 .*");
     row("!tiger find 1 16", "!net found=0 ms=\\d+ name=");
     row("!tiger each 1", "!net read=0 ms=\\d+ count=0");
-    row("!tiger start", "!net state=3 .*text=.+"); // no network
-    row("!tiger cancel", "!net state=0 .*");
     row("!tone state", "!net played=0 .*");
     row("!ota state", "!net state=0 version=0 .*running=app0 .*");
     row("!ota nothing", "!net unknown");
@@ -367,6 +373,50 @@ void TestDeviceScript::card()
     QCOMPARE(onCard(u"OmniSpool/ca.pem"_s), "made up"_ba);
     QCOMPARE(script("!sd ca none"), "!sd ok=0 size=0"_ba);
     QVERIFY(!QFile::exists(g_card->path() + u"/OmniSpool/ca.pem"_s));
+}
+
+// Empties the places of the data, nothing else
+void TestDeviceScript::dataFiles()
+{
+    const QByteArray list = R"({"updated":"2099-01-02T03:04:05Z","manufacturers":[{"name":"Acme","materials":["PLA"],)"
+                            R"("colors":[{"name":"Red","material":"PLA","hex":"FF0000"}]}]})";
+    const QStringList data = {u"filament_db.json"_s, u"filament_db.json.new"_s, u"openprinttag_db.json"_s,
+                              u"openprinttag_db.json.old"_s, u"bambu_dumps.bin"_s, u"tigertag/index.tsv"_s, u"tigertag/1.tsv"_s};
+    const QStringList old = {u"bambu_dumps/index.json"_s, u"bambu_dumps/3A1C6DAE.json"_s, u"bambu_dumps/3B1C6DAE.json"_s};
+    const QStringList own = {u"bambu_scans/3A1C6DAE.json"_s, u"device-key.txt"_s, u"ca.pem"_s, u"tag-passwords.json"_s,
+                             u"filament_db.json.mine"_s, u"bambu_dumps.zip"_s};
+    const QDir dir(g_card->path() + u"/OmniSpool"_s);
+    for (const QString &name : data + old + own) {
+        QVERIFY(QDir().mkpath(QFileInfo(dir.filePath(name)).path()));
+        QFile f(dir.filePath(name));
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write(list) == list.size());
+    }
+    QVERIFY(script("!data dates").startsWith("!net openspool=2099-01-02T03:04:05Z openprinttag=2099-01-02T03:04:05Z tigertag="));
+    QVERIFY(script("!data list openprinttag").contains("makers=1 materials=1 colors=1 values=1 builtin=0"));
+    const auto clear = [&](const QByteArray &command, const QStringList &gone) {
+        QCOMPARE(value(script(command), "ok"), "1"_ba);
+        QVERIFY(until([] { return value(script("!data state"), "clearing") == "0"; }));
+        const QByteArray cleared = script("!data state");
+        QVERIFY2(value(cleared, "cleared").startsWith(QByteArray::number(gone.size()) + "/0/"), cleared.constData());
+        for (const QString &name : gone)
+            QVERIFY2(!QFile::exists(dir.filePath(name)), qPrintable(name));
+    };
+    clear("!data clear", data);
+    for (const QString &name : old)
+        QVERIFY2(QFile::exists(dir.filePath(name)), qPrintable(name));
+    clear("!data clear old", old);
+    // The app sends nothing older than built in
+    osd::DataDate dates[osd::DataKinds];
+    std::string noCard;
+    QVERIFY(osd::dataDates(dates, &noCard));
+    QCOMPARE(dates[0].date, osd::filaments::shippedDate());
+    QCOMPARE(dates[1].date, "");
+    for (const QString &name : own) {
+        QVERIFY2(QFile::exists(dir.filePath(name)), qPrintable(name));
+        QVERIFY(QFile::remove(dir.filePath(name)));
+    }
+    QVERIFY(dir.rmdir(u"bambu_scans"_s));
+    QVERIFY(script("!data list openprinttag").contains("builtin=1"));
 }
 
 void TestDeviceScript::cardFaults()
@@ -769,7 +819,7 @@ void TestDeviceScript::pcScript_data()
     QTest::newRow("with its mark") << QStringList{u"!sd state"_s} << 0 << u"sd state: state=0 ms=\\d+\n"_s;
     QTest::newRow("tap and wait") << QStringList{u"tap 292 56"_s, u"wait 20 page=2"_s, u"pause 1"_s, u"tap 28 56"_s, u"wait 20 page=0"_s}
                                   << 0 << u"tap 292 56: !ok\nwait 20 page=2: .*page=2.*\npause 1: done\ntap 28 56: !ok\nwait 20 page=0: .*\n"_s;
-    QTest::newRow("wait for another command") << QStringList{u"wait 5 state=0 tiger state"_s} << 0 << u".*state=0 loaded.*\n"_s;
+    QTest::newRow("wait for another command") << QStringList{u"wait 5 state=0 data state"_s} << 0 << u".*state=0 kind.*\n"_s;
     QTest::newRow("waits in vain") << QStringList{u"wait 0.3 page=77"_s} << 1 << u"no page=77 within 0.3 s: .*\n"_s;
     QTest::newRow("pause") << QStringList{u"pause 0.1"_s} << 0 << u"pause 0.1: done\n"_s;
     QTest::newRow("unknown") << QStringList{u"nothing"_s, u"state"_s} << 1 << u"!nothing: !error\n"_s;

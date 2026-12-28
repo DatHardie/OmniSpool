@@ -55,6 +55,29 @@ void dropPasswords();
 // Spoolman server; awaits the user as above
 SaveReply saveServer(const char *address, const char *user, const char *password, std::uint32_t waitMs, Stream &port);
 
+// Data of the tag types on the card
+struct DataDate
+{
+    const char *key; // of the reply
+    std::string date; // empty: none
+};
+inline constexpr int DataKinds = 4;
+// false: noCard says why
+bool dataDates(DataDate dates[DataKinds], std::string *noCard);
+// A file from the PC in packed blocks
+struct DataAnswer
+{
+    std::string code; // SP_ERR_*, empty: ok
+    std::string message;
+};
+DataAnswer beginData(const char *name, std::uint32_t size, std::uint32_t packed, const char *sha256);
+// Only at dataOffset(); the last one saves
+// Nothing runs after an error or the end
+DataAnswer addData(std::uint32_t offset, const std::uint8_t *data, std::size_t size);
+std::uint32_t dataOffset();
+bool isTakingData();
+void dropData();
+
 #if defined(OSD_SCRIPT)
 // Test build, never shipped: controlled by script
 // Request from port; true: handled here

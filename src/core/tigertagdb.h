@@ -6,16 +6,13 @@
 
 #include <QList>
 #include <QObject>
-#include <QPointer>
 #include <QSaveFile>
 #include <QString>
-#include <QUrl>
 
 #include <memory>
 #include <optional>
 
-class QNetworkAccessManager;
-class QNetworkReply;
+class WebFetch;
 
 // TigerTag products: data/tigertag or the newer update
 class TigerTagDb : public QObject
@@ -30,6 +27,8 @@ public:
     const osc::tigerdb::Tables &tables() const { return m_tables; }
     QString date() const; // yyyy-MM-dd
     int productCount() const;
+    // A file as the tables name it
+    QString filePath(const QString &name) const;
     // In source order; empty if not there
     QList<osc::tigerdb::Product> products(quint16 brand) const;
     std::optional<osc::tigerdb::Product> product(quint16 brand, quint32 id) const;
@@ -42,6 +41,7 @@ public:
     void setSource(const QString &baseUrl, int timeoutMs); // tests
 
 signals:
+    void loaded();
     void progress(qint64 done, qint64 total); // bytes
     // code: empty if ok, else a stable name
     void updated(bool ok, bool changed, const QString &code, const QString &message);
@@ -49,7 +49,6 @@ signals:
 private:
     static QString shippedDir();
     static QString userDir();
-    QString filePath(const QString &name) const;
     bool readTables(const QString &dir, osc::tigerdb::Tables *out) const;
     void run(const osc::tigerdb::Update::Next &next);
     void breakOff();
@@ -57,8 +56,7 @@ private:
 
     osc::tigerdb::Tables m_tables;
     bool m_own = false; // tables from the user folder
-    QNetworkAccessManager *m_network = nullptr;
-    QPointer<QNetworkReply> m_reply;
+    WebFetch *m_fetch;
     std::unique_ptr<osc::tigerdb::Update> m_update;
     std::unique_ptr<QSaveFile> m_file;
     qint64 m_done = 0;

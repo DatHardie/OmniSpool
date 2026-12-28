@@ -4,7 +4,7 @@
 other front ends and tests. It uses the same core as the app and the same
 settings, data and translations.
 
-This document describes interface level 26. What is tested on hardware:
+This document describes interface level 27. What is tested on hardware:
 [Test status](test-status.md).
 
 ## Contents
@@ -163,6 +163,7 @@ stdin redirected it reads each of them once, from one line.
 | [`tigertag`](#tigertag-commands) | `read`, `write` | yes |
 | | `products`, `lists` | no |
 | [`database`](#database-commands) | `status`, `update` | no |
+| | `send` | yes |
 | [`bambu`](#bambu-commands) | `read`, `clone` | yes |
 | | `keys` | no |
 | [`spoolman`](#spoolman-commands) | `check`, `list`, `unlink` | no |
@@ -273,11 +274,19 @@ explain the command and its keys.
 
 ### `database` commands
 
+Names: `openspool`, `openprinttag`, `tigertag`, `bambu`.
+
 - **`database status`**: `databases`
-  - `databases`: `name` (`tigertag`), `date` (of the data, `null`: not there), `products`
-- **`database update <name>`**: `name`, `date`, `products`, `changed`
-  - Loads what changed from the [source](../THIRD_PARTY_NOTICES.md). On an error the old data stays.
+  - `databases`: `name`, `date` (of the data, `null`: not there), `products` (not `bambu`)
+- **`database update <name>`**: `name`, `date`, `products` (not `bambu`), `changed`
+  - Loads newer data from the web: `tigertag` from its [source](../THIRD_PARTY_NOTICES.md), the others from the
+    branch `data` of this project. On an error the old data stays.
   - `changed`: `false` if it was up to date
+- **`database update all`**: `databases`, each as above
+  - After an error it goes on with the next one, but not without a connection; the first error is reported.
+- **`database send <name|all>`**: `databases`
+  - Copies data that is newer than on the microSD card to a display board. Ctrl+C stops it; whole files stay.
+  - `databases`: `name`, `date`, `sent` (`false`: the display had it already)
 
 ### `bambu` commands
 
@@ -468,8 +477,8 @@ omnispool-cli --port wifi:omnispool-1a2b3c firmware flash --file OmniSpool.ino.m
 ## Results
 
 ```json
-{"cli":26,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
-{"cli":26,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
+{"cli":27,"command":"bambu keys","status":"ok","result":{"uid":"3A1C6DAE","keys_a":["…"]}}
+{"cli":27,"command":"tag info","status":"error","code":"no_tag","message":"No tag on the reader."}
 ```
 
 - One line, one object. `code` is stable, `message` is translated.
@@ -626,15 +635,16 @@ The same situation has the same code in every command.
   too, although the lock may not be complete; use `tag analyse`), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
 - `not_found`: no password, dump or spool of this name;
 - Spoolman and `database update`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also `too_old`, `conflict`,
-  `database update` also `save_failed`; `no_database`: the TigerTag data is missing;
+  `database update` also `save_failed`, `cancelled` (Ctrl+C); `no_database`: the data is missing;
 - firmware: `no_esptool`, `no_flash_tool`, `no_firmware`, `flash_failed`,
   `version_mismatch`, `cancelled` (Ctrl+C); over Wi-Fi `wifi_failed`, `download_failed`,
   `update_refused` (no firmware there, not for this board, another version since the question, or it cannot be used); the firmware did not change;
 - passwords: `no_keychain`, `no_passwords`, `password` (the keychain did not
   return, save or delete it; also `spoolman send`), `save_failed` (it could not be saved which password the tag
   gets; nothing written);
-- `passwords send`, `spoolman send`: `no_storage` (the board could not save it, e.g. without its microSD card),
-  `cancelled` (stopped before the answer);
+- `passwords send`, `spoolman send`, `database send`: `no_storage` (the board could not save it, e.g. without its
+  microSD card), `cancelled` (stopped before the answer); `database send` also `write_failed` (card full) and
+  `verify_failed` (arrived damaged);
 - `failed`: anything else.
 
 **Wrong call (2)**
@@ -764,6 +774,5 @@ that none changes unnoticed.
 
 ## Settings and data
 
-As in the app: settings, own scans, the dump collection and filament database
-next to the program, the TigerTag data there or its newer update, the language setting and the environment variables
-listed under [Tests](development.md#tests).
+As in the app: settings, own scans, the databases next to the program or their newer updates, the language setting
+and the environment variables listed under [Tests](development.md#tests).

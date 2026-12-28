@@ -4,6 +4,9 @@
 #include <OsdFilaments.h>
 
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QTest>
 
 using namespace Qt::StringLiterals;
@@ -56,6 +59,33 @@ ColorEntry color(const QString &hex, const QList<int> &weights = {1000},
     return c;
 }
 
+// As in filament_db.json
+QByteArray listOf(const QList<Manufacturer> &makers, const QString &date = u"2026-01-02T03:04:05Z"_s)
+{
+    QJsonArray list;
+    for (const Manufacturer &m : makers) {
+        QJsonArray colors;
+        for (const ColorEntry &c : m.colors) {
+            QJsonArray weights, diameters;
+            for (const int w : c.weights)
+                weights.append(w);
+            for (const double d : c.diameters)
+                diameters.append(d);
+            QJsonObject spools;
+            for (auto it = c.spoolWeights.begin(); it != c.spoolWeights.end(); ++it)
+                spools.insert(QString::number(it.key()), it.value());
+            colors.append(QJsonObject{{u"name"_s, c.name}, {u"material"_s, c.material}, {u"hex"_s, c.hex},
+                                      {u"temp"_s, QJsonArray{c.minTemp, c.maxTemp}}, {u"weights"_s, weights},
+                                      {u"diameters"_s, diameters}, {u"density"_s, c.density},
+                                      {u"bed_temp"_s, QJsonArray{c.minBed, c.maxBed}}, {u"spool_weights"_s, spools}});
+        }
+        list.append(QJsonObject{{u"name"_s, m.name}, {u"materials"_s, QJsonArray::fromStringList(m.materials)},
+                                {u"colors"_s, colors}});
+    }
+    // "manufacturers" would come first in QJsonDocument
+    return "{\"updated\":\"" + date.toUtf8() + "\",\"manufacturers\":" + QJsonDocument(list).toJson(QJsonDocument::Compact) + '}';
+}
+
 } // namespace
 
 void TestDeviceFilaments::initTestCase()
@@ -67,8 +97,9 @@ void TestDeviceFilaments::initTestCase()
 void TestDeviceFilaments::tableIsCurrent()
 {
     QString error;
-    const QByteArray table =
-        devicefilaments::generate(m_db.manufacturers(), &error);
+    QFile db(DbFile);
+    QVERIFY(db.open(QIODevice::ReadOnly));
+    const QByteArray table = devicefilaments::generate(db.readAll(), &error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     if (qEnvironmentVariableIntValue("OMNISPOOL_UPDATE_DEVICE_FILAMENTS") == 1) {
         QFile out(TableFile);
@@ -86,6 +117,7 @@ void TestDeviceFilaments::everyEntry()
 {
     const fil::Table &t = fil::shipped();
     QCOMPARE(qsizetype(t.makerCount), m_db.manufacturers().size());
+    QCOMPARE(QString::fromLatin1(fil::shippedDate()), m_db.file().date);
     int seen = 0;
     for (const Manufacturer &m : m_db.manufacturers()) {
         const int maker = fil::findMaker(t, m.name.toStdString());
@@ -195,8 +227,8 @@ void TestDeviceFilaments::generatorRefuses_data()
     QTest::newRow("8 digits") << color(u"ff0000aa"_s) << QString();
     QTest::newRow("7 digits") << color(u"FF00001"_s) << u"color code \"FF00001\""_s;
     QTest::newRow("not hex") << color(u"FF00GG"_s) << u"color code \"FF00GG\""_s;
-    QTest::newRow("6 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 65535}) << QString();
-    QTest::newRow("7 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 6, 7}) << u"PLA Red: 7 weights"_s;
+    QTest::newRow("8 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 6, 7, 65535}) << QString();
+    QTest::newRow("9 weights") << color(u"FF0000"_s, {1, 2, 3, 4, 5, 6, 7, 8, 9}) << u"PLA Red: 9 weights"_s;
     QTest::newRow("weight 0") << color(u"FF0000"_s, {0}) << u"PLA Red: weight 0"_s;
     QTest::newRow("weight 65536") << color(u"FF0000"_s, {65536}) << u"PLA Red: weight 65536"_s;
     QTest::newRow("no diameter") << color(u"FF0000"_s, {}, {}) << QString();
@@ -228,17 +260,18 @@ void TestDeviceFilaments::generatorRefuses()
     const bool ok = why.isEmpty();
     QString error;
     const Manufacturer m{u"Maker \"1\""_s, {u"PLA"_s}, {entry}};
-    const QByteArray table = devicefilaments::generate({m}, &error);
+    const QByteArray table = devicefilaments::generate(listOf({m}), &error);
     QCOMPARE(!table.isEmpty(), ok);
     QCOMPARE(error.isEmpty(), ok);
     QVERIFY2(error.contains(why), qPrintable(error));
     QCOMPARE(table.contains("\"Maker \\\"1\\\"\""), ok);
 
-    // Colors without a listed material, and nothing
-    QVERIFY(devicefilaments::generate({{u"M"_s, {u"ABS"_s}, {entry}}}, &error).isEmpty());
-    QVERIFY(!error.isEmpty());
-    QVERIFY(devicefilaments::generate({}, &error).isEmpty());
-    QVERIFY(!error.isEmpty());
+    // Colors without a listed material, no date, nothing
+    for (const QByteArray &bad : {listOf({{u"M"_s, {u"ABS"_s}, {entry}}}), listOf({m}, {}), listOf({}), QByteArray("{}"),
+                                  QByteArray("x"), QByteArray()}) {
+        QVERIFY(devicefilaments::generate(bad, &error).isEmpty());
+        QVERIFY(!error.isEmpty());
+    }
 }
 
 QTEST_GUILESS_MAIN(TestDeviceFilaments)

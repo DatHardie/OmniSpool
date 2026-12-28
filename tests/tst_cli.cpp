@@ -13,8 +13,10 @@
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/secretbackend.h"
+#include "bambupack.h"
 #include "certifiedtiger.h"
 #include "fakeclassic.h"
+#include "fakefiles.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
 #include "fakereaderv.h"
@@ -32,6 +34,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcess>
+#include <QRandomGenerator>
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QSettings>
@@ -398,6 +401,9 @@ private slots:
     void tigerTagInvalid();
     void tigerTagForeignChip();
     void tigerTagDatabase();
+    void databaseUpdate();
+    void databaseSend();
+    void databaseSendStopped();
     void type5OtherCommands_data();
     void type5OtherCommands();
     void type5Reset();
@@ -513,7 +519,8 @@ private:
     std::unique_ptr<FakeReaderV> m_nfcV;
     static FakeClassic openSpoolCard();
     static FakeClassic bambuCard();
-    // Bambu card dump file for the store
+    static QByteArray filaments(const char *date);
+    // The only dump of the collection
     void storeBambuDump(const FakeClassic &tag);
 
     QTemporaryDir m_dir;
@@ -528,11 +535,14 @@ void TestCli::initTestCase()
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationVersion(u"0.0.1"_s);
-    qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", m_dir.filePath(u"dumps"_s).toUtf8());
+    qputenv("OMNISPOOL_BAMBU_DUMPS", m_dir.filePath(u"bambu_dumps.bin"_s).toUtf8());
+    qputenv("OMNISPOOL_FILAMENT_DB", m_dir.filePath(u"filament_db.json"_s).toUtf8());
+    qputenv("OMNISPOOL_OPENPRINTTAG_DB", m_dir.filePath(u"openprinttag_db.json"_s).toUtf8());
+    qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/"); // never the real source
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
     qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
     qputenv("OMNISPOOL_TIGERTAG_DIR", m_dir.filePath(u"tigertag"_s).toUtf8());
-    qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/"); // never the real source
+    qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/");
     ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // never the real network
 }
 
@@ -1036,6 +1046,7 @@ void TestCli::capabilities()
         {u"tigertag lists"_s, {}},
         {u"database status"_s, {}},
         {u"database update"_s, {}},
+        {u"database send"_s, {}},
         {u"bambu read"_s, tag + QStringList{u"no-save"_s}},
         {u"bambu clone"_s, tag + QStringList{u"dump"_s, u"material"_s, u"variant"_s}},
         {u"bambu keys"_s, {u"uid"_s}},
@@ -2863,8 +2874,8 @@ void TestCli::tigerTagDatabase()
 {
     Run r = run({u"--json"_s, u"database"_s, u"status"_s});
     QCOMPARE(r.exit, int(cli::Ok));
-    QCOMPARE(r.json[u"result"_s][u"databases"_s].toArray(),
-             (QJsonArray{QJsonObject{{u"name"_s, u"tigertag"_s}, {u"date"_s, u"2026-01-02"_s}, {u"products"_s, 11}}}));
+    QCOMPARE(r.json[u"result"_s][u"databases"_s][2].toObject(),
+             (QJsonObject{{u"name"_s, u"tigertag"_s}, {u"date"_s, u"2026-01-02"_s}, {u"products"_s, 11}}));
     r = run({u"--json"_s, u"tigertag"_s, u"products"_s, u"--brand"_s, u"BETA"_s});
     QCOMPARE(r.exit, int(cli::Ok));
     const QJsonArray products = r.json[u"result"_s][u"products"_s].toArray();
@@ -2909,6 +2920,146 @@ void TestCli::tigerTagDatabase()
                               {u"changed"_s, changed}}));
     }
     QCOMPARE(run({u"--json"_s, u"tigertag"_s, u"products"_s, u"--brand"_s, u"Beta"_s}).exit, int(cli::Ok));
+}
+
+// Small databases of OpenSpool, OpenPrintTag, Bambu Lab
+QByteArray TestCli::filaments(const char *date)
+{
+    return QByteArray(R"({"updated":")") + date
+           + R"(","manufacturers":[{"name":"Acme","materials":["PLA"],"colors":[{"name":"Red","material":"PLA","hex":"FF0000"}]}]})";
+}
+
+void TestCli::databaseUpdate()
+{
+    const auto write = [this](const QString &name, const QByteArray &data) {
+        QFile f(m_dir.filePath(name));
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write(data) == data.size());
+    };
+    const auto clean = qScopeGuard([this] {
+        for (const QString &name : {u"filament_db.json"_s, u"openprinttag_db.json"_s, u"bambu_dumps.bin"_s})
+            QFile::remove(m_dir.filePath(name));
+        qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/");
+        qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/");
+    });
+    write(u"filament_db.json"_s, filaments("2026-12-03"));
+    QFile::remove(m_dir.filePath(u"openprinttag_db.json"_s));
+    storeBambuDump(bambuCard());
+    Run r = run({u"--json"_s, u"database"_s, u"status"_s});
+    QCOMPARE(r.exit, int(cli::Ok));
+    QCOMPARE(r.json[u"result"_s][u"databases"_s].toArray(),
+             (QJsonArray{QJsonObject{{u"name"_s, u"openspool"_s}, {u"date"_s, u"2026-12-03"_s}, {u"products"_s, 1}},
+                         QJsonObject{{u"name"_s, u"openprinttag"_s}, {u"date"_s, QJsonValue::Null}, {u"products"_s, 0}},
+                         QJsonObject{{u"name"_s, u"tigertag"_s}, {u"date"_s, u"2026-01-02"_s}, {u"products"_s, 11}},
+                         QJsonObject{{u"name"_s, u"bambu"_s}, {u"date"_s, u"2026-01-02"_s}}}));
+    r = run({u"database"_s, u"status"_s});
+    for (const QString &line : {u"openspool: 1 products, as of 2026-12-03"_s, u"tigertag: 11 products, as of 2026-01-02"_s, u"bambu: as of 2026-01-02"_s,
+                                u"The OpenPrintTag data is missing. Load it with \"database update openprinttag\"."_s})
+        QVERIFY2(r.out.contains(line), qPrintable(r.out));
+
+    FakeDataBranch web;
+    for (const QString &name : {u"openspool"_s, u"openprinttag"_s})
+        web.put(name, "2026-12-09T01:02:03Z", filaments("2026-12-09T01:02:03Z"));
+    web.put(u"bambu"_s, "2025-01-01T00:00:00Z", "older than here");
+    qputenv("OMNISPOOL_DATA_URL", web.url().toUtf8());
+    for (const bool changed : {true, false}) {
+        r = run({u"--json"_s, u"database"_s, u"update"_s, u"openspool"_s});
+        QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+        QCOMPARE(r.json[u"result"_s].toObject(), (QJsonObject{{u"name"_s, u"openspool"_s}, {u"date"_s, u"2026-12-09"_s},
+                                                              {u"products"_s, 1}, {u"changed"_s, changed}}));
+    }
+    // One fails: the others are there
+    r = run({u"--json"_s, u"database"_s, u"update"_s, u"all"_s});
+    verifyError(r, cli::Failed, u"network"_s);
+    QVERIFY(r.json[u"message"_s].toString().startsWith(u"TigerTag: "_s));
+    QVERIFY2(r.err.contains(u"OpenPrintTag data updated, as of 2026-12-09."_s), qPrintable(r.err));
+    QFile manifest(QStringLiteral(TIGERTAG_VECTORS "/source/database/manifest.json"));
+    QVERIFY(manifest.open(QIODevice::ReadOnly));
+    web.files[u"manifest.json"_s] = manifest.readAll();
+    qputenv("OMNISPOOL_TIGERTAG_URL", web.url().toUtf8());
+    r = run({u"--json"_s, u"database"_s, u"update"_s, u"all"_s});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    const QJsonArray all = r.json[u"result"_s][u"databases"_s].toArray();
+    QCOMPARE(all.size(), 4);
+    for (const QJsonValue &one : all)
+        QCOMPARE(one[u"changed"_s], QJsonValue(false));
+    QCOMPARE(all.last().toObject(), (QJsonObject{{u"name"_s, u"bambu"_s}, {u"date"_s, u"2026-01-02"_s}, {u"changed"_s, false}}));
+}
+
+void TestCli::databaseSend()
+{
+    const QStringList send{u"--json"_s, u"--port"_s, u"wifi"_s, u"database"_s, u"send"_s};
+    const auto clean = qScopeGuard([this] {
+        ReaderSearch::setResponder(QHostAddress::LocalHost, 9);
+        QSettings().remove(u"network"_s);
+        for (const QString &name : {u"filament_db.json"_s, u"bambu_dumps.bin"_s})
+            QFile::remove(m_dir.filePath(name));
+    });
+    QFile f(m_dir.filePath(u"filament_db.json"_s));
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(filaments("2026-12-09T01:02:03Z"));
+    f.close();
+    storeBambuDump(bambuCard());
+    FakeNetReader net;
+    // Before connecting
+    verifyError(run(send + QStringList{u"other"_s}, false), cli::Usage, u"invalid_argument"_s);
+    verifyError(run(send, false), cli::Usage, u"missing_argument"_s);
+    verifyError(run(send + QStringList{u"openprinttag"_s}, false), cli::Failed, u"no_database"_s);
+    verifyError(run(send + QStringList{u"all"_s}, false), cli::Failed, u"no_database"_s);
+    QCOMPARE(net.clients, 0);
+    // A reader without screen
+    const Run none = run(send + QStringList{u"openspool"_s}, false);
+    verifyError(none, cli::ReaderProblem, u"not_supported"_s);
+    FakeDataCard card;
+    net.reader.card = &card;
+    for (const bool sent : {true, false}) {
+        const Run r = run(send + QStringList{u"openspool"_s}, false);
+        QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+        QCOMPARE(r.json[u"result"_s][u"databases"_s].toArray(),
+                 (QJsonArray{QJsonObject{{u"name"_s, u"openspool"_s}, {u"date"_s, u"2026-12-09"_s}, {u"sent"_s, sent}}}));
+    }
+    QCOMPARE(card.saved, QStringList{u"filament_db.json"_s});
+    QCOMPARE(card.files.value(u"filament_db.json"_s), filaments("2026-12-09T01:02:03Z"));
+    Run r = run({u"--port"_s, u"wifi"_s, u"database"_s, u"send"_s, u"tigertag"_s}, false);
+    QVERIFY2(r.out.contains(u"Sent: TigerTag"_s), qPrintable(r.out + r.err));
+    QCOMPARE(card.saved.last(), u"tigertag/index.tsv"_s);
+    card.there = false;
+    verifyError(run(send + QStringList{u"bambu"_s}, false), cli::Failed, u"no_storage"_s);
+    card.there = card.busy = true;
+    verifyError(run(send + QStringList{u"bambu"_s}, false), cli::ReaderProblem, u"busy"_s);
+}
+
+// Ctrl+C: the display gives up, too
+void TestCli::databaseSendStopped()
+{
+    const auto clean = qScopeGuard([this] {
+        ReaderSearch::setResponder(QHostAddress::LocalHost, 9);
+        QSettings().remove(u"network"_s);
+        QFile::remove(m_dir.filePath(u"bambu_dumps.bin"_s));
+    });
+    QList<bambupack::Dump> dumps;
+    QByteArray noise(1024, '\0');
+    for (int i = 0; i < 200; ++i) {
+        for (char &c : noise)
+            c = char(QRandomGenerator::global()->bounded(256));
+        dumps << bambupack::Dump{u"PLA"_s, u"A / B"_s, u"0A0000%1"_s.arg(i, 2, 16, u'0').toUpper(), noise};
+    }
+    QVERIFY(bambupack::write(m_dir.filePath(u"bambu_dumps.bin"_s), dumps));
+    FakeNetReader net;
+    FakeDataCard card;
+    card.maxLine = 300; // many small blocks
+    net.reader.card = &card;
+    QTimer watch;
+    connect(&watch, &QTimer::timeout, this, [&] {
+        if (card.blocks > 2) {
+            watch.stop();
+            std::raise(SIGINT);
+        }
+    });
+    watch.start(0);
+    const Run r = run({u"--json"_s, u"--port"_s, u"wifi"_s, u"database"_s, u"send"_s, u"bambu"_s}, false);
+    verifyError(r, cli::Failed, u"cancelled"_s);
+    QCOMPARE(card.stops, 1);
+    QVERIFY(card.saved.isEmpty());
 }
 
 // Refused with a reason, nothing written
@@ -3118,7 +3269,7 @@ void TestCli::openSpoolReadErrors()
 void TestCli::bambuRead()
 {
     QDir(m_dir.filePath(u"scans"_s)).removeRecursively();
-    QFile::remove(m_dir.filePath(u"dumps/C0FFEE01.json"_s));
+    QFile::remove(m_dir.filePath(u"bambu_dumps.bin"_s));
     FakeClassic tag = bambuCard();
     m_reader->tag = [&](const QJsonObject &cmd) { return tag.handle(cmd); };
     // select and mfcread with derived keys
@@ -3225,13 +3376,8 @@ void TestCli::bambuReadErrors()
 
 void TestCli::storeBambuDump(const FakeClassic &tag)
 {
-    QDir().mkpath(m_dir.filePath(u"dumps"_s));
-    QJsonArray blocks;
-    for (int b = 0; b < 64; ++b)
-        blocks.append(QString::fromLatin1(tag.block(b).toHex().toUpper()));
-    QFile f(m_dir.filePath(u"dumps/"_s + tag.uid + u".json"_s));
-    QVERIFY(f.open(QIODevice::WriteOnly));
-    f.write(QJsonDocument(QJsonObject{{u"uid"_s, tag.uid}, {u"blocks"_s, blocks}}).toJson());
+    QVERIFY(bambupack::write(m_dir.filePath(u"bambu_dumps.bin"_s),
+                             {{u"PLA"_s, u"PLA Basic / Black"_s, tag.uid, tag.memory.first(1024)}}));
 }
 
 void TestCli::openSpoolWriteClassic()
@@ -4280,10 +4426,10 @@ void TestCli::bambuCloneFinishes()
         BambuDump dump{tag.uid, tag.memory};
         dump.addDerivedKeys();
         tag.memory = dump.data;
-        storeBambuDump(tag);
-        const QString name = u'/' + tag.uid + u".json"_s; // own scans need no index file
-        QDir().mkpath(m_dir.filePath(u"scans"_s));
-        QFile::rename(m_dir.filePath(u"dumps"_s) + name, m_dir.filePath(u"scans"_s) + name);
+        BambuDumpStore scans(QString(), m_dir.filePath(u"scans"_s));
+        if (!scans.saveScan(dump))
+            qFatal("scan not saved");
+        QFile::remove(m_dir.filePath(u"scans/index.json"_s)); // own scans need none
         return tag;
     };
     for (int i = 0; i < 8; ++i)

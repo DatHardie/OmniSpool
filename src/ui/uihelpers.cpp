@@ -10,10 +10,12 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDialog>
 #include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QPainter>
 #include <QPixmap>
@@ -165,6 +167,32 @@ protected:
     }
 };
 
+// A window alone ignores how texts wrap
+class HeightGuard : public QObject
+{
+public:
+    explicit HeightGuard(QDialog *dialog)
+        : QObject(dialog)
+        , m_dialog(dialog)
+    {
+        dialog->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize)
+            // -1: no text wraps
+            m_dialog->setMinimumHeight(m_dialog->layout()->hasHeightForWidth()
+                                           ? m_dialog->layout()->totalHeightForWidth(m_dialog->width())
+                                           : m_dialog->layout()->totalMinimumSize().height());
+        return QObject::eventFilter(object, event);
+    }
+
+private:
+    QDialog *m_dialog;
+};
+
 } // namespace
 
 namespace ui {
@@ -212,6 +240,11 @@ QString breakable(QString text)
     // Zero-width spaces, not visible
     static const QRegularExpression longWord(u"(\\S{40})(?=\\S)"_s);
     return text.replace(longWord, u"\\1\u200B"_s);
+}
+
+void fitHeight(QDialog *dialog)
+{
+    new HeightGuard(dialog);
 }
 
 QHBoxLayout *rangeRow(QWidget *from, QWidget *to)

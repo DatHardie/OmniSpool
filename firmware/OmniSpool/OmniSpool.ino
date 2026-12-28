@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1053 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1054 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -219,7 +219,7 @@ static const uint32_t CARD_TIMEOUT_MS = 10000;
 #if defined(OMNI_FW_VERSION)
 static const int FW_VERSION = OMNI_FW_VERSION; // board image: own count
 #else
-static const int FW_VERSION = 63;
+static const int FW_VERSION = 64;
 #endif
 // Longest request: mfcwrite of one 1K sector
 static const size_t MAX_LINE = 300; // announced as "maxline"
@@ -294,7 +294,7 @@ enum ReqKey : uint8_t {
   RK_SALT, RK_ROUNDS, RK_PROOF,
 #endif
 #if defined(OMNI_DISPLAY)
-  RK_INDEX, RK_URL, RK_USER, RK_PASSWORD,
+  RK_INDEX, RK_URL, RK_USER, RK_PASSWORD, RK_PACKED, RK_SHA256,
 #endif
   RK_N
 };
@@ -326,7 +326,7 @@ static const char *const REQ_KEYS[RK_N] PROGMEM = {
   SP_KEY_SALT, SP_KEY_ROUNDS, SP_KEY_PROOF,
 #endif
 #if defined(OMNI_DISPLAY)
-  SP_KEY_INDEX, SP_KEY_URL, SP_KEY_USER, SP_KEY_PASSWORD,
+  SP_KEY_INDEX, SP_KEY_URL, SP_KEY_USER, SP_KEY_PASSWORD, SP_KEY_PACKED, SP_KEY_SHA256,
 #endif
 };
 
@@ -340,7 +340,7 @@ static const char *const SUPPORTED_CMDS[] PROGMEM = {
   SP_CMD_CFG_GET, SP_CMD_CFG_SET, SP_CMD_I15_INV, SP_CMD_I15_XFER,
 #endif
 #if defined(OMNI_DISPLAY)
-  SP_CMD_PWD_SAVE, SP_CMD_SPOOL_SAVE,
+  SP_CMD_PWD_SAVE, SP_CMD_SPOOL_SAVE, SP_CMD_DATA_GET, SP_CMD_DATA_SAVE,
 #endif
 #if WITH_UPDATE
   SP_CMD_FW_UPDATE,
@@ -489,7 +489,7 @@ struct SerialIn {
   char *buf;
   size_t len;
   bool overflow; // drop input until next newline
-  size_t limit;  // longest line, more during fwupdate
+  size_t limit;  // longest line, more during fwupdate, datasave
 #if defined(USB_PORT)
   uint32_t last = 0; // time of the last character
 #endif
@@ -3263,11 +3263,11 @@ static void handleCfgSet() {
 
 #if defined(OMNI_DISPLAY)
 // True after an error reply
-static bool saveFailed(const osd::SaveReply &reply) {
-  if (reply.code.empty()) return false;
+static bool saveFailed(const std::string &code, const std::string &message) {
+  if (code.empty()) return false;
   jBegin(SP_ST_ERROR);
-  jStr(SP_KEY_CODE, reply.code.c_str());
-  jStr(SP_KEY_ERROR, reply.message.c_str());
+  jStr(SP_KEY_CODE, code.c_str());
+  jStr(SP_KEY_ERROR, message.c_str());
   jEnd();
   return true;
 }
@@ -3291,7 +3291,7 @@ static void handlePwdSave() {
                                                  g_cardTimeoutMs, *g_out);
   memset(pwd, 0, sizeof pwd);
   memset(pack, 0, sizeof pack);
-  if (saveFailed(reply)) return;
+  if (saveFailed(reply.code, reply.message)) return;
   jBegin(SP_ST_OK);
   if (reply.saved) {
     jInt(SP_KEY_ADDED, reply.added);
@@ -3312,7 +3312,7 @@ static void handleSpoolSave() {
   }
   const osd::SaveReply reply = osd::saveServer(reqStr(RK_URL), reqStr(RK_USER), reqStr(RK_PASSWORD),
                                                g_cardTimeoutMs, *g_out);
-  if (saveFailed(reply)) return;
+  if (saveFailed(reply.code, reply.message)) return;
   jBegin(SP_ST_OK);
   jEnd();
 }
@@ -3338,6 +3338,107 @@ static void updateEnd() {
   }
   g_updateFast = false;
 }
+
+#if defined(OMNI_DISPLAY)
+static Stream *g_dataPort = nullptr; // sends a file now, null: none
+static uint32_t g_dataMs = 0;
+
+// Its interrupt must not meet the queue changing.
+// It changes the same register, on this core.
+static bool usbRoom(size_t bytes) {
+  static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
+  portENTER_CRITICAL(&lock);
+  usb_serial_jtag_ll_disable_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
+  portEXIT_CRITICAL(&lock);
+  const bool ok = USB_PORT.setRxBufferSize(bytes) != 0;
+  if (!ok) USB_PORT.setRxBufferSize(LINE_BUF + 2);
+  portENTER_CRITICAL(&lock);
+  usb_serial_jtag_ll_ena_intr_mask(USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
+  portEXIT_CRITICAL(&lock);
+  return ok;
+}
+
+// Room for blocks at g_dataPort; false: no memory
+static bool dataLines(bool on) {
+  static char *longBuf = nullptr; // PSRAM, kept
+  for (SerialIn &in : g_inputs) {
+    if (in.port != g_dataPort) continue;
+    if (in.port != &osu::net::port()) { // else it has the room
+      if (on && !longBuf) longBuf = (char *)ps_malloc(UPDATE_LINE + 1);
+      if (on && !longBuf) return false;
+      if (in.port == &USB_PORT && !usbRoom((on ? UPDATE_LINE : LINE_BUF) + 2)) return false;
+      in.buf = on ? longBuf : g_lineBufs[&in - g_inputs];
+      in.len = 0; // a line cut off may be longer
+    }
+    in.limit = on ? UPDATE_LINE : MAX_LINE;
+  }
+  return true;
+}
+
+// Saved or given up
+static void dataEnd() {
+  osd::dropData();
+  if (g_dataPort) dataLines(false);
+  g_dataPort = nullptr;
+}
+
+static void handleDataGet() {
+  osd::DataDate dates[osd::DataKinds];
+  std::string noCard;
+  if (!osd::dataDates(dates, &noCard)) { saveFailed(SP_ERR_NO_STORAGE, noCard); return; }
+  jBegin(SP_ST_OK);
+  for (const osd::DataDate &d : dates) jStr(d.key, d.date.c_str());
+  jEnd();
+}
+
+// Without "data": start; then one block per line
+static void handleDataSave() {
+  if (reqIsNull(RK_DATA)) {
+    if (reqIsInt(RK_PACKED) && g_req[RK_PACKED].i == 0) { // the app gave up
+      dataEnd();
+      jBegin(SP_ST_OK);
+      jEnd();
+      return;
+    }
+    if (!need(RK_NAME) || !need(RK_SIZE) || !need(RK_PACKED) || !need(RK_SHA256)) return;
+    if (g_req[RK_NAME].t != JT_STR || g_req[RK_SHA256].t != JT_STR || reqInt(RK_SIZE, -1) < 1 || reqInt(RK_PACKED, -1) < 1) {
+      sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid name, size, packed or sha256"));
+      return;
+    }
+    if (g_updateSize) { sendError(SP_ERR_BUSY, F("An update is running")); return; }
+    dataEnd();
+    const osd::DataAnswer answer = osd::beginData(reqStr(RK_NAME), reqInt(RK_SIZE, 0), reqInt(RK_PACKED, 0), reqStr(RK_SHA256));
+    if (saveFailed(answer.code, answer.message)) return;
+    g_dataPort = g_out;
+    g_dataMs = millis();
+    if (!dataLines(true)) {
+      dataEnd();
+      sendError(SP_ERR_INTERNAL, F("Not enough memory"));
+      return;
+    }
+    jBegin(SP_ST_OK);
+    jInt(SP_KEY_OFFSET, 0);
+    jInt(SP_KEY_MAXLINE, UPDATE_LINE);
+    jEnd();
+    return;
+  }
+  if (g_dataPort != g_out) { sendError(SP_ERR_INVALID_ARGUMENT, F("No file is being sent")); return; }
+  g_dataMs = millis();
+  if (!need(RK_OFFSET)) return;
+  const size_t len = g_req[RK_DATA].t == JT_STR ? g_req[RK_DATA].n / 2 : 0;
+  byte *data = (byte *)g_req[RK_DATA].p;
+  if (reqInt(RK_OFFSET, -1) < 0 || len == 0 || len > UPDATE_BLOCK || !parseHex(reqStr(RK_DATA), data, len)) {
+    sendError(SP_ERR_INVALID_ARGUMENT, F("Invalid offset or data"));
+    return;
+  }
+  const osd::DataAnswer answer = osd::addData(reqInt(RK_OFFSET, 0), data, len);
+  if (!osd::isTakingData()) dataEnd(); // the next request may follow at once
+  if (saveFailed(answer.code, answer.message)) return;
+  jBegin(SP_ST_OK);
+  jInt(SP_KEY_OFFSET, osd::dataOffset());
+  jEnd();
+}
+#endif
 
 static void restartIntoUpdate() {
   g_out->flush();
@@ -3370,6 +3471,9 @@ static void handleFwUpdate() {
       return;
     }
     if (g_updateSize) updateEnd();
+#if defined(OMNI_DISPLAY)
+    dataEnd();
+#endif
     const osu::Begun begun = osu::begin(size, reqStr(RK_MD5));
     if (begun != osu::Begun::Yes) {
       if (begun == osu::Begun::NoRoom) sendError(SP_ERR_NO_STORAGE, F("No room for a second firmware"));
@@ -3592,7 +3696,11 @@ static bool ownReader() {
 #if defined(OMNI_DISPLAY)
   if (g_out == &osd::link()) return true; // osd::admit() decides
 #endif
-  if (g_owner && g_owner != g_out && (g_updateSize || millis() - g_ownerMs < OWNER_MS)) return false;
+  bool sending = g_updateSize != 0;
+#if defined(OMNI_DISPLAY)
+  sending = sending || g_dataPort;
+#endif
+  if (g_owner && g_owner != g_out && (sending || millis() - g_ownerMs < OWNER_MS)) return false;
   g_owner = g_out;
   g_ownerMs = millis();
   return true;
@@ -3748,6 +3856,7 @@ static void handleRequest() {
 #endif
 #if defined(OMNI_DISPLAY)
       || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0 || strcmp_P(cmd, SP_CMD_SPOOL_SAVE) == 0
+      || strcmp_P(cmd, SP_CMD_DATA_GET) == 0 || strcmp_P(cmd, SP_CMD_DATA_SAVE) == 0
 #endif
 #if WITH_UPDATE
       || strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0
@@ -3769,6 +3878,7 @@ static void handleRequest() {
 #endif
 #if defined(OMNI_DISPLAY)
       || strcmp_P(cmd, SP_CMD_PWD_SAVE) == 0 || strcmp_P(cmd, SP_CMD_SPOOL_SAVE) == 0
+      || strcmp_P(cmd, SP_CMD_DATA_SAVE) == 0
 #endif
       ;
   if (changes && knownCmd(cmd) && !ownReader()) {
@@ -3836,6 +3946,10 @@ static void handleRequest() {
     handlePwdSave();
   } else if (strcmp_P(cmd, SP_CMD_SPOOL_SAVE) == 0) {
     handleSpoolSave();
+  } else if (strcmp_P(cmd, SP_CMD_DATA_GET) == 0) {
+    handleDataGet();
+  } else if (strcmp_P(cmd, SP_CMD_DATA_SAVE) == 0) {
+    handleDataSave();
 #endif
 #if WITH_UPDATE
   } else if (strcmp_P(cmd, SP_CMD_FW_UPDATE) == 0) {
@@ -3895,6 +4009,17 @@ void loop() {
       return;
     }
 #endif
+#if defined(OMNI_DISPLAY)
+    if (g_dataPort) {
+      if (millis() - g_dataMs > UPDATE_GAP_MS || (g_dataPort == &osu::net::port() && !osu::net::lineBuffer())) {
+        const Stream *port = g_dataPort;
+        dataEnd();
+        osd::done(port);
+      }
+      delay(1);
+      return;
+    }
+#endif
     // AVR: 115 bytes in 10 ms
 #if defined(OMNI_DISPLAY)
     delay(2); // the screens wait for every answer
@@ -3921,6 +4046,6 @@ void loop() {
   if (g_owner == g_out) g_ownerMs = millis();
 #endif
 #if defined(OMNI_DISPLAY)
-  if (!g_updateSize) osd::done(g_out); // else at its end
+  if (!g_updateSize && !g_dataPort) osd::done(g_out); // else at its end
 #endif
 }

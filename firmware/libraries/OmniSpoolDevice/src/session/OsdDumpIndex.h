@@ -10,8 +10,8 @@
 
 namespace osd {
 
-// Material, type and color of the shipped dumps
-// Reads the "materials" of index.json in pieces
+// Material, type and color of the collected dumps
+// Reads "materials" of its index in pieces
 class DumpIndex
 {
 public:

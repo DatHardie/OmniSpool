@@ -98,6 +98,8 @@ void FilamentChecks::fillColors(const QString &shown)
     const QSignalBlocker blocker(combo);
     combo->clear();
     const auto add = [combo](const ColorEntry &c, const QString &tip) {
+        if (combo->findText(c.name, Qt::MatchFixedString) >= 0)
+            return; // the first one counts, see FilamentDb::find()
         combo->addItem(c.name);
         const int index = combo->count() - 1;
         const QColor color(u'#' + c.rgb());
@@ -143,7 +145,13 @@ void FilamentChecks::accept()
     m_checkedColor = text(m_fields.color);
     m_checkedHex = m_fields.hex ? m_fields.hex->text().trimmed() : QString();
     m_filledHex.clear();
+    m_readColor.clear();
     updateDeleteButton();
+}
+
+QString FilamentChecks::brandAndColor() const
+{
+    return text(m_fields.brand) + u'\n' + text(m_fields.color);
 }
 
 void FilamentChecks::checkRead()
@@ -173,6 +181,8 @@ void FilamentChecks::checkRead()
         }
     }
     accept();
+    m_filledHex = m_checkedHex;
+    m_readColor = brandAndColor();
 }
 
 void FilamentChecks::checkType(bool picked)
@@ -255,27 +265,38 @@ bool FilamentChecks::checkColor(bool picked)
     bool kept = true;
     const std::optional<ColorEntry> known = knownColor(color);
     const QString knownHex = known ? known->rgb() : QString();
-    if (known && knownHex.isEmpty() && !known->hex.isEmpty()) {
-        if (!decided && openspool::normalizeHex(hexText) != openspool::normalizeHex(known->hex)) {
+    if (known && knownHex.isEmpty()) {
+        // The color of the tag keeps its code
+        const bool filled = !m_filledHex.isEmpty() && hexText == m_filledHex && brandAndColor() != m_readColor;
+        const bool open = known->hex.isEmpty()
+                              ? filled || hexText.isEmpty()
+                              : openspool::normalizeHex(hexText) != openspool::normalizeHex(known->hex);
+        if (!decided && open) {
             // Not the code of the color picked before
-            if (!m_filledHex.isEmpty() && hexText == m_filledHex) {
+            if (filled) {
                 m_fields.hex->clear();
                 m_filledHex.clear();
                 kept = false;
             }
-            //: %1 = color, %2 = color code with 8 digits
-            emit logMessage(tr("Enter the color code for %1 yourself: the list has only %2, with unclear "
-                               "transparency.")
-                                .arg(color, known->hex));
+            if (known->hex.isEmpty())
+                //: %1 = color
+                emit logMessage(tr("Enter the color code for %1 yourself: the list has none.").arg(color));
+            else
+                //: %1 = color, %2 = color code with 8 digits
+                emit logMessage(tr("Enter the color code for %1 yourself: the list has only %2, with unclear "
+                                   "transparency.")
+                                    .arg(color, known->hex));
         }
     } else if (!knownHex.isEmpty() && hexText.isEmpty()) {
         m_fields.hex->setText(knownHex);
         m_filledHex = knownHex;
+        m_readColor.clear();
     } else if (!knownHex.isEmpty() && !decided && openspool::normalizeHex(hexText) != knownHex) {
         if (!keepBoth(tr("Color and color code"), filamentcheck::colorHint(hexText, color, knownHex),
                       tr("Use color code %1").arg(knownHex))) {
             m_fields.hex->setText(knownHex);
             m_filledHex = knownHex;
+            m_readColor.clear();
         }
     }
     m_checkedColor = text(m_fields.color);
@@ -408,8 +429,8 @@ QString FilamentChecks::askColorName(const QString &color, const QString &knownH
         const QString name = dialog.textValue().trimmed();
         if (name.isEmpty())
             problem = tr("Enter a name.");
-        else if (isSpoolmanColor(name))
-            problem = tr("%1 is a SpoolmanDB color; choose another name.").arg(name);
+        else if (isListed(name))
+            problem = tr("%1 is already in the list; choose another name.").arg(name);
         else
             return name;
     }
@@ -445,7 +466,7 @@ std::optional<ColorEntry> FilamentChecks::knownColor(const QString &name) const
     return filamentcheck::knownColor(*m_db, text(m_fields.brand), text(m_fields.material), name);
 }
 
-bool FilamentChecks::isSpoolmanColor(const QString &name) const
+bool FilamentChecks::isListed(const QString &name) const
 {
     const QList<ColorEntry> colors = m_db->colorsFor(text(m_fields.brand), text(m_fields.material));
     return std::any_of(colors.cbegin(), colors.cend(), [&name](const ColorEntry &c) {

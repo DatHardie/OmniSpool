@@ -36,6 +36,7 @@ public:
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
+    void databasesRequested();
 
 private:
     void fillLists();
@@ -46,8 +47,6 @@ private:
     QStringList errors() const;
     void updateStatus();
     void writeTag();
-    void updateDatabaseInfo();
-    void updateDatabase();
     void onRead(bool ok);
     const osc::tigerdb::Product *product() const; // nullptr: own values
     void showValues(const tigertag::Data &data);
@@ -84,8 +83,6 @@ private:
     QPushButton *m_write;
     QPushButton *m_read;
     QLabel *m_state;
-    QLabel *m_dbInfo;
-    QPushButton *m_dbUpdate;
 };
 
 #endif // TIGERTAGTAB_H

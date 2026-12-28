@@ -27,7 +27,7 @@ public:
     {
         QComboBox *brand = nullptr;
         QComboBox *type = nullptr;     // Bambu Studio filament type
-        QComboBox *material = nullptr; // SpoolmanDB material
+        QComboBox *material = nullptr; // material of the list
         QComboBox *color = nullptr;
         QLineEdit *hex = nullptr;
         QAbstractButton *deleteColor = nullptr; // deletes own colors
@@ -38,7 +38,7 @@ public:
 
     FilamentChecks(FilamentDb *db, const Fields &fields, QWidget *dialogParent);
 
-    // SpoolmanDB and own colors of brand and material
+    // Listed and own colors of brand and material
     // shown: text of the field afterwards
     void fillColors(const QString &shown = {});
     // Before writing; false: the color code was cleared
@@ -71,8 +71,9 @@ private:
     QString noMaterialListText(const QString &type) const;
     QStringList materialItems() const;
     std::optional<ColorEntry> knownColor(const QString &name) const;
-    bool isSpoolmanColor(const QString &name) const;
+    bool isListed(const QString &name) const;
     QString text(QComboBox *combo) const;
+    QString brandAndColor() const;
 
     FilamentDb *m_db;
     Fields m_fields;
@@ -83,7 +84,8 @@ private:
     QString m_checkedMaterial;
     QString m_checkedColor;
     QString m_checkedHex;
-    QString m_filledHex; // filled in here, not edited since
+    QString m_filledHex; // from list or tag, not edited since
+    QString m_readColor; // the tag's, see brandAndColor()
     bool m_checking = false;
 };
 

@@ -418,7 +418,12 @@ void TestOpenSpool::typesOfBundledMaterials()
         {u"TPI"_s, {}}, {u"TPU"_s, u"TPU"_s}, {u"TPU-55D"_s, u"TPU"_s}, {u"TPU-64D"_s, u"TPU"_s},
         {u"TPU-75A"_s, u"TPU"_s}, {u"TPU-85A"_s, u"TPU"_s}, {u"TPU-90A"_s, u"TPU"_s},
         {u"TPU-93A"_s, u"TPU"_s}, {u"TPU-95A"_s, u"TPU"_s}, {u"TPU-98A"_s, u"TPU"_s},
-        {u"TPU-CF"_s, u"TPU"_s}, {u"WOOD"_s, {}}};
+        {u"TPU-CF"_s, u"TPU"_s}, {u"WOOD"_s, {}},
+        {u"ASA-CF08"_s, u"ASA-CF"_s}, {u"PA6"_s, u"PA"_s}, {u"PA612-CF15"_s, u"PA-CF"_s},
+        {u"PEBA-90A"_s, {}}, {u"PET-CF17"_s, u"PET-CF"_s}, {u"PET-GF15"_s, {}},
+        {u"PETG-CF08"_s, u"PETG-CF"_s}, {u"PLA-GF12"_s, u"PLA"_s}, {u"POM"_s, {}},
+        {u"PPS-CF10"_s, u"PPS-CF"_s}, {u"TPU-72D"_s, u"TPU"_s}, {u"TPU-75D"_s, u"TPU"_s},
+        {u"TPU-80A"_s, u"TPU"_s}};
     QFile f(QStringLiteral(OMNISPOOL_SOURCE_DATA) + u"/filament_db.json"_s);
     QVERIFY(f.open(QIODevice::ReadOnly));
     QSet<QString> materials;

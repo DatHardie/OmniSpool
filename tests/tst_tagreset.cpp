@@ -1,3 +1,4 @@
+#include "bambupack.h"
 #include "core/bambudumpstore.h"
 #include "core/frontend.h"
 #include "core/mfc.h"
@@ -172,15 +173,14 @@ void TestTagReset::initTestCase()
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_dir.path());
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationName(u"TagResetTest"_s);
-    qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", QDir::toNativeSeparators(m_dir.filePath(u"dumps"_s)).toUtf8());
+    qputenv("OMNISPOOL_BAMBU_DUMPS", QDir::toNativeSeparators(m_dir.filePath(u"dumps.bin"_s)).toUtf8());
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_dir.filePath(u"scans"_s)).toUtf8());
 }
 
 void TestTagReset::init()
 {
     QSettings().clear();
-    QDir(m_dir.filePath(u"dumps"_s)).removeRecursively();
-    QVERIFY(QDir().mkpath(m_dir.filePath(u"dumps"_s)));
+    QFile::remove(m_dir.filePath(u"dumps.bin"_s));
     m_conn = new ReaderConnection;
     m_device = new LoopbackDevice(m_conn);
     m_conn->attachDevice(m_device);
@@ -247,12 +247,10 @@ bool TestTagReset::reset(const tagreset::Plan &plan,
 
 void TestTagReset::saveDump(const FakeClassic &tag)
 {
-    QJsonArray blocks;
+    QByteArray data;
     for (int b = 0; b < 64; ++b)
-        blocks.append(QString::fromLatin1(tag.block(b).toHex().toUpper()));
-    QFile f(QDir(m_dir.filePath(u"dumps"_s)).filePath(tag.uid + u".json"_s));
-    QVERIFY(f.open(QIODevice::WriteOnly));
-    f.write(QJsonDocument(QJsonObject{{u"uid"_s, tag.uid}, {u"blocks"_s, blocks}}).toJson());
+        data += tag.block(b);
+    QVERIFY(bambupack::write(m_dir.filePath(u"dumps.bin"_s), {{u"PLA"_s, u"PLA Basic / Black"_s, tag.uid, data}}));
 }
 
 // Unplugged while the question is open

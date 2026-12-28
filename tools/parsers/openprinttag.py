@@ -11,19 +11,20 @@ TYPES = {"int", "number", "string", "enum", "enum_array", "timestamp", "color_rg
          "uuid", "bool"}
 
 
-def _yaml(path):
+def read_yaml(path):
     try:
-        import yaml  # only this parser needs PyYAML
+        import yaml  # the other parsers run without PyYAML
     except ImportError:
         raise ValueError("PyYAML is missing (pip install pyyaml)") from None
     try:
-        return yaml.safe_load(path.read_text(encoding="utf-8"))
+        # libyaml is ten times faster
+        return yaml.load(path.read_text(encoding="utf-8"), getattr(yaml, "CSafeLoader", yaml.SafeLoader))
     except (OSError, yaml.YAMLError) as e:
         raise ValueError(f"{path.name}: {e}") from None
 
 
 def _items(src_dir, file, name_field, display_field):
-    rows = _yaml(src_dir / "data" / file)
+    rows = read_yaml(src_dir / "data" / file)
     if not isinstance(rows, list) or not rows:
         raise ValueError(f"{file}: no list")
     out, seen = [], set()
@@ -45,7 +46,7 @@ def _items(src_dir, file, name_field, display_field):
 
 
 def _fields(src_dir, file, enums):
-    rows = _yaml(src_dir / "data" / file)
+    rows = read_yaml(src_dir / "data" / file)
     if not isinstance(rows, list) or not rows:
         raise ValueError(f"{file}: no list")
     fields, seen = [], set()
@@ -69,7 +70,7 @@ def _fields(src_dir, file, enums):
 
 
 def parse(src_dir, out_path, source):
-    config = _yaml(src_dir / "data" / "config_nfcv.yaml")
+    config = read_yaml(src_dir / "data" / "config_nfcv.yaml")
     if not isinstance(config, dict) or config.get("root") != "nfcv":
         raise ValueError("data/config_nfcv.yaml is missing or no NFC-V layout")
     enums, regions = {}, {}

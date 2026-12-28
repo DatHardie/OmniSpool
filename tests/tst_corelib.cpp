@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <tuple>
 #include <type_traits>
 
@@ -279,6 +280,14 @@ private slots:
     void openSpoolTypes();
     void bambuKeep();
     void bambuReadCheck();
+    void bambuPack();
+    void bambuPackBroken();
+    void databaseNames();
+    void databaseDates();
+    void databaseUpdate();
+    void databaseUpdateRefused_data();
+    void databaseUpdateRefused();
+    void databaseTimeLeft();
     void directClonePath();
     void modeRule();
     void bambuDraw();
@@ -6656,6 +6665,300 @@ void TestCoreLib::wifiEntry()
     QVERIFY(!osc::wifiEntryError(name + "a", shortest).isEmpty());
     QVERIFY(!osc::wifiEntryError(name, shortest.substr(1)).isEmpty());
     QVERIFY(!osc::wifiEntryError(name, longest + "b").isEmpty());
+}
+
+namespace {
+
+// As tools/parsers/bambu.py writes it
+std::string packOf(const std::string &index, const std::vector<osc::Bytes> &dumps)
+{
+    const auto u32 = [](std::size_t value) {
+        std::string out;
+        for (int i = 0; i < 4; ++i)
+            out += char(value >> (8 * i) & 0xFF);
+        return out;
+    };
+    std::string pack = "OSBAMBU12026-12-04T14:42:54Z" + u32(index.size()) + u32(dumps.size()) + index;
+    for (const osc::Bytes &d : dumps)
+        pack += d;
+    return pack;
+}
+
+osc::Bytes dumpBytes(const char *uid)
+{
+    osc::Bytes bytes;
+    osc::fromHex(uid, &bytes);
+    bytes.resize(1024, bytes[3]);
+    return bytes;
+}
+
+osc::bambu::ReadAt readerOf(const std::string &pack)
+{
+    return [&pack](std::size_t at, std::size_t size, osc::Bytes *out) {
+        if (at > pack.size() || size > pack.size() - at)
+            return false;
+        *out = pack.substr(at, size);
+        return true;
+    };
+}
+
+namespace db = osc::database;
+
+struct FakeStore
+{
+    std::map<std::string, std::string> files;
+    std::string name, content;
+    std::string fails; // step
+    int begun = 0;
+
+    db::Update::Store store()
+    {
+        db::Update::Store s;
+        s.begin = [this](const std::string &n) {
+            ++begun;
+            name = n;
+            content.clear();
+            return fails != "begin";
+        };
+        s.write = [this](std::string_view data) {
+            content += data;
+            return fails != "write";
+        };
+        s.commit = [this] {
+            if (fails != "commit")
+                files[name] = content;
+            return fails != "commit";
+        };
+        return s;
+    }
+};
+
+const std::string DataHash = osc::toHex(osc::sha256("new data"));
+
+std::string indexOf(const std::string &file, const std::string &date, const std::string &packed, const std::string &size,
+                    const std::string &sha256 = DataHash)
+{
+    return R"({"openspool":{"file":"other.z"},"bambu":{"date":")" + date + R"(","file":")" + file + R"(","packed":)" + packed
+           + R"(,"sha256":")" + sha256 + R"(","size":)" + size + "}}";
+}
+
+} // namespace
+
+void TestCoreLib::bambuPack()
+{
+    using osc::bambu::Found;
+    const std::string index = R"({"materials":{}})";
+    const std::vector<osc::Bytes> dumps{dumpBytes("00000001"), dumpBytes("7FFFFFFF"), dumpBytes("80000000"),
+                                        dumpBytes("A1B2C3D4"), dumpBytes("FFFFFFFF")};
+    const std::string pack = packOf(index, dumps);
+    osc::bambu::PackHead head;
+    QVERIFY(osc::bambu::parsePackHead(pack.substr(0, osc::bambu::PackHead::Size), &head));
+    QCOMPARE(head.date, std::string("2026-12-04T14:42:54Z"));
+    QCOMPARE(head.count, dumps.size());
+    QCOMPARE(pack.substr(head.indexAt(), head.indexSize), index);
+    osc::bambu::Dump dump;
+    for (const osc::Bytes &d : dumps) {
+        const std::string uid = osc::toHex(d.substr(0, 4));
+        QCOMPARE(osc::bambu::findInPack(head, readerOf(pack), uid, &dump), Found::Dump);
+        QCOMPARE(dump.uid, uid);
+        QCOMPARE(dump.data, d);
+    }
+    QCOMPARE(osc::bambu::findInPack(head, readerOf(pack), "a1b2c3d4", &dump), Found::Dump);
+    QCOMPARE(dump.uid, std::string("A1B2C3D4"));
+    for (const char *uid : {"00000000", "00000002", "7FFFFFFE", "A1B2C3D5", "FFFFFFFE", "", "A1B2C3", "A1B2C3D4E5", "../x/..x"})
+        QCOMPARE(osc::bambu::findInPack(head, readerOf(pack), uid, &dump), Found::None);
+    const std::string empty = packOf(index, {});
+    QVERIFY(osc::bambu::parsePackHead(empty, &head));
+    QCOMPARE(osc::bambu::findInPack(head, readerOf(empty), "A1B2C3D4", &dump), Found::None);
+}
+
+void TestCoreLib::bambuPackBroken()
+{
+    using osc::bambu::Found;
+    osc::bambu::PackHead head;
+    const std::string pack = packOf("{}", {dumpBytes("00000001"), dumpBytes("A1B2C3D4")});
+    for (const std::string &bad : {std::string(), std::string("OSBAMBU1"), pack.substr(0, osc::bambu::PackHead::Size - 1),
+                                   "OSBAMBU2" + pack.substr(8), pack.substr(0, 28) + "\xFF\xFF\xFF\x7F" + pack.substr(32),
+                                   pack.substr(0, 32) + "\xFF\xFF\xFF\x7F" + pack.substr(36)})
+        QVERIFY(!osc::bambu::parsePackHead(bad, &head));
+    // Cut off: tells it cannot be read
+    QVERIFY(osc::bambu::parsePackHead(pack, &head));
+    osc::bambu::Dump dump;
+    const std::string cut = pack.substr(0, pack.size() - 1);
+    QCOMPARE(osc::bambu::findInPack(head, readerOf(cut), "A1B2C3D4", &dump), Found::Kept);
+    QVERIFY(!dump.isValid());
+    QCOMPARE(osc::bambu::findInPack(head, readerOf(cut), "00000001", &dump), Found::Dump);
+}
+
+void TestCoreLib::databaseNames()
+{
+    for (const db::Kind kind : db::Kinds) {
+        db::Kind out = db::Kind::OpenSpool;
+        QVERIFY(db::kindFrom(db::name(kind), &out));
+        QCOMPARE(out, kind);
+        QVERIFY(db::isDataFile(db::fileName(kind)));
+    }
+    db::Kind out = db::Kind::Bambu;
+    for (const char *bad : {"", "OpenSpool", "all", "tigertag/"})
+        QVERIFY(!db::kindFrom(bad, &out));
+    QCOMPARE(out, db::Kind::Bambu);
+    for (const char *good : {"tigertag/0.tsv", "tigertag/19961.tsv", "tigertag/index.tsv"})
+        QVERIFY2(db::isDataFile(good), good);
+    // Nothing else of the card
+    for (const char *bad : {"", "tigertag/.tsv", "tigertag/123456.tsv", "tigertag/1a.tsv", "tigertag/../1.tsv", "tigertag/1.tsv.",
+                            "/filament_db.json", "device-key.txt", "ca.pem", "bambu_scans/A1B2C3D4.json", "FILAMENT_DB.JSON",
+                            "tigertag\\1.tsv", "filament_db.json\n"})
+        QVERIFY2(!db::isDataFile(bad), bad);
+}
+
+void TestCoreLib::databaseDates()
+{
+    using db::Kind;
+    const std::string date = "2026-12-21T15:07:41Z";
+    for (const Kind kind : {Kind::OpenSpool, Kind::OpenPrintTag}) {
+        QCOMPARE(db::dateFrom(kind, R"({"source":"a","updated":")" + date + R"(","manufacturers":[)"), date);
+        QCOMPARE(db::dateFrom(kind, R"({"updated": "2026-11-18", "x")"), std::string("2026-11-18"));
+        for (const char *bad : {"", "{}", R"({"updated":)", R"({"updated":"2026-12-21)", R"({"updated":""})", R"({"updated":"yesterday!"})",
+                                R"({"updated":null,"a":"b"})"})
+            QCOMPARE(db::dateFrom(kind, bad), std::string());
+    }
+    QCOMPARE(db::dateFrom(Kind::TigerTag, "tigertag\t1\t" + date + "\nmaterial\t425"), date);
+    for (const char *bad : {"", "tigertag\n", "tigertag\t1\t\n", "other\t1\t2026-12-21\n"})
+        QCOMPARE(db::dateFrom(Kind::TigerTag, bad), std::string());
+    QCOMPARE(db::dateFrom(Kind::Bambu, packOf("{}", {})), std::string("2026-12-04T14:42:54Z"));
+    QCOMPARE(db::dateFrom(Kind::Bambu, "OSBAMBU1"), std::string());
+}
+
+void TestCoreLib::databaseUpdate()
+{
+    using Kind = db::Update::Next::Kind;
+    for (const std::string have : {"", "2026-11-18", "2026-12-04T14:42:53Z"}) {
+        FakeStore fake;
+        db::Update update(db::Kind::Bambu, corebridge::parseJsonObject, fake.store(), have);
+        db::Update::Next next = update.start();
+        QCOMPARE(next.kind, Kind::Fetch);
+        QCOMPARE(next.url, std::string(db::SourceUrl) + "index.json");
+        QVERIFY(!next.packed);
+        const std::string index = indexOf("bambu-0123456789ab.z", "2026-12-04T14:42:54Z", "7", "8");
+        QVERIFY(update.data(index.data(), 10));
+        QVERIFY(update.data(index.data() + 10, index.size() - 10));
+        next = update.fetched();
+        QCOMPARE(next.kind, Kind::Fetch);
+        QCOMPARE(next.url, std::string(db::SourceUrl) + "bambu-0123456789ab.z");
+        QVERIFY(next.packed);
+        QCOMPARE(next.total, std::size_t(7));
+        QVERIFY(update.data("new ", 4));
+        QVERIFY(update.data("data", 4));
+        QVERIFY(fake.files.empty());
+        next = update.fetched();
+        QCOMPARE(next.kind, Kind::Finished);
+        QVERIFY(update.changed());
+        QCOMPARE(update.date(), std::string("2026-12-04T14:42:54Z"));
+        QCOMPARE(fake.files["bambu_dumps.bin"], std::string("new data"));
+        QCOMPARE(update.fetched().kind, Kind::Failed); // over
+    }
+    // The same or an older one stays away
+    for (const std::string have : {"2026-12-04T14:42:54Z", "2027-01-01T00:00:00Z"}) {
+        FakeStore fake;
+        db::Update update(db::Kind::Bambu, corebridge::parseJsonObject, fake.store(), have);
+        update.start();
+        const std::string index = indexOf("bambu-0123456789ab.z", "2026-12-04T14:42:54Z", "7", "8");
+        QVERIFY(update.data(index.data(), index.size()));
+        QCOMPARE(update.fetched().kind, Kind::Finished);
+        QVERIFY(!update.changed());
+        QCOMPARE(update.date(), have);
+        QCOMPARE(fake.begun, 0);
+    }
+}
+
+void TestCoreLib::databaseUpdateRefused_data()
+{
+    QTest::addColumn<QByteArray>("index");
+    QTest::addColumn<QByteArray>("content"); // null: not asked for
+    QTest::addColumn<QByteArray>("fails");
+    QTest::addColumn<QByteArray>("code");
+    const auto row = [](const char *name, const std::string &index, const QByteArray &content = {},
+                        const QByteArray &fails = {}, const QByteArray &code = "bad_reply") {
+        QTest::newRow(name) << QByteArray::fromStdString(index) << content << fails << code;
+    };
+    const std::string date = "2026-12-04T14:42:54Z", file = "b-0.z", good = indexOf(file, date, "7", "8");
+    row("empty", "");
+    row("no json", "<html>404</html>");
+    row("others only", R"({"openspool":{"file":"a.z"}})");
+    row("too long", std::string(20000, ' ') + good);
+    for (const char *name : {"", "../b.z", "b/c.z", ".z", "B.z", "https:x", "b.z?x", "b z"})
+        row(QByteArray("name ").append(name), indexOf(name, date, "7", "8"));
+    row("no date", indexOf(file, "", "7", "8"));
+    row("bad date", indexOf(file, "Dec 4, 2026", "7", "8"));
+    row("no size", indexOf(file, date, "7", "0"));
+    row("negative", indexOf(file, date, "-7", "8"));
+    row("packed missing", indexOf(file, date, "null", "8"));
+    row("huge", indexOf(file, date, "7", "2000000000"));
+    row("no hash", indexOf(file, date, "7", "8", "12"));
+    row("other content", good, "new dbta");
+    row("short", good, "new dat");
+    row("long", good, "new data!");
+    row("nothing", good, "");
+    row("no room", good, {}, "begin", "save_failed");
+    row("not written", good, "new data", "write", "save_failed");
+    row("not replaced", good, "new data", "commit", "save_failed");
+}
+
+void TestCoreLib::databaseUpdateRefused()
+{
+    using Kind = db::Update::Next::Kind;
+    QFETCH(QByteArray, index);
+    QFETCH(QByteArray, content);
+    QFETCH(QByteArray, fails);
+    QFETCH(QByteArray, code);
+    FakeStore fake;
+    fake.fails = fails.toStdString();
+    fake.files["bambu_dumps.bin"] = "old";
+    db::Update update(db::Kind::Bambu, corebridge::parseJsonObject, fake.store(), "2026-01-01");
+    update.start();
+    update.data(index.constData(), std::size_t(index.size()));
+    db::Update::Next next = update.fetched();
+    if (!content.isNull()) {
+        QCOMPARE(next.kind, Kind::Fetch);
+        update.data(content.constData(), std::size_t(content.size()));
+        next = update.fetched();
+    }
+    QCOMPARE(next.kind, Kind::Failed);
+    QCOMPARE(next.code, code.toStdString());
+    QVERIFY(!next.message.isEmpty());
+    QVERIFY(!update.changed());
+    QCOMPARE(fake.files["bambu_dumps.bin"], std::string("old"));
+}
+
+void TestCoreLib::databaseTimeLeft()
+{
+    db::TimeLeft left;
+    left.start(100000);
+    QVERIFY(left.text().isEmpty());
+    left.update(1000, 100000, 101000); // too early
+    QCOMPARE(left.seconds(), -1);
+    left.update(0, 100000, 105000);
+    left.update(5000, 0, 105000); // size unknown
+    QVERIFY(left.text().isEmpty());
+    left.update(50000, 100000, 110000);
+    QCOMPARE(left.seconds(), 10);
+    QCOMPARE(left.text().render(), std::string("about 10 s left"));
+    left.update(46000, 100000, 110000);
+    QCOMPARE(left.text().render(), std::string("about 15 s left"));
+    left.update(99999, 100000, 120000);
+    QCOMPARE(left.text().render(), std::string("about 5 s left"));
+    left.update(100000, 100000, 120000);
+    QCOMPARE(left.seconds(), 0);
+    left.update(120000, 100000, 120000);
+    QCOMPARE(left.seconds(), 0);
+    left.update(10000, 100000, 107000); // 63 s
+    QCOMPARE(left.text().render(), std::string("about 1 min left"));
+    left.update(10000, 100000, 125000); // 225 s
+    QCOMPARE(left.text().render(), std::string("about 4 min left"));
+    left.update(1, std::size_t(4) * 1024 * 1024 * 1024 - 1, 1100000);
+    QCOMPARE(left.seconds(), 86400);
+    left.start(200000);
+    QVERIFY(left.text().isEmpty());
 }
 
 QTEST_MAIN(TestCoreLib)

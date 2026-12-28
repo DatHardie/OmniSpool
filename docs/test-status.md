@@ -27,6 +27,7 @@ devices and counts as **not tested**. Reports are welcome.
 | Clone a tag, sector scan | Gen 2/CUID |
 | Permanent lock | Gen 2/CUID, with an early version |
 | Wi-Fi, also for updates | ESP32, LCDWIKI ES3C40P |
+| Databases from the web and from the app | LCDWIKI ES3C40P |
 | Flashing | all boards above, on Linux |
 
 NTAG means clones of NTAG213, NTAG215 and NTAG216.

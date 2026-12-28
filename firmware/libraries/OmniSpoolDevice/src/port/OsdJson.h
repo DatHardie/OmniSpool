@@ -1,6 +1,7 @@
 #ifndef OSD_JSON_H
 #define OSD_JSON_H
 
+#include "../data/OsdFilamentList.h"
 #include "../session/OsdReader.h"
 
 #include <OscBambu.h>

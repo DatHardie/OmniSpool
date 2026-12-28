@@ -15,7 +15,7 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
   - `OmniSpoolUpdate`: updates of ESP boards
   - `OmniSpoolDevice`: display boards, LVGL
 - `firmware/images/`: built firmware per board.
-- `data/`: filament database, Bambu dumps, OpenPrintTag tables, TigerTag products.
+- `data/`: filament databases, Bambu dumps, OpenPrintTag tables, TigerTag products.
 - `tools/`: the scripts that make this data. `tools/devicetexts.*`, `tools/devicefilaments.*`,
   `tools/deviceopenprinttag.*` and `tools/devicetigertag.*` make the tables of the device screens.
 - `tests/`: test programs, models of reader chips and tags.
@@ -52,7 +52,7 @@ it, such as the tag clone, the sector scan, the text reports of a tag, reading a
 of steps for a status line and the tables of boards, readers and their pins. Such a part is wrapped in `#if OSC_FEATURE_...`
 (`OscFeatures.h`): Arduino builds leave it out, and `update_device_texts` puts its texts behind the
 same condition, so the image of a display carries neither. Switch the feature on before a display uses
-the part. A text that only a status line shows is marked with `OSC_STEP` instead of `OSC_TR`. `src/core` keeps what needs the PC: refreshing the filament database, running the flashing
+the part. A text that only a status line shows is marked with `OSC_STEP` instead of `OSC_TR`. `src/core` keeps what needs the PC: loading the databases and sending them to a display, running the flashing
 tools, the system keychain, own colors in the settings with the color hints from them
 (`filamentcheck`), the JSON of the command line (`tagreport`, `tigertag`) and sending passwords and
 the Spoolman server to a display.
@@ -90,7 +90,7 @@ and `src/port` (the board). All are tested on the PC by `tst_device*`, `src/port
   Its `extras/lv_conf.h` goes next to LVGL, which `cmake/firmware.cmake` downloads together with the font Noto Sans
   (library `OmniSpoolFont`, drawn by LVGL's TinyTTF) for the boards in `_fw_display_ids`.
 - The screens send protocol commands like the PC, over `OsdLink`, a third input of the sketch.
-- Requests to Spoolman (`OsdHttp.cpp`), updates (`OsdOta.cpp`) and the download of TigerTag products (`OsdTigerLoad.cpp`)
+- Requests to Spoolman (`OsdHttp.cpp`), updates (`OsdOta.cpp`) and the download of databases (`OsdDataLoad.cpp`)
   run in tasks of their own. `OscJsonList` cuts long lists into elements, so that only one is in memory; `OsdDumpIndex`
   reads the index of the Bambu Lab dumps in pieces.
 - HTTPS uses the certificate bundle of ESP-IDF; requests to Spoolman also `/OmniSpool/ca.pem` of the card, read once per
@@ -241,7 +241,9 @@ Environment variables, also honored by the programs:
 
 - `OMNISPOOL_NO_KEYCHAIN=1`: do not use the system keychain.
 - `OMNISPOOL_SETTINGS_DIR`: other folder for the settings, only `omnispool-cli`.
-- `OMNISPOOL_BAMBU_DUMPS_DIR`, `OMNISPOOL_BAMBU_SCANS_DIR`, `OMNISPOOL_FILAMENT_DB`: other folders or file for the data.
+- `OMNISPOOL_FILAMENT_DB`, `OMNISPOOL_OPENPRINTTAG_DB`, `OMNISPOOL_BAMBU_DUMPS`: other data files; updates overwrite them.
+- `OMNISPOOL_BAMBU_SCANS_DIR`: other folder of the own scans.
+- `OMNISPOOL_DATA_URL`: other source than the branch `data`.
 - `OMNISPOOL_TIGERTAG_DATA`: other folder of the shipped TigerTag data.
 - `OMNISPOOL_TIGERTAG_DIR`: other folder of its update.
 - `OMNISPOOL_TIGERTAG_URL`: other source of its update.
@@ -278,13 +280,16 @@ Run `cmake --build build --target <target>`:
 `data/` is generated from pinned commits of
 [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), the
 [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library),
-[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) and
+[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag), the
+[OpenPrintTag Material Database](https://github.com/OpenPrintTag/openprinttag-database) and
 [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (`database/`), licenses in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); never edit
 it by hand, except the source list `data/sources.json`. Python 3.12
-or newer, with [PyYAML](https://pyyaml.org/) for the OpenPrintTag source and `tst_sources`. The
+or newer, with [PyYAML](https://pyyaml.org/) for the two OpenPrintTag sources and `tst_sources`. The
 OpenPrintTag tables are built into the program; rebuild after an update. After a new OpenPrintTag commit compare the
-vectors in `tests/openprinttag/` with `tests/encode_decode` of the source by hand. The filament list loaded in the
-app and the one of `tools/parsers/spoolmandb.py` must be the same (`tests/spoolmandb/`).
+vectors in `tests/openprinttag/` with `tests/encode_decode` of the source by hand.
+
+`data/bambu_dumps.bin` holds all dumps: a head, the index as JSON and 1024 bytes per dump, sorted by UID
+(`OscBambuPack.h`). Keys that follow from the UID are 00 there; `Dump::addDerivedKeys()` puts them back.
 
 `data/tigertag/` has an `index.tsv` with the names, the date and the checksums of the source files, and one file per
 brand. `osc::tigerdb` reads them; its `Update` makes the same files from the source on the PC and on the display
@@ -297,3 +302,16 @@ python tools/update_sources.py --only bambu  # one source only
 python tools/update_sources.py --source-dir spoolmandb=PATH  # local copy, labelled as such
 python tests/tst_sources.py                  # test the parsers
 ```
+
+### Downloads
+
+App and display load the data from the branch `data` of this repository, TigerTag products from their source.
+`.github/workflows/data.yml` renews the branch every day: it takes the newest commits of the sources, runs
+`tools/update_sources.py` and `tools/pack_data.py`, and replaces the branch by one new commit if something changed.
+`data/` in `main` stays as pinned.
+
+- `index.json`: name, date, size and SHA-256 of each file. `osc::database::Update` reads it, checks and stores.
+- One file per database, a zlib stream. The files of the index before stay for one round, because GitHub serves old
+  copies for some minutes.
+
+The format of the index only grows: every released program and firmware reads it.

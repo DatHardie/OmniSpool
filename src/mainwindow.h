@@ -6,8 +6,8 @@
 #include <QMainWindow>
 #include <QSize>
 
+class Databases;
 class DiagnosticsTab;
-class FilamentDb;
 class LogView;
 class PasswordStore;
 class PasswordTransfer;
@@ -16,7 +16,6 @@ class QCloseEvent;
 class QTabWidget;
 class ReaderConnection;
 class ReaderPanel;
-class TigerTagDb;
 
 // Main window: sidebar, format tabs, log
 class MainWindow : public QMainWindow
@@ -43,10 +42,10 @@ private:
     void exportPasswords();
     void importPasswords();
     void sendPasswords();
+    void showDatabases();
 
     ReaderConnection *m_connection;
-    FilamentDb *m_filamentDb;
-    TigerTagDb *m_tigerTagDb;
+    Databases *m_databases;
     PasswordStore *m_passwords;
     PasswordTransfer *m_passwordTransfer;
     ReaderPanel *m_readerPanel;

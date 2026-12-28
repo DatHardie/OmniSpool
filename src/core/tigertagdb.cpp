@@ -1,26 +1,24 @@
 #include "tigertagdb.h"
 #include "corebridge.h"
+#include "webfetch.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QStandardPaths>
 
 using namespace Qt::StringLiterals;
 namespace db = osc::tigerdb;
 
-static constexpr qint64 MaxErrorPage = 1024 * 1024;
-
 TigerTagDb::TigerTagDb(QObject *parent)
     : QObject(parent)
+    , m_fetch(new WebFetch(this))
 {
 }
 
 TigerTagDb::~TigerTagDb()
 {
+    blockSignals(true); // the tabs may be gone
     cancel();
 }
 
@@ -55,6 +53,7 @@ bool TigerTagDb::load()
     const bool hasShipped = readTables(shippedDir(), &shipped);
     m_own = readTables(userDir(), &own) && (!hasShipped || own.date >= shipped.date);
     m_tables = m_own ? own : shipped;
+    emit loaded();
     return m_own || hasShipped;
 }
 
@@ -160,11 +159,7 @@ void TigerTagDb::cancel()
 {
     if (!m_update)
         return;
-    if (m_reply) {
-        m_reply->disconnect(this);
-        m_reply->abort();
-        m_reply->deleteLater();
-    }
+    m_fetch->cancel();
     breakOff();
 }
 
@@ -178,6 +173,7 @@ void TigerTagDb::run(const db::Update::Next &next)
         if (changed) {
             m_tables = m_update->tables();
             m_own = true;
+            emit loaded();
         }
         //: %1 = number of products, %2 = date
         return finish(true, changed, {},
@@ -188,53 +184,25 @@ void TigerTagDb::run(const db::Update::Next &next)
     m_done = qint64(next.done);
     m_total = qint64(next.total);
     emit progress(m_done, m_total);
-    if (!m_network)
-        m_network = new QNetworkAccessManager(this);
     QString url = corebridge::fromStd(next.url);
     const QString other = m_baseUrl.isEmpty() ? qEnvironmentVariable("OMNISPOOL_TIGERTAG_URL") : m_baseUrl; // tests
     if (!other.isEmpty())
         url.replace(QLatin1StringView(db::SourceUrl), other);
-    QNetworkRequest request{QUrl(url)};
-    request.setTransferTimeout(m_timeoutMs);
-    QNetworkReply *reply = m_network->get(request);
-    m_reply = reply;
-    const auto take = [this, reply] {
-        const QByteArray data = reply->readAll();
-        if (!m_update->data(data.constData(), size_t(data.size())))
-            return false;
-        m_done += data.size();
-        return true;
-    };
-    connect(reply, &QNetworkReply::readyRead, this, [this, reply, take] {
-        if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
-            // Never shown, only its status
-            if (reply->bytesAvailable() > MaxErrorPage)
-                reply->abort();
-            return;
-        }
-        if (!take()) {
-            reply->disconnect(this);
-            reply->abort();
-            reply->deleteLater();
-            return run(m_update->fetched()); // tells why
-        }
-        if (m_total > 0)
-            emit progress(m_done, m_total);
-    });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, take] {
-        reply->deleteLater();
-        const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        if (status != 0 && status != 200)
-            return finish(false, false, u"http"_s, tr("Download failed: %1").arg(reply->errorString()));
-        if (reply->error() != QNetworkReply::NoError) {
-            const bool timeout = reply->error() == QNetworkReply::OperationCanceledError
-                                 || reply->error() == QNetworkReply::TimeoutError;
-            return finish(false, false, timeout ? u"timeout"_s : u"network"_s,
-                          tr("Download failed: %1").arg(reply->errorString()));
-        }
-        take();
-        run(m_update->fetched());
-    });
+    m_fetch->start(QUrl(url), m_timeoutMs,
+                   [this](const QByteArray &data) {
+                       if (!m_update->data(data.constData(), size_t(data.size())))
+                           return false;
+                       m_done += data.size();
+                       if (m_total > 0)
+                           emit progress(m_done, m_total);
+                       return true;
+                   },
+                   [this](const QString &code, const QString &message) {
+                       if (code.isEmpty())
+                           run(m_update->fetched());
+                       else
+                           finish(false, false, code, message);
+                   });
 }
 
 // Loaded brand files stay, with their index

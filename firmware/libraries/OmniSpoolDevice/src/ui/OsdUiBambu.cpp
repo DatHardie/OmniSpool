@@ -26,8 +26,7 @@ std::string dateText(std::string date)
 
 osc::Text incomplete()
 {
-    return OSC_TR("OsdUi", "The collection on the microSD card is incomplete. Copy the folder data/bambu_dumps of OmniSpool "
-                           "again.");
+    return OSC_TR("OsdUi", "The Bambu Lab data on the microSD card is damaged. Load it again.");
 }
 
 } // namespace
@@ -51,12 +50,12 @@ void Ui::loadCollection()
     m_loading = false;
     m_stale = true;
     m_dumpsError = cardError(m_hooks.dumps->state());
+    m_noDumps = m_dumpsError.isEmpty() && m_hooks.databases;
     if (!m_dumpsError.isEmpty())
         return;
     const Storage::Read read = m_hooks.dumps->readIndex(&m_dumps);
     if (read == Storage::Read::Missing)
-        m_dumpsError = OSC_TR("OsdUi", "The collection is missing on the microSD card. Copy the folder "
-                                       "data/bambu_dumps of OmniSpool into the folder OmniSpool of the card.");
+        m_dumpsError = OSC_TR("OsdUi", "The Bambu Lab data is not on the microSD card yet.");
     else if (read == Storage::Read::Failed || m_dumps.materials().empty())
         m_dumpsError = incomplete();
 }
@@ -85,7 +84,10 @@ void Ui::cloneMaterialsScreen()
         lv_obj_t *area = scrollArea(m_screen, 12, 232, 304, 168);
         label(area, 4, 0, 288, render(m_dumpsError), Size::Small, color::Text);
         actionButton(0, 2, render(OSC_TR("OsdUi", "Own scans")), color::Raised, [this] { openScans(); });
-        actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] { openCollection(); });
+        if (m_noDumps)
+            actionButton(1, 2, render(OSC_TR("OsdUi", "Load")), color::Primary, [this] { openDatabases(Page::CloneMaterials); });
+        else
+            actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] { openCollection(); });
         return;
     }
     const auto &materials = m_dumps.materials();
@@ -226,15 +228,16 @@ bool Ui::loadSource(const std::string &uid)
 {
     m_source.uid = uid;
     m_source.dump = {};
-    m_source.used = false;
+    m_source.used = m_source.damaged = false;
     const Dumps::Found found = m_source.from == Source::From::Scans ? m_hooks.dumps->findScan(uid, &m_source.dump)
                                                                     : m_hooks.dumps->find(uid, &m_source.dump);
     m_source.error = cardError(m_hooks.dumps->state());
     if (!m_source.error.isEmpty())
         return false;
-    if (found != Dumps::Found::Dump && m_source.from == Source::From::Collection)
+    if (found != Dumps::Found::Dump && m_source.from == Source::From::Collection) {
         m_source.error = incomplete();
-    else if (found == Dumps::Found::None)
+        m_source.damaged = m_hooks.databases != nullptr;
+    } else if (found == Dumps::Found::None)
         m_source.error = OSC_TR("OsdUi", "This scan is missing on the microSD card.");
     else if (found != Dumps::Found::Dump)
         m_source.error = OSC_TR("OsdUi", "This scan on the microSD card cannot be read.");
@@ -301,6 +304,9 @@ void Ui::cloneSourceScreen()
         emblem(88, Tone::Warning, LV_SYMBOL_WARNING, render(OSC_TR("OsdUi", "Not possible")));
         lv_obj_t *area = scrollArea(m_screen, 12, 232, 304, 168);
         label(area, 4, 0, 288, render(m_source.error), Size::Small, color::Text);
+        if (m_source.damaged)
+            return void(actionButton(0, 1, render(OSC_TR("OsdUi", "Load")), color::Primary,
+                                     [this] { openDatabases(Page::CloneMaterials); }));
         actionButton(0, 1, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] {
             if (m_source.from == Source::From::Collection)
                 drawSource();

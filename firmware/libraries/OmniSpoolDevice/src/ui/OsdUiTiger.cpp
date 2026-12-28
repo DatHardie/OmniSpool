@@ -37,17 +37,11 @@ int compare(const char *a, const char *b)
     return lower(*a) - lower(*b);
 }
 
-// Before the time; an incomplete index has none
-std::string dateOf(const osc::tigerdb::Tables &tables)
-{
-    return tables.date == osc::tigerdb::PartialDate ? render(OSC_TR("OsdUi", "incomplete")) : tables.date.substr(0, 10);
-}
-
 } // namespace
 
 osc::tiger::Data Ui::tigerData() const
 {
-    return m_product ? m_product->data : tigerTagData(m_filament, m_table, m_hooks.tiger->names());
+    return m_product ? m_product->data : tigerTagData(m_filament, m_hooks.tiger->names());
 }
 
 // The chosen TigerTag material, else the filament's
@@ -81,18 +75,6 @@ osc::Text Ui::tigerHint() const
     //: %1 = name TigerTag has for it
     return OSC_TR("OsdUi", "TigerTag does not know this brand. Tag readers show \"%1\".")
         .arg(osc::tiger::GenericName);
-}
-
-std::string Ui::tigerSetting() const
-{
-    return m_hooks.tiger->hasProducts() ? dateOf(m_hooks.tiger->card()) : render(OSC_TR("OsdUi", "not loaded"));
-}
-
-void Ui::openTigerUpdate(Page from)
-{
-    m_productsFrom = from;
-    m_hooks.tiger->load(); // the card may be another one
-    open(Page::TigerUpdate);
 }
 
 void Ui::tigerForm()
@@ -134,7 +116,7 @@ void Ui::tigerForm()
     if (chosen) {
         const osc::tigerdb::Material *material = names.material(t.material);
         const osc::tigerdb::Aspect *finish = names.aspect(t.aspect1);
-        const bool own = !m_product && m_filament.color < 0;
+        const bool own = !m_product && !m_filament.listed;
         if (own)
             value(OSC_TR("OsdUi", "Brand"), d.brand,
                   [this] { openInput(Page::OwnMaker, m_filament.data.brand, Keys::Layout::Letters); });
@@ -153,12 +135,12 @@ void Ui::tigerForm()
         const std::string mm = osc::tiger::diameterMm(t.diameter);
         value(OSC_TR("OsdUi", "Diameter"), mm.empty() ? std::string() : decimal(mm) + " mm",
               [this] { open(Page::Diameter); });
-        if (own || (!m_product && m_table.colors[m_filament.color].digits != 6))
+        if (!m_product && m_filament.ownCode)
             value(OSC_TR("OsdUi", "Color code"), d.colorHex,
                   [this] { open(Page::Palette); });
     }
-    if (!m_hooks.tiger->hasProducts())
-        add(render(OSC_TR("OsdUi", "Products")), tigerSetting(), [this] { openTigerUpdate(Page::Form); });
+    if (!m_hooks.tiger->hasProducts() && m_hooks.databases)
+        add(render(OSC_TR("OsdUi", "Products")), render(OSC_TR("OsdUi", "not loaded")), [this] { openDatabases(Page::Form); });
     if (!chosen)
         return;
     m_fit = label(m_form, 4, y + 10, 288, "", Size::Small, color::Muted);
@@ -374,72 +356,6 @@ void Ui::tigerFinishesScreen()
             open(Page::Form);
         });
     }
-}
-
-// ---- Update
-
-void Ui::showTigerLoaded()
-{
-    const TigerView &view = m_hooks.tigerUpdate->view();
-    lv_obj_set_hidden(m_loadBar, view.size == 0);
-    lv_bar_set_range(m_loadBar, 0, static_cast<std::int32_t>(view.size / 1000));
-    lv_bar_set_value(m_loadBar, static_cast<std::int32_t>(view.loaded / 1000), LV_ANIM_OFF);
-    const osc::Text text = view.size ? OSC_TR("OsdUi", "%1 of %2 MB")
-                                           .arg(megabytes(static_cast<std::uint32_t>(view.loaded)))
-                                           .arg(megabytes(static_cast<std::uint32_t>(view.size)))
-                                     : OSC_TR("OsdUi", "Looking for an update ...");
-    lv_label_set_text(m_loadText, render(text).c_str());
-}
-
-void Ui::tigerUpdateScreen()
-{
-    using State = TigerView::State;
-    const TigerView &view = m_hooks.tigerUpdate->view();
-    const bool loads = view.state == State::Loading, known = m_hooks.tiger->hasProducts();
-    statusBar();
-    // Loading goes on without this page
-    header(render(OSC_TR("OsdUi", "Products")), [this, loads] {
-        if (!loads)
-            m_hooks.tigerUpdate->cancel();
-        open(m_productsFrom);
-    }, "TigerTag");
-    lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, 312);
-    int y = 0;
-    const auto text = [&](const osc::Text &t, std::uint32_t text_color) {
-        lv_obj_t *l = label(area, 4, y, 284, render(t), Size::Small, text_color);
-        lv_obj_update_layout(l);
-        y += lv_obj_get_height(l) + 12;
-    };
-    if (known) {
-        const osc::tigerdb::Tables &card = m_hooks.tiger->card();
-        int count = 0;
-        for (const osc::tigerdb::BrandFile &file : card.files)
-            count += file.products;
-        fact(area, &y, render(OSC_TR("OsdUi", "As of")), dateOf(card), color::Text);
-        fact(area, &y, render(OSC_TR("OsdUi", "Products")), std::to_string(count), color::Text);
-    } else if (!loads) {
-        text(OSC_TR("OsdUi", "Load the TigerTag products over Wi-Fi onto the microSD card, or copy the folder data/tigertag of "
-                             "OmniSpool into the folder OmniSpool of the card."),
-             color::Text);
-    }
-    if (loads) {
-        m_loadBar = lv_bar_create(m_screen);
-        styleBar(m_loadBar, 272);
-        m_loadText = centered(m_screen, 292, "", Size::Medium, color::Text);
-        showTigerLoaded();
-        actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, [this] { m_hooks.tigerUpdate->cancel(); });
-        return;
-    }
-    if (view.state == State::Failed)
-        text(view.message, color::Warning);
-    else if (view.state == State::Done)
-        text(view.changed ? OSC_TR("OsdUi", "The update worked.") : OSC_TR("OsdUi", "No update needed."), color::GoodLight);
-    const osc::Text title = view.state == State::Failed ? OSC_TR("OsdUi", "Try again")
-                            : known                     ? OSC_TR("OsdUi", "Update")
-                                                        : OSC_TR("OsdUi", "Load");
-    actionButton(0, 1, render(title), color::Primary, [this] {
-        m_hooks.tigerUpdate->start(m_hooks.wifi && m_hooks.wifi->view().state == WifiView::State::Connected);
-    });
 }
 
 } // namespace osd::ui

@@ -1,12 +1,11 @@
 #include "core/tigertagdb.h"
 #include "core/corebridge.h"
+#include "fakefiles.h"
 
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QSignalSpy>
-#include <QTcpServer>
-#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -22,17 +21,9 @@ QByteArray contents(const QString &path)
 }
 
 // Files of tests/tigertag/source, changed at will
-class FakeSource : public QTcpServer
+class FakeSource : public FakeFiles
 {
 public:
-    QMap<QString, QByteArray> files;
-    QStringList requests;
-    int status = 200;
-    bool silent = false;
-    QString cut; // this file breaks off
-    QString mute; // no answer for this file
-    bool endless = false; // an error page without end
-
     FakeSource()
     {
         const QDir dir(QStringLiteral(TIGERTAG_VECTORS "/source/database"));
@@ -41,15 +32,7 @@ public:
             const QString path = it.next();
             files.insert(dir.relativeFilePath(path), contents(path));
         }
-        listen(QHostAddress::LocalHost);
-        connect(this, &QTcpServer::newConnection, this, [this] {
-            QTcpSocket *s = nextPendingConnection();
-            connect(s, &QTcpSocket::readyRead, this, [this, s] { answer(s); });
-            connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
-        });
     }
-
-    QString url() const { return u"http://127.0.0.1:%1/database/"_s.arg(serverPort()); }
 
     // As the source does: new date, new checksums
     void change(const QString &date, const QString &brand, const QByteArray &from, const QByteArray &to)
@@ -81,25 +64,6 @@ public:
         const QByteArray old = hash(file), size = "\"bytes\": " + QByteArray::number(file.size());
         file.replace(from, to);
         manifest.replace(old, hash(file)).replace(size, "\"bytes\": " + QByteArray::number(file.size()));
-    }
-
-private:
-    void answer(QTcpSocket *s)
-    {
-        const QByteArray path = s->readAll().split(' ').value(1);
-        const QString name = QString::fromUtf8(path).section(u"/database/"_s, 1);
-        requests << name;
-        if (silent || name == mute)
-            return;
-        if (endless) {
-            s->write("HTTP/1.1 500 x\r\nContent-Length: 1000000000\r\n\r\n" + QByteArray(2 * 1024 * 1024, 'x'));
-            return;
-        }
-        const int code = !files.contains(name) ? 404 : status;
-        const QByteArray body = files.value(name);
-        s->write("HTTP/1.1 " + QByteArray::number(code) + " x\r\nContent-Length: " + QByteArray::number(body.size())
-                 + "\r\nConnection: close\r\n\r\n" + (name == cut ? body.left(body.size() / 2) : body));
-        s->disconnectFromHost();
     }
 };
 

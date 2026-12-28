@@ -1,7 +1,7 @@
 #include "mainwindow.h"
 
+#include "core/databases.h"
 #include "core/exportcrypto.h"
-#include "core/filamentdb.h"
 #include "core/language.h"
 #include "core/networklink.h"
 #include "core/passwordstore.h"
@@ -9,8 +9,8 @@
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
-#include "core/tigertagdb.h"
 #include "ui/bambutab.h"
+#include "ui/databasesdialog.h"
 #include "ui/diagnosticstab.h"
 #include "ui/logview.h"
 #include "ui/openprinttagtab.h"
@@ -43,8 +43,7 @@ using namespace Qt::StringLiterals;
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , m_connection(new ReaderConnection(this))
-    , m_filamentDb(new FilamentDb(this))
-    , m_tigerTagDb(new TigerTagDb(this))
+    , m_databases(new Databases(this))
     , m_passwords(new PasswordStore(SecretBackend::createSystemBackend(), this))
     , m_passwordTransfer(new PasswordTransfer(m_connection, m_passwords, this))
 {
@@ -59,8 +58,7 @@ MainWindow::MainWindow(QWidget *parent)
     setWindowTitle(tr("OmniSpool %1").arg(QCoreApplication::applicationVersion()));
     resize(StartSize.boundedTo(screen()->availableSize()));
 
-    const bool dbLoaded = m_filamentDb->load();
-    m_tigerTagDb->load();
+    m_databases->load();
 
     auto *central = new QWidget(this);
     auto *root = new QHBoxLayout(central);
@@ -73,9 +71,9 @@ MainWindow::MainWindow(QWidget *parent)
     m_tabs = new QTabWidget(splitter);
     m_tabs->setObjectName(u"formatTabs"_s);
     auto *spoolman = new SpoolmanTab(m_connection, m_tabs);
-    auto *openSpool = new OpenSpoolTab(m_filamentDb, m_connection, m_passwords, m_tabs);
-    auto *openPrintTag = new OpenPrintTagTab(m_filamentDb, m_connection, m_passwords, m_tabs);
-    auto *tigerTag = new TigerTagTab(m_tigerTagDb, m_connection, m_passwords, m_tabs);
+    auto *openSpool = new OpenSpoolTab(m_databases->openSpool(), m_connection, m_passwords, m_tabs);
+    auto *openPrintTag = new OpenPrintTagTab(m_databases->openPrintTag(), m_connection, m_passwords, m_tabs);
+    auto *tigerTag = new TigerTagTab(m_databases->tigerTag(), m_connection, m_passwords, m_tabs);
     auto *bambu = new BambuTab(m_connection, m_passwords, m_tabs);
     auto *diagnostics = new DiagnosticsTab(m_connection, m_passwords, m_tabs);
     m_diagnostics = diagnostics;
@@ -124,8 +122,23 @@ MainWindow::MainWindow(QWidget *parent)
     connect(diagnostics, &DiagnosticsTab::logMessage, this, &MainWindow::appendLog);
     connect(diagnostics, &DiagnosticsTab::logLink, this, &MainWindow::appendLogLink);
 
-    if (!dbLoaded)
-        appendLog(tr("Filament database not found. Load it in the OpenSpool tab."));
+    connect(openSpool, &OpenSpoolTab::databasesRequested, this, &MainWindow::showDatabases);
+    connect(openPrintTag, &OpenPrintTagTab::databasesRequested, this, &MainWindow::showDatabases);
+    connect(tigerTag, &TigerTagTab::databasesRequested, this, &MainWindow::showDatabases);
+    connect(bambu, &BambuTab::databasesRequested, this, &MainWindow::showDatabases);
+    connect(m_databases, &Databases::loaded, bambu, [bambu](Databases::Kind kind) {
+        if (kind == Databases::Kind::Bambu)
+            bambu->reloadStore();
+    });
+}
+
+void MainWindow::showDatabases()
+{
+    auto *dialog = new DatabasesDialog(m_databases, m_connection, this);
+    dialog->setObjectName(u"databasesDialog"_s);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    connect(dialog, &DatabasesDialog::logMessage, this, &MainWindow::appendLog);
+    dialog->open();
 }
 
 void MainWindow::buildMenu()

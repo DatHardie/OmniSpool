@@ -1,12 +1,16 @@
 #ifndef BAMBUDUMPSTORE_H
 #define BAMBUDUMPSTORE_H
 
-#include <OscBambu.h>
+#include "datafiles.h"
+
+#include <OscBambuPack.h>
 
 #include <QByteArray>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -31,15 +35,16 @@ struct BambuDump
     static QList<QByteArray> deriveKeysA(const QByteArray &uid);
 };
 
-// Dump folder with index.json (format: tools/parsers/bambu.py)
-// Own scans: own folder, own index.json
+// Collection: one file (OscBambuPack.h)
+// Own scans: a folder with index.json
 class BambuDumpStore
 {
 public:
-    explicit BambuDumpStore(const QString &dir = defaultDir(),
+    explicit BambuDumpStore(const QString &collection = collectionFile().path,
                             const QString &scanDir = defaultScanDir());
 
-    static QString defaultDir();
+    // The newer whole one of program and update
+    static datafiles::File collectionFile();
     static QString defaultScanDir();
     QString scanDir() const;
     bool load();
@@ -64,6 +69,14 @@ public:
     bool saveScan(const BambuDump &dump, QString *path = nullptr);
 
 private:
+    // Place of a dump in the lists
+    struct Entry
+    {
+        QString material;
+        QString variant; // "name / color"
+    };
+    void addEntry(const QString &uid, const Entry &entry);
+    osc::bambu::Found findInCollection(const QString &uid, BambuDump *dump) const;
     bool registerScan(const BambuDump &dump);
     void addScans();
     void adoptLooseScans();
@@ -79,9 +92,11 @@ private:
     bool addScan(const BambuDump &dump, const QList<First> &firsts);
     bool writeScanIndex() const;
 
-    QString m_dir;
+    QString m_collection;
     QString m_scanDir;
-    QJsonObject m_index;     // collection and own scans
+    // Collection and own scans
+    QMap<QString, QMap<QString, QStringList>> m_materials;
+    QHash<QString, Entry> m_entries; // by UID
     QJsonObject m_scanIndex; // own scans only
 };
 

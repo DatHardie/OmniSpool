@@ -3,8 +3,7 @@
 Reads the maker files directly instead of running the upstream script.
 Takes maker, material, name (with {color_name} filled in), color code,
 nozzle and bed temperature (range or single value), net weights with the
-empty spool weight, diameters and density. The app's refresh
-(FilamentDb::compileAndApply) gives the same result.
+empty spool weight, diameters and density.
 """
 import json
 
@@ -17,13 +16,13 @@ def _number(value):
 
 
 def _grams(value):
-    """Whole grams, rounded like the app's qRound."""
+    """Whole grams."""
     w = _number(value)
     return int(w + 0.5) if w and w > 0 else None
 
 
 def _degrees(value):
-    """Whole degrees, cut like the app's degrees(); 0 if missing."""
+    """Whole degrees; 0 if missing."""
     return int(_number(value) or 0)
 
 
@@ -97,10 +96,39 @@ def _clean(entry):
     return out
 
 
-def label(source):
+def label(source, title="SpoolmanDB"):
     """Source label; without commit: local copy."""
     commit = source.get("commit") or ""
-    return f"SpoolmanDB (https://github.com/{source['repo']}, {commit[:7] or 'local copy'})"
+    return f"{title} (https://github.com/{source['repo']}, {commit[:7] or 'local copy'})"
+
+
+def add(makers, maker, entry, variants, extras):
+    """entry: name, material, hex; variants: products sold of it"""
+    m = makers.setdefault(maker, {"materials": {}, "filaments": {}})
+    m["materials"][entry["material"]] = m["materials"].get(entry["material"], 0) + variants
+    _merge(m["filaments"].setdefault(tuple(entry.values()), entry), extras)
+
+
+def write(out_path, makers, source, date):
+    """The file of OpenSpool and OpenPrintTag; counts what is in it."""
+    out = {
+        "source": source,
+        "updated": date,
+        "manufacturers": [
+            {
+                "name": maker,
+                "materials": sorted(d["materials"], key=lambda x: (-d["materials"][x], x.lower())),
+                "colors": sorted((_clean(f) for f in d["filaments"].values()),
+                                 key=lambda f: (f["material"].lower(), f["name"].lower(),
+                                                f["hex"], f["material"], f["name"])),
+            }
+            for maker, d in sorted(makers.items(), key=lambda kv: kv[0].lower())
+        ],
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    colors = [c for m in out["manufacturers"] for c in m["colors"]]
+    return {"manufacturers": len(makers), "colors": len(colors), "with temperature": sum("temp" in c for c in colors)}
 
 
 def parse(src_dir, out_path, source):
@@ -127,33 +155,9 @@ def parse(src_dir, out_path, source):
                     continue
                 hexes = col.get("hexes") or []
                 hexcode = (col.get("hex") or (hexes[0] if hexes else "") or "").strip()
-                m = makers.setdefault(maker, {"materials": {}, "filaments": {}})
-                m["materials"][material] = m["materials"].get(material, 0) + variants
-                entry = m["filaments"].setdefault((name, material, hexcode),
-                                                  {"name": name, "material": material, "hex": hexcode})
-                _merge(entry, extras)
+                add(makers, maker, {"name": name, "material": material, "hex": hexcode}, variants, extras)
 
     if not makers:
         raise ValueError(f"no colors in {src_dir / 'filaments'}")
 
-    out = {
-        "source": label(source),
-        "updated": source.get("date", ""),
-        "manufacturers": [
-            {
-                "name": maker,
-                "materials": sorted(d["materials"], key=lambda x: (-d["materials"][x], x.lower())),
-                "colors": sorted((_clean(f) for f in d["filaments"].values()),
-                                 key=lambda f: (f["material"].lower(), f["name"].lower(),
-                                                f["hex"], f["material"], f["name"])),
-            }
-            for maker, d in sorted(makers.items(), key=lambda kv: kv[0].lower())
-        ],
-    }
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    return {
-        "files": len(files),
-        "manufacturers": len(out["manufacturers"]),
-        "colors": sum(len(m["colors"]) for m in out["manufacturers"]),
-    }
+    return {"files": len(files)} | write(out_path, makers, label(source), source.get("date", ""))

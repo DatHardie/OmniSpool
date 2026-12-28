@@ -1,7 +1,5 @@
 #include "OsdTiger.h"
 
-#include "OsdUpdate.h"
-
 #include <algorithm>
 #include <utility>
 
@@ -23,9 +21,7 @@ std::string path(const std::string &name)
 Storage::Read pieces(const Storage &storage, const std::string &name,
                      const std::function<bool(const char *, std::size_t)> &take)
 {
-    const Storage::Read read = storage.pieces(path(name), take);
-    const bool again = read == Storage::Read::Missing && storage.recover && storage.recover(path(name));
-    return again ? storage.pieces(path(name), take) : read;
+    return recovering(storage, path(name), [&] { return storage.pieces(path(name), take); });
 }
 
 } // namespace
@@ -95,121 +91,6 @@ bool TigerData::find(std::uint16_t brand, std::uint32_t id, Product *product) co
         return false;
     });
     return found;
-}
-
-TigerReply loadTiger(const Storage &storage, const Tables &current, const TigerSource &source)
-{
-    using Next = osc::tigerdb::Update::Next;
-    TigerReply reply;
-    osc::tigerdb::Update::Store store;
-    bool full = false;
-    store.exists = [&](const std::string &name) {
-        return pieces(storage, name, [](const char *, std::size_t) { return false; }) == Storage::Read::Ok;
-    };
-    const auto good = [&](Storage::Written written) {
-        full = full || written == Storage::Written::Full;
-        return written == Storage::Written::Ok;
-    };
-    store.begin = [&](const std::string &name) { return good(storage.begin(path(name))); };
-    store.write = [&](std::string_view data) { return good(storage.add(data.data(), data.size())); };
-    store.commit = [&] { return good(storage.commit()); };
-    osc::tigerdb::Update update(source.parse, std::move(store), current);
-    const auto keep = [&] {
-        if (storage.drop)
-            storage.drop();
-        update.keep(); // the next time goes on from here
-    };
-    Next next = update.start();
-    while (next.kind == Next::Kind::Fetch) {
-        std::size_t got = 0;
-        int status = 0;
-        source.loaded(next.done, next.total);
-        const osc::Text error = source.get(
-            next.url,
-            [&](const char *data, std::size_t size) {
-                got += size;
-                if (next.total)
-                    source.loaded(next.done + got, next.total);
-                return update.data(data, size);
-            },
-            &status);
-        if (source.stop() || !error.isEmpty() || status != 200) {
-            keep();
-            const osc::Text http = osc::Text("", "HTTP %1").arg(status);
-            reply.error = OSC_TR("TigerTagDb", "Download failed: %1").arg(error.isEmpty() ? http : error);
-            return reply;
-        }
-        next = update.fetched();
-    }
-    if (next.kind == Next::Kind::Failed) {
-        keep();
-        reply.error = full ? OSC_TR("OsdTiger", "The microSD card is full.") : next.message;
-    }
-    reply.changed = update.changed();
-    return reply;
-}
-
-// ---- Update
-
-void TigerUpdate::to(TigerView::State state)
-{
-    m_view.state = state;
-    ++m_revision;
-}
-
-void TigerUpdate::fail(const osc::Text &message)
-{
-    m_view.message = message;
-    to(TigerView::State::Failed);
-}
-
-void TigerUpdate::start(bool online)
-{
-    if (m_view.state == TigerView::State::Loading)
-        return;
-    m_view = {};
-    const osc::Text noCard = cardError(m_data->state());
-    if (!noCard.isEmpty())
-        return fail(noCard);
-    if (!online)
-        return fail(osc::onlineText(osc::Online::NotConnected));
-    if (m_port.busy())
-        return fail(downloadStillEnds());
-    m_data->load();
-    to(TigerView::State::Loading);
-    m_port.start(m_data->card());
-}
-
-void TigerUpdate::cancel()
-{
-    if (m_view.state == TigerView::State::Idle)
-        return;
-    if (m_view.state == TigerView::State::Loading) {
-        m_port.abandon();
-        m_ending = true;
-    }
-    m_view = {};
-    to(TigerView::State::Idle);
-}
-
-void TigerUpdate::tick()
-{
-    if (m_ending && !m_port.busy()) {
-        m_ending = false;
-        m_data->load(); // what it left
-        ++m_revision;
-    }
-    if (m_view.state != TigerView::State::Loading)
-        return;
-    m_view.loaded = m_port.loaded(&m_view.size);
-    TigerReply reply;
-    if (!m_port.next(&reply))
-        return;
-    m_data->load(); // also after a part of it
-    if (!reply.error.isEmpty())
-        return fail(reply.error);
-    m_view.changed = reply.changed;
-    to(TigerView::State::Done);
 }
 
 } // namespace osd

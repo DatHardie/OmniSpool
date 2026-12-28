@@ -277,6 +277,10 @@ a summary, not a replacement:
   - Specification changes by pull request, arbitration solely by Prusa.
   - Reviews by the original author (`CODEOWNERS`).
   - Pre-commit hooks: trailing whitespace, end of file, LF line endings, YAML check, large files, ruff format.
+- [OpenPrintTag Material Database](https://github.com/OpenPrintTag/openprinttag-database):
+  [CONTRIBUTING.md](https://github.com/OpenPrintTag/openprinttag-database/blob/main/CONTRIBUTING.md) (as of 2026-12-28)
+  - One YAML file per brand, material and package; `make validate` must pass.
+  - Slugs in lower case with hyphens; UUID fields stay empty, the validation fills them.
 - [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide):
   [CONTRIBUTING.md](https://github.com/TigerTag-Project/TigerTag-RFID-Guide/blob/main/CONTRIBUTING.md)
   (as of 2026-12-24)

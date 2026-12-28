@@ -62,6 +62,7 @@ inline std::vector<uint32_t> tries; // times of WiFi.begin()
 inline std::vector<uint32_t> radioStarts; // the same of WiFi.mode()
 
 inline bool taskMemory = true; // for another task
+inline bool psram = true;
 
 // Second program slot
 constexpr uint32_t SlotSize = 0x1E0000;
@@ -82,7 +83,7 @@ inline void resetNet()
     asked.clear();
     dns = true;
     calls.clear();
-    radio = router = dhcp = taskMemory = true;
+    radio = router = dhcp = taskMemory = psram = true;
     joinMs = 0;
     refusals.clear();
     leaveReason = 8;
@@ -116,6 +117,12 @@ class IPAddress
 public:
     String toString() const { return "192.0.2.7"; }
 };
+
+inline void *ps_malloc(size_t size) { return sim::psram ? malloc(size) : nullptr; }
+using portMUX_TYPE = int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(lock) (void)(lock)
+#define portEXIT_CRITICAL(lock) (void)(lock)
 
 struct EspClass
 {

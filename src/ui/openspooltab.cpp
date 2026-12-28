@@ -4,6 +4,7 @@
 #include "core/openspoolread.h"
 #include "core/openspoolwrite.h"
 #include "core/readerconnection.h"
+#include "databaserow.h"
 #include "filamentchecks.h"
 #include "uihelpers.h"
 
@@ -129,16 +130,8 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_size->setWordWrap(true);
     root->addWidget(m_size);
 
-    auto *dbBox = new QGroupBox(tr("Filament database"), this);
-    auto *dbLayout = new QHBoxLayout(dbBox);
-    m_dbInfo = new QLabel(dbBox);
-    m_dbInfo->setObjectName(u"filamentDbInfo"_s);
-    m_dbInfo->setWordWrap(true);
-    m_dbRefresh = new QPushButton(tr("Load SpoolmanDB from the web"), dbBox);
-    m_dbRefresh->setObjectName(u"filamentDbRefresh"_s);
-    dbLayout->addWidget(m_dbInfo, 1);
-    dbLayout->addWidget(m_dbRefresh);
-    root->addWidget(dbBox);
+    auto *row = new DatabaseRow(u"filament"_s, this);
+    root->addWidget(row);
     root->addStretch(1);
 
     connect(m_brand, &QComboBox::currentTextChanged, this, &OpenSpoolTab::onBrandChanged);
@@ -173,21 +166,13 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_reader = new OpenSpoolRead(m_connection, this);
     connect(m_reader, &OpenSpoolRead::logMessage, this, &OpenSpoolTab::logMessage);
     connect(m_reader, &OpenSpoolRead::finished, this, &OpenSpoolTab::onReadFinished);
-    connect(m_dbRefresh, &QPushButton::clicked, this, [this] {
-        emit logMessage(tr("Loading the filament database from SpoolmanDB ..."));
-        m_dbRefresh->setEnabled(false);
-        m_db->refreshFromInternet();
-    });
-    connect(m_db, &FilamentDb::refreshed, this, [this](bool ok, const QString &message) {
-        emit logMessage(message);
-        m_dbRefresh->setEnabled(true);
-        if (ok)
-            populateBrands();
-        updateDatabaseInfo();
-    });
-
-    populateBrands();
-    updateDatabaseInfo();
+    connect(row, &DatabaseRow::opened, this, &OpenSpoolTab::databasesRequested);
+    const auto showData = [this, row] {
+        populateBrands();
+        row->showDate(m_db->date());
+    };
+    connect(m_db, &FilamentDb::loaded, this, showData);
+    showData();
     m_blank = payload();
     updateStatus();
 }
@@ -333,16 +318,6 @@ void OpenSpoolTab::updateStatus()
         m_size->clear();
     else
         m_size->setText(errors.isEmpty() ? openspool::sizeText(d) : errors.join(u'\n'));
-}
-
-void OpenSpoolTab::updateDatabaseInfo()
-{
-    if (m_db->manufacturers().isEmpty()) {
-        m_dbInfo->setText(tr("Not loaded."));
-        return;
-    }
-    //: %1 = date
-    m_dbInfo->setText(tr("As of %1").arg(m_db->updated()));
 }
 
 // ---------------------------------------------------------------------------

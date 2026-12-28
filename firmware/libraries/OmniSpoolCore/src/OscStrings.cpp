@@ -149,6 +149,10 @@ bool isUtf8(const std::string &s)
 {
     static const char32_t least[] = {0, 0, 0x80, 0x800, 0x10000}; // by length
     for (size_t i = 0; i < s.size();) {
+        if (!(s[i] & 0x80)) { // most, and long lists
+            ++i;
+            continue;
+        }
         size_t len = 0;
         const char32_t c = decode(s, i, &len);
         if (len == 0 || c < least[len] || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF)

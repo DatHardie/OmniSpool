@@ -38,6 +38,7 @@ public:
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
+    void databasesRequested();
 
 private:
     void populateBrands();
@@ -46,7 +47,6 @@ private:
     void onColorChanged();
     void onTypeChanged();
     void updateStatus();
-    void updateDatabaseInfo();
     const ColorEntry *selectedEntry() const;
 
     void readTag();
@@ -80,8 +80,6 @@ private:
     NtagProtectionBox *m_protection;
     QPushButton *m_write;
     QPushButton *m_read;
-    QLabel *m_dbInfo;
-    QPushButton *m_dbRefresh;
 };
 
 #endif // OPENSPOOLTAB_H

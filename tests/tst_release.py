@@ -108,8 +108,7 @@ class Rounds(unittest.TestCase):
 
     def round(self, kind, uid=None, **more):
         port = self.reader(kind, **more)
-        index = json.loads((ROOT / "data" / "bambu_dumps" / "index.json").read_text(encoding="utf-8"))
-        dumps = index["materials"]["PLA"]
+        dumps = release_tests.read_pack(release_tests.DUMPS)[1]["materials"]["PLA"]
         several = next(uids for uids in dumps.values() if len(uids) >= 2)
         return release_round.Round(self.cli, port, uid or UIDS[kind], several, self.said.append)
 
@@ -456,8 +455,8 @@ class Program(unittest.TestCase):
 
     def test_own_data(self):
         folder = Path(CLI).parent
-        named = dict.fromkeys(("OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_BAMBU_DUMPS_DIR", "OMNISPOOL_FILAMENT_DB",
-                               "OMNISPOOL_TIGERTAG_DATA"), "elsewhere")
+        named = dict.fromkeys(("OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_BAMBU_DUMPS", "OMNISPOOL_FILAMENT_DB",
+                               "OMNISPOOL_OPENPRINTTAG_DB", "OMNISPOOL_TIGERTAG_DATA"), "elsewhere")
         tools = dict.fromkeys(("OMNISPOOL_ESPTOOL", "OMNISPOOL_AVRDUDE", "OMNISPOOL_DFU_UTIL", "OMNISPOOL_BOSSAC",
                                "OMNISPOOL_UF2_DRIVES"), "elsewhere")
         with tempfile.TemporaryDirectory() as scratch, mock.patch.dict(os.environ, named | tools):

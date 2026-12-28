@@ -244,10 +244,13 @@ void Ui::spoolScreen()
 // Always shown before it is written
 void Ui::fillForm(const osc::spoolman::Spool &spool, Format format)
 {
-    m_filament.pickSpool(m_table, spool);
-    m_product.reset();
-    dataChanged();
-    openForm(format, Page::Spool);
+    withList(DataKind::OpenSpool, format == Format::OpenPrintTag ? "OpenPrintTag" : "OpenSpool", Page::Spool,
+             [this, spool, format] {
+                 m_filament.pickSpool(table(DataKind::OpenSpool), spool);
+                 m_product.reset();
+                 dataChanged();
+                 openForm(format, Page::Spool);
+             });
 }
 
 // ---- Result of an action

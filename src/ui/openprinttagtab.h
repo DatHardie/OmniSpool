@@ -41,6 +41,7 @@ public:
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
+    void databasesRequested();
 
 private:
     void populateBrands();
@@ -91,7 +92,6 @@ private:
     QPushButton *m_write;
     QPushButton *m_read;
     QLabel *m_status;
-    QLabel *m_dbInfo;
 };
 
 #endif // OPENPRINTTAGTAB_H

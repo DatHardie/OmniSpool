@@ -1,0 +1,73 @@
+# Branch "data": what app and display load, docs/development.md
+name: Data
+
+on:
+  schedule:
+    - cron: "37 4 * * *"
+  workflow_dispatch:
+    inputs:
+      fewer:
+        description: Also publish data that lost more than a tenth
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the repository
+        run: git clone --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" .
+
+      # The runner images do not promise PyYAML
+      - name: Provide PyYAML
+        run: |
+          python3 -c "import yaml" || { sudo apt-get update && sudo apt-get install --yes python3-yaml; }
+
+      - name: Load the newest data
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/update_sources.py --bump --only spoolmandb --only openprinttagdb --only bambu
+
+      # Made in this clone: the repository has SHA-256 objects
+      - name: Pack it
+        env:
+          FEWER: ${{ inputs.fewer }}
+        run: |
+          mkdir "$RUNNER_TEMP/old"
+          branch=$(git ls-remote origin refs/heads/data)
+          if [ -n "$branch" ]; then
+            git fetch --depth 1 origin data
+            git archive FETCH_HEAD | tar -x -C "$RUNNER_TEMP/old"
+          fi
+          git worktree add --orphan -b data "$RUNNER_TEMP/new"
+          set -- "$RUNNER_TEMP/new" --previous "$RUNNER_TEMP/old"
+          if [ "$FEWER" = true ]; then set -- "$@" --fewer; fi
+          code=0
+          python3 tools/pack_data.py "$@" || code=$?
+          if [ "$code" != 0 ] && [ "$code" != 3 ]; then exit "$code"; fi
+          echo "$code" > "$RUNNER_TEMP/code"
+
+      # One commit without history: the branch does not grow
+      - name: Publish it
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if cmp "$RUNNER_TEMP/old/index.json" "$RUNNER_TEMP/new/index.json"; then exit 0; fi
+          cd "$RUNNER_TEMP/new"
+          git add --all
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "Databases for app and display"
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f' \
+            push --force origin data
+
+      # The others are published by now
+      - name: Fail if data lost too much
+        run: exit "$(cat "$RUNNER_TEMP/code")"

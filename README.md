@@ -28,7 +28,8 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
   TigerTag+ with a product of its database; checks the signature of certified tags
 - **Bambu Lab**: read original tags and clone known ones onto magic tags
 - **Tag tools**: identify, analyse, reset and clone tags, magic tags included
-- **Filament data built in**: 87 brands from SpoolmanDB, 33413 TigerTag products, 9536 Bambu Lab tag dumps
+- **Filament data built in**, newer data from the web: 92 brands from SpoolmanDB, 16516 products of the OpenPrintTag
+  database, 33413 TigerTag products, 9561 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
 - **Reader included**: firmware for 25 boards, flashed from the app; the two Arduino Uno R4 need a
   [build of their firmware](docs/building.md#boards-without-a-shipped-image) first
@@ -104,6 +105,7 @@ OmniSpool stands on the work of these projects. Thank you!
   [Bambu Studio](https://github.com/bambulab/BambuStudio) (filament types, temperatures),
   [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (fields, material types and tags, test
   data; read with [PyYAML](https://github.com/yaml/pyyaml)),
+  [OpenPrintTag Material Database](https://github.com/OpenPrintTag/openprinttag-database) (brands, products),
   [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (products, brands, materials)
 - **Tag formats and knowledge:** [OpenSpool](https://github.com/spuder/OpenSpool),
   [Spoolman](https://github.com/Donkie/Spoolman),

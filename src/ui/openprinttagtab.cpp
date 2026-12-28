@@ -6,6 +6,7 @@
 #include "core/openspool.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "databaserow.h"
 #include "filamentchecks.h"
 #include "ntagprotectionbox.h"
 #include "uihelpers.h"
@@ -337,13 +338,11 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_status = new QLabel(this);
     m_status->setObjectName(u"optStatus"_s);
     m_status->setWordWrap(true);
-    root->addWidget(m_status);
-
-    m_dbInfo = new QLabel(this);
-    m_dbInfo->setObjectName(u"optDbInfo"_s);
-    m_dbInfo->setWordWrap(true);
-    m_dbInfo->setText(tr("Filament database not loaded. Load it in the OpenSpool tab."));
-    root->addWidget(m_dbInfo);
+    auto *row = new DatabaseRow(u"opt"_s, this);
+    auto *bottom = new QHBoxLayout;
+    bottom->addWidget(m_status, 1);
+    bottom->addWidget(row);
+    root->addLayout(bottom);
 
     connect(m_brand, &QComboBox::currentTextChanged, this, &OpenPrintTagTab::onBrandChanged);
     connect(m_dbMaterial, &QComboBox::currentTextChanged, this, &OpenPrintTagTab::onMaterialChanged);
@@ -389,13 +388,13 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     m_reader = new OpenPrintTagRead(m_connection, this);
     connect(m_reader, &OpenPrintTagRead::logMessage, this, &OpenPrintTagTab::logMessage);
     connect(m_reader, &OpenPrintTagRead::finished, this, &OpenPrintTagTab::onReadFinished);
-    connect(m_db, &FilamentDb::refreshed, this, [this](bool ok) {
-        if (ok)
-            populateBrands();
-        m_dbInfo->setVisible(m_db->manufacturers().isEmpty());
-    });
-    populateBrands();
-    m_dbInfo->setVisible(m_db->manufacturers().isEmpty());
+    connect(row, &DatabaseRow::opened, this, &OpenPrintTagTab::databasesRequested);
+    const auto showData = [this, row] {
+        populateBrands();
+        row->showDate(m_db->date());
+    };
+    connect(m_db, &FilamentDb::loaded, this, showData);
+    showData();
 }
 
 opt::Request OpenPrintTagTab::request(QStringList *errors) const
@@ -606,7 +605,7 @@ const ColorEntry *OpenPrintTagTab::selectedEntry() const
     return m_db->find(m_brand->currentText().trimmed(), material, m_name->currentText().trimmed());
 }
 
-// SpoolmanDB values; only unique ones
+// Values of the product; only unique ones
 void OpenPrintTagTab::onNameChanged()
 {
     // Values of the last pick go, unless edited

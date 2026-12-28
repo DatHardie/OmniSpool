@@ -242,7 +242,7 @@ private slots:
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_dir.path());
         QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
         QCoreApplication::setApplicationName(u"TagCloneTest"_s);
-        qputenv("OMNISPOOL_BAMBU_DUMPS_DIR", m_dir.filePath(u"dumps"_s).toUtf8());
+        qputenv("OMNISPOOL_BAMBU_DUMPS", m_dir.filePath(u"dumps.bin"_s).toUtf8());
         qputenv("OMNISPOOL_BAMBU_SCANS_DIR", m_dir.filePath(u"scans"_s).toUtf8());
     }
     void init()

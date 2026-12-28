@@ -1,4 +1,5 @@
 #include "cli/cli.h"
+#include "core/bambudumpstore.h"
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
 #include "core/protocol.h"
@@ -1217,16 +1218,20 @@ void TestFirmwareFlasher::documentsNameTheVersions()
                 .contains(u"Reader firmware %1, protocol %2, command line level %3."_s.arg(firmware, protocol, level)));
     QVERIFY(text(u"README.md"_s).contains(u"firmware for %1 boards"_s.arg(boards)));
     // The size of the data
-    const qsizetype manufacturers =
-        QJsonDocument::fromJson(text(u"data/filament_db.json"_s).toUtf8()).object().value(u"manufacturers"_s).toArray().size();
+    const auto manufacturers = [&](const QString &name) {
+        return QJsonDocument::fromJson(text(u"data/"_s + name).toUtf8()).object().value(u"manufacturers"_s).toArray();
+    };
+    qsizetype printTag = 0;
+    for (const QJsonValue &m : manufacturers(u"openprinttag_db.json"_s))
+        printTag += m[u"colors"_s].toArray().size();
     qsizetype products = 0;
     for (const QString &name : QDir(root + u"/data/tigertag"_s).entryList({u"[0-9]*.tsv"_s}, QDir::Files))
         products += text(u"data/tigertag/"_s + name).count(u'\n');
-    const qsizetype dumps =
-        QDir(root + u"/data/bambu_dumps"_s).entryList({u"*.json"_s}, QDir::Files).size() - 1; // index.json
-    QVERIFY(text(u"README.md"_s)
-                .contains(u"%1 brands from SpoolmanDB, %2 TigerTag products, %3 Bambu Lab tag dumps"_s
-                              .arg(manufacturers).arg(products).arg(dumps)));
+    BambuDumpStore dumps(root + u"/data/bambu_dumps.bin"_s, QString());
+    QVERIFY(dumps.load());
+    QVERIFY(text(u"README.md"_s).simplified()
+                .contains(u"%1 brands from SpoolmanDB, %2 products of the OpenPrintTag database, %3 TigerTag products, %4 Bambu Lab tag dumps"_s
+                              .arg(manufacturers(u"filament_db.json"_s).size()).arg(printTag).arg(products).arg(dumps.totalDumps())));
     QVERIFY(text(u"docs/building.md"_s).contains(u"holds the firmware for %1 of the %2 boards"_s.arg(images).arg(boards)));
     // The oldest firmware the program works with
     const QString oldest = QString::number(ReaderInfo::MinFirmware);

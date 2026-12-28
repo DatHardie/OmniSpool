@@ -4,12 +4,16 @@
 #include "../session/OsdArbiter.h"
 #include "../session/OsdSession.h"
 #include "../data/OsdTigerTag.h"
+#include "../session/OsdDatabases.h"
+#include "../session/OsdDataInbox.h"
+#include "../session/OsdLists.h"
 #include "../session/OsdSounds.h"
 #include "../session/OsdTiger.h"
 #include "../session/OsdTransfer.h"
 #include "../ui/OsdFonts.h"
 #include "../ui/OsdUi.h"
 #include "OsdAudio.h"
+#include "OsdDataLoad.h"
 #include "OsdHttp.h"
 #include "OsdJson.h"
 #include "OsdKdf.h"
@@ -19,7 +23,7 @@
 #include "OsdPanel.h"
 #include "OsdRadio.h"
 #include "OsdSd.h"
-#include "OsdTigerLoad.h"
+#include "OsdUnpack.h"
 #include "OsdVault.h"
 
 #include <Arduino.h>
@@ -44,6 +48,9 @@
 #include "esp_ota_ops.h"
 #include "lwip/sockets.h"
 
+#include <algorithm>
+#include <dirent.h>
+#include <iterator>
 #include <sys/stat.h>
 #endif
 
@@ -67,7 +74,11 @@ PasswordFiles *g_passwordFiles = nullptr;
 Transfer *g_transfer = nullptr;
 Update *g_update = nullptr;
 TigerData *g_tiger = nullptr;
-TigerUpdate *g_tigerUpdate = nullptr;
+Lists *g_lists = nullptr;
+Databases *g_databases = nullptr;
+DataClaim g_dataClaim;
+DataInbox *g_dataInbox = nullptr; // loop() uses it
+Storage g_storage;
 std::atomic<std::uint32_t> g_waitsSince{0}; // for a tag, 0: does not
 Sounds g_sounds(audio::play, [](int sound, int volume) { audio::run(sound, volume); });
 bool g_confirmed = false;   // this firmware works
@@ -305,7 +316,8 @@ void keepAwake()
         || files == PasswordFilesView::State::Working || files == PasswordFilesView::State::AskKey
         || g_transfer->asks() != Transfer::Asks::Nothing
         || (g_update->view().state >= UpdateView::State::Loading && g_update->view().state != UpdateView::State::Failed)
-        || (g_tigerUpdate->view().state == TigerView::State::Loading && g_ui->page() == ui::Ui::Page::TigerUpdate);
+        || g_databases->view().state == DataView::State::FromPc
+        || (g_databases->view().state == DataView::State::Loading && g_ui->page() == ui::Ui::Page::Databases);
     if (running || asks || view.placed != placed || view.state != state || now != request)
         panel::wake();
     placed = view.placed;
@@ -329,8 +341,8 @@ void uiTask(void *)
     g_tiger->load();
     for (;;) {
         if (g_stopping) {
-            g_tigerUpdate->cancel(); // closes its file, too
-            g_stopped = !g_tigerUpdate->busy();
+            g_databases->cancel(); // closes its file, too
+            g_stopped = !g_databases->busy();
             vTaskDelay(g_stopped ? portMAX_DELAY : 5);
             continue;
         }
@@ -345,7 +357,7 @@ void uiTask(void *)
         g_passwordFiles->tick(now());
         takeTransfer();
         g_update->tick(now());
-        g_tigerUpdate->tick();
+        g_databases->tick(now());
         confirm();
         g_ui->update();
         keepAwake();
@@ -354,6 +366,8 @@ void uiTask(void *)
         publishState();
         scriptCard();
         answerTransfer();
+        timeLoads();
+        lookAfterClearing();
         const std::uint32_t start = millis();
 #endif
         const std::uint32_t wait = lv_timer_handler();
@@ -420,9 +434,15 @@ bool begin(int firmware, const char *board)
 #if defined(OSD_SCRIPT)
     storage = withFaults(std::move(storage));
 #endif
+    g_storage = storage;
     g_dumps = std::make_shared<Dumps>(storage, json::parseDump);
-    g_tiger = new TigerData(storage, tigertag::shippedNames(), [] { return std::make_shared<ListMemory>(); });
-    g_tigerUpdate = new TigerUpdate(tigerPort(storage), g_tiger);
+    const auto listMemory = [] { return std::make_shared<ListMemory>(); };
+    g_tiger = new TigerData(storage, tigertag::shippedNames(), listMemory);
+    g_lists = new Lists(storage, listMemory);
+    g_dataInbox = new DataInbox(storage, inflate, &g_dataClaim);
+    DataPort data = dataPort(storage, &g_dataClaim);
+    data.fromPc = [] { return g_dataInbox->progress(); };
+    g_databases = new Databases(std::move(data), storage, g_lists, g_tiger);
     hooks.tiger = g_tiger;
     const Radio radio = wifiRadio();
     Secrets::Hooks vault = vaultHooks(hmacSha256);
@@ -448,8 +468,8 @@ bool begin(int firmware, const char *board)
     port.release = hooks.release;
     // Asked again until the card is unused
     port.restart = [restart = port.restart] {
-        g_tigerUpdate->cancel();
-        if (!g_tigerUpdate->busy())
+        g_databases->cancel();
+        if (!g_databases->busy())
             restart();
     };
 #if defined(OSD_SCRIPT)
@@ -477,7 +497,7 @@ bool begin(int firmware, const char *board)
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
                                           speaker ? audio::play : nullptr,
                                           [](int sound, int volume) { audio::run(sound, volume, 2000); },
-                                          g_tiger, g_tigerUpdate});
+                                          g_tiger, g_lists, g_databases});
     if (settings.firmwareNote != FirmwareNote::None)
         g_ui->open(ui::Ui::Page::Firmware); // says how it went
     g_ui->create(lv_screen_active());
@@ -523,6 +543,7 @@ void prepareRestart()
 {
     constexpr std::uint32_t StopMs = 3000; // card and flash writes end before
     rememberUpdate();
+    dropData();
     g_stopping = true;
     for (const std::uint32_t start = millis(); !g_stopped && millis() - start < StopMs;)
         delay(5);
@@ -582,6 +603,42 @@ void dropPasswords()
 {
     const std::lock_guard<std::mutex> lock(g_transferLock);
     g_transferDropped = true;
+}
+
+bool dataDates(DataDate dates[DataKinds], std::string *noCard)
+{
+    *noCard = cardError(g_storage.state()).render();
+    for (const DataKind kind : osc::database::Kinds)
+        *dates++ = {osc::database::name(kind), std::max(dataDate(g_storage, kind), builtInDate(kind))};
+    return noCard->empty();
+}
+
+DataAnswer beginData(const char *name, std::uint32_t size, std::uint32_t packed, const char *sha256)
+{
+    DataInbox::Answer answer = g_dataInbox->begin(name, size, packed, sha256);
+    return {answer.code ? answer.code : "", std::move(answer.message)};
+}
+
+DataAnswer addData(std::uint32_t offset, const std::uint8_t *data, std::size_t size)
+{
+    DataInbox::Answer answer = g_dataInbox->add(offset, reinterpret_cast<const char *>(data), size);
+    return {answer.code ? answer.code : "", std::move(answer.message)};
+}
+
+std::uint32_t dataOffset()
+{
+    return g_dataInbox->offset();
+}
+
+bool isTakingData()
+{
+    return g_dataInbox && g_dataInbox->runs();
+}
+
+void dropData()
+{
+    if (g_dataInbox)
+        g_dataInbox->drop();
 }
 
 #if defined(OSD_SCRIPT)

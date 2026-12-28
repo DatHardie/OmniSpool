@@ -208,7 +208,7 @@ QByteArray ReaderConnection::shownLine(const QByteArray &line)
         } else if (frame.size() == 16 && osc::mfc::accessBytesValid(frame.substr(6, 3))) {
             hideKeyB(0); // Gen 1 tells no block number
         }
-    } else if (command == proto::str(SP_CMD_FW_UPDATE) && !data.isEmpty()) {
+    } else if ((command == proto::str(SP_CMD_FW_UPDATE) || command == proto::str(SP_CMD_DATA_SAVE)) && !data.isEmpty()) {
         hide(SP_KEY_DATA, u"(%1)"_s.arg(data.size() / 2)); // too long to show
     } else if (command == proto::str(SP_CMD_I15_XFER)) {
         // Code, manufacturer and password ID stay

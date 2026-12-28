@@ -5,6 +5,7 @@
 #include "core/tigertagdb.h"
 #include "core/tigertagread.h"
 #include "core/tigertagwrite.h"
+#include "databaserow.h"
 #include "uihelpers.h"
 
 #include <OscTigerTagFlow.h>
@@ -194,16 +195,8 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     m_state->setSizePolicy(narrow);
     side->addWidget(m_state);
     side->addStretch(1);
-    auto *dbBox = new QGroupBox(tr("TigerTag products"), this);
-    auto *dbLayout = new QVBoxLayout(dbBox);
-    m_dbInfo = new QLabel(dbBox);
-    m_dbInfo->setObjectName(u"tigerDbInfo"_s);
-    m_dbInfo->setWordWrap(true);
-    m_dbUpdate = new QPushButton(dbBox);
-    m_dbUpdate->setObjectName(u"tigerDbUpdate"_s);
-    dbLayout->addWidget(m_dbInfo);
-    dbLayout->addWidget(m_dbUpdate);
-    side->addWidget(dbBox);
+    auto *row = new DatabaseRow(u"tiger"_s, this);
+    side->addWidget(row);
     columns->addLayout(side);
     root->addLayout(columns);
     root->addStretch(1);
@@ -234,23 +227,14 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
             emit logMessage(m_reader->result().message);
     });
     connect(m_write, &QPushButton::clicked, this, &TigerTagTab::writeTag);
-    connect(m_dbUpdate, &QPushButton::clicked, this, &TigerTagTab::updateDatabase);
-    connect(m_db, &TigerTagDb::progress, this, [this](qint64 done, qint64 total) {
-        const auto mb = [](qint64 bytes) { return QString::number(double(bytes) / 1e6, 'f', 1); };
-        if (total > 0)
-            //: %1 = loaded, %2 = all, in megabytes
-            m_dbInfo->setText(tr("Loading ... %1 of %2 MB").arg(mb(done), mb(total)));
-    });
-    connect(m_db, &TigerTagDb::updated, this, [this](bool ok, bool changed, const QString &, const QString &message) {
-        emit logMessage(message);
-        // A stopped update keeps the brands loaded
-        if (changed || !ok)
-            refillLists();
-        updateDatabaseInfo();
+    connect(row, &DatabaseRow::opened, this, &TigerTagTab::databasesRequested);
+    connect(m_db, &TigerTagDb::loaded, this, [this, row] {
+        refillLists();
+        row->showDate(m_db->date());
     });
 
     fillLists();
-    updateDatabaseInfo();
+    row->showDate(m_db->date());
 }
 
 // ---------------------------------------------------------------------------
@@ -486,7 +470,7 @@ void TigerTagTab::updateStatus()
 }
 
 // ---------------------------------------------------------------------------
-// Tag and database
+// Tag
 // ---------------------------------------------------------------------------
 void TigerTagTab::writeTag()
 {
@@ -515,35 +499,9 @@ void TigerTagTab::onRead(bool ok)
     if (d.kind == tiger::Kind::Init)
         m_state->setText(tr("The tag is prepared for TigerTag, but holds no data yet."));
     else if (d.kind == tiger::Kind::Plus && !product())
-        lines << tr("This product is not in the list. Update the TigerTag products below.");
+        lines << tr("This product is not in the list. Update the database below.");
     if (r.tigerSignature == tiger::Signature::Valid)
         lines << tr("Certified by the manufacturer.");
     if (!lines.isEmpty())
         m_state->setText(lines.join(u'\n'));
-}
-
-void TigerTagTab::updateDatabase()
-{
-    if (m_db->isUpdating()) {
-        m_db->cancel();
-        refillLists();
-        emit logMessage(tr("Update cancelled."));
-    } else {
-        m_db->update();
-        if (m_db->isUpdating())
-            m_dbInfo->setText(tr("Loading ..."));
-    }
-    if (m_db->isUpdating())
-        m_dbUpdate->setText(tr("Cancel"));
-    else
-        updateDatabaseInfo();
-}
-
-void TigerTagTab::updateDatabaseInfo()
-{
-    m_dbUpdate->setText(tr("Update"));
-    m_dbInfo->setText(m_db->tables().isValid()
-                          //: %1 = number, %2 = date
-                          ? tr("%1 products, as of %2").arg(QString::number(m_db->productCount()), m_db->date())
-                          : QCoreApplication::translate("OpenSpoolTab", "Not loaded."));
 }

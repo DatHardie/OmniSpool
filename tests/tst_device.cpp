@@ -2557,7 +2557,7 @@ void TestDevice::pickColor()
     osd::Filament f;
     f.data.note = "mine";
     f.pickColor(t, 0, 0, 0);
-    QCOMPARE(f.color, 0);
+    QVERIFY(f.listed && !f.ownCode);
     QCOMPARE(f.data.brand, "Acme");
     QCOMPARE(f.data.material, "PLA+");
     QCOMPARE(f.data.type, osc::openspool::typeForMaterial("PLA+"));
@@ -2572,6 +2572,7 @@ void TestDevice::pickColor()
     // Several values: none chosen; no temperature: by type
     f.pickColor(t, 0, 0, 1);
     QVERIFY(f.data.colorHex.empty());
+    QVERIFY(f.listed && f.ownCode);
     QVERIFY(f.data.weight.empty());
     QVERIFY(f.data.diameter.empty());
     int lo = 0, hi = 0;
@@ -2583,7 +2584,7 @@ void TestDevice::pickColor()
     f.pickColor(t, 0, 1, 2);
     QVERIFY(f.data.type.empty());
     QCOMPARE(f.data.minTemp, 0);
-    f.pickType(t, "PLA");
+    f.pickType("PLA");
     QCOMPARE(f.data.type, "PLA");
     QCOMPARE(f.data.minTemp, lo);
     // Out of range: unchanged
@@ -2593,7 +2594,8 @@ void TestDevice::pickColor()
     f.pickColor(t, 0, 0, 3);
     f.pickColor(t, -1, -1, -1);
     QCOMPARE(f.data.brand, brand);
-    QCOMPARE(f.color, 2);
+    QCOMPARE(f.data.colorName, "Red");
+    QCOMPARE(int(f.values.weights[1]), 1000);
 }
 
 // vendor|material|filament|colors|temperature|weight|diameter
@@ -2652,7 +2654,7 @@ void TestDevice::pickSpool()
     const QStringList got = {QString::fromStdString(d.brand), QString::fromStdString(d.type), QString::fromStdString(d.material),
                              QString::fromStdString(d.colorName), QString::fromStdString(d.colorHex), degrees(d.minTemp, lo),
                              degrees(d.maxTemp, hi), QString::fromStdString(d.weight), QString::fromStdString(d.diameter),
-                             QString::number(f.color)};
+                             QString::number(f.listed ? 0 : -1)};
     QCOMPARE(got.join(u'|'), form);
     QCOMPARE(f.typicalTemps, typical);
 }
@@ -2662,7 +2664,7 @@ void TestDevice::pickOwn()
     osd::Filament f;
     f.data.weight = "750";
     f.pickOwn("Own", "PLA-CF", "#12ab34", {});
-    QCOMPARE(f.color, -1);
+    QVERIFY(!f.listed && f.ownCode);
     QCOMPARE(f.data.type, "PLA-CF");
     QVERIFY(f.data.material.empty()); // the type says it
     QCOMPARE(f.product(), "PLA-CF");
@@ -2679,13 +2681,13 @@ void TestDevice::pickOwn()
     f.pickOwn("Own", "PLA-CF", "00000", "Black");
     QVERIFY(f.data.colorHex.empty());
     // Correcting the type replaces the old one
-    f.pickType({}, "PETG");
+    f.pickType("PETG");
     QCOMPARE(f.product(), "PETG");
     QVERIFY(osc::openspool::typeHint(f.data.type, f.data.material).isEmpty());
     // A material with its own name stays
     f.pickOwn("Own", "PLA Silk", "000000", {});
     QCOMPARE(f.data.type, "PLA");
-    f.pickType({}, "PETG");
+    f.pickType("PETG");
     QCOMPARE(f.data.material, "PLA Silk");
     QVERIFY(!osc::openspool::typeHint(f.data.type, f.data.material).isEmpty());
 }
@@ -2793,8 +2795,10 @@ void TestDevice::bambuReadStored()
     Device d;
     FakeCard card;
     d.dumps = card.dumps();
-    const std::string path = collection ? "/OmniSpool/bambu_dumps/3A1C6DAE.json" : FakeCard::scan("3A1C6DAE");
-    card.files[path] = corebridge::toBytes(file);
+    const std::string path = collection ? fakedevice::PackPath : FakeCard::scan("3A1C6DAE");
+    const osc::Bytes content =
+        collection ? fakedevice::packFile("{}", {parseDump(corebridge::toBytes(file))}) : corebridge::toBytes(file);
+    card.files[path] = content;
     FakeClassic a = bambuTag();
     d.place(&a);
     d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
@@ -2806,7 +2810,7 @@ void TestDevice::bambuReadStored()
         QVERIFY(d.session.view().reasons.front().render().find("differs") != std::string::npos);
     QVERIFY(d.session.view().resetUid.empty()); // resetting is no help here
     QCOMPARE(card.files.size(), size_t(1));
-    QCOMPARE(corebridge::toQByteArray(card.files[path]), file);
+    QVERIFY(card.files[path] == content);
     QCOMPARE(card.writes, 0);
     QCOMPARE(writes(d), 0);
 }
@@ -2904,10 +2908,24 @@ void TestDevice::dumpNeverReplacesUnseen()
     card.state = osd::Storage::State::NoCard;
     QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::Kept);
     card.state = osd::Storage::State::Ready;
-    // A broken file of the collection stops nothing
+    // A broken collection stops nothing
     card.files.clear();
-    card.files["/OmniSpool/bambu_dumps/3A1C6DAE.json"] = "x";
-    QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::None);
+    const osc::Bytes pack = fakedevice::packFile("{}", {dump, parseDump(corebridge::toBytes(appDump(bambuTag("5A2B3C4D"))))});
+    for (const osc::Bytes &bad : {osc::Bytes("x"), osc::Bytes(), pack.substr(0, pack.size() - 1), pack.substr(0, 35)}) {
+        card.files[fakedevice::PackPath] = bad;
+        QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::None);
+        QVERIFY(osd::dataDate(card.storage(), osc::database::Kind::Bambu).empty());
+    }
+    card.files[fakedevice::PackPath] = pack;
+    QCOMPARE(osd::dataDate(card.storage(), osc::database::Kind::Bambu), "2026-01-02T03:04:05Z");
+    QCOMPARE(dumps->find("5a2b3c4d", &found), osd::Dumps::Found::Dump);
+    QCOMPARE(found.uid, "5A2B3C4D");
+    QCOMPARE(dumps->find("5A2B3C4E", &found), osd::Dumps::Found::None);
+    // Power lost while it was replaced
+    card.files[fakedevice::PackPath + ".old"] = pack;
+    card.files.erase(fakedevice::PackPath);
+    QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::Dump);
+    QVERIFY(card.files.count(fakedevice::PackPath) && card.files.size() == 1);
 }
 
 void TestDevice::bambuReadCardFaults()
@@ -3097,7 +3115,7 @@ void TestDevice::dumpOpensClone()
         FakeClassic a = bambuTag();
         a.block0Writable = true;
         if (stored)
-            card.files["/OmniSpool/bambu_dumps/3A1C6DAE.json"] = corebridge::toBytes(appDump(a));
+            card.files[fakedevice::PackPath] = fakedevice::packFile("{}", {parseDump(corebridge::toBytes(appDump(a)))});
         d.place(&a);
         QVERIFY(d.until(Tag::Present));
         QCOMPARE(d.session.view().card.canReset, stored);
@@ -3716,9 +3734,12 @@ const QByteArray smallIndex = R"({"materials":{"ABS":{"ABS / Red":["0308411C","1
 // The device offers what the app offers
 void TestDevice::dumpIndexShipped()
 {
-    QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps/index.json"));
+    QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps.bin"));
     QVERIFY(file.open(QIODevice::ReadOnly));
-    const QByteArray json = file.readAll();
+    const osc::Bytes pack = corebridge::toBytes(file.readAll());
+    osc::bambu::PackHead head;
+    QVERIFY(osc::bambu::parsePackHead(pack, &head));
+    const QByteArray json = corebridge::toQByteArray(pack.substr(head.indexAt(), head.indexSize));
     const QJsonObject expected = QJsonDocument::fromJson(json).object().value(u"materials"_s).toObject();
     QVERIFY(!expected.isEmpty());
     osd::DumpIndex index(corebridge::parseJsonObject);
@@ -3726,12 +3747,18 @@ void TestDevice::dumpIndexShipped()
         QVERIFY(readIndex(&index, json, size));
         QCOMPARE(materialsOf(index), expected);
     }
-    // Stops where the metadata begins
     FakeCard card;
-    card.files["/OmniSpool/bambu_dumps/index.json"] = corebridge::toBytes(json);
+    card.files[fakedevice::PackPath] = pack;
     QCOMPARE(card.dumps()->readIndex(&index), osd::Storage::Read::Ok);
-    QCOMPARE(card.pieces, int(json.indexOf("\"meta\"") / 4096));
     QCOMPARE(materialsOf(index), expected);
+    // Every dump is there, with few reads
+    osc::bambu::Dump dump;
+    for (std::uint32_t i = 0; i < uidCount(index); i += 97) {
+        card.parts = 0;
+        QCOMPARE(card.dumps()->find(index.uid(i), &dump), osd::Dumps::Found::Dump);
+        QCOMPARE(dump.uid, index.uid(i));
+        QVERIFY(card.parts < 20);
+    }
 }
 
 void TestDevice::dumpIndexPieces()
@@ -3825,22 +3852,22 @@ void TestDevice::dumpIndexCard()
     FakeCard card;
     const auto dumps = card.dumps();
     osd::DumpIndex index(corebridge::parseJsonObject);
-    const std::string path = "/OmniSpool/bambu_dumps/index.json";
+    const std::string path = fakedevice::PackPath;
     QCOMPARE(dumps->readIndex(&index), Read::Missing);
-    card.files[path] = corebridge::toBytes(smallIndex);
+    card.files[path] = fakedevice::packFile(smallIndex.toStdString());
     QCOMPARE(dumps->readIndex(&index), Read::Ok);
     QCOMPARE(uidCount(index), size_t(5));
-    card.files[path] = "{}";
+    card.files[path] = fakedevice::packFile("{}");
     QCOMPARE(dumps->readIndex(&index), Read::Failed);
     QCOMPARE(uidCount(index), size_t(0));
     // Pulled out on the way
     QByteArray large = smallIndex;
-    large.insert(1, "\"x\":\"" + QByteArray(10000, 'a') + "\",");
-    card.files[path] = corebridge::toBytes(large);
-    card.pieces = 0;
-    card.failingPiece = 2;
+    large.insert(1, "\"x\":\"" + QByteArray(40000, 'a') + "\",");
+    card.files[path] = fakedevice::packFile(large.toStdString());
+    card.parts = 0;
+    card.failingPart = 3; // head, end, first piece
     QCOMPARE(dumps->readIndex(&index), Read::Failed);
-    card.failingPiece = -1;
+    card.failingPart = -1;
     QCOMPARE(dumps->readIndex(&index), Read::Ok);
     card.state = osd::Storage::State::NoCard;
     QCOMPARE(dumps->readIndex(&index), Read::Failed);
@@ -3863,11 +3890,11 @@ void TestDevice::dumpScans()
     // Only the own scan, whatever the collection holds
     const std::string scan = dumpOf("3A1C6DAE").toJson();
     osc::bambu::Dump dump;
-    card.files["/OmniSpool/bambu_dumps/3B1C6DAE.json"] = dumpOf("3B1C6DAE").toJson();
+    card.files[fakedevice::PackPath] = fakedevice::packFile("{}", {dumpOf("3B1C6DAE")});
     QCOMPARE(dumps->findScan("3B1C6DAE", &dump), osd::Dumps::Found::None);
     QCOMPARE(dumps->findScan("3A1C6DAE", &dump), osd::Dumps::Found::Broken);
     card.files["/OmniSpool/bambu_scans/3A1C6DAE.json"] = scan;
-    card.files["/OmniSpool/bambu_dumps/3A1C6DAE.json"] = "broken";
+    card.files[fakedevice::PackPath] = "broken";
     QCOMPARE(dumps->findScan("3A1C6DAE", &dump), osd::Dumps::Found::Dump);
     QCOMPARE(dump.uid, "3A1C6DAE");
     card.readFaults = 1;
@@ -3899,7 +3926,7 @@ void TestDevice::tigerTagData()
     osd::Filament f;
     f.pickColor(t, 0, 0, 0);
     f.data.weight = "750";
-    osc::tiger::Data d = osd::tigerTagData(f, t, names);
+    osc::tiger::Data d = osd::tigerTagData(f, names);
     QVERIFY(d.kind == osc::tiger::Kind::Standard);
     QCOMPARE(int(d.brand), number(names.brands, "Bambu Lab"));
     QCOMPARE(int(d.material), number(names.materials, "PETG"));
@@ -3917,13 +3944,13 @@ void TestDevice::tigerTagData()
     QVERIFY(osc::tigertag::inputErrors(d).empty());
     // Without a usable color code
     std::vector<osc::Text> errors;
-    osd::tigerTagData(f, t, names, &errors);
+    osd::tigerTagData(f, names, &errors);
     QVERIFY(errors.empty());
     for (const char *hex : {"", "00FF0", "00FF0080", "GG0000"}) {
         osd::Filament bad = f;
         bad.data.colorHex = hex;
         errors.clear();
-        osd::tigerTagData(bad, t, names, &errors);
+        osd::tigerTagData(bad, names, &errors);
         QCOMPARE(errors.size(), size_t(1));
         QCOMPARE(errors[0].render(), osc::openspool::colorError(hex).render());
     }
@@ -3942,7 +3969,7 @@ void TestDevice::tigerTagData()
     f.data.diameter = "2.85";
     f.data.weight.clear();
     f.data.brand = " bambu lab ";
-    d = osd::tigerTagData(f, t, names);
+    d = osd::tigerTagData(f, names);
     QCOMPARE(int(d.material), 38219);
     QCOMPARE(int(d.aspect1), 21);
     QVERIFY(d.diameter == osc::tiger::Diameter285);
@@ -3950,40 +3977,47 @@ void TestDevice::tigerTagData()
     QCOMPARE(int(d.brand), number(names.brands, "Bambu Lab"));
     // Another choice forgets it
     f.pickColor(t, 0, 1, 1);
-    d = osd::tigerTagData(f, t, names);
+    d = osd::tigerTagData(f, names);
     QVERIFY(int(d.material) != 38219);
     QCOMPARE(int(d.aspect1), int(osc::tiger::BasicAspect));
     // The bed values of the chosen material
     f.pickColor(t, 0, 0, 0);
-    QCOMPARE(int(osd::tigerTagData(f, t, names).bedMin), 60);
+    QCOMPARE(int(osd::tigerTagData(f, names).bedMin), 60);
+    // Without the lower one: as the material
+    const int bedMin = f.values.minBed;
+    f.values.minBed = 0;
+    d = osd::tigerTagData(f, names);
+    QCOMPARE(int(d.bedMin), names.material(d.material)->bedMin);
+    QCOMPARE(int(d.bedMax), names.material(d.material)->bedMax);
+    f.values.minBed = bedMin;
     f.tigerMaterial = 38219;
-    QCOMPARE(int(osd::tigerTagData(f, t, names).bedMin), names.material(38219)->bedMin);
+    QCOMPARE(int(osd::tigerTagData(f, names).bedMin), names.material(38219)->bedMin);
     // Another type forgets the material
     osd::Filament own;
     own.pickOwn("Me", "PLA", "FF0000", {});
     own.tigerMaterial = 38219;
-    own.pickType(t, "PLA");
+    own.pickType("PLA");
     QCOMPARE(int(own.tigerMaterial), 38219);
-    own.pickType(t, "PETG");
-    QCOMPARE(int(osd::tigerTagData(own, t, names).material), number(names.materials, "PETG"));
+    own.pickType("PETG");
+    QCOMPARE(int(osd::tigerTagData(own, names).material), number(names.materials, "PETG"));
     // Only two diameters exist
     for (const char *mm : {"3", "2.8", "1.75 "}) {
         own.data.diameter = mm;
-        QCOMPARE(int(osd::tigerTagData(own, t, names).diameter), 0);
-        QVERIFY(!osc::tigertag::inputErrors(osd::tigerTagData(own, t, names)).empty());
+        QCOMPARE(int(osd::tigerTagData(own, names).diameter), 0);
+        QVERIFY(!osc::tigertag::inputErrors(osd::tigerTagData(own, names)).empty());
     }
     own.data.diameter.clear();
-    QVERIFY(osd::tigerTagData(own, t, names).diameter == osc::tiger::Diameter175);
+    QVERIFY(osd::tigerTagData(own, names).diameter == osc::tiger::Diameter175);
     // Unknown to TigerTag
     f.data.brand = "Nobody";
-    QCOMPARE(int(osd::tigerTagData(f, t, names).brand), int(osc::tiger::GenericBrand));
+    QCOMPARE(int(osd::tigerTagData(f, names).brand), int(osc::tiger::GenericBrand));
     osd::Filament none;
-    d = osd::tigerTagData(none, t, names);
+    d = osd::tigerTagData(none, names);
     QCOMPARE(int(d.brand), int(osc::tiger::GenericBrand));
     QCOMPARE(int(d.material), 0);
     QVERIFY(!osc::tigertag::inputErrors(d).empty());
     f.data.colorHex = "XYZ";
-    QVERIFY(osd::tigerTagData(f, t, names).color == osc::tiger::Rgb{});
+    QVERIFY(osd::tigerTagData(f, names).color == osc::tiger::Rgb{});
 }
 
 namespace {
@@ -4189,7 +4223,7 @@ void TestDevice::openPrintTagData()
                                   {0, 0, {1000}, {285}, 0, 0, 0, {}}};
     const fil::Table t = {makers, materials, colors, values, 1, 2, 3, 2};
     const auto request = [&](const osd::Filament &f) {
-        const osc::opt::Request r = osd::openPrintTagRequest(f, t, osc::TagProtection::None);
+        const osc::opt::Request r = osd::openPrintTagRequest(f, osc::TagProtection::None);
         const std::vector<osc::Text> errors = osc::opt::inputErrors(osd::openprinttag::shipped(), r);
         if (!errors.empty())
             QTest::qFail(errors.front().render().c_str(), __FILE__, __LINE__);
@@ -4230,7 +4264,7 @@ void TestDevice::openPrintTagData()
         QVERIFY2(missing(r, field), field);
     f.typicalTemps = false; // taken over by the user
     QCOMPARE(number(request(f), "min_print_temperature"), double(f.data.minTemp));
-    f.pickMaterialType(t, "PETG");
+    f.pickMaterialType("PETG");
     QCOMPARE(f.data.material, "PLA+"); // listed: only the type
     QCOMPARE(textAt(request(f).main, "material_type"), "PETG");
     // 8 digits: no color code
@@ -4244,10 +4278,10 @@ void TestDevice::openPrintTagData()
     QVERIFY(missing(r, "material_name"));
     QVERIFY(missing(r, "density"));
     QVERIFY(missing(r, "filament_diameter"));
-    f.pickMaterialType(t, "PETG");
+    f.pickMaterialType("PETG");
     QCOMPARE(f.data.type, "PETG");
     QCOMPARE(f.product(), "PETG");
-    f.pickMaterialType(t, {});
+    f.pickMaterialType({});
     QVERIFY(missing(request(f), "material_type"));
     QCOMPARE(f.product(), "PETG");
 
@@ -4255,14 +4289,14 @@ void TestDevice::openPrintTagData()
     f.pickOwn("Mine", "PLA-CF", "123456", {});
     QCOMPARE(f.materialType, "PLA");
     for (const char *type : {"PETG", "PLA"}) {
-        f.pickMaterialType(t, type);
+        f.pickMaterialType(type);
         QCOMPARE(f.data.type, "PLA-CF");
         QCOMPARE(f.product(), "PLA-CF");
         QCOMPARE(f.materialType, type);
     }
     f.pickOwn("Mine", "PLA+", "123456", {});
     QCOMPARE(f.materialType, "PLA");
-    f.pickMaterialType(t, "PETG");
+    f.pickMaterialType("PETG");
     QCOMPARE(f.product(), "PLA+");
     // A blend names no single type
     f.pickOwn("Mine", "PC+ABS", "123456", {});
@@ -4272,13 +4306,13 @@ void TestDevice::openPrintTagData()
     f.data.minTemp = 270;
     f.data.maxTemp = 280;
     f.typicalTemps = false;
-    f.pickMaterialType(t, "PA6");
+    f.pickMaterialType("PA6");
     QCOMPARE(f.data.minTemp, 270);
     QCOMPARE(number(request(f), "max_print_temperature"), 280.0);
     // Named by the type, also after "not set"
     f.pickOwn("Mine", "PA12", "123456", {});
-    f.pickMaterialType(t, {});
-    f.pickMaterialType(t, "PETG");
+    f.pickMaterialType({});
+    f.pickMaterialType("PETG");
     QCOMPARE(f.product(), "PETG");
     QCOMPARE(f.data.type, "PETG");
 
@@ -4287,7 +4321,7 @@ void TestDevice::openPrintTagData()
     const auto fits = [&](const std::string &brand, const std::string &name) {
         f.data.brand = brand;
         f.data.colorName = name;
-        return osc::opt::inputErrors(spec, osd::openPrintTagRequest(f, t, osc::TagProtection::None)).empty();
+        return osc::opt::inputErrors(spec, osd::openPrintTagRequest(f, osc::TagProtection::None)).empty();
     };
     QVERIFY(fits(std::string(31, 'b'), std::string(63, 'n')));
     QVERIFY(!fits(std::string(32, 'b'), "n"));
@@ -4311,7 +4345,7 @@ osc::opt::Request pinkRequest(osc::TagProtection protection = osc::TagProtection
     osd::Filament f;
     f.data = openSpoolData();
     f.materialType = "PLA";
-    return osd::openPrintTagRequest(f, {}, protection);
+    return osd::openPrintTagRequest(f, protection);
 }
 
 

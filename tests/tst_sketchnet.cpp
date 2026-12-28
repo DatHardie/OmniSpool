@@ -104,6 +104,7 @@ private:
     }
     QJsonObject boot()
     {
+        sim::usb.begun = false;
         setup();
         const QList<QByteArray> lines = takeLines();
         // A restart ends updates and connections

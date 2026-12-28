@@ -35,6 +35,7 @@ public:
         enum class Kind { Fetch, Finished, Failed };
         Kind kind = Kind::Failed;
         std::string url;       // GET, then data() and fetched()
+        bool packed = false;   // a zlib stream, data() unpacked
         std::size_t bytes = 0; // expected, 0: unknown
         std::size_t done = 0;  // bytes of the brand files
         std::size_t total = 0;

@@ -95,6 +95,23 @@ Storage::Read pieces(const std::string &path, const std::function<bool(const cha
     return n < 0 ? Storage::Read::Failed : Storage::Read::Ok;
 }
 
+Storage::Read part(const std::string &path, std::size_t at, std::size_t size, osc::Bytes *content)
+{
+    content->clear();
+    errno = 0;
+    const int file = open((Root + path).c_str(), O_RDONLY);
+    if (file < 0)
+        return errno == ENOENT ? Storage::Read::Missing : Storage::Read::Failed;
+    content->resize(size);
+    std::size_t got = 0;
+    ssize_t n = lseek(file, static_cast<off_t>(at), SEEK_SET) < 0 ? -1 : 1;
+    while (got < size && n > 0 && (n = ::read(file, &(*content)[got], size - got)) > 0)
+        got += static_cast<size_t>(n);
+    close(file);
+    content->resize(n < 0 ? 0 : got);
+    return n < 0 ? Storage::Read::Failed : Storage::Read::Ok;
+}
+
 Storage::Read list(const std::string &dir, std::size_t max, std::vector<std::string> *names)
 {
     errno = 0;
@@ -304,7 +321,7 @@ std::function<Result(Args...)> locked(Result (*use)(Args...))
 
 Storage sdStorage()
 {
-    return {locked(mount), locked(read), locked(write), locked(pieces), locked(list),
+    return {locked(mount), locked(read), locked(write), locked(pieces), locked(part), locked(list),
             locked(remove), locked(begin), locked(add), locked(commit), locked(drop), locked(recover)};
 }
 

@@ -1200,10 +1200,10 @@ esp_err_t esp_http_client_close(esp_http_client_handle_t client)
     return ESP_OK;
 }
 
-// ---- Inflate, RFC 1951 3.2.4: stored blocks only
+// ---- Inflate, RFC 1951: stored blocks only
 
 tinfl_status tinfl_decompress(tinfl_decompressor *s, const std::uint8_t *in, std::size_t *inSize, std::uint8_t *,
-                              std::uint8_t *out, std::size_t *outSize, std::uint32_t)
+                              std::uint8_t *out, std::size_t *outSize, std::uint32_t flags)
 {
     const std::size_t given = *inSize, room = *outSize;
     std::size_t used = 0, made = 0;
@@ -1212,23 +1212,45 @@ tinfl_status tinfl_decompress(tinfl_decompressor *s, const std::uint8_t *in, std
         *outSize = made;
         return status;
     };
+    const auto collect = [&](int size) {
+        while (s->headSize < size && used < given)
+            s->head[s->headSize++] = in[used++];
+        return s->headSize == size;
+    };
+    const bool zlib = flags & TINFL_FLAG_PARSE_ZLIB_HEADER;
+    if (zlib && !s->begun) {
+        if (!collect(2))
+            return end(TINFL_STATUS_NEEDS_MORE_INPUT);
+        if ((s->head[0] & 15) != 8 || (s->head[0] << 8 | s->head[1]) % 31 != 0 || s->head[1] & 32)
+            return end(TINFL_STATUS_FAILED);
+        s->begun = true;
+        s->headSize = 0;
+    }
     for (;;) {
         if (s->left > 0) {
             const std::size_t n = std::min({s->left, given - used, room - made});
             std::memcpy(out + made, in + used, n);
+            for (std::size_t i = 0; i < n; ++i) {
+                s->low = (s->low + out[made + i]) % 65521;
+                s->high = (s->high + s->low + 1) % 65521;
+            }
             used += n;
             made += n;
             s->left -= n;
             if (s->left > 0)
                 return end(used == given ? TINFL_STATUS_NEEDS_MORE_INPUT : TINFL_STATUS_HAS_MORE_OUTPUT);
         }
+        if (s->last && zlib) {
+            if (!collect(4))
+                return end(TINFL_STATUS_NEEDS_MORE_INPUT);
+            const std::uint32_t low = (s->low + 1) % 65521;
+            const std::uint8_t sum[] = {std::uint8_t(s->high >> 8), std::uint8_t(s->high), std::uint8_t(low >> 8), std::uint8_t(low)};
+            return end(std::memcmp(sum, s->head, 4) == 0 ? TINFL_STATUS_DONE : TINFL_STATUS_ADLER32_MISMATCH);
+        }
         if (s->last)
             return end(TINFL_STATUS_DONE);
-        while (s->headSize < 5) {
-            if (used == given)
-                return end(TINFL_STATUS_NEEDS_MORE_INPUT);
-            s->head[s->headSize++] = in[used++];
-        }
+        if (!collect(5))
+            return end(TINFL_STATUS_NEEDS_MORE_INPUT);
         const unsigned size = s->head[1] | s->head[2] << 8, check = s->head[3] | s->head[4] << 8;
         if (s->head[0] > 1 || (size ^ check) != 0xFFFF)
             return end(TINFL_STATUS_FAILED);

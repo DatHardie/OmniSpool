@@ -3,6 +3,9 @@
 #include "core/bambuclone.h"
 #include "core/bamburead.h"
 #include "core/corebridge.h"
+#include "core/databases.h"
+#include "core/databasesender.h"
+#include "core/databaseupdate.h"
 #include "core/exportcrypto.h"
 #include "core/filamentcheck.h"
 #include "core/filamentdb.h"
@@ -81,6 +84,8 @@ namespace {
 
 // Longest one command may run
 constexpr int FlowLimitMs = 30 * 60 * 1000;
+// Between two lines of progress
+constexpr int ProgressMs = 2000;
 // Greeting, its timeout and the subscription
 constexpr int ConnectLimitMs = ReaderConnection::GreetingDelayMs
                                + 2 * ReaderConnection::GreetingTimeoutMs + 2000;
@@ -227,7 +232,8 @@ void endHidden(int number)
 }
 
 // Ctrl+C or kill cancels; the reader stays usable
-void waitForFlash(FirmwareUpdate &flow, const bool &done)
+template<typename Flow>
+void waitForFlash(Flow &flow, const bool &done)
 {
     g_stopSignal = 0;
     const StopHandler handler(noteSignal);
@@ -615,8 +621,13 @@ private:
     Outcome tigerTagLists();
     Outcome databaseStatus();
     Outcome databaseUpdate();
-    static QJsonObject databaseJson(const TigerTagDb &db);
-    static Outcome noDatabase();
+    Outcome databaseSend();
+    // Of the argument; empty: unknown, see failed
+    QList<Databases::Kind> databaseKinds(Outcome *failed) const;
+    // Waits for update or send, shows its progress
+    Outcome runTransfer(DatabaseTransfer &transfer, const std::function<Outcome()> &start);
+    static QJsonObject databaseJson(const Databases &all, Databases::Kind kind);
+    static Outcome noDatabase(Databases::Kind kind);
     Outcome tagReset();
     Outcome tagClone();
     // Source gone, next tag there; empty code: yes
@@ -717,7 +728,8 @@ const QList<Runner::Command> &Runner::commands()
         {u"tigertag products"_s, Reader::No, &Runner::tigerTagProducts, {u"brand"_s}, {}},
         {u"tigertag lists"_s, Reader::No, &Runner::tigerTagLists, {}, {}},
         {u"database status"_s, Reader::No, &Runner::databaseStatus, {}, {}},
-        {u"database update"_s, Reader::No, &Runner::databaseUpdate, {}, u"<tigertag>"_s},
+        {u"database update"_s, Reader::No, &Runner::databaseUpdate, {}, u"<name|all>"_s},
+        {u"database send"_s, Reader::No, &Runner::databaseSend, {}, u"<name|all>"_s},
         {u"bambu read"_s, Reader::Yes, &Runner::bambuRead, tag + QStringList{u"no-save"_s}, {}},
         {u"bambu clone"_s, Reader::No, &Runner::bambuClone,
          tag + QStringList{u"dump"_s, u"material"_s, u"variant"_s}, {}},
@@ -1927,9 +1939,12 @@ Outcome Runner::tigerTagRead()
     return o;
 }
 
-Outcome Runner::noDatabase()
+Outcome Runner::noDatabase(Databases::Kind kind)
 {
-    return failure(Failed, u"no_database"_s, tr("The TigerTag data is missing. Load it with \"database update tigertag\"."));
+    return failure(Failed, u"no_database"_s,
+                   //: %1 = tag type, %2 = name of its database
+                   tr("The %1 data is missing. Load it with \"database update %2\".")
+                       .arg(QLatin1StringView(osc::database::title(kind)), QLatin1StringView(osc::database::name(kind))));
 }
 
 Outcome Runner::tigerTagWrite()
@@ -1945,7 +1960,7 @@ Outcome Runner::tigerTagWrite()
         in = result.value(u"data"_s).toObject();
     TigerTagDb db;
     if (!db.load())
-        return noDatabase();
+        return noDatabase(Databases::Kind::TigerTag);
     tigertag::Data data;
     if (!tigertag::fromJson(in, db, &data, &error))
         return failure(Usage, proto::str(SP_ERR_INVALID_ARGUMENT), error);
@@ -1991,7 +2006,7 @@ Outcome Runner::tigerTagProducts()
         return failure(Usage, u"missing_argument"_s, tr("tigertag products needs --brand."));
     TigerTagDb db;
     if (!db.load())
-        return noDatabase();
+        return noDatabase(Databases::Kind::TigerTag);
     const auto &brands = db.tables().brands;
     const auto brand = std::find_if(brands.begin(), brands.end(), [&](const osc::tigerdb::Brand &b) {
         return corebridge::fromStd(b.name).compare(name, Qt::CaseInsensitive) == 0;
@@ -2021,7 +2036,7 @@ Outcome Runner::tigerTagLists()
 {
     TigerTagDb db;
     if (!db.load())
-        return noDatabase();
+        return noDatabase(Databases::Kind::TigerTag);
     const osc::tigerdb::Tables &t = db.tables();
     QJsonArray materials, aspects, brands;
     Outcome o;
@@ -2052,53 +2067,148 @@ Outcome Runner::tigerTagLists()
     return o;
 }
 
-QJsonObject Runner::databaseJson(const TigerTagDb &db)
+QJsonObject Runner::databaseJson(const Databases &all, Databases::Kind kind)
 {
-    return {{u"name"_s, u"tigertag"_s},
-            {u"date"_s, tagreport::textJson(db.date())},
-            {u"products"_s, db.productCount()}};
+    using Kind = Databases::Kind;
+    QJsonObject o{{u"name"_s, QLatin1StringView(osc::database::name(kind))},
+                  {u"date"_s, tagreport::textJson(all.date(kind))}};
+    if (kind == Kind::TigerTag)
+        o.insert(u"products"_s, all.tigerTag()->productCount());
+    else if (kind != Kind::Bambu)
+        o.insert(u"products"_s, (kind == Kind::OpenSpool ? all.openSpool() : all.openPrintTag())->productCount());
+    return o;
 }
 
 Outcome Runner::databaseStatus()
 {
-    TigerTagDb db;
-    const bool there = db.load();
+    Databases all;
+    all.load();
     Outcome o;
-    o.result = {{u"databases"_s, QJsonArray{databaseJson(db)}}};
-    //: %1 = name, %2 = number of products, %3 = date
-    o.lines << (there ? tr("%1: %2 products, as of %3").arg(u"tigertag"_s, QString::number(db.productCount()), db.date())
-                      : noDatabase().message);
+    QJsonArray list;
+    for (const Databases::Kind kind : osc::database::Kinds) {
+        const QJsonObject one = databaseJson(all, kind);
+        list.append(one);
+        const QString name = one.value(u"name").toString();
+        if (all.date(kind).isEmpty())
+            o.lines << noDatabase(kind).message;
+        else if (one.contains(u"products"_s))
+            //: %1 = name, %2 = number of products, %3 = date
+            o.lines << tr("%1: %2 products, as of %3").arg(name, QString::number(one.value(u"products").toInt()), all.date(kind));
+        else
+            //: %1 = name, %2 = date
+            o.lines << tr("%1: as of %2").arg(name, all.date(kind));
+    }
+    o.result = {{u"databases"_s, list}};
     return o;
+}
+
+QList<Databases::Kind> Runner::databaseKinds(Outcome *failed) const
+{
+    const QString name = m_args.value(0);
+    if (name == u"all"_s)
+        return {std::begin(osc::database::Kinds), std::end(osc::database::Kinds)};
+    Databases::Kind kind;
+    if (osc::database::kindFrom(corebridge::toStd(name), &kind))
+        return {kind};
+    QStringList names;
+    for (const Databases::Kind one : osc::database::Kinds)
+        names << QLatin1StringView(osc::database::name(one));
+    *failed = failure(Usage, proto::str(SP_ERR_INVALID_ARGUMENT),
+                      //: %2 = names, e.g. tigertag, all
+                      tr("Unknown database %1; available: %2.").arg(name, (names << u"all"_s).join(u", "_s)));
+    return {};
+}
+
+Outcome Runner::runTransfer(DatabaseTransfer &transfer, const std::function<Outcome()> &start)
+{
+    Outcome o;
+    bool done = false;
+    QElapsedTimer shown;
+    shown.start();
+    QObject::connect(&transfer, &DatabaseTransfer::finished, [&] { done = true; });
+    QObject::connect(&transfer, &DatabaseTransfer::logMessage, [&](const QString &t) { o.lines << t; });
+    QObject::connect(&transfer, &DatabaseTransfer::progress, [&](qint64, qint64 total) {
+        if (total <= 0 || shown.elapsed() < ProgressMs)
+            return;
+        log(transfer.progressText());
+        shown.restart();
+    });
+    if (const Outcome refused = start(); !refused.code.isEmpty())
+        return refused;
+    waitForFlash(transfer, done);
+    const DatabaseTransfer::Result &r = transfer.result();
+    if (!done)
+        return failure(Failed, u"timeout"_s, tr("No answer within the time limit."));
+    if (r.code.isEmpty())
+        return o;
+    for (const QString &line : std::as_const(o.lines)) // the ones that are there
+        log(line);
+    return failure(exitFor(r.code), r.code, r.message, r.logged);
 }
 
 Outcome Runner::databaseUpdate()
 {
-    if (m_args.value(0) != u"tigertag"_s)
-        return failure(Usage, proto::str(SP_ERR_INVALID_ARGUMENT),
-                       tr("Unknown database %1; available: tigertag.").arg(m_args.value(0)));
-    TigerTagDb db;
-    db.load();
-    bool done = false, ok = false, changed = false;
-    QString code, message;
-    QObject::connect(&db, &TigerTagDb::updated, [&](bool success, bool c, const QString &e, const QString &text) {
-        ok = success;
-        changed = c;
-        code = e;
-        message = text;
-        done = true;
+    Outcome failed;
+    const QList<Databases::Kind> kinds = databaseKinds(&failed);
+    if (kinds.isEmpty())
+        return failed;
+    Databases all;
+    all.load();
+    DatabaseUpdate update(&all);
+    log(tr("Loading %1 ...").arg(Databases::titles(kinds)));
+    Outcome o = runTransfer(update, [&]() -> Outcome {
+        update.start(kinds);
+        return {};
     });
-    log(tr("Loading the TigerTag data ..."));
-    db.update();
-    waitUntil([&] { return done; }, FlowLimitMs);
-    if (!ok) {
-        if (!done)
-            return failure(Failed, u"timeout"_s, tr("Download failed: %1").arg(u"timeout"_s));
-        return failure(Failed, code, message);
+    if (!o.code.isEmpty())
+        return o;
+    QJsonArray list;
+    for (const Databases::Kind kind : kinds) {
+        QJsonObject one = databaseJson(all, kind);
+        one.insert(u"changed"_s, update.result().changed.contains(kind));
+        list.append(one);
     }
-    Outcome o;
-    o.result = databaseJson(db);
-    o.result.insert(u"changed"_s, changed);
-    o.lines << message;
+    if (m_args.value(0) == u"all"_s)
+        o.result = {{u"databases"_s, list}};
+    else
+        o.result = list.first().toObject();
+    return o;
+}
+
+Outcome Runner::databaseSend()
+{
+    Outcome failed;
+    const QList<Databases::Kind> kinds = databaseKinds(&failed);
+    if (kinds.isEmpty())
+        return failed;
+    Databases all;
+    all.load();
+    for (const Databases::Kind kind : kinds) {
+        if (all.date(kind).isEmpty())
+            return noDatabase(kind);
+    }
+    const Outcome connected = connectReader();
+    if (!connected.code.isEmpty())
+        return connected;
+    if (!DatabaseSender::isSupported(m_conn.readerInfo()))
+        return notSupported(DatabaseSender::notSupportedMessage());
+    DatabaseSender sender(&m_conn, &all);
+    Outcome o = runTransfer(sender, [&]() -> Outcome {
+        QString error;
+        return sender.start(kinds, &error) ? Outcome() : notStarted(error);
+    });
+    if (!o.code.isEmpty())
+        return o;
+    const QList<Databases::Kind> &sent = sender.result().changed;
+    QJsonArray list;
+    for (const Databases::Kind kind : kinds) {
+        list.append(QJsonObject{{u"name"_s, QLatin1StringView(osc::database::name(kind))},
+                                {u"date"_s, all.date(kind)},
+                                {u"sent"_s, sent.contains(kind)}});
+    }
+    o.result = {{u"databases"_s, list}};
+    //: %1 = tag types, e.g. OpenSpool, Bambu Lab
+    o.lines << (sent.isEmpty() ? tr("The display is up to date.") : tr("Sent: %1").arg(Databases::titles(sent)));
     return o;
 }
 

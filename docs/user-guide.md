@@ -78,7 +78,7 @@ Writes and reads material data in the [OpenPrintTag](https://openprinttag.org) f
 tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/README.md#reader-modules) for ISO 15693.
 
 1. Pick or type **brand**, **material in the database** and **material name**. OmniSpool fills in
-   what SpoolmanDB knows: color code, temperatures, density, diameter, weight, empty spool. If the
+   what the OpenPrintTag database knows: color code, temperatures, density, diameter, weight, empty spool. If the
    list has several weights, enter the net weight; the empty spool follows. The **material type** is
    the coarse type of the OpenPrintTag list, for example PLA for PLA+ or PLA-CF. If the name does not
    show one, or two as in PC+ABS, it stays "not set": choose it yourself.
@@ -114,8 +114,7 @@ Writes and reads tags compatible with [TigerTag](https://github.com/TigerTag-Pro
 write is never certified. If you write on a certified one, OmniSpool asks first, because its signature is lost for
 good.
 
-The products come from TigerTag's public database and are shipped with OmniSpool. **Update** loads what is new
-since then; nothing is loaded without your click. There is no write protection for TigerTags.
+The products come from TigerTag's public [database](#databases). There is no write protection for TigerTags.
 
 ## Write protection and passwords
 
@@ -162,6 +161,15 @@ normal export: choose a long export password and delete the file after the impor
 
 The data on original tags is write-protected, and the AMS accepts only genuine data: your own
 filament values do not work in this format.
+
+## Databases
+
+Brands, products and Bambu Lab dumps are shipped with OmniSpool. **Databases...** in the tabs OpenSpool, OpenPrintTag,
+TigerTag and Bambu Lab shows how new they are.
+
+- **Load from the web** loads what is newer. Nothing is loaded without your click.
+- **Send to display** copies them onto the microSD card in an [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#use).
+  It skips what is already there.
 
 ## Diagnostics
 
@@ -214,8 +222,5 @@ together with its UID. Locks and NTAG passwords are not copied.
   Dumps from the microSD card of an [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#use) can be copied
   there.
 - **Passwords**: in the system keychain.
-- **Filament list**: shipped with the program; **Load SpoolmanDB from the web** in
-  the OpenSpool tab saves the newest one as `filament_db.json` in the same user
-  data folder. OmniSpool uses the newer of the two, so a program update with
-  newer data replaces an older download.
-- **TigerTag products**: the same, in the folder `tigertag/`.
+- **Loaded [databases](#databases)**: `filament_db.json`, `openprinttag_db.json`, `bambu_dumps.bin` and `tigertag/`
+  in the same user data folder. OmniSpool uses the newer one of these and the shipped data.

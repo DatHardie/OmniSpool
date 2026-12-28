@@ -15,6 +15,7 @@ class PasswordStore;
 class ReaderConnection;
 class BambuClone;
 class BambuRead;
+class DatabaseRow;
 
 // Reads original Bambu tags, writes full clones
 class BambuTab : public QWidget
@@ -26,16 +27,16 @@ public:
 
     const BambuDumpStore &store() const { return m_store; }
     bool pickRandomDump();
+    void reloadStore(); // after an update
 
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
+    void databasesRequested();
 
 private:
-    void reloadStore();
     void refreshMaterials();
     void refreshVariants();
-    void updateDatabaseInfo();
     void showDump();
     void readTag();
     void onReadFinished(bool ok, const QString &error);
@@ -48,7 +49,7 @@ private:
     QComboBox *m_variant;
     QFormLayout *m_form;
     QLabel *m_dumpInfo;
-    QLabel *m_dbInfo;
+    DatabaseRow *m_database;
     QPushButton *m_read;
     QPushButton *m_clone;
     QPushButton *m_amsCheck;

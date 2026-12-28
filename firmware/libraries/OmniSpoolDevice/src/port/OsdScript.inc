@@ -35,9 +35,13 @@
 // !web unlink
 // !web yes|no
 // !web cancel
-// !tiger state
-// !tiger start
-// !tiger cancel
+// !data state: ms per kind, as in Kinds
+// !data dates
+// !data start NAME: openspool ... bambu, all
+// !data cancel
+// !data list NAME: reads this list anew
+// !data clear: deletes these files, see state
+// !data clear old: folder bambu_dumps, before protocol 24
 // !tiger each BRAND
 // !tiger find BRAND ID
 // !answer Y [Y2]: taps X 160, 0 none
@@ -55,7 +59,7 @@
 // Answers: !ok, !error, !state KEY=VALUE ...
 // !more: after !reply+ and !reply
 // !sd ...: after !sd commands
-// !net ...: after !net, !web, !tiger, !tone, !ota
+// !net ...: after the others from !net on
 // Both may be unknown or timeout (15 s)
 // !request LINE: any time after !reader 1
 bool g_pcReader = false; // requests go to the PC
@@ -115,6 +119,9 @@ Storage withFaults(Storage real)
     };
     s.read = [=](const std::string &path, osc::Bytes *content) {
         return is("read") ? Storage::Read::Failed : real.read(path, content);
+    };
+    s.part = [=](const std::string &path, std::size_t at, std::size_t size, osc::Bytes *content) {
+        return is("read") ? Storage::Read::Failed : real.part(path, at, size, content);
     };
     s.write = [=](const std::string &path, const osc::Bytes &content, bool replace) {
         return is("full")    ? Storage::Written::Full
@@ -258,6 +265,146 @@ void answerTransfer()
         scriptTouch(160, g_transferTaps[0], g_transferTaps[0], 3);
     g_transferTaps[0] = g_transferTaps[1];
     g_transferTaps[1] = 0;
+}
+
+// ---- Tag type data: UI task only
+unsigned g_loadMs[DataKinds] = {}; // from the internet or the PC
+
+void timeLoads()
+{
+    static bool ran = false;
+    static DataKind kind = DataKind::OpenSpool;
+    static long long since = 0;
+    const DataView &v = g_databases->view();
+    const bool pc = v.state == DataView::State::FromPc, runs = pc || v.state == DataView::State::Loading;
+    if (runs && !ran)
+        std::fill(std::begin(g_loadMs), std::end(g_loadMs), 0);
+    if (runs && (!ran || v.progress.kind != kind)) {
+        kind = v.progress.kind;
+        since = now();
+    }
+    if (runs && (!pc || g_dataInbox->progress().runs))
+        g_loadMs[static_cast<int>(kind)] = static_cast<unsigned>(now() - since);
+    ran = runs;
+}
+
+// Exactly the data places, never own scans
+constexpr const char *TigerDir = "/OmniSpool/tigertag", *OldDumps = "/OmniSpool/bambu_dumps";
+bool g_clearOld = false;
+std::atomic<unsigned> g_cleared{0}, g_clearFailed{0}, g_clearMs{0};
+std::atomic<bool> g_clearing{false}, g_clearEnded{false};
+
+// Own task: slow, FAT searches for each
+void runClearing(void *)
+{
+    {
+        const ListMemory memory;
+        const long long start = now();
+        for (const DataKind kind : {DataKind::OpenSpool, DataKind::OpenPrintTag, DataKind::Bambu}) {
+            if (g_clearOld)
+                break;
+            for (const char *end : {"", ".old", ".new"})
+                g_cleared += g_storage.remove(dataPath(osc::database::fileName(kind)) + end);
+        }
+        // All at once: the first are found fastest
+        const char *const dir = g_clearOld ? OldDumps : TigerDir;
+        std::vector<std::string> names;
+        g_storage.list(dir, 20000, &names);
+        for (const std::string &name : names) {
+            ++(g_storage.remove(std::string(dir) + '/' + name) ? g_cleared : g_clearFailed);
+            g_clearMs = static_cast<unsigned>(now() - start);
+            vTaskDelay(1); // the idle task is watched
+        }
+        g_clearMs = static_cast<unsigned>(now() - start);
+    }
+    g_clearEnded = true;
+    vTaskDelete(nullptr);
+}
+
+bool startClearing(bool old)
+{
+    if (g_storage.state() != Storage::State::Ready || !g_dataClaim.take())
+        return false;
+    g_cleared = g_clearFailed = g_clearMs = 0;
+    g_clearOld = old;
+    g_clearing = xTaskCreatePinnedToCore(runClearing, "clear", 6144, nullptr, 1, nullptr, 0) == pdPASS;
+    if (!g_clearing)
+        g_dataClaim.free();
+    return g_clearing;
+}
+
+void lookAfterClearing()
+{
+    if (!g_clearEnded.exchange(false))
+        return;
+    g_clearing = false;
+    g_dataClaim.free();
+    g_lists->changed();
+    g_databases->look();
+}
+
+void scriptData(const char *what, char *answer, std::size_t size)
+{
+    char name[16] = "";
+    DataKind kind = DataKind::OpenSpool;
+    if (strcmp(what, "dates") == 0) {
+        g_databases->look();
+        int at = 0;
+        for (const DataKind k : osc::database::Kinds) {
+            const Databases::Entry &e = g_databases->entry(k);
+            at += snprintf(answer + at, size - at, "%s%s=%s%s", at ? " " : "", osc::database::name(k), e.date.c_str(), e.builtIn ? "*" : "");
+        }
+        return;
+    }
+    if (sscanf(what, "list %15s", name) == 1 && osc::database::kindFrom(name, &kind)) {
+        const unsigned before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        const long long start = now();
+        long long slowest = 0;
+        g_lists->changed();
+        for (bool ready = g_lists->prepare(kind); !ready; ready = g_lists->isReady()) {
+            const long long piece = now();
+            g_lists->tick();
+            slowest = std::max(slowest, now() - piece);
+            vTaskDelay(1);
+        }
+        const filaments::Table &t = g_lists->table(kind);
+        snprintf(answer, size, "ms=%d slowest=%d makers=%u materials=%u colors=%u values=%u builtin=%d psram=%d",
+                 static_cast<int>(now() - start), static_cast<int>(slowest), t.makerCount, t.materialCount, t.colorCount, t.valueCount,
+                 &t == &filaments::shipped(), static_cast<int>(before - heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+        return;
+    }
+    bool ok = true;
+    if (sscanf(what, "start %15s", name) == 1) {
+        std::vector<DataKind> kinds;
+        if (strcmp(name, "all") == 0)
+            kinds.assign(std::begin(osc::database::Kinds), std::end(osc::database::Kinds));
+        else if (osc::database::kindFrom(name, &kind))
+            kinds.push_back(kind);
+        ok = !kinds.empty();
+        if (ok)
+            g_databases->start(std::move(kinds), g_wifi->view().state == WifiView::State::Connected);
+    } else if (strcmp(what, "cancel") == 0) {
+        g_databases->cancel();
+    } else if (strcmp(what, "clear") == 0 || strcmp(what, "clear old") == 0) {
+        ok = startClearing(what[5] != '\0');
+    } else {
+        ok = strcmp(what, "state") == 0;
+    }
+    const DataView &v = g_databases->view();
+    std::string text;
+    for (const DataReply::Failed &f : v.failed) {
+        for (const DataKind k : f.kinds)
+            text += std::string(osc::database::name(k)) + ' ';
+        text += f.error.render() + ' ';
+    }
+    snprintf(answer, size,
+             "ok=%d state=%d kind=%s loaded=%u size=%u left=%.20s changed=%d busy=%d ms=%u/%u/%u/%u clearing=%d cleared=%u/%u/%u "
+             "stack=%u ramlow=%u psram=%u text=%.80s",
+             ok, static_cast<int>(v.state), osc::database::name(v.progress.kind), static_cast<unsigned>(v.progress.done),
+             static_cast<unsigned>(v.progress.total), v.left.isEmpty() ? "-" : v.left.render().c_str(), v.changed, g_databases->busy(),
+             g_loadMs[0], g_loadMs[1], g_loadMs[2], g_loadMs[3], g_clearing.load(), g_cleared.load(), g_clearFailed.load(), g_clearMs.load(), dataStackLeft(),
+             static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
+             static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), text.c_str());
 }
 
 void scriptCard()
@@ -420,6 +567,8 @@ void scriptCard()
                  v.filament ? v.filament->id : 0, httpStackLeft(),
                  static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), v.message.render().c_str());
+    } else if (strncmp(g_cardLine, "data ", 5) == 0) {
+        scriptData(g_cardLine + 5, g_cardAnswer, sizeof g_cardAnswer);
     } else if (strncmp(g_cardLine, "tiger ", 6) == 0) {
         unsigned brand = 0, id = 0, count = 0;
         osc::tigerdb::Product product;
@@ -431,22 +580,7 @@ void scriptCard()
             const bool read = g_tiger->each(static_cast<std::uint16_t>(brand), [&](const osc::tigerdb::Product &) { return ++count > 0; });
             snprintf(g_cardAnswer, sizeof g_cardAnswer, "read=%d ms=%d count=%u", read, static_cast<int>(now() - start), count);
         } else {
-            if (strcmp(g_cardLine + 6, "start") == 0)
-                g_tigerUpdate->start(g_wifi->view().state == WifiView::State::Connected);
-            else if (strcmp(g_cardLine + 6, "cancel") == 0)
-                g_tigerUpdate->cancel();
-            const TigerView &v = g_tigerUpdate->view();
-            for (const osc::tigerdb::BrandFile &file : g_tiger->card().files)
-                count += static_cast<unsigned>(file.products);
-            snprintf(g_cardAnswer, sizeof g_cardAnswer,
-                     "state=%d loaded=%u size=%u changed=%d busy=%d stack=%u ramlow=%u psram=%u files=%u products=%u date=%s "
-                     "text=%.90s",
-                     static_cast<int>(v.state), static_cast<unsigned>(v.loaded), static_cast<unsigned>(v.size), v.changed,
-                     g_tigerUpdate->busy(), tigerStackLeft(),
-                     static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
-                     static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
-                     static_cast<unsigned>(g_tiger->card().files.size()), count, g_tiger->card().date.c_str(),
-                     v.message.render().c_str());
+            snprintf(g_cardAnswer, sizeof g_cardAnswer, "unknown");
         }
     } else if (sscanf(g_cardLine, "fault %7s", g_fault) == 1) {
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "fault=%s", g_fault);
@@ -488,7 +622,8 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         pc.print("!state ");
         pc.println(text);
     } else if ((strncmp(line, "!sd ", 4) == 0 || strncmp(line, "!net ", 5) == 0
-                || strncmp(line, "!web ", 5) == 0 || strncmp(line, "!ota ", 5) == 0 || strncmp(line, "!tiger ", 7) == 0
+                || strncmp(line, "!web ", 5) == 0 || strncmp(line, "!ota ", 5) == 0 || strncmp(line, "!data ", 6) == 0
+                || strncmp(line, "!tiger ", 7) == 0
                 || strncmp(line, "!tone ", 6) == 0)
                && strlen(line + 1) < sizeof g_cardLine && !g_cardAsked) {
         const bool sd = line[1] == 's';

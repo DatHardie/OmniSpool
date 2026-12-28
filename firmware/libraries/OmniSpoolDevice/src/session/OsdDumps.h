@@ -6,7 +6,6 @@
 #include "OsdDumpIndex.h"
 
 #include <functional>
-#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -25,6 +24,8 @@ struct Storage
     std::function<Written(const std::string &path, const osc::Bytes &content, bool replace)> write;
     // Of any size; take returns false: enough read
     std::function<Read(const std::string &path, const std::function<bool(const char *, std::size_t)> &take)> pieces;
+    // From a position; content shorter: the end
+    std::function<Read(const std::string &path, std::size_t at, std::size_t size, osc::Bytes *content)> part;
     // File names in a folder, the last ones
     std::function<Read(const std::string &dir, std::size_t max, std::vector<std::string> *names)> list;
     std::function<bool(const std::string &path)> remove;
@@ -37,6 +38,22 @@ struct Storage
     // The old file, if power failed during commit()
     std::function<bool(const std::string &path)> recover;
 };
+
+// Files of data/ on the card
+inline std::string dataPath(const std::string &name)
+{
+    return "/OmniSpool/" + name;
+}
+// Reads; after a power loss the old file
+template <typename Read>
+Storage::Read recovering(const Storage &storage, const std::string &path, Read read)
+{
+    const Storage::Read result = read();
+    const bool again = result == Storage::Read::Missing && storage.recover && storage.recover(path);
+    return again ? read() : result;
+}
+// Date of the file; empty: none
+std::string dataDate(const Storage &storage, osc::database::Kind kind);
 
 // Why the card cannot be used; Ready: empty
 inline osc::Text cardError(Storage::State state)
@@ -53,7 +70,7 @@ inline osc::Text cardError(Storage::State state)
     return {};
 }
 
-// Bambu Lab dumps in files of the app
+// Bambu Lab dumps: the collection and own scans
 class Dumps
 {
 public:
@@ -61,7 +78,6 @@ public:
 
     using Found = osc::bambu::Found;
 
-    static constexpr const char *CollectionDir = "/OmniSpool/bambu_dumps"; // data/bambu_dumps
     static constexpr const char *ScanDir = "/OmniSpool/bambu_scans";
     static constexpr std::size_t MaxScans = 1000; // listed
 
@@ -75,14 +91,12 @@ public:
     static std::string scanPath(const std::string &uid);
     // replace: only after Found::Broken
     Storage::Written save(const osc::bambu::Dump &dump, bool replace) const;
-    // Failed: not readable, or no such index
+    // Of the collection; Failed: not readable, or damaged
     Storage::Read readIndex(DumpIndex *index) const;
     // UIDs by file name, reverse folder order
     Storage::Read scans(std::vector<std::string> *uids) const;
 
 private:
-    Found findIn(std::initializer_list<const char *> dirs, const std::string &uid, osc::bambu::Dump *dump) const;
-
     Storage m_storage;
     Parser m_parse;
 };

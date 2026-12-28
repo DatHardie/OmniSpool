@@ -5,12 +5,12 @@
 #include <string>
 #include <vector>
 
-// Filament list in flash, from data/filament_db.json
+// Filament list, built in or from the card
 namespace osd::filaments {
 
 struct Values
 {
-    static constexpr int MaxWeights = 6, MaxDiameters = 3;
+    static constexpr int MaxWeights = 8, MaxDiameters = 3;
     uint16_t minTemp, maxTemp;        // °C, 0: unknown
     uint16_t weights[MaxWeights];     // g, 0: none
     uint16_t diameters[MaxDiameters]; // 1/100 mm, 0: none
@@ -48,7 +48,9 @@ struct Table
     uint16_t makerCount, materialCount, colorCount, valueCount;
 };
 
+// In flash, from data/filament_db.json
 const Table &shipped();
+const char *shippedDate(); // of its source
 
 struct Range
 {

@@ -11,7 +11,7 @@ What is tested on this board, and with which reader: [test status](../test-statu
 | ![Start screen with a tag](../screenshots/device-start.png) | ![OpenSpool form](../screenshots/device-openspool.png) | ![Spool with its tag](../screenshots/device-spoolman.png) |
 
 You need the board and a [reader module](readers.md). A microSD card keeps Wi-Fi and Spoolman server over a
-restart and holds the Bambu Lab dumps and TigerTag products; tag passwords work only with the card in the board. It needs FAT32;
+restart and holds the [databases](#databases); tag passwords work only with the card in the board. It needs FAT32;
 cards over 32 GB are usually sold with exFAT. The board never formats a card.
 
 ## Connect the reader
@@ -50,17 +50,16 @@ Lay a tag on the reader: the start screen shows chip and filament, a tap on it t
 to do. The board checks the tag first and says why if it cannot do it. With more than four tiles the names are
 shorter, for example **Reset**.
 
-- **OpenSpool, OpenPrintTag**: choose brand, material and color from the built-in SpoolmanDB list, or
+- **OpenSpool, OpenPrintTag**: choose brand, material and color from the [database](#databases), or
   enter your own values. Write protection is none, a permanent lock or a [saved password](#tag-passwords).
   OpenPrintTag needs a [reader for NFC-V](README.md#reader-modules), without a PC that is the CLRC663, and always writes a new spool.
-- **TigerTag**: choose a brand and one of its [products](#tigertag-products), or **Own values ...** at the
+- **TigerTag**: choose a brand and one of its [products](#databases), or **Own values ...** at the
   end of a list. TigerTag knows no write protection. The board has no clock, so the tag gets no date.
 - **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink it, or
   to write the spool's data as OpenSpool or OpenPrintTag.
 - **Bambu Lab** writes a clone onto a [magic tag](../user-guide.md#bambu-lab), after a question also onto one
-  in use, and needs an RC522, a PN532 or a CLRC663. Choose material and color from OmniSpool's collection, or one of your own scans. For the
-  collection, copy the folder `data/bambu_dumps` with its `index.json` to `OmniSpool/bambu_dumps` on the
-  card. For each clone the board picks one of the saved tags of this color at random; a few colors have
+  in use, and needs an RC522, a PN532 or a CLRC663. Choose material and color from the [database](#databases), or one of your own scans.
+  For each clone the board picks one of the saved tags of this color at random; a few colors have
   only one, so their clones share the UID. To save an original tag as your own scan, lay it on the reader, tap it on the start
   screen and tap **Save scan**: the card gets `OmniSpool/bambu_scans/<UID>.json`, which the app uses once you copy
   it into your [own dumps](../user-guide.md#where-your-data-is).
@@ -69,7 +68,7 @@ shorter, for example **Reset**.
 
 If a question comes up, you may lift the tag to answer; put it back within 10 seconds.
 
-The gear opens the settings: Wi-Fi, Spoolman, tag passwords, TigerTag products, which tiles the start screen shows, when the
+The gear opens the settings: Wi-Fi, Spoolman, tag passwords, databases, which tiles the start screen shows, when the
 display turns off (30 seconds as delivered), tones and the language, English or German. A touch or a new tag
 wakes the display; that touch does nothing else.
 
@@ -83,12 +82,22 @@ question. Choose each sound, or none,
 and the volume under gear → **Tones**; volume **Off** silences them all. Commands from the PC make no sound, and reading on the start screen
 makes only the tone for the placed tag.
 
-### TigerTag products
+### Databases
 
-They are on the microSD card. Gear → **TigerTag products** loads them over Wi-Fi, the first time all of them (about five
-minutes in our test), later only what is new. Or copy the folder `data/tigertag` of OmniSpool to
-`OmniSpool/tigertag` on the card. Without them you can still write your own values, and the start screen shows
-brand and material of a TigerTag+, but not its name.
+The filaments to choose from are on the microSD card. Gear → **Databases** shows the date of each database. Tap
+one to load it over Wi-Fi, or **Load all**; only what is new is loaded. TigerTag takes about five minutes the first
+time, later less.
+
+From a PC, over USB or Wi-Fi: click **Databases...** in a tab of OmniSpool, then **Send to display**.
+
+| Database | Without it |
+|---|---|
+| OpenSpool | list built into the firmware |
+| OpenPrintTag | list of OpenSpool |
+| TigerTag | only your own values |
+| Bambu Lab | only your own scans |
+
+Without the TigerTag database the start screen shows brand and material of a TigerTag+, but not its name.
 
 ### Wi-Fi and Spoolman
 

@@ -2,6 +2,7 @@
 #define FAKEFWREADER_H
 
 #include "core/protocol.h"
+#include "fakedatacard.h"
 #include "loopbackdevice.h"
 
 #include <QByteArray>
@@ -57,6 +58,7 @@ public:
     int interrupts = 0;
     bool chip = true;      // false: found only after cfgset
     int settings = 0;      // cfgset so far
+    FakeDataCard *card = nullptr; // of a display
 
     QByteArray written;    // the finished firmware
     int starts = 0, dataLines = 0, stops = 0, baud = 0;
@@ -76,6 +78,10 @@ public:
             }
             if (!name.isEmpty() && !wireless)
                 commands.append(QStringLiteral("wifipwd"));
+        }
+        if (card) {
+            commands.append(QStringLiteral("dataget"));
+            commands.append(QStringLiteral("datasave"));
         }
         if (!chip)
             commands.append(QStringLiteral("cfgset"));
@@ -116,6 +122,12 @@ public:
         }
         if (wifi && (cmd.startsWith(QLatin1String("wifi")) || cmd == QLatin1String("fwcheck") || cmd == QLatin1String("fwload")))
             return online(request, cmd);
+        if (cmd.startsWith(QLatin1String("data"))) {
+            longest = qMax(longest, line.size());
+            if (const QJsonObject answer = card->handle(request); !answer.isEmpty())
+                reply(request, answer);
+            return;
+        }
         if (cmd != QLatin1String("fwupdate")) {
             settings += cmd == QLatin1String("cfgset");
             if (cmd == QLatin1String("ping"))

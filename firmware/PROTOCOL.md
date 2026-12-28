@@ -10,7 +10,7 @@ The single source of truth for all names is
 `SP_RAW_*`, `SP_MAGIC_*`). Neither the app nor the firmware writes the
 names of commands, keys or status values as string literals.
 
-This document describes **protocol 23** (firmware 63).
+This document describes **protocol 24** (firmware 64).
 
 ## Contents
 
@@ -24,6 +24,7 @@ This document describes **protocol 23** (firmware 63).
 - [Device settings](#device-settings)
 - [Saved passwords](#saved-passwords)
 - [Spoolman server](#spoolman-server)
+- [Filament databases](#filament-databases)
 - [Firmware update](#firmware-update)
 - [In the network](#in-the-network)
 - [Versioning](#versioning)
@@ -208,9 +209,10 @@ released; the app only recognizes it and offers the update.
   (firmware 46, not on 8-bit AVR boards).
 - `busy`: the screen of the device, or an app on the other connection (USB or network), uses the reader.
   Nothing was done, try again later.
-  - Only tag commands, `cfgset`, `pwdsave`, `spoolsave`, `fwupdate`, `fwload`, `fwcheck`, `wifiset` and
-    `wifipwd` answer it.
+  - Only tag commands, `cfgset`, `pwdsave`, `spoolsave`, `datasave`, `fwupdate`, `fwload`, `fwcheck`, `wifiset`
+    and `wifipwd` answer it.
   - The other one gets the reader no earlier than 3 seconds after the last of these commands.
+  - `datasave`: also while the device loads databases from the internet.
   - As first line of a TCP connection: another app is connected.
 - `cancelled`: the app withdrew `pwdsave`, `spoolsave`, `wifiset`, `fwcheck` or `fwload`.
 - `internal`: firmware error.
@@ -220,6 +222,7 @@ released; the app only recognizes it and offers the update.
 - `not_accepted`: the user declined `pwdsave` or `spoolsave` on the screen, or did not answer in time.
 - `no_storage`: the reason depends on the command.
   - `pwdsave`, `spoolsave`: the device cannot save it (no card, another card, no room). `message` says why.
+  - `dataget`, `datasave`: no microSD card, or not readable. `message` says why.
   - `fwupdate`: no room for a second firmware.
   - `wifipwd`: the flash memory did not take it.
   - As first line of a TCP connection: the access password cannot be read, set it again over USB.
@@ -796,6 +799,32 @@ Only boards that work with Spoolman themselves list `spoolsave` in `cmds`.
 - Bytes from the app while the device asks withdraw the question (`cancelled`).
 - No command returns server or login. The line is not encrypted: send it only over the cable.
 
+## Filament databases
+
+Only boards that keep databases on a microSD card list `dataget` and `datasave` in `cmds`.
+
+```json
+{"cmd":"dataget","id":7}
+{"status":"ok","cmd":"dataget","id":7,"openspool":"2026-12-21T15:07:41Z","openprinttag":"","tigertag":"","bambu":""}
+{"cmd":"datasave","id":8,"name":"openprinttag_db.json","size":1944988,"packed":191484,"sha256":"5d0a…"}
+{"status":"ok","cmd":"datasave","id":8,"offset":0,"maxline":4236}
+{"cmd":"datasave","id":9,"offset":0,"data":"78DA…"}
+{"status":"ok","cmd":"datasave","id":9,"offset":2048}
+```
+
+- `dataget` tells the date of each database, on the card or built in, empty if there is none.
+- `datasave` sends one file. `name` is `filament_db.json`, `openprinttag_db.json`, `bambu_dumps.bin`,
+  `tigertag/index.tsv` or `tigertag/<number>.tsv`, all as in the folder `data` of OmniSpool. Send the index of
+  TigerTag after its other files.
+- The first request has `size` (bytes) and `sha256` (64 hex) of the file, and `packed`, the size of its zlib
+  stream (RFC 1950). `maxline` of the reply holds until this file ends.
+- Then the zlib stream in order, at most 2048 bytes per request. `offset` of the reply is the block that comes
+  next: a block with another `offset` is not written.
+- After the last block the device checks the file, replaces the old one and answers. Until then the old one stays.
+- `packed` 0 gives up. So does the device 10 seconds after the last request and when the TCP connection ends.
+- `no_storage`, `write_failed` (the card is full or broken) and `verify_failed` (arrived damaged) end the file.
+  After `invalid_argument` for a block it goes on.
+
 ## Firmware update
 
 Boards that can take a new firmware while the old one runs list `fwupdate` in
@@ -909,8 +938,8 @@ check the `name` in the first line.
   `no_storage` (its access password cannot be read), then it closes. All have `name`. There is one app at a
   time.
 - USB works as well meanwhile. Who sends the first tag command has the reader (`busy`).
-- When the connection ends, an update by `fwupdate` is given up, and nothing waits for a tag any more; a
-  command that already works on a tag ends first.
+- When the connection ends, an update by `fwupdate` or a file by `datasave` is given up, and nothing waits for a
+  tag any more; a command that already works on a tag ends first.
 
 ### Login
 
@@ -955,6 +984,7 @@ Changes per protocol level:
   - Errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`
   - `ready`, `ping`: `name`, `address`
 - **23** (firmware 54, LCDWIKI ES3C40P 1042): `spoolsave`.
+- **24** (firmware 64, LCDWIKI ES3C40P 1054): `dataget`, `datasave`.
 
 ### Compatibility rule
 
