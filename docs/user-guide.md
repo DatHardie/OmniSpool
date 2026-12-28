@@ -12,8 +12,8 @@ Start with [Getting started](getting-started.md).
   none of them. Of several NFC-V tags it takes one and names it in the log. An NFC-V tag beside NTAG or
   MIFARE Classic tags: only one kind is noticed, sometimes the one, sometimes the other.
 - **Keep the tag on the reader** until the status bar shows that the action is
-  finished. A MIFARE Classic tag taken away while it is written can lose a
-  sector for good.
+  finished. If it slips off, put it back within 5 seconds and the action goes on.
+  A MIFARE Classic tag taken away while it is written can lose a sector for good.
 - **Board and reader** are chosen in the sidebar. The search field finds boards
   by name, e.g. *Uno* or *Pico*.
 - **Language**: English or German, *Language* menu, after a restart.
