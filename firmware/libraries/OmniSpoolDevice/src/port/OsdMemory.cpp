@@ -4,10 +4,12 @@
 
 #include <lvgl.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 
 #include "esp_heap_caps.h"
+#include "mbedtls/platform.h"
 
 namespace {
 constexpr std::uint32_t Psram = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
@@ -31,6 +33,14 @@ ListMemory::~ListMemory()
     const std::lock_guard<std::mutex> lock(g_listLock);
     if (--g_lists == 0)
         heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
+}
+
+// Else loading leaves 12 KB internal RAM
+void moveTls()
+{
+    mbedtls_platform_set_calloc_free(
+        [](std::size_t count, std::size_t size) { return heap_caps_calloc_prefer(count, size, 2, Psram, Internal); },
+        heap_caps_free);
 }
 
 } // namespace osd

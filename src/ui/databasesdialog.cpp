@@ -32,7 +32,7 @@ DatabasesDialog::DatabasesDialog(Databases *databases, ReaderConnection *connect
     , m_databases(databases)
     , m_connection(connection)
     , m_update(new DatabaseUpdate(databases, this))
-    , m_sender(new DatabaseSender(connection, databases, this))
+    , m_sender(new DatabaseSender(connection, this))
 {
     setWindowTitle(tr("Databases"));
     setMinimumWidth(440);
@@ -83,6 +83,7 @@ DatabasesDialog::DatabasesDialog(Databases *databases, ReaderConnection *connect
 
     connect(buttons, &QDialogButtonBox::rejected, this, &DatabasesDialog::reject);
     connect(m_cancel, &QPushButton::clicked, this, [this] {
+        m_cancel->setEnabled(false); // an index still goes to the display
         if (DatabaseTransfer *transfer = running())
             transfer->cancel();
     });
@@ -175,4 +176,6 @@ void DatabasesDialog::updateControls()
                                                        : QString());
     m_bar->setVisible(!idle);
     m_cancel->setVisible(!idle);
+    if (idle)
+        m_cancel->setEnabled(true); // for the next one
 }

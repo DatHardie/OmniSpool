@@ -97,6 +97,8 @@ private:
     std::vector<Tree::Node> &m_nodes;
 };
 
+// isUtf8(), quicker for plain ASCII
+bool isText(const std::string &text);
 // A code point as UTF-8, up to 4
 std::size_t putUtf8(char32_t c, char *out);
 // Decimal text of JSON or YAML, exact

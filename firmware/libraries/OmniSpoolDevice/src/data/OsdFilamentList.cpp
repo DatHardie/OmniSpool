@@ -1,7 +1,5 @@
 #include "OsdFilamentList.h"
 
-#include "OsdJsonText.h"
-
 #include <OscStrings.h>
 
 #include <algorithm>
@@ -174,13 +172,6 @@ Table Builder::table() const
     const auto count = [](const auto &list) { return static_cast<std::uint16_t>(list.size()); };
     return {m_makers.data(), m_materials.data(), m_colors.data(), m_values.data(),
             count(m_makers), count(m_materials), count(m_colors), count(m_values)};
-}
-
-bool parseBrand(const std::string &json, Brand *brand)
-{
-    bool good = osc::isUtf8(json);
-    const std::size_t end = json.find_last_not_of(" \t\r\n") + 1; // 0: none
-    return good && readBrand(JsonText(std::string_view(json).substr(0, end), &good), brand) && good;
 }
 
 } // namespace osd::filaments

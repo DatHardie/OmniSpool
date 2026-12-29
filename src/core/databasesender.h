@@ -5,37 +5,44 @@
 
 #include <QByteArray>
 #include <QJsonObject>
+#include <QLockFile>
+#include <QMap>
 
-class Databases;
+class OriginalsUpdate;
 class ReaderAction;
 class ReaderConnection;
 class ReaderInfo;
 
-// Newer databases to a display (dataget, datasave)
+// Newest original files to a display (dataget, datasave)
 class DatabaseSender : public DatabaseTransfer
 {
     Q_OBJECT
 
 public:
-    DatabaseSender(ReaderConnection *connection, Databases *databases, QObject *parent = nullptr);
+    explicit DatabaseSender(ReaderConnection *connection, QObject *parent = nullptr);
 
     static bool isSupported(const ReaderInfo &info);
     static QString notSupportedMessage();
     // false: nothing sent, error says why
     bool start(const QList<Kind> &kinds, QString *error);
     void cancel() override;
+    QString progressText() const override;
+    // yyyy-MM-dd, of the display's data; empty: none
+    QString date(Kind kind) const { return m_dates.value(kind).left(10); }
     void setTimeout(int milliseconds) { m_timeoutMs = milliseconds; } // tests
 
 private:
-    enum class Step { Idle, Dates, Start, Data, Stop };
+    enum class Step { Idle, Dates, Load, Start, Data, Stop };
     // One file, as datasave takes it
     struct File
     {
         Kind kind;
+        QString date; // of the kind, once this is there
         QString name;
         qint64 size = 0;
         QString sha256;
         QByteArray packed;
+        bool needed = false; // the one before is useless without
     };
 
     void send(Step step);
@@ -43,20 +50,23 @@ private:
     void onReply(const QJsonObject &reply);
     void onNoReply();
     void onError(const QJsonObject &reply, const QString &code);
+    void onLoaded();
     // Newer than on the card; false: unreadable
-    bool collect(const QJsonObject &dates);
-    bool add(Kind kind, const QString &name, const QString &path);
+    bool collect();
     void nextFile();
+    // Between two files that belong together: not yet
+    bool isStopping() const { return m_cancelled && (m_files.isEmpty() || !m_files.first().needed); }
     void stop(const QString &code, const QString &message);
     void finish();
 
     ReaderConnection *m_connection;
-    Databases *m_databases;
+    OriginalsUpdate *m_originals;
     ReaderAction *m_action;
+    QLockFile m_lock; // app or CLI, else they mix files
     int m_process = 0;
     int m_timeoutMs = 0; // 0: as the step needs
     Step m_step = Step::Idle;
-    QList<Kind> m_kinds;
+    QMap<Kind, QString> m_dates; // full, of the display
     QList<File> m_files; // the first one is on its way
     qsizetype m_offset = 0;
     qsizetype m_block = 0;

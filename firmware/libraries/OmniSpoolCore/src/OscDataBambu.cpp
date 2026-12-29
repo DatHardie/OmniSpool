@@ -1,6 +1,6 @@
 #include "OscDataProjects.h"
 
-#if OSC_DATA_PROJECTS
+#if OSC_DATA_BRANCH
 #include "OscBambuPack.h"
 #include "OscSha256.h"
 #include "OscTree.h"
@@ -261,4 +261,4 @@ std::unique_ptr<Converter> bambuConverter()
 }
 
 } // namespace osc::database
-#endif // OSC_DATA_PROJECTS
+#endif // OSC_DATA_BRANCH

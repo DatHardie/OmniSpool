@@ -13,22 +13,21 @@ namespace {
 using osc::database::Loader;
 using Next = Loader::Next;
 
+constexpr std::size_t SoonFiles = 8; // enough for all connections
+
 // Files as Loader sees them
-Loader::Store storeFor(const Storage &storage, const std::string &dir, bool *full)
+Loader::Store storeFor(const Storage &storage, bool *full)
 {
     const auto good = [full](Storage::Written written) {
         *full = *full || written == Storage::Written::Full;
         return written == Storage::Written::Ok;
     };
     Loader::Store store;
-    store.exists = [&storage, dir](const std::string &name) {
-        const std::string path = dir + name;
-        osc::Bytes none;
-        return recovering(storage, path, [&] { return storage.part(path, 0, 1, &none); }) == Storage::Read::Ok;
-    };
-    store.begin = [&storage, dir, good](const std::string &name) { return good(storage.begin(dir + name)); };
+    store.begin = [&storage, good](const std::string &name) { return good(storage.begin(dataPath(name))); };
+    store.extend = [&storage, good](const std::string &name, std::size_t at) { return good(storage.extend(dataPath(name), at)); };
     store.write = [&storage, good](std::string_view data) { return good(storage.add(data.data(), data.size())); };
     store.commit = [&storage, good] { return good(storage.commit()); };
+    store.read = partsOf(storage);
     return store;
 }
 
@@ -40,7 +39,12 @@ osc::Text run(Loader *update, DataKind kind, const DataSource &source, const std
         std::size_t got = 0;
         int status = 200;
         osc::Text error;
-        source.loaded({kind, next.done, next.total, next.work});
+        source.loaded({kind, next.done, next.total});
+        if (next.kind == Next::Kind::Fetch && source.soon) {
+            std::vector<Next> files = update->ahead(SoonFiles);
+            files.insert(files.begin(), next);
+            source.soon(files);
+        }
         if (next.kind == Next::Kind::Work)
             source.rest();
         else
@@ -49,13 +53,12 @@ osc::Text run(Loader *update, DataKind kind, const DataSource &source, const std
                 [&](std::size_t size) {
                     got += size;
                     if (next.total)
-                        source.loaded({kind, next.doneAt(got), next.total, next.work});
+                        source.loaded({kind, next.doneAt(got), next.total});
                 },
                 &status);
         if (source.stop() || !error.isEmpty() || status != 200) {
             stopped();
-            const osc::Text http = osc::Text("", "HTTP %1").arg(status);
-            return OSC_TR("TigerTagDb", "Download failed: %1").arg(error.isEmpty() ? http : error);
+            return OSC_TR("TigerTagDb", "Download failed: %1").arg(error.isEmpty() ? osc::database::statusText(status) : error);
         }
         next = update->fetched();
     }
@@ -65,16 +68,15 @@ osc::Text run(Loader *update, DataKind kind, const DataSource &source, const std
     return next.message;
 }
 
-osc::Text loadOne(const Storage &storage, DataKind kind, const DataJob &job, const DataSource &source, bool *changed)
+osc::Text loadOne(const Storage &storage, DataKind kind, const DataSource &source, bool *changed)
 {
     bool full = false;
-    const std::string dir = kind == DataKind::TigerTag ? TigerData::Dir + std::string("/") : dataPath({});
     const std::unique_ptr<Loader> update =
-        osc::database::makeLoader(kind, source.parse, storeFor(storage, dir, &full),
-                                  job.dates[static_cast<std::size_t>(kind)], job.tiger, job.origin);
+        osc::database::makeOriginalsLoader(kind, storeFor(storage, &full), source.unpacker(), builtInDate(kind),
+                                           source.random(osc::originals::DataHead::IdSize));
     const osc::Text error = run(update.get(), kind, source, [&] {
-        storage.drop();
         update->keep(); // the next time goes on from here
+        storage.drop();
     });
     *changed = update->changed();
     return full ? OSC_TR("OsdTiger", "The microSD card is full.") : error;
@@ -90,9 +92,9 @@ bool isSame(const osc::Text &a, const osc::Text &b)
 DataReply loadData(const Storage &storage, const DataJob &job, const DataSource &source)
 {
     DataReply reply;
-    for (const DataKind kind : job.kinds) {
+    for (const DataKind kind : job) {
         bool changed = false;
-        const osc::Text error = loadOne(storage, kind, job, source, &changed);
+        const osc::Text error = loadOne(storage, kind, source, &changed);
         reply.changed = reply.changed || changed;
         if (source.stop())
             break;
@@ -118,20 +120,37 @@ std::string builtInDate(DataKind kind)
 void Databases::look()
 {
     m_tiger->load();
-    const auto set = [this](DataKind kind, std::string date, bool builtIn = false) {
-        m_entries[static_cast<std::size_t>(kind)] = {std::move(date), builtIn};
+    const auto set = [this](DataKind kind, DataState state) {
+        if (m_damaged[static_cast<std::size_t>(kind)])
+            state = {};
+        m_entries[static_cast<std::size_t>(kind)] = {std::move(state.date), false, state.isComplete};
     };
-    const std::string list = m_lists->date(DataKind::OpenSpool), builtIn = builtInDate(DataKind::OpenSpool);
-    set(DataKind::OpenSpool, std::max(list, builtIn), list <= builtIn);
-    set(DataKind::OpenPrintTag, m_lists->date(DataKind::OpenPrintTag));
-    set(DataKind::TigerTag, m_tiger->hasProducts() ? m_tiger->card().date : std::string());
-    set(DataKind::Bambu, dataDate(m_storage, DataKind::Bambu));
+    set(DataKind::OpenPrintTag, m_lists->state(DataKind::OpenPrintTag));
+    DataState tiger = dataState(m_storage, DataKind::TigerTag);
+    if (tiger.isComplete && !m_tiger->hasProducts())
+        tiger = {}; // damaged
+    set(DataKind::TigerTag, std::move(tiger));
+    set(DataKind::Bambu, dataState(m_storage, DataKind::Bambu));
+    DataState list = m_lists->state(DataKind::OpenSpool);
+    const std::string builtIn = builtInDate(DataKind::OpenSpool);
+    if (list.date > builtIn)
+        set(DataKind::OpenSpool, std::move(list));
+    else
+        m_entries[static_cast<std::size_t>(DataKind::OpenSpool)] = {builtIn, true, true};
+}
+
+void Databases::setDamaged(DataKind kind)
+{
+    m_damaged[static_cast<std::size_t>(kind)] = true;
+    look();
+    ++m_revision;
 }
 
 // After changes on the card
 void Databases::reload()
 {
     m_lists->changed();
+    m_damaged = {};
     look();
     ++m_revision;
 }
@@ -160,18 +179,14 @@ void Databases::start(std::vector<DataKind> kinds, bool online)
         return fail(osc::onlineText(osc::Online::NotConnected));
     if (m_port.busy())
         return fail(downloadStillEnds());
-    look();
-    DataJob job;
-    job.kinds = std::move(kinds);
-    for (const DataKind kind : osc::database::Kinds)
-        job.dates[static_cast<std::size_t>(kind)] = entry(kind).date;
-    {
-        const std::shared_ptr<void> held = m_tiger->memory();
-        job.tiger = m_tiger->card();
+    for (const DataKind kind : kinds) {
+        // Else a damaged one counts as new
+        if (entry(kind).date.empty() || entry(kind).builtIn)
+            m_storage.remove(dataPath(osc::originals::indexName(kind)));
     }
-    m_view.progress.kind = job.kinds.front();
+    m_view.progress.kind = kinds.front();
     to(DataView::State::Loading);
-    m_port.start(std::move(job));
+    m_port.start(std::move(kinds));
 }
 
 void Databases::cancel()
@@ -196,22 +211,20 @@ void Databases::takeFromPc(long long nowMs)
             m_view.progress.kind = pc.progress.kind;
             to(DataView::State::FromPc);
         }
-        if (pc.progress.kind != m_view.progress.kind) {
-            m_view.files = 0;
+        if (pc.progress.kind != m_view.progress.kind)
             reload(); // of the one before
-        }
-        if (pc.begun != m_begun) {
-            ++m_view.files;
+        if (pc.begun != m_begun)
             m_left.start(nowMs);
-        }
         m_begun = pc.begun;
         m_pcMs = nowMs;
         m_view.progress = pc.progress;
         m_left.update(pc.progress.done, pc.progress.total, nowMs);
         m_view.left = m_left.text();
     } else if (m_view.state == DataView::State::FromPc && nowMs - m_pcMs >= PauseMs) {
+        // The data came without its index: not usable
+        const bool usable = !dataState(m_storage, m_view.progress.kind).date.empty();
         m_view = {};
-        m_view.changed = std::exchange(m_saved, pc.saved) != pc.saved;
+        m_view.changed = std::exchange(m_saved, pc.saved) != pc.saved && usable;
         reload();
         to(m_view.changed ? DataView::State::Done : DataView::State::Idle);
     }

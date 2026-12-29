@@ -3,8 +3,8 @@
 
 #include <OsdDatabases.h>
 
-#include <functional>
-#include <memory>
+#include <QByteArray>
+
 #include <optional>
 #include <string>
 #include <utility>
@@ -27,7 +27,7 @@ struct FakePort
         p.start = [this](osd::DataJob started) {
             ++starts;
             reply.reset();
-            progress = {started.kinds.front(), 0, 0};
+            progress = {started.front(), 0, 0};
             job = std::move(started);
         };
         p.next = [this](osd::DataReply *r) {
@@ -47,28 +47,10 @@ struct FakePort
     }
 };
 
-using Take = std::function<bool(const char *, std::size_t)>;
-
-// Instead of zlib: "Z" and the content
+// zlib, as the app sends it
 inline std::string pack(const std::string &content)
 {
-    return "Z" + content;
-}
-
-inline Take unpack(Take take)
-{
-    return [take = std::move(take), started = std::make_shared<bool>(false)](const char *data, std::size_t size) {
-        if (!*started && (size == 0 || data[0] != 'Z'))
-            return false;
-        const std::size_t head = std::exchange(*started, true) ? 0 : 1;
-        return size == head || take(data + head, size - head);
-    };
-}
-
-// Filament list with these makers, as in data/
-inline std::string listFile(const std::string &makers, const std::string &date = "2099-01-02T03:04:05Z")
-{
-    return R"({"source":"test","updated":")" + date + R"(","manufacturers":[)" + makers + "]}";
+    return qCompress(QByteArray::fromStdString(content)).sliced(4).toStdString();
 }
 
 } // namespace fakedata

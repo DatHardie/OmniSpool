@@ -38,6 +38,8 @@ public:
 };
 std::unique_ptr<Converter> openSpoolConverter();
 std::unique_ptr<Converter> openPrintTagConverter();
+
+#if OSC_DATA_BRANCH
 std::unique_ptr<Converter> bambuConverter();
 
 struct Project
@@ -80,6 +82,7 @@ private:
     std::string m_out; // not written yet
     bool m_upToDate = false, m_tooMuch = false, m_changed = false;
 };
+#endif // OSC_DATA_BRANCH
 
 // Text that stays, in few large blocks
 class TextStore

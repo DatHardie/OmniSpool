@@ -257,9 +257,15 @@ def own_cli(folder, scratch):
     return cli
 
 
+def can_be_cloned(dump):
+    """Access bits of all sectors are valid; the program refuses others."""
+    return all(b6 & 15 == ~b7 >> 4 & 15 and b6 >> 4 == ~b8 & 15 and b7 & 15 == ~b8 >> 4 & 15
+               for b6, b7, b8 in (dump[at:at + 3] for at in range(3 * 16 + 6, len(dump), 4 * 16)))
+
+
 def readers(options, cli, folder, scratch):
     """One round per --reader, one after the other. Returns the tags still on their readers."""
-    dumps = list(read_pack(DUMPS)[2])
+    dumps = [uid for uid, dump in read_pack(DUMPS)[2].items() if can_be_cloned(dump)]
     random.shuffle(dumps)
     good, flashed = {}, set()
     for port, uid in options.reader:

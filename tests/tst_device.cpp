@@ -1,4 +1,5 @@
 #include "fakedevice.h"
+#include "fakeoriginals.h"
 #include "fakewifi.h"
 
 #include <OsdArbiter.h>
@@ -20,6 +21,7 @@ namespace {
 using Tag = osd::View::Tag;
 using State = osd::View::State;
 using Content = osc::taganalysis::Content;
+constexpr osc::database::Kind Bambu = osc::database::Kind::Bambu;
 
 bool ended(const Device &d)
 {
@@ -183,12 +185,8 @@ private slots:
     void cloneSealUnconfirmed();
     void cloneAfterRead();
     void dumpFileNames();
-    void dumpIndexShipped();
-    void dumpIndexPieces();
-    void dumpIndexUnusual();
-    void dumpIndexBad_data();
-    void dumpIndexBad();
-    void dumpIndexCard();
+    void collectionShipped();
+    void collectionCard();
     void dumpScans();
     void tigerTagData();
     void tigerTagWrite();
@@ -2795,10 +2793,11 @@ void TestDevice::bambuReadStored()
     Device d;
     FakeCard card;
     d.dumps = card.dumps();
-    const std::string path = collection ? fakedevice::PackPath : FakeCard::scan("3A1C6DAE");
-    const osc::Bytes content =
-        collection ? fakedevice::packFile("{}", {parseDump(corebridge::toBytes(file))}) : corebridge::toBytes(file);
-    card.files[path] = content;
+    if (collection)
+        putDumps(&card.files, {parseDump(corebridge::toBytes(file))});
+    else
+        card.files[FakeCard::scan("3A1C6DAE")] = corebridge::toBytes(file);
+    const auto before = card.files;
     FakeClassic a = bambuTag();
     d.place(&a);
     d.session.begin(osd::bambuReadMode(corebridge::hmacSha256, d.dumps), d.now);
@@ -2809,8 +2808,7 @@ void TestDevice::bambuReadStored()
     else
         QVERIFY(d.session.view().reasons.front().render().find("differs") != std::string::npos);
     QVERIFY(d.session.view().resetUid.empty()); // resetting is no help here
-    QCOMPARE(card.files.size(), size_t(1));
-    QVERIFY(card.files[path] == content);
+    QVERIFY(card.files == before);
     QCOMPARE(card.writes, 0);
     QCOMPARE(writes(d), 0);
 }
@@ -2910,22 +2908,27 @@ void TestDevice::dumpNeverReplacesUnseen()
     card.state = osd::Storage::State::Ready;
     // A broken collection stops nothing
     card.files.clear();
-    const osc::Bytes pack = fakedevice::packFile("{}", {dump, parseDump(corebridge::toBytes(appDump(bambuTag("5A2B3C4D"))))});
-    for (const osc::Bytes &bad : {osc::Bytes("x"), osc::Bytes(), pack.substr(0, pack.size() - 1), pack.substr(0, 35)}) {
-        card.files[fakedevice::PackPath] = bad;
-        QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::None);
-        QVERIFY(osd::dataDate(card.storage(), osc::database::Kind::Bambu).empty());
+    putDumps(&card.files, {dump, parseDump(corebridge::toBytes(appDump(bambuTag("5A2B3C4D"))))});
+    const auto good = card.files;
+    const std::string index = osd::dataPath(osc::originals::indexName(Bambu)), data = osd::dataPath(osc::originals::dataName(Bambu));
+    for (const std::string &file : {index, data}) {
+        for (const osc::Bytes &bad : {osc::Bytes("x"), osc::Bytes(), good.at(file).substr(0, 60)}) {
+            card.files = good;
+            card.files[file] = bad;
+            QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::None);
+        }
+        QVERIFY(file == data || osd::dataState(card.storage(), Bambu).date.empty());
     }
-    card.files[fakedevice::PackPath] = pack;
-    QCOMPARE(osd::dataDate(card.storage(), osc::database::Kind::Bambu), "2026-01-02T03:04:05Z");
+    card.files = good;
+    QCOMPARE(osd::dataState(card.storage(), Bambu).date, "2026-01-02T03:04:05Z");
     QCOMPARE(dumps->find("5a2b3c4d", &found), osd::Dumps::Found::Dump);
     QCOMPARE(found.uid, "5A2B3C4D");
     QCOMPARE(dumps->find("5A2B3C4E", &found), osd::Dumps::Found::None);
     // Power lost while it was replaced
-    card.files[fakedevice::PackPath + ".old"] = pack;
-    card.files.erase(fakedevice::PackPath);
+    card.files[index + ".old"] = card.files[index];
+    card.files.erase(index);
     QCOMPARE(dumps->find(dump.uid, &found), osd::Dumps::Found::Dump);
-    QVERIFY(card.files.count(fakedevice::PackPath) && card.files.size() == 1);
+    QVERIFY(card.files == good);
 }
 
 void TestDevice::bambuReadCardFaults()
@@ -3115,7 +3118,7 @@ void TestDevice::dumpOpensClone()
         FakeClassic a = bambuTag();
         a.block0Writable = true;
         if (stored)
-            card.files[fakedevice::PackPath] = fakedevice::packFile("{}", {parseDump(corebridge::toBytes(appDump(a)))});
+            putDumps(&card.files, {parseDump(corebridge::toBytes(appDump(a)))});
         d.place(&a);
         QVERIFY(d.until(Tag::Present));
         QCOMPARE(d.session.view().card.canReset, stored);
@@ -3685,193 +3688,110 @@ void TestDevice::dumpFileNames()
 
 namespace {
 
-QJsonObject materialsOf(const osd::DumpIndex &index)
+QJsonObject materialsOf(const osd::Collection::Tree &tree)
 {
     QJsonObject materials;
-    for (const auto &m : index.materials()) {
+    for (const auto &m : tree.materials()) {
         QJsonObject types;
         for (std::uint32_t t = m.first; t < m.first + m.count; ++t) {
-            const auto &type = index.types()[t];
+            const auto &type = tree.types()[t];
             for (std::uint32_t c = type.first; c < type.first + type.count; ++c) {
-                const auto &color = index.colors()[c];
+                const auto &color = tree.colors()[c];
                 QJsonArray uids;
                 for (std::uint32_t u = color.first; u < color.first + color.count; ++u)
-                    uids << QString::fromStdString(index.uid(u));
-                types.insert(QString::fromUtf8(index.name(type)) + u" / "_s + QString::fromUtf8(index.name(color)), uids);
+                    uids << QString::fromStdString(tree.uid(u));
+                types.insert(QString::fromUtf8(tree.name(type)) + u" / "_s + QString::fromUtf8(tree.name(color)), uids);
             }
         }
-        materials.insert(QString::fromUtf8(index.name(m)), types);
+        materials.insert(QString::fromUtf8(tree.name(m)), types);
     }
     return materials;
 }
 
-size_t uidCount(const osd::DumpIndex &index)
+osd::Collection::State readAll(osd::Collection *collection)
 {
-    size_t sum = 0;
-    for (const auto &color : index.colors())
-        sum += color.count;
-    return sum;
-}
-
-// size 0: at once; true: read to end
-bool readIndex(osd::DumpIndex *index, const QByteArray &json, qsizetype size = 0)
-{
-    index->clear();
-    for (qsizetype at = 0; at < json.size(); at += size ? size : json.size()) {
-        const QByteArray piece = json.mid(at, size ? size : -1);
-        if (!index->feed(piece.constData(), size_t(piece.size())))
-            break;
+    while (collection->step() == osd::Collection::State::Reading) {
     }
-    return index->isRead();
+    return collection->step();
 }
-
-const QByteArray smallIndex = R"({"materials":{"ABS":{"ABS / Red":["0308411C","1311961C"],"ABS / Blue":["2D96E03B"],)"
-                              R"("ABS-GF / Red":["34FCB2D5"]},"PLA":{"PLA Basic / Red":["4330941C"]}},)"
-                              R"("meta":{"0308411C":{"material":"ABS"}}})";
 
 } // namespace
 
 // The device offers what the app offers
-void TestDevice::dumpIndexShipped()
+void TestDevice::collectionShipped()
 {
     QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps.bin"));
     QVERIFY(file.open(QIODevice::ReadOnly));
-    const osc::Bytes pack = corebridge::toBytes(file.readAll());
-    osc::bambu::PackHead head;
-    QVERIFY(osc::bambu::parsePackHead(pack, &head));
-    const QByteArray json = corebridge::toQByteArray(pack.substr(head.indexAt(), head.indexSize));
-    const QJsonObject expected = QJsonDocument::fromJson(json).object().value(u"materials"_s).toObject();
+    FakeOriginals web;
+    const QJsonObject expected = useShipped(&web, file.readAll());
     QVERIFY(!expected.isEmpty());
-    osd::DumpIndex index(corebridge::parseJsonObject);
-    for (const qsizetype size : {0, 1, 7, 512, 4096}) {
-        QVERIFY(readIndex(&index, json, size));
-        QCOMPARE(materialsOf(index), expected);
-    }
     FakeCard card;
-    card.files[fakedevice::PackPath] = pack;
-    QCOMPARE(card.dumps()->readIndex(&index), osd::Storage::Read::Ok);
-    QCOMPARE(materialsOf(index), expected);
+    web.put(Bambu, &card.files);
+    const std::unique_ptr<osd::Collection> collection = card.dumps()->collection();
+    QCOMPARE(readAll(collection.get()), osd::Collection::State::Read);
+    const osd::Collection::Tree &tree = collection->tree();
+    const auto sorted = [](const QJsonValue &uids) {
+        QStringList out = uids.toVariant().toStringList();
+        out.sort();
+        return out;
+    };
+    const QJsonObject offered = materialsOf(tree);
+    QCOMPARE(offered.keys(), expected.keys());
+    for (auto m = expected.begin(); m != expected.end(); ++m) {
+        const QJsonObject types = offered.value(m.key()).toObject(), wanted = m->toObject();
+        QCOMPARE(types.keys(), wanted.keys());
+        for (auto t = wanted.begin(); t != wanted.end(); ++t)
+            QCOMPARE(sorted(types.value(t.key())), sorted(t.value()));
+    }
     // Every dump is there, with few reads
     osc::bambu::Dump dump;
-    for (std::uint32_t i = 0; i < uidCount(index); i += 97) {
+    for (std::uint32_t i = 0; i < tree.count(); i += 97) {
         card.parts = 0;
-        QCOMPARE(card.dumps()->find(index.uid(i), &dump), osd::Dumps::Found::Dump);
-        QCOMPARE(dump.uid, index.uid(i));
-        QVERIFY(card.parts < 20);
+        QCOMPARE(card.dumps()->find(tree.uid(i), &dump), osd::Dumps::Found::Dump);
+        QCOMPARE(dump.uid, tree.uid(i));
+        QVERIFY(card.parts <= 20); // halving takes 14
     }
 }
 
-void TestDevice::dumpIndexPieces()
+void TestDevice::collectionCard()
 {
-    osd::DumpIndex index(corebridge::parseJsonObject);
-    const qsizetype end = smallIndex.indexOf(",\"meta");
-    for (qsizetype n = 0; n < smallIndex.size(); ++n) {
-        QCOMPARE(readIndex(&index, smallIndex.left(n)), n >= end);
-        QCOMPARE(readIndex(&index, smallIndex, n + 1), true);
-    }
-    QCOMPARE(index.materials().size(), size_t(2));
-    QCOMPARE(index.types().size(), size_t(3));
-    QCOMPARE(index.colors().size(), size_t(4));
-    QCOMPARE(int(index.materials()[0].count), 2);
-    QCOMPARE(int(index.types()[0].count), 2);
-    QCOMPARE(int(index.colors()[0].count), 2);
-    QCOMPARE(uidCount(index), size_t(5));
-    QCOMPARE(index.uid(4), "4330941C");
-}
-
-void TestDevice::dumpIndexUnusual()
-{
-    osd::DumpIndex index(corebridge::parseJsonObject);
-    // Spaces, other order, unknown parts
-    QVERIFY(readIndex(&index, R"( { "version" : -1.5e3, "x": [ 1, [ ], { "materials": { "A": { "B / C": [ "00000001" ] } } } ],
-        "meta": {"0308411C": {"material": "ABS", "ok": true, "no": null}}, "materials" : { "A" :
-        { "B / C / D" : [ "0000000a" , 5, "00000000000001", "", "xyz", ["00000003"], "00000002" ], "none / x": [ ], "s": "text",
-          "plain" : ["00000004"] }, "empty": { }, "list": [ 1 ], "only empty": {"E / F": []} } } )"));
-    QCOMPARE(materialsOf(index),
-             QJsonObject({{u"A"_s, QJsonObject{{u"B / C / D"_s, QJsonArray{u"0000000A"_s, u"00000002"_s}},
-                                               {u"plain / "_s, QJsonArray{u"00000004"_s}}}}}));
-    QCOMPARE(index.materials().size(), size_t(1));
-    QCOMPARE(QByteArray(index.name(index.types()[0])), "B");
-    QCOMPARE(QByteArray(index.name(index.colors()[0])), "C / D");
-    // Escapes in names
-    QVERIFY(readIndex(&index, R"({"materials":{"\u00c4\"":{"\\ / Gr\u00fcn":["00000001"]}}})", 1));
-    QCOMPARE(QString::fromUtf8(index.name(index.materials()[0])), u"\u00c4\""_s);
-    QCOMPARE(QString::fromUtf8(index.name(index.types()[0])), u"\\"_s);
-    QCOMPARE(QString::fromUtf8(index.name(index.colors()[0])), u"Gr\u00fcn"_s);
-    // Nothing on offer
-    QVERIFY(readIndex(&index, R"({"materials":{}})"));
-    QVERIFY(index.materials().empty() && uidCount(index) == 0);
-    // Long texts elsewhere are no matter
-    QVERIFY(readIndex(&index, "{\"x\":\"" + QByteArray(1000, 'a') + "\",\"materials\":{\"A\":{\"B / C\":[\"00000001\"]}}}"));
-    QCOMPARE(uidCount(index), size_t(1));
-}
-
-void TestDevice::dumpIndexBad_data()
-{
-    QTest::addColumn<QByteArray>("json");
-    QTest::newRow("empty") << QByteArray();
-    QTest::newRow("web page") << QByteArray("<!DOCTYPE html><html></html>");
-    QTest::newRow("list") << QByteArray("[]");
-    QTest::newRow("text") << QByteArray("\"materials\"");
-    QTest::newRow("no materials") << QByteArray(R"({"meta":{}})");
-    QTest::newRow("materials a list") << QByteArray(R"({"materials":[]})");
-    QTest::newRow("no comma") << QByteArray(R"({"materials":{"A":{"B / C":["00000001" "00000002"]}}})");
-    QTest::newRow("comma too many") << QByteArray(R"({"materials":{"A":{"B / C":["00000001",]}}})");
-    QTest::newRow("comma first") << QByteArray(R"({"materials":{,"A":{}}})");
-    QTest::newRow("no colon") << QByteArray(R"({"materials"{"A":{}}})");
-    QTest::newRow("no key") << QByteArray(R"({"materials":{{}}})");
-    QTest::newRow("wrong bracket") << QByteArray(R"({"materials":{"A":{"B / C":["00000001"}}}})");
-    QTest::newRow("bare word") << QByteArray(R"({"materials":{"A":x}})");
-    QTest::newRow("bad escape") << QByteArray(R"({"materials":{"\u12G4":{"B / C":["00000001"]}}})");
-    QTest::newRow("zero in a name") << QByteArray(R"({"materials":{"\u0000":{"B / C":["00000001"]}}})");
-    QTest::newRow("long name") << QByteArray(R"({"materials":{")") + QByteArray(257, 'a') + R"(":{"B / C":["00000001"]}}})";
-    QTest::newRow("too deep") << QByteArray(R"({"x":)") + QByteArray(40, '[') + QByteArray(40, ']') + R"(,"materials":{}})";
-    QByteArray many = R"({"materials":{"A":{"B / C":["00000001")";
-    for (int i = 0; i < 65535; ++i)
-        many += ",\"00000001\"";
-    QTest::newRow("too many") << many + "]}}}";
-}
-
-void TestDevice::dumpIndexBad()
-{
-    QFETCH(QByteArray, json);
-    osd::DumpIndex index(corebridge::parseJsonObject);
-    for (const qsizetype size : {0, 1}) {
-        QVERIFY(readIndex(&index, smallIndex));
-        QVERIFY(!readIndex(&index, json, size));
-        QVERIFY(index.materials().empty() && uidCount(index) == 0);
-        // Bad stays bad until cleared
-        QVERIFY(json.isEmpty() || json.startsWith("{\"meta") || !index.feed(smallIndex.constData(), 1)
-                || !index.isRead());
-    }
-}
-
-void TestDevice::dumpIndexCard()
-{
-    using Read = osd::Storage::Read;
+    using State = osd::Collection::State;
     FakeCard card;
     const auto dumps = card.dumps();
-    osd::DumpIndex index(corebridge::parseJsonObject);
-    const std::string path = fakedevice::PackPath;
-    QCOMPARE(dumps->readIndex(&index), Read::Missing);
-    card.files[path] = fakedevice::packFile(smallIndex.toStdString());
-    QCOMPARE(dumps->readIndex(&index), Read::Ok);
-    QCOMPARE(uidCount(index), size_t(5));
-    card.files[path] = fakedevice::packFile("{}");
-    QCOMPARE(dumps->readIndex(&index), Read::Failed);
-    QCOMPARE(uidCount(index), size_t(0));
-    // Pulled out on the way
-    QByteArray large = smallIndex;
-    large.insert(1, "\"x\":\"" + QByteArray(40000, 'a') + "\",");
-    card.files[path] = fakedevice::packFile(large.toStdString());
+    const auto read = [&dumps] { return readAll(dumps->collection().get()); };
+    QCOMPARE(read(), State::Missing);
+    putDumps(&card.files, {dumpOf("0308411C"), dumpOf("1311961C")}, "ABS/ABS/Red");
+    std::unique_ptr<osd::Collection> collection = dumps->collection();
+    QVERIFY(!collection->isRead());
+    QCOMPARE(readAll(collection.get()), State::Read);
+    QCOMPARE(collection->step(), State::Read); // stays
+    QCOMPARE(materialsOf(collection->tree()),
+             QJsonObject({{u"ABS"_s, QJsonObject{{u"ABS / Red"_s, QJsonArray{u"0308411C"_s, u"1311961C"_s}}}}}));
+    // Damaged, or without a dump
+    const auto good = card.files;
+    osc::Bytes &index = card.files[osd::dataPath(osc::originals::indexName(Bambu))];
+    for (std::size_t size = 0; size < index.size(); size += 7) {
+        index.resize(size);
+        QCOMPARE(read(), State::Failed);
+        card.files = good;
+    }
+    card.files.erase(osd::dataPath(osc::originals::dataName(Bambu)));
+    QCOMPARE(read(), State::Failed);
+    // Pulled out at any read
+    card.files = good;
     card.parts = 0;
-    card.failingPart = 3; // head, end, first piece
-    QCOMPARE(dumps->readIndex(&index), Read::Failed);
+    QCOMPARE(read(), State::Read);
+    const int parts = card.parts;
+    QVERIFY(parts > 2);
+    for (int at = 0; at < parts; ++at) {
+        card.parts = 0;
+        card.failingPart = at;
+        const State state = read();
+        QVERIFY2(state == State::Failed || state == State::Read, qPrintable(QString::number(at)));
+    }
     card.failingPart = -1;
-    QCOMPARE(dumps->readIndex(&index), Read::Ok);
     card.state = osd::Storage::State::NoCard;
-    QCOMPARE(dumps->readIndex(&index), Read::Failed);
-    QCOMPARE(uidCount(index), size_t(0));
+    QCOMPARE(read(), State::Failed);
 }
 
 void TestDevice::dumpScans()
@@ -3890,11 +3810,11 @@ void TestDevice::dumpScans()
     // Only the own scan, whatever the collection holds
     const std::string scan = dumpOf("3A1C6DAE").toJson();
     osc::bambu::Dump dump;
-    card.files[fakedevice::PackPath] = fakedevice::packFile("{}", {dumpOf("3B1C6DAE")});
+    putDumps(&card.files, {dumpOf("3B1C6DAE")});
     QCOMPARE(dumps->findScan("3B1C6DAE", &dump), osd::Dumps::Found::None);
     QCOMPARE(dumps->findScan("3A1C6DAE", &dump), osd::Dumps::Found::Broken);
     card.files["/OmniSpool/bambu_scans/3A1C6DAE.json"] = scan;
-    card.files[fakedevice::PackPath] = "broken";
+    card.files[osd::dataPath(osc::originals::indexName(Bambu))] = "broken";
     QCOMPARE(dumps->findScan("3A1C6DAE", &dump), osd::Dumps::Found::Dump);
     QCOMPARE(dump.uid, "3A1C6DAE");
     card.readFaults = 1;
@@ -4042,7 +3962,7 @@ osc::tiger::Data tigerPla()
 void TestDevice::tigerTagWrite()
 {
     FakeCard card;
-    osd::TigerData names(card.storage(), osd::tigertag::shippedNames());
+    osd::TigerData names(card.originals(), osd::tigertag::shippedNames());
     for (const char *type : {"NTAG213", "NTAG215", "NTAG216"}) {
         Device d(Rc522, 300, &names);
         FakeNtag tag(QString::fromLatin1(type));

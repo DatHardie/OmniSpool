@@ -213,7 +213,7 @@ void Ui::openTigerProducts(std::uint16_t brand)
     m_tigerNames.clear();
     m_text.clear();
     m_searching = false;
-    m_loading = true; // up to 330 KB
+    m_loading = true; // up to 3.6 MB of JSON
     open(Page::TigerProducts);
 }
 

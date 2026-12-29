@@ -38,18 +38,11 @@ struct DataProgress
 {
     DataKind kind = DataKind::OpenSpool;
     std::size_t done = 0, total = 0; // bytes; total 0: not known yet
-    std::size_t work = 0;            // part of total after the download
 };
 
 // ---- From the internet
 
-struct DataJob
-{
-    std::vector<DataKind> kinds; // one after another
-    PerKind<std::string> dates;  // of what is there
-    osc::tigerdb::Tables tiger;  // index of the card, may be empty
-    osc::database::Origin origin = osc::database::BuiltOrigin;
-};
+using DataJob = std::vector<DataKind>; // one after another
 
 struct DataReply
 {
@@ -64,13 +57,16 @@ struct DataReply
 
 struct DataSource
 {
+    using Next = osc::database::Loader::Next;
     using Take = std::function<bool(const char *, std::size_t)>;
-    osc::JsonParser parse;
     // One file; empty: complete. status: of HTTP
     // got: bytes before they are unpacked
-    std::function<osc::Text(const osc::database::Loader::Next &file, const Take &take,
-                            const std::function<void(std::size_t)> &got, int *status)>
+    std::function<osc::Text(const Next &file, const Take &take, const std::function<void(std::size_t)> &got, int *status)>
         get;
+    // The next ones, to load meanwhile
+    std::function<void(const std::vector<Next> &files)> soon; // may be empty
+    Originals::Reader::NewUnpacker unpacker;
+    std::function<osc::Bytes(std::size_t)> random;
     std::function<bool()> stop; // the user gave up
     std::function<void()> rest; // before each step without a download
     std::function<void(const DataProgress &)> loaded;
@@ -103,7 +99,6 @@ struct DataView
     enum class State { Idle, Loading, FromPc, Done, Failed };
     State state = State::Idle;
     DataProgress progress;
-    unsigned files = 0;   // FromPc: of this kind
     osc::Text left;       // empty: not known yet
     bool changed = false; // Done: else all was up to date
     std::vector<DataReply::Failed> failed;
@@ -121,6 +116,7 @@ public:
     {
         std::string date; // empty: none
         bool builtIn = false;
+        bool isComplete = true;
     };
 
     Databases(DataPort port, Storage storage, Lists *lists, TigerData *tiger)
@@ -134,6 +130,7 @@ public:
     unsigned revision() const { return m_revision; } // not for progress
 
     void look(); // the card may be another one
+    void setDamaged(DataKind kind); // its contents, seen in use
     const Entry &entry(DataKind kind) const { return m_entries[static_cast<std::size_t>(kind)]; }
 
     void start(std::vector<DataKind> kinds, bool online);
@@ -152,6 +149,7 @@ private:
     Lists *m_lists;
     TigerData *m_tiger;
     PerKind<Entry> m_entries;
+    PerKind<bool> m_damaged{}; // until something changes
     DataView m_view;
     osc::database::TimeLeft m_left;
     unsigned m_revision = 0;

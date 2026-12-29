@@ -2,10 +2,10 @@
 #define WEBFETCH_H
 
 #include <QByteArray>
+#include <QNetworkRequest>
 #include <QObject>
 #include <QPointer>
 #include <QString>
-#include <QUrl>
 
 #include <functional>
 
@@ -22,16 +22,17 @@ public:
     // code: "http", "timeout", "network"; empty: ended or stopped
     using Done = std::function<void(const QString &code, const QString &message)>;
 
-    explicit WebFetch(QObject *parent = nullptr);
+    explicit WebFetch(QNetworkAccessManager *network, QObject *parent = nullptr);
     ~WebFetch() override;
 
+    // body: not empty for a POST
     // take: the next piece; false: stop
     // done comes once, unless cancelled
-    void start(const QUrl &url, int timeoutMs, Take take, Done done);
+    void start(QNetworkRequest request, const QByteArray &body, int timeoutMs, Take take, Done done);
     void cancel();
 
 private:
-    QNetworkAccessManager *m_network;
+    QNetworkAccessManager *const m_network; // shared, for one connection
     QPointer<QNetworkReply> m_reply;
 };
 

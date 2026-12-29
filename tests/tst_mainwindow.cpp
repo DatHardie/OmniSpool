@@ -25,6 +25,7 @@
 #include "fakefiles.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
+#include "fakeprojects.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
 #include "tigerpack.h"
@@ -604,7 +605,9 @@ void TestMainWindow::initTestCase()
     qputenv("OMNISPOOL_OPENPRINTTAG_DB", QDir::toNativeSeparators(m_dataDir.filePath(u"openprinttag_db.json"_s)).toUtf8());
     qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
     qputenv("OMNISPOOL_TIGERTAG_DIR", QDir::toNativeSeparators(m_dataDir.filePath(u"tigertag"_s)).toUtf8());
-    qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/"); // never the real source
+    for (const char *url : {"OMNISPOOL_DATA_URL", "OMNISPOOL_PROJECTS_URL"}) // never the real sources
+        qputenv(url, "http://127.0.0.1:9/");
+    qputenv("OMNISPOOL_ORIGINALS_DIR", QDir::toNativeSeparators(m_dataDir.filePath(u"originals"_s)).toUtf8());
     qputenv("OMNISPOOL_NO_KEYCHAIN", "1"); // never the real keychain
     ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // nor the real network
 }
@@ -7774,6 +7777,11 @@ void TestMainWindow::dataPathOverrides()
         qputenv(name, QByteArray());
     QCOMPARE(datafiles::updatePath(osc::database::Kind::Bambu), userData + u"/bambu_dumps.bin"_s);
     QCOMPARE(datafiles::updatePath(osc::database::Kind::OpenSpool), userData + u"/filament_db.json"_s);
+    const QByteArray originals = qgetenv("OMNISPOOL_ORIGINALS_DIR");
+    qputenv("OMNISPOOL_ORIGINALS_DIR", QByteArray());
+    QCOMPARE(datafiles::originalPath("originals/bambu.data"), userData + u"/originals/bambu.data"_s);
+    qputenv("OMNISPOOL_ORIGINALS_DIR", originals);
+    QCOMPARE(datafiles::originalPath("originals/bambu.data"), QString::fromUtf8(originals) + u"/bambu.data"_s);
 }
 
 void TestMainWindow::savedPasswordOfReadTag()
@@ -8914,6 +8922,10 @@ void TestMainWindow::databasesDialogLoads()
 
 void TestMainWindow::databasesDialogSends()
 {
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    web.mute = QString::fromLatin1(FakeProjects::repository(osc::database::Kind::TigerTag)) + u"/git-upload-pack"_s; // at first
     FakeDataCard card;
     FakeFwReader reader;
     reader.card = &card;
@@ -8930,15 +8942,46 @@ void TestMainWindow::databasesDialogSends()
     QVERIFY(send->toolTip().isEmpty());
     send->click();
     QVERIFY(!send->isEnabled() && !dialog->findChild<QPushButton *>(u"databasesLoad"_s)->isEnabled());
+    // Closing stops it while it loads, too
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    QCOMPARE(status->text(), u"Loading TigerTag ..."_s);
+    dialog->reject();
+    QVERIFY(dialog->isVisible() && send->isEnabled());
+    QCOMPARE(status->text(), u"Cancelled."_s);
+    QVERIFY(card.saved.isEmpty());
+    web.mute.clear();
+    send->click();
     QTRY_VERIFY(send->isEnabled());
     QCOMPARE(status->text(), u"Sent: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
-    QVERIFY(card.files.contains(u"bambu_dumps.bin"_s) && card.saved.last() == u"bambu_dumps.bin"_s);
+    QCOMPARE(card.saved.size(), 8);
+    QCOMPARE(card.saved.last(), u"originals/bambu.index"_s);
+    // The app's own databases stay as they are
+    QCOMPARE(dialog->findChild<QLabel *>(u"databaseDate_openspool"_s)->text(), u"As of 2026-12-03"_s);
     // Long lines stay out of the log
     for (const QString &line : logText().split(u'\n'))
         QVERIFY2(line.size() < 1000, qPrintable(line.left(200)));
     send->click();
     QTRY_VERIFY(send->isEnabled());
     QCOMPARE(status->text(), u"The display is up to date."_s);
+    // The index still follows: the click shows
+    auto *cancel = dialog->findChild<QPushButton *>(u"databasesCancel"_s);
+    bool isTaken = false;
+    card.files.clear();
+    card.saved.clear();
+    const auto once = connect(dialog->findChild<QProgressBar *>(u"databasesBar"_s), &QProgressBar::valueChanged, dialog, [&] {
+        if (card.saved.size() != 1 || isTaken)
+            return;
+        cancel->click();
+        isTaken = cancel->isVisible() && !cancel->isEnabled();
+    });
+    send->click();
+    QVERIFY(cancel->isEnabled());
+    QTRY_VERIFY(send->isEnabled());
+    disconnect(once);
+    QVERIFY(isTaken);
+    QCOMPARE(status->text(), u"Cancelled."_s);
+    QCOMPARE(card.saved.size(), 2);
+    QVERIFY(cancel->isEnabled()); // for the next time
     card.there = false;
     send->click();
     QTRY_VERIFY(send->isEnabled());

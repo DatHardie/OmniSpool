@@ -1,12 +1,14 @@
 #ifndef FAKECARD_H
 #define FAKECARD_H
 
+#include <OscInflate.h>
 #include <OsdDumps.h>
 
 #include <algorithm>
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -14,22 +16,9 @@
 
 namespace fakedevice {
 
-inline const std::string PackPath = "/OmniSpool/bambu_dumps.bin";
-
-// Collection as tools/parsers/bambu.py writes it
-inline osc::Bytes packFile(const std::string &index, std::vector<osc::bambu::Dump> dumps = {},
-                           const std::string &date = "2026-01-02T03:04:05Z")
+inline std::unique_ptr<osc::Unpacker> newUnpacker()
 {
-    std::sort(dumps.begin(), dumps.end(), [](const auto &a, const auto &b) { return a.data < b.data; });
-    osc::Bytes file = "OSBAMBU1" + date;
-    for (std::size_t n : {index.size(), dumps.size()}) {
-        for (int i = 0; i < 4; ++i, n >>= 8)
-            file += static_cast<char>(n & 0xFF);
-    }
-    file += index;
-    for (const osc::bambu::Dump &dump : dumps)
-        file += dump.data;
-    return file;
+    return std::make_unique<osc::Inflate>();
 }
 
 // Behaves as port/OsdSd.cpp, tst_deviceport compares both
@@ -114,32 +103,21 @@ public:
             files.erase(path);
             return true;
         };
-        storage.begin = [this](const std::string &path) {
-            m_open = false;
-            if (!isReady())
-                return Written::Failed;
-            makeFolders(path);
-            recover(path);
-            m_newPath = path;
-            m_newFile.clear();
-            m_waiting = 0;
-            m_open = fault == Written::Ok;
-            return fault;
-        };
+        storage.begin = [this](const std::string &path) { return start(path, std::string::npos); };
+        storage.extend = [this](const std::string &path, std::size_t at) { return start(path, at); };
         storage.add = [this](const char *data, std::size_t size) {
             if (!m_open)
                 return Written::Failed;
-            m_newFile.append(data, size);
-            m_waiting += size;
-            return m_waiting < Piece ? Written::Ok : writeWaiting();
+            m_waiting.append(data, size);
+            return m_waiting.size() < Block ? Written::Ok : writeWaiting(false);
         };
         storage.commit = [this] {
             ++writes;
             if (!m_open)
                 return Written::Failed;
-            const Written written = writeWaiting();
-            if (written == Written::Ok)
-                put(m_newPath, m_newFile, true);
+            const Written written = writeWaiting(true);
+            if (written == Written::Ok && m_isNew)
+                put(m_path, m_newFile, true);
             m_open = false;
             return written;
         };
@@ -150,7 +128,9 @@ public:
         storage.recover = [this](const std::string &path) { return isReady() && recover(path); };
         return storage;
     }
+    osd::Originals originals() { return {storage(), newUnpacker, [held = inUse] { return held; }}; }
 
+    std::shared_ptr<int> inUse = std::make_shared<int>(); // by each copy of originals()
     int drops = 0;
     std::size_t room = SIZE_MAX; // of one file in pieces
     std::map<std::string, osc::Bytes> files;
@@ -165,7 +145,7 @@ public:
     int writes = 0;
 
 private:
-    static constexpr std::size_t Piece = 4096;
+    static constexpr std::size_t Piece = 4096, Block = 16384, Sector = 512;
 
     bool isReady() const { return state == osd::Storage::State::Ready; }
 
@@ -195,14 +175,45 @@ private:
         return true;
     }
 
-    // Full or broken: ends the file begun
-    osd::Storage::Written writeWaiting()
+    // at: npos for a new file
+    osd::Storage::Written start(const std::string &path, std::size_t at)
     {
-        const osd::Storage::Written written = !isReady() ? osd::Storage::Written::Failed
-            : m_newFile.size() > room                    ? osd::Storage::Written::Full
-                                                         : fault;
-        m_waiting = 0;
-        m_open = written == osd::Storage::Written::Ok;
+        using Written = osd::Storage::Written;
+        m_open = false;
+        if (!isReady())
+            return Written::Failed;
+        makeFolders(path);
+        recover(path);
+        m_path = path;
+        m_isNew = at == std::string::npos;
+        m_at = m_isNew ? 0 : at;
+        m_newFile.clear();
+        m_waiting.clear();
+        const auto file = files.find(path);
+        if (!m_isNew && (file == files.end() || file->second.size() < at))
+            return Written::Failed;
+        m_open = fault == Written::Ok;
+        return fault;
+    }
+
+    // Whole blocks, or all; ends if broken
+    osd::Storage::Written writeWaiting(bool all)
+    {
+        using Written = osd::Storage::Written;
+        Written written = isReady() ? fault : Written::Failed;
+        while (written == Written::Ok && !m_waiting.empty()) {
+            const std::size_t chunk = m_at % Sector ? Sector - m_at % Sector : Block, size = std::min(chunk, m_waiting.size());
+            if (!all && size < chunk)
+                break;
+            if (m_at + size > room) {
+                written = Written::Full;
+                break;
+            }
+            (m_isNew ? m_newFile : files[m_path]).replace(m_at, size, m_waiting, 0, size);
+            m_waiting.erase(0, size);
+            m_at += size;
+        }
+        m_open = written == Written::Ok;
         return written;
     }
 
@@ -220,10 +231,10 @@ private:
 
     std::set<std::string> m_folders;
     std::vector<std::string> m_order;
-    std::string m_newPath;
-    osc::Bytes m_newFile;
-    std::size_t m_waiting = 0; // bytes not yet on the card
-    bool m_open = false;
+    std::string m_path; // begun or extended
+    bool m_isNew = false, m_open = false;
+    std::size_t m_at = 0; // of the next byte
+    osc::Bytes m_newFile, m_waiting; // waiting: not yet on the card
 };
 
 } // namespace fakedevice

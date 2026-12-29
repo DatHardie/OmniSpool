@@ -75,7 +75,7 @@ class FakeCard : public CardFiles
 public:
     static std::string scan(const std::string &uid) { return "/OmniSpool/bambu_scans/" + uid + ".json"; }
 
-    std::shared_ptr<const osd::Dumps> dumps() { return std::make_shared<osd::Dumps>(storage(), parseDump); }
+    std::shared_ptr<const osd::Dumps> dumps() { return std::make_shared<osd::Dumps>(originals(), parseDump); }
 };
 
 // Reader part and UI task of a device

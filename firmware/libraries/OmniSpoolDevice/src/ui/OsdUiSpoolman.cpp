@@ -244,7 +244,7 @@ void Ui::spoolScreen()
 // Always shown before it is written
 void Ui::fillForm(const osc::spoolman::Spool &spool, Format format)
 {
-    withList(DataKind::OpenSpool, format == Format::OpenPrintTag ? "OpenPrintTag" : "OpenSpool", Page::Spool,
+    withList(DataKind::OpenSpool, osc::trimmed(spool.vendor), format == Format::OpenPrintTag ? "OpenPrintTag" : "OpenSpool", Page::Spool,
              [this, spool, format] {
                  m_filament.pickSpool(table(DataKind::OpenSpool), spool);
                  m_product.reset();

@@ -2181,18 +2181,12 @@ Outcome Runner::databaseSend()
     const QList<Databases::Kind> kinds = databaseKinds(&failed);
     if (kinds.isEmpty())
         return failed;
-    Databases all;
-    all.load();
-    for (const Databases::Kind kind : kinds) {
-        if (all.date(kind).isEmpty())
-            return noDatabase(kind);
-    }
     const Outcome connected = connectReader();
     if (!connected.code.isEmpty())
         return connected;
     if (!DatabaseSender::isSupported(m_conn.readerInfo()))
         return notSupported(DatabaseSender::notSupportedMessage());
-    DatabaseSender sender(&m_conn, &all);
+    DatabaseSender sender(&m_conn);
     Outcome o = runTransfer(sender, [&]() -> Outcome {
         QString error;
         return sender.start(kinds, &error) ? Outcome() : notStarted(error);
@@ -2203,7 +2197,7 @@ Outcome Runner::databaseSend()
     QJsonArray list;
     for (const Databases::Kind kind : kinds) {
         list.append(QJsonObject{{u"name"_s, QLatin1StringView(osc::database::name(kind))},
-                                {u"date"_s, all.date(kind)},
+                                {u"date"_s, sender.date(kind)},
                                 {u"sent"_s, sent.contains(kind)}});
     }
     o.result = {{u"databases"_s, list}};

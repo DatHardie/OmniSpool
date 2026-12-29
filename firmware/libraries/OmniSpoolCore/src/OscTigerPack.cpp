@@ -14,6 +14,17 @@ constexpr std::size_t HeadSize = 28; // with the date
 constexpr std::size_t MaxLine = 40;
 constexpr std::size_t MaxIndex = 256 * 1024; // now 30 KB
 
+// index.tsv, or a brand's number; no path
+bool isTable(std::string_view name)
+{
+    constexpr std::string_view end = ".tsv";
+    if (name == IndexName)
+        return true;
+    if (name.size() <= end.size() || name.size() > 5 + end.size() || name.substr(name.size() - end.size()) != end)
+        return false;
+    return std::all_of(name.begin(), name.end() - end.size(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
 } // namespace
 
 bool PackReader::saved(bool ok)
@@ -78,7 +89,7 @@ bool PackReader::begin()
     const bool digits = !number.empty() && std::all_of(number.begin(), number.end(), [](char c) { return c >= '0' && c <= '9'; });
     bool ok = false;
     const int size = toInt(number, &ok);
-    if (!digits || !ok || std::size_t(size) > database::MaxFile || !database::isDataFile("tigertag/" + name))
+    if (!digits || !ok || std::size_t(size) > database::MaxFile || !isTable(name))
         return false;
     m_line.clear();
     m_isIndex = name == IndexName;

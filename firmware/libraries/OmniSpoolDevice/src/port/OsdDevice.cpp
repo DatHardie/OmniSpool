@@ -41,6 +41,7 @@
 
 #include "esp_core_dump.h"
 #include "esp_random.h"
+#include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "psa/crypto.h"
 #if defined(OSD_SCRIPT)
@@ -63,6 +64,9 @@ constexpr const char *Prefs = "omnispool";
 constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers", *PrefHidden = "modes_off",
                       *PrefSounds = "tones";
 constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
+// Certificates of github.com take 3 to 5 s
+// The core's 5 s restarted a busy display
+constexpr std::uint32_t WatchdogMs = 20000;
 
 Session *g_session = nullptr;
 ui::Ui *g_ui = nullptr;
@@ -417,6 +421,9 @@ bool begin(int firmware, const char *board)
     esp_log_level_set("*", ESP_LOG_NONE); // the PC reads this port
     if (esp_core_dump_image_check() != ESP_ERR_NOT_FOUND)
         esp_core_dump_image_erase(); // stacks may hold passwords
+    const esp_task_wdt_config_t watchdog = {WatchdogMs, 1 << 0, true}; // idle task of core 0
+    esp_task_wdt_reconfigure(&watchdog);
+    moveTls();
     loadSettings();
     lv_init();
     if (!panel::begin() || !screenLink().begin())
@@ -435,11 +442,11 @@ bool begin(int firmware, const char *board)
     storage = withFaults(std::move(storage));
 #endif
     g_storage = storage;
-    g_dumps = std::make_shared<Dumps>(storage, json::parseDump);
-    const auto listMemory = [] { return std::make_shared<ListMemory>(); };
-    g_tiger = new TigerData(storage, tigertag::shippedNames(), listMemory);
-    g_lists = new Lists(storage, listMemory);
-    g_dataInbox = new DataInbox(storage, inflate, &g_dataClaim);
+    const Originals originals = {storage, newUnpacker, [] { return std::make_shared<ListMemory>(); }};
+    g_dumps = std::make_shared<Dumps>(originals, json::parseDump);
+    g_tiger = new TigerData(originals, tigertag::shippedNames());
+    g_lists = new Lists(originals);
+    g_dataInbox = new DataInbox(storage, newUnpacker, &g_dataClaim);
     DataPort data = dataPort(storage, &g_dataClaim);
     data.fromPc = [] { return g_dataInbox->progress(); };
     g_databases = new Databases(std::move(data), storage, g_lists, g_tiger);
@@ -493,7 +500,7 @@ bool begin(int firmware, const char *board)
                                           storeHiddenModes, g_dumps, [](const osc::bambu::Dump &dump, bool once, osc::bambu::CloneFlow::OwnDump own) {
                                               return bambuCloneMode(dump, hmacSha256,
                                                                     [] { return g_session->readerInfo(); }, g_passwords, once, std::move(own));
-                                          }, json::parseObject, g_passwords, g_passwordFiles,
+                                          }, g_passwords, g_passwordFiles,
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
                                           speaker ? audio::play : nullptr,
                                           [](int sound, int volume) { audio::run(sound, volume, 2000); },
@@ -609,7 +616,7 @@ bool dataDates(DataDate dates[DataKinds], std::string *noCard)
 {
     *noCard = cardError(g_storage.state()).render();
     for (const DataKind kind : osc::database::Kinds)
-        *dates++ = {osc::database::name(kind), std::max(dataDate(g_storage, kind), builtInDate(kind))};
+        *dates++ = {osc::database::name(kind), std::max(dataState(g_storage, kind).date, builtInDate(kind))};
     return noCard->empty();
 }
 

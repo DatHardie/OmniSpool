@@ -1,25 +1,14 @@
 #include "OsdLists.h"
 
-#include <algorithm>
 #include <utility>
 
 namespace osd {
 
 namespace {
 
-constexpr std::size_t PieceBytes = 32 * 1024;
-constexpr std::size_t MaxBrand = 512 * 1024; // 127 KB in 2026
-
-std::string pathOf(osc::database::Kind kind)
-{
-    return dataPath(osc::database::fileName(kind));
-}
+constexpr int StepsPerTick = 4; // see osc::makers::List
 
 } // namespace
-
-Lists::Lists(Storage storage, Memory memory) : m_storage(std::move(storage)), m_memory(std::move(memory))
-{
-}
 
 const filaments::Table &Lists::table(Kind kind) const
 {
@@ -28,101 +17,100 @@ const filaments::Table &Lists::table(Kind kind) const
     return kind == Kind::OpenPrintTag ? table(Kind::OpenSpool) : filaments::shipped();
 }
 
-std::string Lists::date(Kind kind) const
+DataState Lists::state(Kind kind) const
 {
-    const std::string date = dataDate(m_storage, kind);
-    return date == list(kind).damaged ? std::string() : date;
+    const osc::Bytes &damaged = list(kind).damaged;
+    if (!damaged.empty() && m_originals.mark(kind) == damaged)
+        return {};
+    return dataState(m_originals.storage, kind);
 }
 
 void Lists::changed()
 {
     for (List &l : m_lists)
-        l.date = l.damaged = {};
+        l.mark = l.damaged = {};
 }
 
-bool Lists::prepare(Kind kind)
+bool Lists::prepare(Kind kind, const std::string &maker)
 {
-    if (m_storage.state() != Storage::State::Ready) {
-        m_job.reset(); // what was read stays
-        return true;
-    }
-    const std::string found = date(kind);
-    if (found.empty() || (kind == Kind::OpenSpool && found <= filaments::shippedDate())) {
-        list(kind) = {{}, list(kind).damaged, nullptr, {}};
-        if (kind == Kind::OpenPrintTag)
-            return prepare(Kind::OpenSpool);
-        m_job.reset();
-        return true;
-    }
-    if (list(kind).builder && list(kind).date == found) {
-        m_job.reset();
-        return true;
-    }
-    if (m_job && m_job->kind == kind && m_job->date == found)
-        return false; // goes on
     m_job.reset();
-    const std::shared_ptr<void> held = m_memory ? m_memory() : nullptr;
-    auto job = std::make_unique<Job>();
-    job->kind = kind;
-    job->date = found;
-    job->builder = std::make_unique<filaments::Builder>();
-    job->makers = std::make_unique<osc::JsonList>(MaxBrand, [builder = job->builder.get()](const std::string &json) {
-        filaments::Brand brand;
-        return filaments::parseBrand(json, &brand) && builder->add(brand);
-    });
-    m_job = std::move(job);
+    if (m_originals.storage.state() != Storage::State::Ready) {
+        for (List &l : m_lists)
+            l = {}; // the built-in one has all materials
+        return true;
+    }
+    const std::shared_ptr<void> held = m_originals.held();
+    List &l = list(kind);
+    const osc::Bytes found = m_originals.mark(kind);
+    if (found.empty() || found != l.mark) {
+        l = {found, l.damaged, nullptr, nullptr, -1, nullptr, {}};
+        if (!found.empty() && found != l.damaged)
+            l.files = m_originals.open(kind);
+        if (l.files && (kind == Kind::OpenPrintTag || l.files->date() > filaments::shippedDate()))
+            l.makers = std::make_unique<osc::makers::List>(
+                kind == Kind::OpenPrintTag ? osc::makers::Source::OpenPrintTag : osc::makers::Source::SpoolmanDb, *l.files);
+    }
+    if (l.makers)
+        return open({kind, maker});
+    return kind == Kind::OpenSpool || prepare(Kind::OpenSpool, maker);
+}
+
+bool Lists::open(Job job)
+{
+    List &l = list(job.kind);
+    if (l.builder) {
+        job.index = job.maker.empty() ? -1 : filaments::findMaker(l.table, job.maker);
+        if (job.index < 0 || job.index == l.opened)
+            return true;
+        l.makers->open(static_cast<std::size_t>(job.index));
+    }
+    m_job = std::make_unique<Job>(std::move(job));
     return false;
 }
 
-// false: damaged
-bool Lists::readPiece()
+// false: no makers, or they do not fit
+bool Lists::build(List *list, int maker)
 {
-    osc::Bytes piece;
-    if (m_storage.part(pathOf(m_job->kind), m_job->at, PieceBytes, &piece) != Storage::Read::Ok || piece.empty())
+    auto builder = std::make_unique<filaments::Builder>();
+    bool fits = !list->makers->names().empty();
+    for (int i = 0; fits && i < static_cast<int>(list->makers->names().size()); ++i) {
+        filaments::Brand name;
+        name.name = list->makers->names()[static_cast<std::size_t>(i)];
+        fits = builder->add(i == maker ? list->makers->maker() : name);
+    }
+    if (!fits)
         return false;
-    std::size_t from = 0;
-    if (m_job->at == 0) {
-        constexpr std::string_view Key = "\"manufacturers\":";
-        from = piece.find(Key);
-        if (from == std::string::npos)
-            return false;
-        from += Key.size();
-    }
-    m_job->at += piece.size();
-    // The rest of the file is no list
-    while (from < piece.size() && !m_job->makers->isComplete()) {
-        const std::size_t end = std::min(piece.find(']', from), piece.size() - 1) + 1;
-        if (!m_job->makers->feed(piece.data() + from, end - from))
-            return false;
-        from = end;
-    }
+    list->opened = maker;
+    list->table = builder->table();
+    list->builder = std::move(builder);
     return true;
 }
 
 void Lists::tick()
 {
+    using Step = osc::makers::List::Step;
     if (!m_job)
         return;
-    const std::shared_ptr<void> held = m_memory ? m_memory() : nullptr;
-    const bool good = readPiece();
-    if (good && !m_job->makers->isComplete())
+    const std::shared_ptr<void> held = m_originals.held();
+    List &l = list(m_job->kind);
+    Step step = Step::More;
+    for (int i = 0; i < StepsPerTick && step == Step::More; ++i)
+        step = l.makers->step();
+    if (step == Step::More)
         return;
     const std::unique_ptr<Job> job = std::move(m_job);
     // Replaced or gone while it was read
-    if (date(job->kind) != job->date) {
-        prepare(job->kind);
+    if (l.mark.empty() || m_originals.mark(job->kind) != l.mark) {
+        l.mark.clear();
+        prepare(job->kind, job->maker);
         return;
     }
-    const filaments::Table table = job->builder->table();
-    if (good && table.colorCount > 0) {
-        list(job->kind) = {job->date, {}, std::move(job->builder), table};
+    if (step == Step::Done && build(&l, job->index)) {
+        open({job->kind, job->maker}); // the maker, if only names were read
         return;
     }
-    // No card: not the fault of the file
-    if (m_storage.state() == Storage::State::Ready)
-        list(job->kind).damaged = job->date;
-    if (job->kind == Kind::OpenPrintTag)
-        prepare(Kind::OpenSpool);
+    l.damaged = std::exchange(l.mark, {});
+    prepare(job->kind, job->maker); // without the damaged one
 }
 
 } // namespace osd

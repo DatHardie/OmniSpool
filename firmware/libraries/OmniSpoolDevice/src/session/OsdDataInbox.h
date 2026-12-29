@@ -6,20 +6,18 @@
 #include <OmniSpoolCore.h>
 
 #include <cstddef>
-#include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 
 namespace osd {
 
-// Data files from the PC, packed blocks
+// Data files from the PC, zlib blocks
 // One task; progress() for any
 class DataInbox
 {
 public:
-    using Take = std::function<bool(const char *, std::size_t)>;
-    // Takes a zlib stream; false: damaged, stopped
-    using Unpacker = std::function<bool(const char *, std::size_t)>;
+    using NewUnpacker = Originals::Reader::NewUnpacker;
 
     struct Answer
     {
@@ -27,7 +25,7 @@ public:
         std::string message;        // English
     };
 
-    DataInbox(Storage storage, std::function<Unpacker(Take)> unpacker, DataClaim *claim)
+    DataInbox(Storage storage, NewUnpacker unpacker, DataClaim *claim)
         : m_storage(std::move(storage)), m_newUnpacker(std::move(unpacker)), m_claim(claim)
     {
     }
@@ -51,11 +49,12 @@ private:
     bool take(const char *data, std::size_t size);
 
     Storage m_storage;
-    std::function<Unpacker(Take)> m_newUnpacker;
+    NewUnpacker m_newUnpacker;
     DataClaim *m_claim;
-    Unpacker m_unpack;
+    std::unique_ptr<osc::Unpacker> m_unpack; // while a file comes
     osc::Sha256 m_hash;
     osc::Bytes m_expected; // SHA-256
+    std::string m_name;
     std::size_t m_left = 0; // unpacked, still to come
     std::size_t m_packed = 0, m_offset = 0;
     Storage::Written m_written = Storage::Written::Ok;

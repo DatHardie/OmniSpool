@@ -47,7 +47,6 @@ void Ui::leaveDatabases()
     m_databasesFrom == Page::CloneMaterials ? openCollection() : open(m_databasesFrom);
 }
 
-// Before the time; an incomplete index has none
 std::string Ui::databaseDate(DataKind kind) const
 {
     const Databases::Entry &entry = m_hooks.databases->entry(kind);
@@ -55,7 +54,7 @@ std::string Ui::databaseDate(DataKind kind) const
         return render(OSC_TR("OsdUi", "built in"));
     if (entry.date.empty())
         return render(OSC_TR("OsdUi", "not loaded"));
-    return entry.date == osc::tigerdb::PartialDate ? render(OSC_TR("OsdUi", "incomplete")) : entry.date.substr(0, 10);
+    return entry.isComplete ? entry.date.substr(0, 10) : render(OSC_TR("OsdUi", "incomplete"));
 }
 
 void Ui::loadDatabases(std::vector<DataKind> kinds)
@@ -103,21 +102,16 @@ void Ui::showDatabaseLoaded()
     const DataView &view = m_hooks.databases->view();
     const DataProgress &now = view.progress;
     const char *const title = osc::database::title(now.kind);
-    // The PC sends TigerTag in many small files
-    const bool files = view.state == State::FromPc && now.kind == DataKind::TigerTag;
-    const bool known = now.total > 0 && !files;
+    const bool known = now.total > 0;
     lv_obj_set_hidden(m_loadBar, !known);
     lv_bar_set_range(m_loadBar, 0, static_cast<std::int32_t>(now.total / 100));
     lv_bar_set_value(m_loadBar, static_cast<std::int32_t>(now.done / 100), LV_ANIM_OFF);
-    if (files)
-        setText(m_loadText, render(OSC_TR("OsdUi", "%1: file %2").arg(title).arg(view.files)));
-    else if (known) {
-        const std::size_t size = now.total - now.work;
+    if (known)
         setText(m_loadText, render(OSC_TR("OsdUi", "%1: %2 of %3 MB")
                                        .arg(title)
-                                       .arg(megabytes(static_cast<std::uint32_t>(std::min(now.done, size))))
-                                       .arg(megabytes(static_cast<std::uint32_t>(size)))));
-    } else
+                                       .arg(megabytes(static_cast<std::uint32_t>(now.done)))
+                                       .arg(megabytes(static_cast<std::uint32_t>(now.total)))));
+    else
         setText(m_loadText, std::string(title) + " ...");
     setText(m_loadLeft, known ? render(view.left) : std::string());
 }

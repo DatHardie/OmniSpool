@@ -14,6 +14,9 @@ public:
     ListMemory &operator=(const ListMemory &) = delete;
 };
 
+// TLS there, too; before the first connection
+void moveTls();
+
 } // namespace osd
 
 #endif // OSD_MEMORY_H

@@ -11,7 +11,7 @@ namespace osd::ui {
 namespace {
 
 using texts::render;
-using Node = DumpIndex::Node;
+using Node = Collection::Tree::Node;
 
 // On the tag: 2024_07_15_09_30
 std::string dateText(std::string date)
@@ -39,25 +39,34 @@ bool Ui::canClone() const
 // Each time anew: the card may have changed
 void Ui::openCollection()
 {
-    m_dumps.clear();
+    m_collection.reset();
     m_dumpsError = {};
     m_loading = true;
     open(Page::CloneMaterials);
 }
 
+// A part per turn
 void Ui::loadCollection()
 {
+    using State = Collection::State;
+    if (!m_collection)
+        m_collection = m_hooks.dumps->collection();
+    m_dumpsError = cardError(m_hooks.dumps->state());
+    const State state = m_dumpsError.isEmpty() ? m_collection->step() : State::Failed;
+    if (state == State::Reading)
+        return;
     m_loading = false;
     m_stale = true;
-    m_dumpsError = cardError(m_hooks.dumps->state());
     m_noDumps = m_dumpsError.isEmpty() && m_hooks.databases;
     if (!m_dumpsError.isEmpty())
         return;
-    const Storage::Read read = m_hooks.dumps->readIndex(&m_dumps);
-    if (read == Storage::Read::Missing)
+    if (state == State::Missing)
         m_dumpsError = OSC_TR("OsdUi", "The Bambu Lab data is not on the microSD card yet.");
-    else if (read == Storage::Read::Failed || m_dumps.materials().empty())
+    else if (state == State::Failed) {
         m_dumpsError = incomplete();
+        if (m_hooks.databases)
+            m_hooks.databases->setDamaged(DataKind::Bambu);
+    }
 }
 
 void Ui::collectionList(const std::string &title, const std::string &subtitle, Action back, int count, List::Fill fill,
@@ -74,7 +83,10 @@ void Ui::collectionList(const std::string &title, const std::string &subtitle, A
 void Ui::cloneMaterialsScreen()
 {
     const std::string title = "Bambu Lab";
-    const Action back = [this] { open(Page::Start); };
+    const Action back = [this] {
+        m_collection.reset(); // with all folders while it is read
+        open(Page::Start);
+    };
     if (m_loading || !m_dumpsError.isEmpty()) {
         statusBar();
         header(title, back);
@@ -90,7 +102,7 @@ void Ui::cloneMaterialsScreen()
             actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] { openCollection(); });
         return;
     }
-    const auto &materials = m_dumps.materials();
+    const auto &materials = dumps().materials();
     const int count = static_cast<int>(materials.size());
     const auto fill = [this, &materials](int index, List::Row *r) {
         if (index == static_cast<int>(materials.size())) {
@@ -98,7 +110,7 @@ void Ui::cloneMaterialsScreen()
             return;
         }
         const Node &material = materials[static_cast<std::size_t>(index)];
-        r->name = m_dumps.name(material);
+        r->name = dumps().name(material);
     };
     collectionList(title, render(OSC_TR("OsdUi", "Material")), back, count + 1, fill, [this, count](int index) {
         index == count ? openScans() : openCloneTypes(static_cast<std::uint32_t>(index));
@@ -108,18 +120,18 @@ void Ui::cloneMaterialsScreen()
 void Ui::openCloneTypes(std::uint32_t material)
 {
     m_dumpMaterial = material;
-    const Node &node = m_dumps.materials()[material];
+    const Node &node = dumps().materials()[material];
     node.count == 1 ? openCloneColors(node.first) : open(Page::CloneTypes);
 }
 
 void Ui::cloneTypesScreen()
 {
-    const Node material = m_dumps.materials()[m_dumpMaterial];
+    const Node material = dumps().materials()[m_dumpMaterial];
     const auto fill = [this, material](int index, List::Row *r) {
-        const Node &type = m_dumps.types()[material.first + static_cast<std::uint32_t>(index)];
-        r->name = m_dumps.name(type);
+        const Node &type = dumps().types()[material.first + static_cast<std::uint32_t>(index)];
+        r->name = dumps().name(type);
     };
-    collectionList(render(OSC_TR("OsdUi", "Type")), m_dumps.name(material), [this] { open(Page::CloneMaterials); },
+    collectionList(render(OSC_TR("OsdUi", "Type")), dumps().name(material), [this] { open(Page::CloneMaterials); },
                    static_cast<int>(material.count), fill, [this, material](int index) {
                        openCloneColors(material.first + static_cast<std::uint32_t>(index));
                    });
@@ -128,7 +140,7 @@ void Ui::cloneTypesScreen()
 void Ui::openCloneColors(std::uint32_t type)
 {
     m_dumpType = type;
-    const Node &node = m_dumps.types()[type];
+    const Node &node = dumps().types()[type];
     m_dumpColor = node.first;
     if (node.count > 1)
         return open(Page::CloneColors);
@@ -138,13 +150,13 @@ void Ui::openCloneColors(std::uint32_t type)
 
 void Ui::cloneColorsScreen()
 {
-    const Node type = m_dumps.types()[m_dumpType];
+    const Node type = dumps().types()[m_dumpType];
     const auto fill = [this, type](int index, List::Row *r) {
-        const Node &color = m_dumps.colors()[type.first + static_cast<std::uint32_t>(index)];
-        r->name = m_dumps.name(color);
+        const Node &color = dumps().colors()[type.first + static_cast<std::uint32_t>(index)];
+        r->name = dumps().name(color);
     };
-    const bool types = m_dumps.materials()[m_dumpMaterial].count > 1;
-    collectionList(render(OSC_TR("OsdUi", "Color")), m_dumps.name(type),
+    const bool types = dumps().materials()[m_dumpMaterial].count > 1;
+    collectionList(render(OSC_TR("OsdUi", "Color")), dumps().name(type),
                    [this, types] { open(types ? Page::CloneTypes : Page::CloneMaterials); },
                    static_cast<int>(type.count), fill, [this, type](int index) {
                        m_dumpColor = type.first + static_cast<std::uint32_t>(index);
@@ -192,7 +204,7 @@ void Ui::loadScan()
 void Ui::cloneScansScreen()
 {
     // Without the collection back to its message
-    const bool collection = m_dumps.isRead();
+    const bool collection = m_collection && m_collection->isRead();
     const Action back = [this, collection] { collection ? open(Page::CloneMaterials) : openCollection(); };
     const std::string title = render(OSC_TR("OsdUi", "Own scans"));
     if (m_scans.empty()) {
@@ -237,6 +249,8 @@ bool Ui::loadSource(const std::string &uid)
     if (found != Dumps::Found::Dump && m_source.from == Source::From::Collection) {
         m_source.error = incomplete();
         m_source.damaged = m_hooks.databases != nullptr;
+        if (m_source.damaged)
+            m_hooks.databases->setDamaged(DataKind::Bambu);
     } else if (found == Dumps::Found::None)
         m_source.error = OSC_TR("OsdUi", "This scan is missing on the microSD card.");
     else if (found != Dumps::Found::Dump)
@@ -248,10 +262,10 @@ bool Ui::loadSource(const std::string &uid)
 
 osc::bambu::Dump Ui::dumpOfColor(const std::string &uid) const
 {
-    const Node color = m_dumps.colors()[m_dumpColor];
+    const Node color = dumps().colors()[m_dumpColor];
     osc::bambu::Dump dump;
     for (std::uint32_t i = 0; i < color.count; ++i) {
-        if (osc::equalNoCase(m_dumps.uid(color.first + i), uid)) {
+        if (osc::equalNoCase(dumps().uid(color.first + i), uid)) {
             m_hooks.dumps->find(uid, &dump);
             break;
         }
@@ -262,14 +276,14 @@ osc::bambu::Dump Ui::dumpOfColor(const std::string &uid) const
 // Another UID for each clone
 void Ui::drawSource()
 {
-    const Node color = m_dumps.colors()[m_dumpColor];
+    const Node color = dumps().colors()[m_dumpColor];
     const std::string before = m_source.from == Source::From::Collection ? m_source.uid : std::string();
     m_source = {};
     std::uint32_t at = 0;
     for (const char c : m_hooks.random(4))
         at = at << 8 | static_cast<unsigned char>(c);
     osc::bambu::draw(
-        color.count, at, before, [&](std::uint32_t i) { return m_dumps.uid(color.first + i); },
+        color.count, at, before, [&](std::uint32_t i) { return dumps().uid(color.first + i); },
         [this](const std::string &uid) { return loadSource(uid) || !cardError(m_hooks.dumps->state()).isEmpty(); });
 }
 
@@ -293,9 +307,9 @@ void Ui::cloneSourceScreen()
             return open(Page::Start);
         if (m_source.from == Source::From::Scans)
             return open(Page::CloneScans);
-        if (m_dumps.types()[m_dumpType].count > 1)
+        if (dumps().types()[m_dumpType].count > 1)
             return open(Page::CloneColors);
-        open(m_dumps.materials()[m_dumpMaterial].count > 1 ? Page::CloneTypes : Page::CloneMaterials);
+        open(dumps().materials()[m_dumpMaterial].count > 1 ? Page::CloneTypes : Page::CloneMaterials);
     };
     statusBar();
     header("Bambu Lab", back);
@@ -320,8 +334,8 @@ void Ui::cloneSourceScreen()
     // The index knows better names
     std::string name = subject.text, colorName;
     if (collection) {
-        name = m_dumps.name(m_dumps.types()[m_dumpType]);
-        colorName = m_dumps.name(m_dumps.colors()[m_dumpColor]);
+        name = dumps().name(dumps().types()[m_dumpType]);
+        colorName = dumps().name(dumps().colors()[m_dumpColor]);
     }
     lv_obj_t *band = box(m_screen, 12, 92, 296, 88, color::Surface, 12);
     lv_obj_t *dot = circle(band, 16, 20, 48, parseColor(subject.colorHex, color::Surface));
@@ -342,7 +356,7 @@ void Ui::cloneSourceScreen()
     actionButton(0, 1, LV_SYMBOL_UPLOAD "  " + render(OSC_TR("OpenSpoolTab", "Write tag")), color::Primary,
                  [this, collection] {
                      // Another UID, if there is one
-                     const bool once = collection && m_dumps.colors()[m_dumpColor].count > 1;
+                     const bool once = collection && dumps().colors()[m_dumpColor].count > 1;
                      osc::bambu::CloneFlow::OwnDump own;
                      if (once)
                          own = [this](const std::string &uid) { return dumpOfColor(uid); };

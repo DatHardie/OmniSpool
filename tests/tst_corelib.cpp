@@ -751,19 +751,13 @@ osc::tiger::Data tigerFilament()
 void TestCoreLib::tigerMembers()
 {
     using osc::tigerdb::memberText;
-    using osc::tigerdb::membersText;
     const std::string json = R"( { "a" : {"id": 1, "x": [1, {"id": 2}]}, "id" : 7 ,"b":["id",{"name":"n"}],)"
                              R"("text":"a,\"id\":9}", "name": "N, \\", "id2": 3, "last" :null } )";
-    QCOMPARE(membersText(json, {"id"}), std::string(R"({ "id" : 7 })"));
-    QCOMPARE(membersText(json, {"name", "id"}), std::string(R"({ "id" : 7 , "name": "N, \\"})"));
-    QCOMPARE(membersText(json, {"last"}), std::string(R"({ "last" :null })"));
-    QCOMPARE(membersText(json, {"text"}), std::string(R"({"text":"a,\"id\":9}"})"));
-    QCOMPARE(membersText(json, {"a"}), std::string(R"({ "a" : {"id": 1, "x": [1, {"id": 2}]}})"));
     QCOMPARE(memberText(json, "a"), std::string(R"({"id": 1, "x": [1, {"id": 2}]})"));
-    for (const std::vector<std::string> &none : {std::vector<std::string>{}, {"x"}, {"i"}, {"n"}, {"id\""}})
-        QCOMPARE(membersText(json, none), std::string("{}"));
-    for (const char *broken : {"", "{", "}", "[1,2]", "\"id\"", "{\"id\"", "{\"id", "]]]", "{{{{", "{,,,}", "{}"})
-        QVERIFY(membersText(broken, {"id"}).size() < 10);
+    for (const char *none : {"x", "id", "last", "", "id\""})
+        QCOMPARE(memberText(json, none), std::string());
+    for (const char *broken : {"", "{", "}", "[1,2]", "\"a\"", "{\"a\"", "{\"a", "]]]", "{{{{", "{,,,}", "{}", "{\"a\":{"})
+        QCOMPARE(memberText(broken, "a"), std::string());
 }
 
 void TestCoreLib::tigerFields()
@@ -6796,18 +6790,19 @@ void TestCoreLib::databaseNames()
         db::Kind out = db::Kind::OpenSpool;
         QVERIFY(db::kindFrom(db::name(kind), &out));
         QCOMPARE(out, kind);
-        QVERIFY(db::isDataFile(db::fileName(kind)));
+        const std::string file = std::string("originals/") + db::name(kind);
+        QVERIFY(db::isDataFile(file + ".data") && db::isDataFile(file + ".index"));
+        QVERIFY(!db::isDataFile(db::fileName(kind))); // of the app
     }
     db::Kind out = db::Kind::Bambu;
     for (const char *bad : {"", "OpenSpool", "all", "tigertag/"})
         QVERIFY(!db::kindFrom(bad, &out));
     QCOMPARE(out, db::Kind::Bambu);
-    for (const char *good : {"tigertag/0.tsv", "tigertag/19961.tsv", "tigertag/index.tsv"})
-        QVERIFY2(db::isDataFile(good), good);
     // Nothing else of the card
-    for (const char *bad : {"", "tigertag/.tsv", "tigertag/123456.tsv", "tigertag/1a.tsv", "tigertag/../1.tsv", "tigertag/1.tsv.",
-                            "/filament_db.json", "device-key.txt", "ca.pem", "bambu_scans/A1B2C3D4.json", "FILAMENT_DB.JSON",
-                            "tigertag\\1.tsv", "filament_db.json\n"})
+    for (const char *bad : {"", "originals/", "originals/bambu", "originals/.data", "originals/other.data", "originals/bambu.data.",
+                            "originals/../bambu.data", "/originals/bambu.data", "bambu.data", "originals\\bambu.data",
+                            "originals/bambu.data\n", "originals/BAMBU.data", "device-key.txt", "ca.pem", "bambu_scans/A1B2C3D4.json",
+                            "tigertag/1.tsv"})
         QVERIFY2(!db::isDataFile(bad), bad);
 }
 

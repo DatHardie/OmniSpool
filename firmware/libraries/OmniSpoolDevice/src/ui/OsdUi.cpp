@@ -59,8 +59,7 @@ std::string contentTitle(Content content)
 } // namespace
 
 Ui::Ui(Session &session, Settings settings, Hooks hooks)
-    : m_session(session), m_settings(std::move(settings)), m_hooks(std::move(hooks)),
-      m_dumps(m_hooks.parseJson)
+    : m_session(session), m_settings(std::move(settings)), m_hooks(std::move(hooks))
 {
 }
 
@@ -126,9 +125,12 @@ void Ui::update()
         m_page == Page::Databases ? showDatabaseLoaded() : showLoaded();
     if (m_changed)
         inputChanged();
-    if (m_loading && m_hooks.now() - m_shownAt >= DrawnMs)
-        m_page == Page::TigerProducts ? loadTigerProducts() : loadCollection();
-    else if (m_page == Page::Reading && m_hooks.now() - m_shownAt >= DrawnMs)
+    const bool isDrawn = m_hooks.now() - m_shownAt >= DrawnMs;
+    if (m_loading && m_page == Page::TigerProducts && isDrawn)
+        loadTigerProducts();
+    else if (m_loading && m_page == Page::CloneMaterials && isDrawn)
+        loadCollection();
+    else if (m_page == Page::Reading && isDrawn)
         readList();
     else if (m_scanWanted >= 0)
         loadScan();

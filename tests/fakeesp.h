@@ -49,7 +49,10 @@ using QueueHandle_t = FakeQueue *;
 
 BaseType_t xTaskCreatePinnedToCore(void (*run)(void *), const char *name, std::uint32_t stack, void *data,
                                    UBaseType_t priority, TaskHandle_t *task, BaseType_t core);
+BaseType_t xTaskCreatePinnedToCoreWithCaps(void (*run)(void *), const char *name, std::uint32_t stack, void *data,
+                                           UBaseType_t priority, TaskHandle_t *task, BaseType_t core, UBaseType_t caps);
 void vTaskDelete(TaskHandle_t task); // itself, as its last call
+void vTaskDeleteWithCaps(TaskHandle_t task);
 void vTaskDelay(TickType_t ticks);
 std::uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t ticks);
 void xTaskNotifyGive(TaskHandle_t task);
@@ -139,15 +142,23 @@ constexpr int ESP_LOG_NONE = 0;
 inline void esp_log_level_set(const char *, int) {}
 esp_err_t esp_core_dump_image_check();
 esp_err_t esp_core_dump_image_erase();
+struct esp_task_wdt_config_t
+{
+    std::uint32_t timeout_ms;
+    std::uint32_t idle_core_mask;
+    bool trigger_panic;
+};
+esp_err_t esp_task_wdt_reconfigure(const esp_task_wdt_config_t *config);
 
 constexpr std::uint32_t MALLOC_CAP_8BIT = 4, MALLOC_CAP_DMA = 8, MALLOC_CAP_SPIRAM = 1024, MALLOC_CAP_INTERNAL = 2048;
 void *heap_caps_malloc(std::size_t size, std::uint32_t caps);
 void *heap_caps_malloc_prefer(std::size_t size, std::size_t count, ...);
+void *heap_caps_calloc_prefer(std::size_t n, std::size_t size, std::size_t count, ...);
 void *heap_caps_realloc_prefer(void *old, std::size_t size, std::size_t count, ...);
 void heap_caps_free(void *memory);
 void heap_caps_malloc_extmem_enable(std::size_t limit);
 std::size_t heap_caps_get_free_size(std::uint32_t caps);
-inline std::size_t heap_caps_get_largest_free_block(std::uint32_t) { return 50000; }
+std::size_t heap_caps_get_largest_free_block(std::uint32_t caps);
 inline std::size_t heap_caps_get_minimum_free_size(std::uint32_t) { return 40000; }
 
 struct esp_partition_t
@@ -367,6 +378,7 @@ esp_err_t esp_wifi_disconnect();
 
 // ---- HTTP client and TLS
 
+int mbedtls_platform_set_calloc_free(void *(*allocate)(std::size_t, std::size_t), void (*release)(void *));
 struct mbedtls_x509_crt
 {
     bool used;
@@ -407,7 +419,9 @@ struct esp_http_client_config_t
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config);
 esp_err_t esp_http_client_cleanup(esp_http_client_handle_t client);
 esp_err_t esp_http_client_set_url(esp_http_client_handle_t client, const char *url);
+esp_err_t esp_http_client_set_method(esp_http_client_handle_t client, esp_http_client_method_t method);
 esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char *key, const char *value);
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t client, const char *key);
 esp_err_t esp_http_client_get_header(esp_http_client_handle_t client, const char *key, char **value);
 esp_err_t esp_http_client_set_timeout_ms(esp_http_client_handle_t client, int ms);
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int bodySize);
@@ -435,6 +449,7 @@ struct tinfl_decompressor
     std::size_t left;
     bool last, begun;
     std::uint32_t low, high; // Adler-32, low less one
+    std::uint32_t m_num_bits; // read ahead, as in the ROM
 };
 #define tinfl_init(state) (*(state) = tinfl_decompressor{})
 tinfl_status tinfl_decompress(tinfl_decompressor *state, const std::uint8_t *in, std::size_t *inSize, std::uint8_t *outStart,
@@ -493,6 +508,9 @@ struct FakeEsp
     std::atomic<std::int64_t> skippedUs{0}; // clock goes on, nobody waited
     std::atomic<bool> noTasks{false};
     std::string noTask; // the one of this name fails
+    std::map<std::string, UBaseType_t> stackCaps; // of tasks made with some
+    esp_task_wdt_config_t watchdog = {5000, 1, true}; // as the core starts it
+    void *(*tlsMalloc)(std::size_t, std::size_t) = nullptr; // null: internal memory
     std::atomic<int> tasks{0}; // still running
     std::atomic<std::size_t> smallBlocks{CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL}; // limit of the heap
     std::atomic<std::size_t> freePsram{6800000};
@@ -520,6 +538,7 @@ struct FakeEsp
     bool sdGone = false;     // no answer, no file works
     std::size_t sdRoom = SIZE_MAX; // bytes that can still be written
     std::function<void()> onSdWrite; // before each one
+    std::vector<std::size_t> sdWrites; // their sizes
     bool sdBroken = false;   // nothing on it can be changed
     int sdFailingRename = 0; // 1: only the next one
     bool sdFlips = false;    // what is read is not what was written
@@ -533,11 +552,13 @@ struct FakeEsp
 
     std::vector<std::string> hosts; // names that resolve
     std::vector<FakeAnswer> answers; // the next ones
-    std::function<FakeAnswer(const FakeRequest &)> server; // instead of them
+    std::function<FakeAnswer(const FakeRequest &)> server; // instead of them, with the body
     std::vector<FakeRequest> requests;
     std::function<void()> onRead; // before each read of an answer
     int openClients = 0;
     int connections = 0; // opened by all clients
+    int handshakeMs = 0; // each really takes that long
+    std::atomic<int> handshakes{0}, mostHandshakes{0}; // now, at most
     std::atomic<int> serverPort{0}; // of the test build's server
     bool trustsOwn = false; // the last encrypted request
 };

@@ -4,6 +4,7 @@
 #include "../session/OsdSpoolman.h"
 
 #include <functional>
+#include <mutex>
 #include <string>
 
 namespace osd {
@@ -11,6 +12,10 @@ namespace osd {
 // Requests over Wi-Fi, in an own task
 // Needs the Wi-Fi started before
 Http httpClient();
+
+// Held by every task making TLS connections
+// Its computing leaves no time for others
+std::mutex &handshake();
 
 // Off during a request, else each packet waits
 class NoPowerSave

@@ -1,6 +1,6 @@
 # Builds one firmware; failures only warn
 # Inputs: ARDUINO_CLI, SOURCE_DIR, WORK_DIR, OUT_DIR, FW_ID, FQBN
-# Optional: EXTRA_LIBRARIES (e.g. LVGL for display boards), DATA_FROM_ORIGIN
+# Optional: EXTRA_LIBRARIES (e.g. LVGL for display boards)
 # "FQBN+DEFINE": board define on a shared core entry
 set(_define)
 if(FQBN MATCHES "^([^+]+)\\+([A-Za-z0-9_]+)$")
@@ -27,9 +27,6 @@ endif()
 set(_flags)
 if(_define)
     set(_flags "-D${_define}")
-endif()
-if(DATA_FROM_ORIGIN)
-    set(_flags "${_flags} -DOSC_DATA_FROM_ORIGIN=1")
 endif()
 # 2026-01-01 00:00 UTC for __DATE__ and __TIME__
 set(ENV{SOURCE_DATE_EPOCH} 1767225600)

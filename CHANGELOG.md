@@ -2,7 +2,7 @@
 
 ## 0.0.1 (not released yet)
 
-First release. Reader firmware 64, protocol 24, command line level 27. LCDWIKI ES3C40P: firmware 1055.
+First release. Reader firmware 64, protocol 24, command line level 27. LCDWIKI ES3C40P: firmware 1056.
 The program needs reader firmware 32 or newer and offers the update after connecting.
 What we have tried on real hardware: [test status](docs/test-status.md).
 
@@ -39,4 +39,5 @@ What we have tried on real hardware: [test status](docs/test-status.md).
 - App for Windows, Linux and macOS, in English and German
 - `omnispool-cli` with JSON output for scripts and other programs ([CLI.md](docs/CLI.md))
 - Filament data built in: SpoolmanDB, the OpenPrintTag database, the TigerTag products and Bambu Lab tag dumps.
-  The app and the LCDWIKI ES3C40P load newer data from the web; the app also sends it to the display
+  The app loads newer data from the web. The LCDWIKI ES3C40P uses the files of the original projects unchanged: it
+  loads them itself, later only what changed, or gets them from the app

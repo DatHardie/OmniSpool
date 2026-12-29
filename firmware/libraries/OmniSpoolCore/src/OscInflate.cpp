@@ -8,11 +8,28 @@ namespace osc {
 namespace {
 
 constexpr std::size_t Window = 32 * 1024, OutBytes = 64 * 1024;
+constexpr std::size_t InBytes = 1024; // at once; streams may be short
 constexpr int MaxLength = 15; // of a code
 
 } // namespace
 
-Inflate::Inflate(Take take) : m_take(std::move(take)), m_out(Window + OutBytes) {}
+Inflate::Inflate() : m_out(Window + OutBytes) {}
+
+Inflate::Inflate(Take take) : Inflate()
+{
+    m_take = std::move(take);
+}
+
+void Inflate::start(Format format, Take take)
+{
+    m_take = std::move(take);
+    m_format = format;
+    m_state = State::Head;
+    m_in.clear();
+    m_bits = {};
+    m_last = false;
+    m_end = m_sent = m_used = 0;
+}
 
 void Inflate::fill(Bits *bits) const
 {
@@ -76,32 +93,46 @@ bool Inflate::build(const std::uint8_t *lengths, std::size_t count, Table *table
 
 bool Inflate::feed(const char *data, std::size_t size)
 {
-    if (m_state == State::Done)
-        return true; // the check sum
-    m_in.append(data, size);
-    while (m_state != State::Done && m_state != State::Bad) {
-        // An incomplete part is read again
-        Bits bits = m_bits;
-        const State state = m_state;
-        const bool good = state == State::Head     ? head(&bits)
-                          : state == State::Block  ? block(&bits)
-                          : state == State::Stored ? stored(&bits)
-                                                   : codes(&bits);
-        if (!good && !bits.lacks)
-            m_state = State::Bad;
-        if (bits.lacks)
-            break;
-        m_bits = bits;
+    m_used = 0;
+    while (m_used < size && m_state != State::Done && m_state != State::Bad) {
+        const std::size_t piece = std::min(size - m_used, InBytes);
+        m_in.append(data + m_used, piece);
+        m_used += piece;
+        for (bool lacks = false; !lacks && m_state != State::Done && m_state != State::Bad;) {
+            // An incomplete part is read again
+            Bits bits = m_bits;
+            const State state = m_state;
+            const bool good = state == State::Head     ? head(&bits)
+                              : state == State::Block  ? block(&bits)
+                              : state == State::Stored ? stored(&bits)
+                              : state == State::Codes  ? codes(&bits)
+                                                       : sum(&bits);
+            lacks = bits.lacks;
+            if (!good && !lacks)
+                m_state = State::Bad;
+            if (!lacks)
+                m_bits = bits;
+        }
+        m_in.erase(0, m_bits.at);
+        m_bits.at = 0;
+    }
+    if (m_state == State::Done) { // what follows is left
+        m_used -= m_in.size() + std::size_t(m_bits.have / 8);
+        m_in.clear();
+        m_bits = {};
     }
     if (m_state != State::Bad && !flush())
         m_state = State::Bad;
-    m_in.erase(0, m_bits.at);
-    m_bits.at = 0;
     return m_state != State::Bad;
 }
 
 bool Inflate::head(Bits *bits)
 {
+    if (m_format == Format::Zlib) {
+        const std::uint32_t method = number(bits, 8), flags = number(bits, 8);
+        m_state = bits->lacks ? State::Head : State::Block;
+        return (method & 15) == 8 && method >> 4 <= 7 && (method << 8 | flags) % 31 == 0 && !(flags & 32);
+    }
     if (number(bits, 24) != 0x088B1F)
         return false;
     const std::uint32_t flags = number(bits, 8);
@@ -124,7 +155,7 @@ bool Inflate::head(Bits *bits)
 bool Inflate::block(Bits *bits)
 {
     if (m_last) {
-        m_state = State::Done;
+        m_state = State::Sum;
         return true;
     }
     const bool last = number(bits, 1);
@@ -228,6 +259,17 @@ bool Inflate::codes(Bits *bits)
         }
         m_bits = *bits;
     }
+}
+
+bool Inflate::sum(Bits *bits)
+{
+    number(bits, bits->have % 8);
+    number(bits, 32);
+    if (m_format == Format::Gzip)
+        number(bits, 32); // and the size
+    if (!bits->lacks)
+        m_state = State::Done;
+    return true;
 }
 
 bool Inflate::put(std::uint8_t byte)

@@ -1,4 +1,4 @@
-# Branch "data": what app and display load, docs/development.md
+# Branch "data": what app and CLI load, docs/development.md
 name: Data
 
 on:
@@ -64,7 +64,7 @@ jobs:
           git add --all
           git -c user.name="github-actions[bot]" \
             -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit --quiet -m "Databases for app and display"
+            commit --quiet -m "Databases for app and CLI"
           git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GITHUB_TOKEN"; }; f' \
             push --force origin data
 

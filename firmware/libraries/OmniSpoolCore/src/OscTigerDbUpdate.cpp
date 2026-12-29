@@ -1,17 +1,15 @@
 #include "OscTigerDbUpdate.h"
 
-#if OSC_DATA_PROJECTS
+#if OSC_DATA_BRANCH
 #include "OscStrings.h"
 
 #include <algorithm>
-#include <type_traits>
 #include <utility>
 
 namespace osc::tigerdb {
 namespace {
 
 constexpr std::size_t MaxSmallFile = 512 * 1024; // the tables take up to 54 KB
-constexpr std::size_t MaxElement = 16 * 1024;    // a product takes up to 2 KB
 constexpr std::size_t MaxBrandFile = 32 * 1024 * 1024;
 
 bool hasProducts(const Tables &tables)
@@ -45,7 +43,7 @@ Update::Next Update::fetch(State state, const std::string &path, std::size_t byt
 Update::Next Update::fail(const char *code)
 {
     m_state = State::Idle;
-    m_list.reset();
+    m_reader.reset();
     Next next;
     next.code = code;
     next.message = code == std::string("save_failed")
@@ -75,7 +73,7 @@ bool Update::data(const char *data, std::size_t size)
         return true;
     }
     m_hash.add({data, size});
-    return m_list->feed(data, size);
+    return m_reader->feed(data, size);
 }
 
 Update::Next Update::fetched()
@@ -112,15 +110,15 @@ Update::Next Update::fetched()
             next.kind = Next::Kind::Finished;
             return next;
         }
-        return fetch(State::Files, "brands/index.json", 0);
+        return fetch(State::Files, sourceName(Source::Files), 0);
     }
     if (state == State::Products) {
         BrandFile &file = m_new.files[m_wanted[m_next]];
-        if (m_size != file.bytes || !equalNoCase(toHex(m_hash.result()), file.sha256) || !m_list->isComplete())
+        if (m_size != file.bytes || !equalNoCase(toHex(m_hash.result()), file.sha256) || !m_reader->isComplete())
             return fail("bad_reply");
         // Other fields than today: keep the products
         const BrandFile *old = m_old.file(file.brand);
-        if (m_products == 0 && m_unreadable && old && old->products > 0)
+        if (m_products == 0 && m_reader->hasUnreadable() && old && old->products > 0)
             return fail("bad_reply");
         if (!m_store.commit())
             return fail("save_failed");
@@ -134,55 +132,28 @@ Update::Next Update::fetched()
 
 Update::Next Update::table(State state)
 {
-    std::string list = m_text;
-    if (state == State::Files) {
-        // Files of another version than the manifest
-        JsonObject index;
-        const std::size_t at = m_text.find('[');
-        const std::size_t end = m_text.rfind(']');
-        if (!m_parse(m_text, &index) || stringAt(index, "sourceSha256") != m_catalog.sha256
-            || at == std::string::npos || end == std::string::npos || end < at)
-            return fail("bad_reply");
-        list = m_text.substr(at, end - at + 1);
-    } else {
-        const Entry &e = state == State::Materials ? m_materials : state == State::Aspects ? m_aspects : m_brands;
-        if (m_text.size() != e.bytes || !equalNoCase(toHex(sha256(m_text)), e.sha256))
-            return fail("bad_reply");
-    }
-    JsonList elements(MaxElement, [&](const std::string &json) {
-        const auto add = [&](auto *out, auto from) {
-            typename std::remove_pointer_t<decltype(out)>::value_type item;
-            if (!from(json, m_parse, &item))
-                return state != State::Files; // skipped; every file is needed
-            out->push_back(std::move(item));
-            return true;
-        };
-        if (state == State::Files)
-            return add(&m_new.files, fileFrom);
-        if (state == State::Materials)
-            return add(&m_new.materials, materialFrom);
-        if (state == State::Aspects)
-            return add(&m_new.aspects, aspectFrom);
-        return add(&m_new.brands, brandFrom);
-    });
-    if (!elements.feed(list.data(), list.size()) || !elements.isComplete())
+    const Source source = state == State::Files       ? Source::Files
+                          : state == State::Materials ? Source::Materials
+                          : state == State::Aspects   ? Source::Aspects
+                                                      : Source::Brands;
+    const Entry &e = state == State::Materials ? m_materials : state == State::Aspects ? m_aspects : m_brands;
+    if (state != State::Files && (m_text.size() != e.bytes || !equalNoCase(toHex(sha256(m_text)), e.sha256)))
+        return fail("bad_reply");
+    Tree tree;
+    // Files of another version than the manifest
+    if (!tree.parseJson(&m_text) || (state == State::Files && tree.root()["sourceSha256"].text() != m_catalog.sha256)
+        || !addRows(source, tree.root(), &m_new))
         return fail("bad_reply");
     switch (state) {
     case State::Files:
-        return fetch(State::Materials, "id_material.json", m_materials.bytes);
+        return fetch(State::Materials, sourceName(Source::Materials), m_materials.bytes);
     case State::Materials:
-        return fetch(State::Aspects, "id_aspect.json", m_aspects.bytes);
+        return fetch(State::Aspects, sourceName(Source::Aspects), m_aspects.bytes);
     case State::Aspects:
-        return fetch(State::Brands, "id_brand.json", m_brands.bytes);
+        return fetch(State::Brands, sourceName(Source::Brands), m_brands.bytes);
     default:
         break;
     }
-    const auto byId = [](const auto &a, const auto &b) { return a.id < b.id; };
-    std::sort(m_new.materials.begin(), m_new.materials.end(), byId);
-    std::sort(m_new.aspects.begin(), m_new.aspects.end(), byId);
-    std::sort(m_new.brands.begin(), m_new.brands.end(), byId);
-    std::sort(m_new.files.begin(), m_new.files.end(),
-              [](const BrandFile &a, const BrandFile &b) { return a.brand < b.brand; });
     if (!m_new.isValid() || m_new.files.empty())
         return fail("bad_reply");
     for (std::size_t i = 0; i < m_new.files.size(); ++i) {
@@ -206,17 +177,11 @@ Update::Next Update::nextBrand()
         return finish();
     const BrandFile &file = m_new.files[m_wanted[m_next]];
     m_products = 0;
-    m_unreadable = false;
     m_hash = {};
     m_saveFailed = !m_store.begin(fileName(file.brand));
     if (m_saveFailed)
         return fail("save_failed");
-    m_list = std::make_unique<JsonList>(MaxElement, [this](const std::string &json) {
-        Product p;
-        if (!productFrom(json, m_parse, &p)) {
-            m_unreadable = m_unreadable || p.data.type == tiger::TypeFilament;
-            return true; // no filament, or incomplete
-        }
+    m_reader = std::make_unique<ProductReader>(file.brand, [this](const Product &p) {
         ++m_products;
         m_saveFailed = !m_store.write(productLine(p));
         return !m_saveFailed;
@@ -231,7 +196,7 @@ Update::Next Update::finish()
     if (!m_store.begin(IndexName) || !m_store.write(tablesText(m_new)) || !m_store.commit())
         return fail("save_failed");
     m_state = State::Idle;
-    m_list.reset();
+    m_reader.reset();
     m_changed = true;
     Next next;
     next.kind = Next::Kind::Finished;
@@ -263,4 +228,4 @@ void Update::keep()
 }
 
 } // namespace osc::tigerdb
-#endif // OSC_DATA_PROJECTS
+#endif // OSC_DATA_BRANCH

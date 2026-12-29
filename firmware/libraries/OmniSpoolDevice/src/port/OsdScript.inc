@@ -36,13 +36,11 @@
 // !web yes|no
 // !web cancel
 // !data state: ms per kind, as in Kinds
-// origin 1: from the original projects
 // !data dates
 // !data start NAME: openspool ... bambu, all
 // !data cancel
-// !data list NAME: reads this list anew
-// !data clear: deletes these files, see state
-// !data clear old: folder bambu_dumps, before protocol 24
+// !data list NAME [MAKER]: reads this list anew
+// !data clear: deletes all data files, see state
 // !tiger each BRAND
 // !tiger find BRAND ID
 // !answer Y [Y2]: taps X 160, 0 none
@@ -90,16 +88,25 @@ void publishState()
 {
     const View &v = g_session->view();
     char text[sizeof g_state];
+    // Slow with many blocks, would slow downloads
+    static std::uint32_t looked = 0;
+    static std::size_t stack = 0, block = 0, large = 0;
+    if (const std::uint32_t now = millis(); looked == 0 || now - looked > 2000) {
+        looked = now;
+        stack = uxTaskGetStackHighWaterMark(nullptr);
+        block = heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        large = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    }
     snprintf(text, sizeof text,
              "tag=%d state=%d code=%s uid=%s content=%d reset=%d done=%d/%d on=%d stack=%u ram=%u block=%u psram=%u "
              "large=%u page=%d frames=%u avg=%u max=%u",
              static_cast<int>(v.tag), static_cast<int>(v.state), v.code.c_str(), v.card.uid.c_str(),
              static_cast<int>(v.card.content), v.card.canReset, v.done, v.total, panel::isOn(),
-             static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
+             static_cast<unsigned>(stack),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
-             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)),
+             static_cast<unsigned>(block),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)),
-             static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)), static_cast<int>(g_ui->page()),
+             static_cast<unsigned>(large), static_cast<int>(g_ui->page()),
              static_cast<unsigned>(g_frames), static_cast<unsigned>(g_frames ? g_frameSum / g_frames : 0),
              static_cast<unsigned>(g_frameMax));
     arbiter([&text](Arbiter &) { memcpy(g_state, text, sizeof g_state); return true; });
@@ -128,6 +135,11 @@ Storage withFaults(Storage real)
         return is("full")    ? Storage::Written::Full
                : is("write") ? Storage::Written::Failed
                              : real.write(path, content, replace);
+    };
+    s.extend = [=](const std::string &path, std::size_t at) {
+        return is("full")    ? Storage::Written::Full
+               : is("write") ? Storage::Written::Failed
+                             : real.extend(path, at);
     };
     s.add = [=](const char *data, std::size_t size) {
         return is("full")    ? Storage::Written::Full
@@ -289,32 +301,37 @@ void timeLoads()
     ran = runs;
 }
 
-// Exactly the data places, never own scans
-constexpr const char *TigerDir = "/OmniSpool/tigertag", *OldDumps = "/OmniSpool/bambu_dumps";
-bool g_clearOld = false;
+// Places of earlier versions
+constexpr const char *OldFiles[] = {"filament_db.json", "openprinttag_db.json", "bambu_dumps.bin"};
+constexpr const char *OldFolders[] = {"tigertag", "bambu_dumps"};
 std::atomic<unsigned> g_cleared{0}, g_clearFailed{0}, g_clearMs{0};
 std::atomic<bool> g_clearing{false}, g_clearEnded{false};
 
+// Exactly the data places, never own scans
 // Own task: slow, FAT searches for each
 void runClearing(void *)
 {
     {
         const ListMemory memory;
         const long long start = now();
-        for (const DataKind kind : {DataKind::OpenSpool, DataKind::OpenPrintTag, DataKind::Bambu}) {
-            if (g_clearOld)
-                break;
-            for (const char *end : {"", ".old", ".new"})
-                g_cleared += g_storage.remove(dataPath(osc::database::fileName(kind)) + end);
+        std::vector<std::string> files(std::begin(OldFiles), std::end(OldFiles));
+        for (const DataKind kind : osc::database::Kinds) {
+            files.push_back(osc::originals::indexName(kind)); // first: never without data
+            files.push_back(osc::originals::dataName(kind));
         }
-        // All at once: the first are found fastest
-        const char *const dir = g_clearOld ? OldDumps : TigerDir;
-        std::vector<std::string> names;
-        g_storage.list(dir, 20000, &names);
-        for (const std::string &name : names) {
-            ++(g_storage.remove(std::string(dir) + '/' + name) ? g_cleared : g_clearFailed);
-            g_clearMs = static_cast<unsigned>(now() - start);
-            vTaskDelay(1); // the idle task is watched
+        for (const std::string &file : files) {
+            for (const char *end : {"", ".old", ".new"})
+                g_cleared += g_storage.remove(dataPath(file) + end);
+        }
+        for (const char *folder : OldFolders) {
+            // All at once: the first are found fastest
+            std::vector<std::string> names;
+            g_storage.list(dataPath(folder), 20000, &names);
+            for (const std::string &name : names) {
+                ++(g_storage.remove(dataPath(folder) + '/' + name) ? g_cleared : g_clearFailed);
+                g_clearMs = static_cast<unsigned>(now() - start);
+                vTaskDelay(1); // the idle task is watched
+            }
         }
         g_clearMs = static_cast<unsigned>(now() - start);
     }
@@ -322,12 +339,11 @@ void runClearing(void *)
     vTaskDelete(nullptr);
 }
 
-bool startClearing(bool old)
+bool startClearing()
 {
     if (g_storage.state() != Storage::State::Ready || !g_dataClaim.take())
         return false;
     g_cleared = g_clearFailed = g_clearMs = 0;
-    g_clearOld = old;
     g_clearing = xTaskCreatePinnedToCore(runClearing, "clear", 6144, nullptr, 1, nullptr, 0) == pdPASS;
     if (!g_clearing)
         g_dataClaim.free();
@@ -353,16 +369,18 @@ void scriptData(const char *what, char *answer, std::size_t size)
         int at = 0;
         for (const DataKind k : osc::database::Kinds) {
             const Databases::Entry &e = g_databases->entry(k);
-            at += snprintf(answer + at, size - at, "%s%s=%s%s", at ? " " : "", osc::database::name(k), e.date.c_str(), e.builtIn ? "*" : "");
+            at += snprintf(answer + at, size - at, "%s%s=%s%s", at ? " " : "", osc::database::name(k), e.date.c_str(),
+                           e.builtIn ? "*" : e.isComplete ? "" : "?");
         }
         return;
     }
-    if (sscanf(what, "list %15s", name) == 1 && osc::database::kindFrom(name, &kind)) {
+    char maker[64] = "";
+    if (sscanf(what, "list %15s %63[^\n]", name, maker) >= 1 && osc::database::kindFrom(name, &kind)) {
         const unsigned before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
         const long long start = now();
         long long slowest = 0;
         g_lists->changed();
-        for (bool ready = g_lists->prepare(kind); !ready; ready = g_lists->isReady()) {
+        for (bool ready = g_lists->prepare(kind, maker); !ready; ready = g_lists->isReady()) {
             const long long piece = now();
             g_lists->tick();
             slowest = std::max(slowest, now() - piece);
@@ -386,8 +404,8 @@ void scriptData(const char *what, char *answer, std::size_t size)
             g_databases->start(std::move(kinds), g_wifi->view().state == WifiView::State::Connected);
     } else if (strcmp(what, "cancel") == 0) {
         g_databases->cancel();
-    } else if (strcmp(what, "clear") == 0 || strcmp(what, "clear old") == 0) {
-        ok = startClearing(what[5] != '\0');
+    } else if (strcmp(what, "clear") == 0) {
+        ok = startClearing();
     } else {
         ok = strcmp(what, "state") == 0;
     }
@@ -400,11 +418,11 @@ void scriptData(const char *what, char *answer, std::size_t size)
     }
     snprintf(answer, size,
              "ok=%d state=%d kind=%s loaded=%u size=%u left=%.20s changed=%d busy=%d ms=%u/%u/%u/%u clearing=%d cleared=%u/%u/%u "
-             "origin=%d stack=%u ramlow=%u psram=%u text=%.80s",
+             "stack=%u ramlow=%u psram=%u text=%.80s",
              ok, static_cast<int>(v.state), osc::database::name(v.progress.kind), static_cast<unsigned>(v.progress.done),
              static_cast<unsigned>(v.progress.total), v.left.isEmpty() ? "-" : v.left.render().c_str(), v.changed, g_databases->busy(),
              g_loadMs[0], g_loadMs[1], g_loadMs[2], g_loadMs[3], g_clearing.load(), g_cleared.load(), g_clearFailed.load(), g_clearMs.load(),
-             OSC_DATA_FROM_ORIGIN, dataStackLeft(),
+             dataStackLeft(),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), text.c_str());
 }
@@ -448,12 +466,22 @@ void scriptCard()
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", unlink(name.c_str()) == 0);
     } else if (strcmp(g_cardLine, "index") == 0) {
         const unsigned before = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-        DumpIndex index(json::parseObject);
-        const int read = static_cast<int>(g_dumps->readIndex(&index));
-        snprintf(g_cardAnswer, sizeof g_cardAnswer, "read=%d ms=%d materials=%u types=%u colors=%u psram=%u",
-                 read, static_cast<int>(now() - start), static_cast<unsigned>(index.materials().size()),
-                 static_cast<unsigned>(index.types().size()), static_cast<unsigned>(index.colors().size()),
-                 before - static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
+        const std::unique_ptr<Collection> all = g_dumps->collection();
+        long long slowest = 0;
+        for (long long piece = start; all->step() == Collection::State::Reading; piece = now()) {
+            slowest = std::max(slowest, now() - piece);
+            vTaskDelay(1);
+        }
+        unsigned materials = 0, types = 0, colors = 0, uids = 0;
+        if (all->isRead()) {
+            materials = static_cast<unsigned>(all->tree().materials().size());
+            types = static_cast<unsigned>(all->tree().types().size());
+            colors = static_cast<unsigned>(all->tree().colors().size());
+            uids = static_cast<unsigned>(all->tree().count());
+        }
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "read=%d ms=%d slowest=%d materials=%u types=%u colors=%u uids=%u psram=%u",
+                 static_cast<int>(all->step()), static_cast<int>(now() - start), static_cast<int>(slowest), materials, types, colors,
+                 uids, before - static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)));
     } else if (strcmp(g_cardLine, "scans") == 0) {
         std::vector<std::string> uids;
         const int read = static_cast<int>(g_dumps->scans(&uids));

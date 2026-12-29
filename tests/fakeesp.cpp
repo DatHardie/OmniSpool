@@ -127,7 +127,19 @@ BaseType_t xTaskCreatePinnedToCore(void (*run)(void *), const char *name, std::u
     return pdPASS;
 }
 
+BaseType_t xTaskCreatePinnedToCoreWithCaps(void (*run)(void *), const char *name, std::uint32_t stack, void *data,
+                                           UBaseType_t priority, TaskHandle_t *task, BaseType_t core, UBaseType_t caps)
+{
+    {
+        const Lock lock(fakeEsp().lock);
+        fakeEsp().stackCaps[name] = caps;
+    }
+    return xTaskCreatePinnedToCore(run, name, stack, data, priority, task, core);
+}
+
 void vTaskDelete(TaskHandle_t) {}
+
+void vTaskDeleteWithCaps(TaskHandle_t) {}
 
 void vTaskDelay(TickType_t ticks)
 {
@@ -416,6 +428,11 @@ void *heap_caps_malloc_prefer(std::size_t size, std::size_t, ...)
     return std::malloc(size);
 }
 
+void *heap_caps_calloc_prefer(std::size_t n, std::size_t size, std::size_t, ...)
+{
+    return std::calloc(n, size);
+}
+
 void *heap_caps_realloc_prefer(void *old, std::size_t size, std::size_t, ...)
 {
     return std::realloc(old, size);
@@ -429,6 +446,23 @@ void heap_caps_free(void *memory)
 std::size_t heap_caps_get_free_size(std::uint32_t caps)
 {
     return caps & MALLOC_CAP_SPIRAM ? fakeEsp().freePsram.load() : 100000;
+}
+
+std::size_t heap_caps_get_largest_free_block(std::uint32_t caps)
+{
+    return caps & MALLOC_CAP_SPIRAM ? fakeEsp().freePsram.load() : 50000;
+}
+
+int mbedtls_platform_set_calloc_free(void *(*allocate)(std::size_t, std::size_t), void (*)(void *))
+{
+    fakeEsp().tlsMalloc = allocate;
+    return 0;
+}
+
+esp_err_t esp_task_wdt_reconfigure(const esp_task_wdt_config_t *config)
+{
+    fakeEsp().watchdog = *config;
+    return ESP_OK;
 }
 
 void heap_caps_malloc_extmem_enable(std::size_t limit)
@@ -754,6 +788,7 @@ ssize_t sdWrite(int file, const void *data, std::size_t size)
     {
         const Lock lock(fakeEsp().lock);
         onSdWrite = fakeEsp().onSdWrite;
+        fakeEsp().sdWrites.push_back(size);
     }
     if (onSdWrite)
         onSdWrite();
@@ -1055,7 +1090,8 @@ struct esp_http_client
     void *userData = nullptr;
     int timeoutMs = 0;
     std::size_t piece = 0, at = 0;
-    bool open = false;
+    bool open = false, waits = false; // for the body, then the server answers
+    std::size_t number = 0; // of the request
     std::string unread; // came with the head, stays after close
 };
 
@@ -1099,6 +1135,18 @@ esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char
     return ESP_OK;
 }
 
+esp_err_t esp_http_client_set_method(esp_http_client_handle_t client, esp_http_client_method_t method)
+{
+    client->request.verb = method == HTTP_METHOD_POST ? "POST" : method == HTTP_METHOD_DELETE ? "DELETE" : "GET";
+    return ESP_OK;
+}
+
+esp_err_t esp_http_client_delete_header(esp_http_client_handle_t client, const char *key)
+{
+    client->request.headers.erase(key);
+    return ESP_OK;
+}
+
 esp_err_t esp_http_client_get_header(esp_http_client_handle_t client, const char *key, char **value)
 {
     const auto it = client->request.headers.find(key);
@@ -1114,10 +1162,20 @@ esp_err_t esp_http_client_set_timeout_ms(esp_http_client_handle_t client, int ms
 
 esp_err_t esp_http_client_open(esp_http_client_handle_t client, int bodySize)
 {
-    const Lock lock(fakeEsp().lock);
     FakeEsp &esp = fakeEsp();
+    if (!client->open && client->request.secure) {
+        const int now = ++esp.handshakes;
+        if (now > esp.mostHandshakes)
+            esp.mostHandshakes = now;
+        std::this_thread::sleep_for(std::chrono::milliseconds(esp.handshakeMs));
+        --esp.handshakes;
+    }
+    const Lock lock(esp.lock);
     client->answer = {};
-    if (esp.server) {
+    client->waits = esp.server && bodySize > 0;
+    if (client->waits) {
+        // see esp_http_client_fetch_headers()
+    } else if (esp.server) {
         client->answer = esp.server(client->request);
     } else if (esp.answers.empty()) {
         client->answer.opened = ESP_ERR_HTTP_CONNECT;
@@ -1135,6 +1193,7 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t client, int bodySize)
     esp.trustsOwn = false;
     if (client->attach && client->request.secure)
         client->attach(nullptr);
+    client->number = esp.requests.size();
     esp.requests.push_back(client->request);
     client->open = client->answer.opened == ESP_OK;
     return client->answer.opened;
@@ -1143,12 +1202,19 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t client, int bodySize)
 int esp_http_client_write(esp_http_client_handle_t client, const char *data, int size)
 {
     const Lock lock(fakeEsp().lock);
-    fakeEsp().requests.back().body.append(data, static_cast<std::size_t>(size));
+    fakeEsp().requests[client->number].body.append(data, static_cast<std::size_t>(size));
     return client->answer.error ? -1 : size;
 }
 
 std::int64_t esp_http_client_fetch_headers(esp_http_client_handle_t client)
 {
+    if (std::exchange(client->waits, false)) {
+        const Lock lock(fakeEsp().lock);
+        client->answer = fakeEsp().server(fakeEsp().requests[client->number]);
+        client->open = client->answer.opened == ESP_OK;
+        if (!client->open)
+            return -1;
+    }
     if (client->answer.headerResult < 0) {
         fakeEsp().skippedUs += client->timeoutMs * 1000LL;
         return client->answer.headerResult;
@@ -1271,8 +1337,13 @@ tinfl_status tinfl_decompress(tinfl_decompressor *s, const std::uint8_t *in, std
             const std::uint8_t sum[] = {std::uint8_t(s->high >> 8), std::uint8_t(s->high), std::uint8_t(low >> 8), std::uint8_t(low)};
             return end(std::memcmp(sum, s->head, 4) == 0 ? TINFL_STATUS_DONE : TINFL_STATUS_ADLER32_MISMATCH);
         }
-        if (s->last)
+        if (s->last) {
+            // The ROM keeps up to three bytes more
+            const std::size_t ahead = std::min<std::size_t>(3, given - used);
+            used += ahead;
+            s->m_num_bits = static_cast<std::uint32_t>(ahead * 8 + 5);
             return end(TINFL_STATUS_DONE);
+        }
         if (!collect(5))
             return end(TINFL_STATUS_NEEDS_MORE_INPUT);
         const unsigned size = s->head[1] | s->head[2] << 8, check = s->head[3] | s->head[4] << 8;

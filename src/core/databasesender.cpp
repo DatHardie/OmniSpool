@@ -1,14 +1,18 @@
 #include "databasesender.h"
 
 #include "corebridge.h"
-#include "databases.h"
+#include "datafiles.h"
+#include "originalsupdate.h"
 #include "protocol.h"
 #include "readeraction.h"
 #include "readerconnection.h"
-#include "tigertagdb.h"
 
 #include <QCryptographicHash>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -21,12 +25,14 @@ constexpr qsizetype Envelope = 140;   // of a line with data
 constexpr qsizetype MaxBlock = 2048;
 }
 
-DatabaseSender::DatabaseSender(ReaderConnection *connection, Databases *databases, QObject *parent)
+DatabaseSender::DatabaseSender(ReaderConnection *connection, QObject *parent)
     : DatabaseTransfer(parent)
     , m_connection(connection)
-    , m_databases(databases)
+    , m_originals(new OriginalsUpdate(this))
     , m_action(new ReaderAction(connection, u"databases"_s, this))
+    , m_lock(datafiles::originalPath("originals/lock"))
 {
+    m_lock.setStaleLockTime(0); // may take longer than 30 s
     connect(m_action, &ReaderAction::finished, this, [this](const QJsonObject &reply) {
         if (!isRunning())
             return;
@@ -41,6 +47,14 @@ DatabaseSender::DatabaseSender(ReaderConnection *connection, Databases *database
         fail(proto::str(osc::code::NoAnswer), ReaderConnection::restartedText());
         finish();
     });
+    connect(connection, &ReaderConnection::connectionChanged, this, [this](bool open) {
+        if (open || m_step != Step::Load)
+            return; // else m_action tells it
+        fail(proto::str(osc::code::NoAnswer), ReaderConnection::lostText(), true);
+        finish();
+    });
+    connect(m_originals, &DatabaseTransfer::progress, this, &DatabaseTransfer::progress);
+    connect(m_originals, &DatabaseTransfer::finished, this, &DatabaseSender::onLoaded);
 }
 
 bool DatabaseSender::isSupported(const ReaderInfo &info)
@@ -63,7 +77,14 @@ bool DatabaseSender::start(const QList<Kind> &kinds, QString *error)
         *error = notSupportedMessage();
         return false;
     }
-    m_kinds = kinds;
+    QDir().mkpath(QFileInfo(m_lock.fileName()).absolutePath());
+    if (!m_lock.tryLock() && m_lock.error() == QLockFile::LockFailedError) {
+        *error = tr("Another OmniSpool program is sending databases. Try again later.");
+        return false;
+    }
+    m_dates.clear();
+    for (const Kind kind : kinds)
+        m_dates.insert(kind, {});
     m_files.clear();
     m_sent = m_all = 0;
     m_tries = 0;
@@ -78,6 +99,12 @@ bool DatabaseSender::start(const QList<Kind> &kinds, QString *error)
 void DatabaseSender::cancel()
 {
     m_cancelled = isRunning(); // with the next reply
+    m_originals->cancel();
+}
+
+QString DatabaseSender::progressText() const
+{
+    return m_originals->isRunning() ? m_originals->progressText() : DatabaseTransfer::progressText();
 }
 
 void DatabaseSender::send(Step step)
@@ -117,41 +144,38 @@ void DatabaseSender::send(Step step)
     finish();
 }
 
-bool DatabaseSender::add(Kind kind, const QString &name, const QString &path)
+void DatabaseSender::onLoaded()
 {
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly))
-        return false;
-    const QByteArray data = file.readAll();
-    if (data.isEmpty())
-        return true; // a brand without filament
-    // Qt puts the size before the stream
-    const QByteArray packed = qCompress(data).sliced(4);
-    m_files.append({kind, name, data.size(),
-                    QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()), packed});
-    m_all += packed.size();
-    return true;
+    if (m_step != Step::Load)
+        return; // given up
+    if (m_cancelled)
+        return stop(proto::str(SP_ERR_CANCELLED), {});
+    beginPart(tr("Sending"));
+    if (!isRunning())
+        return;
+    if (!collect())
+        return stop(proto::str(osc::code::Failed), tr("The data on this computer could not be read."));
+    nextFile();
 }
 
-bool DatabaseSender::collect(const QJsonObject &dates)
+bool DatabaseSender::collect()
 {
-    for (const Kind kind : std::as_const(m_kinds)) {
-        const datafiles::File file = m_databases->file(kind);
-        if (file.date <= dates.value(QLatin1StringView(osc::database::name(kind))).toString())
+    for (auto it = m_dates.cbegin(); it != m_dates.cend(); ++it) {
+        const OriginalsUpdate::Files files = OriginalsUpdate::files(it.key());
+        if (files.date <= it.value())
             continue;
-        const QString name = QLatin1StringView(osc::database::fileName(kind));
-        if (kind == Kind::TigerTag) {
-            // The index comes last
-            const TigerTagDb *db = m_databases->tigerTag();
-            const QString folder = name.left(name.lastIndexOf(u'/') + 1);
-            for (const osc::tigerdb::BrandFile &brand : db->tables().files) {
-                const QString one = corebridge::fromStd(osc::tigerdb::fileName(brand.brand));
-                if (!add(kind, folder + one, db->filePath(one)))
-                    return false;
-            }
+        for (const OriginalsUpdate::File &from : files.files) {
+            QFile file(from.path);
+            const QByteArray data = file.open(QIODevice::ReadOnly) ? file.read(from.size) : QByteArray();
+            if (data.isEmpty() || data.size() != from.size)
+                return false;
+            // Qt puts the size before the stream
+            const QByteArray packed = qCompress(data).sliced(4);
+            const bool isFirst = m_files.isEmpty() || m_files.last().kind != it.key();
+            m_files.append({it.key(), files.date, from.name, data.size(),
+                            QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()), packed, !isFirst});
+            m_all += packed.size();
         }
-        if (!add(kind, name, file.path))
-            return false;
     }
     return true;
 }
@@ -175,12 +199,13 @@ void DatabaseSender::onReply(const QJsonObject &reply)
         return onError(reply, code);
     const qsizetype next = reply.value(proto::str(SP_KEY_OFFSET)).toInteger(-1);
     const bool whole = m_step == Step::Data && next == m_files.first().packed.size();
-    if (m_cancelled && !whole)
+    if (isStopping() && !whole)
         return stop(proto::str(SP_ERR_CANCELLED), {});
     if (m_step == Step::Dates) {
-        if (!collect(reply))
-            return stop(proto::str(osc::code::Failed), tr("The data on this computer could not be read."));
-        return nextFile();
+        for (auto it = m_dates.begin(); it != m_dates.end(); ++it)
+            it.value() = reply.value(QLatin1StringView(osc::database::name(it.key()))).toString();
+        m_step = Step::Load;
+        return m_originals->start(m_dates);
     }
     if (m_step == Step::Start) {
         const int maxLine = reply.value(proto::str(SP_KEY_MAXLINE)).toInt();
@@ -200,13 +225,14 @@ void DatabaseSender::onReply(const QJsonObject &reply)
     m_connection->processes()->progress(m_process, int(m_sent + m_offset), int(m_all));
     if (!whole)
         return send(Step::Data);
-    const Kind kind = m_files.first().kind;
-    m_sent += m_files.first().packed.size();
-    m_files.removeFirst();
-    if (m_files.isEmpty() || m_files.first().kind != kind)
-        m_result.changed << kind;
+    const File sent = m_files.takeFirst();
+    m_sent += sent.packed.size();
+    if (m_files.isEmpty() || m_files.first().kind != sent.kind) {
+        m_result.changed << sent.kind;
+        m_dates[sent.kind] = sent.date;
+    }
     m_again = false;
-    if (m_cancelled) {
+    if (isStopping()) {
         failCancelled();
         return finish();
     }
@@ -215,17 +241,25 @@ void DatabaseSender::onReply(const QJsonObject &reply)
 
 void DatabaseSender::nextFile()
 {
-    if (m_files.isEmpty())
-        finish();
-    else
-        send(Step::Start);
+    if (!m_files.isEmpty())
+        return send(Step::Start);
+    // Without the newest ones: older ones may do
+    for (const WebUpdate::Failure &failure : m_originals->failures()) {
+        const bool isSent = std::all_of(failure.kinds.begin(), failure.kinds.end(),
+                                        [this](Kind kind) { return m_result.changed.contains(kind); });
+        if (isSent)
+            emit logMessage(failure.message);
+        else
+            fail(failure.code, failure.message);
+    }
+    finish();
 }
 
 void DatabaseSender::onError(const QJsonObject &reply, const QString &code)
 {
     const QStringList garbled{proto::str(SP_ERR_INVALID_JSON), proto::str(SP_ERR_LINE_TOO_LONG),
                               proto::str(SP_ERR_INVALID_ARGUMENT), proto::str(SP_ERR_MISSING_ARGUMENT)};
-    if (m_cancelled)
+    if (isStopping())
         return stop(proto::str(SP_ERR_CANCELLED), {});
     if (garbled.contains(code))
         return sendAgain(ReaderConnection::shownError(reply));
@@ -249,7 +283,7 @@ void DatabaseSender::onNoReply()
     }
     if (m_step == Step::Stop)
         return finish();
-    if (m_cancelled)
+    if (isStopping())
         return stop(proto::str(SP_ERR_CANCELLED), {});
     // Saved or not: unknown, so once more
     if (m_step == Step::Data && m_offset + m_block >= m_files.first().packed.size() && !m_again) {
@@ -265,7 +299,7 @@ void DatabaseSender::stop(const QString &code, const QString &message)
         failCancelled();
     else
         fail(code, message);
-    if (m_step == Step::Dates)
+    if (m_step == Step::Dates || m_step == Step::Load)
         finish(); // nothing was started
     else
         send(Step::Stop);
@@ -274,6 +308,8 @@ void DatabaseSender::stop(const QString &code, const QString &message)
 void DatabaseSender::finish()
 {
     m_step = Step::Idle;
+    m_originals->cancel();
+    m_lock.unlock();
     m_files.clear();
     m_connection->setLineLimit(0);
     m_connection->processes()->end(m_process);

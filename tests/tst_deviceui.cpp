@@ -1,6 +1,7 @@
 #include "fakedata.h"
 #include "fakedevice.h"
 #include "fakehttp.h"
+#include "fakeoriginals.h"
 #include "fakepasswords.h"
 #include "fakeupdate.h"
 #include "fakewifi.h"
@@ -22,6 +23,7 @@
 
 using namespace Qt::StringLiterals;
 using namespace fakedevice;
+using namespace std::string_literals;
 
 namespace {
 
@@ -120,7 +122,7 @@ class Screens
 public:
     explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false,
                      bool withSpoolman = false, osd::FirmwareNote note = osd::FirmwareNote::None, bool withTiger = false)
-        : tiger(card.storage(), osd::tigertag::shippedNames()), lists(card.storage()),
+        : tiger(card.originals(), osd::tigertag::shippedNames()), lists(card.originals()),
           databases(dataPort.port(), card.storage(), &lists, &tiger),
           device(std::make_unique<Device>(reader, 300, &tiger))
     {
@@ -162,7 +164,7 @@ public:
                                                                   [this] { return device->session.readerInfo(); }, passwords.get(),
                                                                   once, std::move(own));
                                                           },
-                                                          corebridge::parseJsonObject, passwords.get(),
+                                                          passwords.get(),
                                                           passwordFiles.get(), transfer.get(), update.get(),
                                                           [this](const osd::SoundSettings &s) { sounds = s; },
                                                           [this](int tone, int volume) {
@@ -209,6 +211,16 @@ public:
             radio.lost(reason);
             air();
         }
+    }
+    // Until the card has been read
+    void read()
+    {
+        const QString reading = QString::fromStdString(osd::texts::render(OSC_TR("OsdUi", "Reading the card ...")));
+        for (int i = 0; i < 500 && (i == 0 || ui->page() == Page::Reading || find(reading)); ++i) {
+            device->now += 100;
+            show();
+        }
+        show();
     }
     template <typename Until>
     bool until(Until reached)
@@ -1250,29 +1262,42 @@ osc::bambu::Dump packed(const QByteArray &uid, const char *type = "PLA Basic", c
     return parseDump(dumpFile(uid, type, hex));
 }
 
+const std::string BambuIndex = osd::dataPath(osc::originals::indexName(osd::DataKind::Bambu)),
+                  BambuData = osd::dataPath(osc::originals::dataName(osd::DataKind::Bambu));
+
 void fillCollection(FakeCard *card)
 {
-    QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps.bin"));
-    QVERIFY(file.open(QIODevice::ReadOnly));
-    card->files[fakedevice::PackPath] = corebridge::toBytes(file.readAll());
+    static const FakeOriginals::Files All = [] {
+        FakeOriginals::Files files;
+        QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps.bin"));
+        if (!file.open(QIODevice::ReadOnly))
+            qFatal("no collection");
+        FakeOriginals web;
+        useShipped(&web, file.readAll());
+        web.put(osd::DataKind::Bambu, &files);
+        return files;
+    }();
+    for (const auto &[path, content] : All)
+        card->files[path] = content;
 }
 
 // A small one: one dump a color
-void smallCollection(FakeCard *card, const QByteArrayList &missing = {}, const QByteArray &unusable = {})
+void smallCollection(FakeCard *card, const QByteArrayList &unusable = {})
 {
-    std::vector<osc::bambu::Dump> dumps;
-    for (const char *uid : {"0A000001", "0A000002", "0A000003", "0A000004", "0B000001", "0D000001"}) {
-        if (missing.contains(uid))
-            continue;
-        dumps.push_back(packed(uid));
-        if (uid == unusable)
-            dumps.back().data.replace(3 * 16 + 6, 4, 4, '\0'); // access bits
-    }
-    dumps.push_back(packed("0C000001", "PLA Basic", "00000000"));
-    card->files[fakedevice::PackPath] = fakedevice::packFile(
-        R"({"materials":{"ABS":{"ABS / Red":["0A000001","0A000002","0A000003","0A000004"]},)"
-        R"("PLA":{"PLA Basic / Blue":["0B000001"],"PLA Basic / Clear":["0C000001"],"PLA Silk / Gold":["0D000001"]}}})",
-        dumps);
+    FakeOriginals web;
+    web.git[osd::DataKind::Bambu].files.clear();
+    const auto add = [&](const char *folder, const char *uid, const char *hex = "FEC600FF") {
+        osc::bambu::Dump dump = packed(uid, "PLA Basic", hex);
+        if (unusable.contains(uid))
+            dump.data.replace(3 * 16 + 6, 4, 4, '\0'); // access bits
+        web.addDump(folder, dump);
+    };
+    for (const char *uid : {"0A000001", "0A000002", "0A000003", "0A000004"})
+        add("ABS/ABS/Red", uid);
+    add("PLA/PLA Basic/Blue", "0B000001");
+    add("PLA/PLA Basic/Clear", "0C000001", "00000000");
+    add("PLA/PLA Silk/Gold", "0D000001");
+    web.put(osd::DataKind::Bambu, &card->files);
 }
 
 } // namespace
@@ -1297,9 +1322,7 @@ void TestDeviceUi::bambuCloneScreens()
     shot("start");
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
     shot("loading");
-    s.device->now += 100;
-    s.show();
-    s.show();
+    s.read();
     shot("materials");
     QVERIFY(s.tap(plain("PLA")));
     shot("types");
@@ -1447,24 +1470,20 @@ void TestDeviceUi::bambuCloneScreens()
     for (const auto card : {osd::Storage::State::NoCard, osd::Storage::State::NoFileSystem, osd::Storage::State::Ready}) {
         s.card.state = card;
         if (card == osd::Storage::State::Ready)
-            s.card.files.erase(fakedevice::PackPath);
+            s.card.files.erase(BambuIndex);
         s.ui->open(Page::Start);
         s.show();
         QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
-        s.device->now += 100;
-        s.show();
-        s.show();
+        s.read();
         shot(card == osd::Storage::State::NoCard ? "no-card" : card == osd::Storage::State::Ready ? "no-index" : "no-fat");
     }
-    s.card.files[fakedevice::PackPath] = "{}";
+    s.card.files[BambuIndex] = "{}";
     // Back from there reads the card again
     QVERIFY(s.tap(OSC_TR("OsdUi", "Load")));
     QCOMPARE(s.ui->page(), Page::Databases);
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::CloneMaterials);
-    s.device->now += 100;
-    s.show();
-    s.show();
+    s.read();
     shot("bad-index");
 }
 
@@ -1477,9 +1496,7 @@ void TestDeviceUi::bambuCloneByTouch()
     const auto ended = [&] { return state() == State::Done || state() == State::Failed || state() == State::Refused; };
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
-    s.device->now += 100;
-    s.show();
-    s.show();
+    s.read();
     QVERIFY(s.tap(plain("ABS"))); // one type and one color
     QCOMPARE(s.ui->page(), Page::CloneSource);
     QStringList uids;
@@ -1588,9 +1605,7 @@ void TestDeviceUi::bambuCloneFinishes()
     const auto ended = [&] { return state() == State::Done || state() == State::Failed || state() == State::Refused; };
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
-    s.device->now += 100;
-    s.show();
-    s.show();
+    s.read();
     QVERIFY(s.tap(plain("ABS")));
     for (const char *uid : {"0A000001", "0A000002", "0A000003", "0A000004", "0B000001"}) {
         osc::bambu::Dump dump;
@@ -1617,17 +1632,24 @@ void TestDeviceUi::bambuCloneCollection()
 {
     Screens s;
     // Three of four are of no use
-    smallCollection(&s.card, {"0A000001", "0A000002"}, "0A000003");
+    smallCollection(&s.card, {"0A000001", "0A000002", "0A000003"});
     const auto openIt = [&] {
         s.ui->open(Page::Start);
         s.show();
         const bool tapped = s.tap(OSC_TR("OsdUi", "Write Bambu Lab"));
-        s.device->now += 100;
-        s.show();
-        s.show();
+        s.read();
         return tapped;
     };
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    // Given up while read: memory free
+    const long users = s.card.inUse.use_count();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
+    s.device->now += 100;
+    s.show();
+    QVERIFY(s.contains("Reading the card") && s.card.inUse.use_count() > users);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Start);
+    QCOMPARE(s.card.inUse.use_count(), users);
     int found = 0;
     for (int i = 0; i < 12; ++i) {
         QVERIFY(openIt());
@@ -1637,8 +1659,10 @@ void TestDeviceUi::bambuCloneCollection()
         found += usable;
     }
     QVERIFY(found >= 6); // three are tried
-    // Not complete: to the page that loads it
-    smallCollection(&s.card, {"0B000001"});
+    // Not readable: to the page that loads it
+    smallCollection(&s.card);
+    osc::Bytes &data = s.card.files[BambuData];
+    data.replace(data.find("\x0B\0\0\x01"s), 4, 4, 'x');
     QVERIFY(openIt());
     QVERIFY(s.tap(plain("PLA")));
     QVERIFY(s.tap(plain("PLA Basic")));
@@ -1646,12 +1670,11 @@ void TestDeviceUi::bambuCloneCollection()
     QVERIFY(s.contains("The Bambu Lab data on the microSD card is damaged."));
     s.tapTwice(160, 440); // "Load", then at this place "Load all"
     QCOMPARE(s.ui->page(), Page::Databases);
+    QVERIFY(s.databases.entry(osd::DataKind::Bambu).date.empty());
     QCOMPARE(s.databases.view().state, osd::DataView::State::Idle);
     smallCollection(&s.card);
     s.tap(28, 56);
-    s.device->now += 100;
-    s.show();
-    s.show();
+    s.read();
     QVERIFY(s.tap(plain("PLA")));
     QVERIFY(s.tap(plain("PLA Basic")));
     QVERIFY(s.tap(plain("Blue")));
@@ -1700,9 +1723,7 @@ void TestDeviceUi::bambuCloneScans()
     s.card.onRead = [&] { ++reads; };
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
-    s.device->now += 100;
-    s.show();
-    s.show();
+    s.read();
     QVERIFY(s.contains("not on the microSD card yet"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Own scans")));
     for (int i = 0; i < 30; ++i)
@@ -1731,9 +1752,7 @@ void TestDeviceUi::bambuCloneScans()
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::CloneScans);
     s.tap(28, 56);
-    s.device->now += 100;
-    s.show();
-    s.show();
+    s.read();
     QVERIFY(s.contains("not on the microSD card yet"));
 }
 
@@ -4998,9 +5017,7 @@ void TestDeviceUi::formatsAlike()
             tiles += s.text(label).contains(QString::fromUtf8(format));
         QCOMPARE(tiles, 1);
         QVERIFY(s.tap(plain(format)));
-        s.device->now += 100;
-        s.show();
-        s.show();
+        s.read();
         QVERIFY(s.ui->page() != Page::Start);
         QVERIFY(s.shows(format)); // header
         s.tap(28, 56);
@@ -5045,17 +5062,15 @@ void TestDeviceUi::modesOff()
 namespace {
 
 // Card with the invented products of tests/tigertag
-void fillTiger(FakeCard *card)
+// Newer than the built-in names, which lack them
+void fillTiger(FakeCard *card, const std::function<void(QMap<QByteArray, QByteArray> *files)> &change = {})
 {
-    const QDir dir(QStringLiteral(TIGERTAG_VECTORS "/expected"));
-    for (const QString &name : dir.entryList(QDir::Files)) {
-        QFile f(dir.filePath(name));
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        card->files[osd::TigerData::Dir + ("/" + name.toStdString())] = f.readAll().toStdString();
-    }
-    // Newer than the built-in names, which lack them
-    osc::Bytes &index = card->files[osd::TigerData::Dir + std::string("/index.tsv")];
-    index.replace(index.find("2026-01-02"), 10, "2099-01-02");
+    FakeOriginals web;
+    web.use(osd::DataKind::TigerTag, QStringLiteral(TIGERTAG_VECTORS "/source"));
+    web.setDate(osd::DataKind::TigerTag, u"2099-01-02T03:04:05Z"_s);
+    if (change)
+        change(&web.git[osd::DataKind::TigerTag].files);
+    web.put(osd::DataKind::TigerTag, &card->files);
 }
 
 // A maker's products are read after drawing
@@ -5102,8 +5117,12 @@ private:
 std::unique_ptr<Screens> tigerScreens(Language language, bool withProducts)
 {
     auto s = std::make_unique<Screens>(language, Rc522, false, false, osd::FirmwareNote::None, true);
+    // One name has a character no font has
+    const auto change = [](QMap<QByteArray, QByteArray> *files) {
+        (*files)["database/brands/id_acme.json"].replace("\xE8\xB5\xA4", "\xE2\x84\xA2"); // but this one
+    };
     if (withProducts)
-        fillTiger(&s->card);
+        fillTiger(&s->card, change);
     s->tiger.load();
     return s;
 }
@@ -5186,9 +5205,6 @@ void TestDeviceUi::tigerTagScreens()
     check(u"tiger-brands"_s + suffix, true);
     QVERIFY(p.tap(plain("Acme 3D")));
     check(u"tiger-reading"_s + suffix);
-    // One name has a character no font has
-    osc::Bytes &file = p.card.files[osd::TigerData::Dir + std::string("/1.tsv")];
-    file.replace(file.find("\xE8\xB5\xA4"), 3, "\xE2\x84\xA2"); // but this one
     loaded(&p);
     check(u"tiger-products"_s + suffix, true);
     QVERIFY(p.tap(plain("Black")));
@@ -5257,12 +5273,12 @@ void TestDeviceUi::tigerTagProducts()
     QVERIFY(s.contains("2.85 mm"));
     // Same text: the article numbers, too
     QVERIFY(!s.contains("A-1"));
-    osc::Bytes &beta = s.card.files["/OmniSpool/tigertag/2.tsv"];
-    QVERIFY(!beta.empty());
-    osc::Bytes twin = beta;
-    twin.replace(twin.find("A-1"), 3, "B-2").replace(0, 1, "9");
-    beta += twin;
-    s.ui->open(Page::Form);
+    fillTiger(&s.card, [](QMap<QByteArray, QByteArray> *files) {
+        QByteArray &beta = (*files)["database/brands/id_beta-2.json"];
+        const QByteArray one = beta.sliced(beta.indexOf('{'), beta.lastIndexOf('}') + 1 - beta.indexOf('{'));
+        beta = '[' + one + ',' + QByteArray(one).replace("A-1", "B-2").replace("\"id\": 30", "\"id\": 90") + ']';
+    });
+    s.ui->openForm(osd::ui::Ui::Format::TigerTag);
     s.show();
     s.tap(160, 130);
     QVERIFY(s.tap(plain("Beta")));
@@ -5324,21 +5340,51 @@ void TestDeviceUi::tigerTagOwnValues()
 
 namespace {
 
-// Newer data of all types on the card
+// Newer data on the card, made up
 void fillData(FakeCard *card)
 {
+    using Kind = osd::DataKind;
     fillTiger(card);
-    card->files["/OmniSpool/filament_db.json"] = fakedata::listFile(
-        R"({"name":"Acme","materials":["PLA"],"colors":[{"name":"Sky","material":"PLA","hex":"0000FF","weights":[1000]}]})");
-    card->files["/OmniSpool/openprinttag_db.json"] = fakedata::listFile(
-        R"({"name":"Prusament","materials":["PLA","PETG"],"colors":[)"
-        R"({"name":"Seven","material":"PLA","hex":"FF8000","temp":[205,225],"weights":[1,2,3,4,5,6,7],"spool_weights":{"7":201.5}},)"
-        R"({"name":"Uncoded","material":"PLA","hex":"","weights":[1000]},)"
-        R"({"name":"Glass","material":"PLA","hex":"FF80003C","diameters":[1.75]},)"
-        R"({"name":"Jet","material":"PETG","hex":"101010"},)"
-        R"({"name":")" + std::string(64, 'x') + R"(","material":"PETG","hex":"202020","temp":[230,250]}]})");
-    card->files[fakedevice::PackPath] = fakedevice::packFile(R"({"materials":{"PLA":{"PLA / Red":["0A000001"]}}})",
-                                                             {packed("0A000001")}, "2098-01-02T03:04:05Z");
+    FakeOriginals web;
+    for (const Kind kind : {Kind::OpenSpool, Kind::OpenPrintTag})
+        web.setDate(kind, u"2099-01-02T03:04:05Z"_s);
+    web.setDate(Kind::Bambu, u"2098-01-02T03:04:05Z"_s);
+    web.git[Kind::OpenSpool].files = {
+        {"filaments/acme.json", R"({"manufacturer":"Acme","filaments":[{"name":"{color_name}","material":"PLA","density":1.24,)"
+                                R"("weights":[{"weight":1000}],"diameters":[1.75],"colors":[{"name":"Sky","hex":"0000FF"}]}]})"}};
+    auto &files = web.git[Kind::OpenPrintTag].files;
+    files = {{"data/brands/prusament.yaml", "slug: prusament\nname: Prusament\n"},
+             {"data/material-containers/card.yaml", "slug: card\nname: card\nempty_weight: 201.5\nclass: FFF\n"}};
+    const auto material = [&files](const QByteArray &slug, const QByteArray &name, const QByteArray &type, const QByteArray &hex,
+                                   const QByteArray &properties = {}) {
+        files["data/materials/prusament/" + slug + ".yaml"] = "slug: " + slug + "\nbrand:\n  slug: prusament\nname: " + name + "\nclass: FFF\ntype: "
+            + type + '\n' + (hex.isEmpty() ? QByteArray() : "primary_color:\n  color_rgba: '#" + hex + "'\n") + properties;
+    };
+    const auto package = [&files](const QByteArray &slug, const QByteArray &weight, const QByteArray &more = {}) {
+        files["data/material-packages/prusament/" + slug + '-' + weight + ".yaml"] =
+            "material:\n  slug: " + slug + "\nclass: FFF\nnominal_netto_full_weight: " + weight + '\n' + more;
+    };
+    material("seven", "Seven", "PLA", "ff8000ff", "properties:\n  min_print_temperature: 205\n  max_print_temperature: 225\n");
+    for (int weight = 1; weight < 7; ++weight)
+        package("seven", QByteArray::number(weight));
+    package("seven", "7", "container:\n  slug: card\n");
+    material("uncoded", "Uncoded", "PLA", {});
+    package("uncoded", "1000");
+    material("glass", "Glass", "PLA", "ff80003c");
+    package("glass", "1000", "filament_diameter: 1.75\n");
+    material("jet", "Jet", "PETG", "101010ff");
+    material("long", QByteArray(64, 'x'), "PETG", "202020ff",
+             "properties:\n  min_print_temperature: 230\n  max_print_temperature: 250\n");
+    web.git[Kind::Bambu].files.clear();
+    web.addDump("PLA/PLA/Red", packed("0A000001"));
+    for (const Kind kind : {Kind::OpenSpool, Kind::OpenPrintTag, Kind::Bambu})
+        web.put(kind, &card->files);
+}
+
+// As broken off on the way
+void setIncomplete(FakeCard *card, osd::DataKind kind)
+{
+    card->files[osd::dataPath(osc::originals::indexName(kind))][64] = 0; // flags, see IndexHead
 }
 
 } // namespace
@@ -5382,9 +5428,9 @@ void TestDeviceUi::databasesScreens()
     s.databases.tick(9000);
     s.show();
     shot("failed");
-    // TigerTag was not loaded to its end
-    osc::Bytes &index = s.card.files[osd::TigerData::Dir + std::string("/index.tsv")];
-    index.replace(index.find("2099-01-02T03:04:05Z"), 20, osc::tigerdb::PartialDate);
+    // Two were not loaded to their end
+    setIncomplete(&s.card, Kind::TigerTag);
+    setIncomplete(&s.card, Kind::Bambu);
     s.databases.cancel();
     s.databases.start({Kind::OpenSpool}, false);
     s.ui->open(Page::Settings);
@@ -5404,10 +5450,6 @@ void TestDeviceUi::databasesScreens()
     s.databases.tick(13000);
     s.show();
     shot("pc");
-    s.dataPort.pc = {true, 38, 37, {Kind::TigerTag, 0, 4000}};
-    s.databases.tick(14000);
-    s.show();
-    shot("pc-files");
 }
 
 void TestDeviceUi::databasesUpdate()
@@ -5436,7 +5478,7 @@ void TestDeviceUi::databasesUpdate()
     // One type by its row
     QVERIFY(s.tap(plain("Bambu Lab")));
     QCOMPARE(s.dataPort.starts, 1);
-    QCOMPARE(s.dataPort.job.kinds, std::vector<Kind>{Kind::Bambu});
+    QCOMPARE(s.dataPort.job, osd::DataJob{Kind::Bambu});
     QVERIFY(s.contains("Bambu Lab ..."));
     // Its row and the others do nothing now
     QVERIFY(s.tap(plain("TigerTag")));
@@ -5448,14 +5490,6 @@ void TestDeviceUi::databasesUpdate()
     s.show();
     QVERIFY(s.contains("Bambu Lab: 1.0 of 3.0 MB"));
     QVERIFY(s.contains("about 10 s left"));
-    // After the download only the bar goes on
-    s.dataPort.progress = {Kind::Bambu, 3200000, 3500000, 500000};
-    s.databases.tick(5100);
-    s.show();
-    QVERIFY(s.contains("Bambu Lab: 3.0 of 3.0 MB"));
-    s.dataPort.progress = {Kind::Bambu, 1000000, 3000000};
-    s.databases.tick(5200);
-    s.show();
     // Goes on without the page
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::Settings);
@@ -5467,8 +5501,7 @@ void TestDeviceUi::databasesUpdate()
     QVERIFY(s.shows("The update worked.") && s.shows("2098-01-02") && !s.shows("built in"));
     // All, given up
     QVERIFY(s.tap(OSC_TR("OsdUi", "Load all")));
-    QCOMPARE(s.dataPort.job.kinds.size(), std::size(osc::database::Kinds));
-    QCOMPARE(s.dataPort.job.dates[0], "2099-01-02T03:04:05Z");
+    QCOMPARE(s.dataPort.job.size(), std::size(osc::database::Kinds));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
     QCOMPARE(s.dataPort.abandoned, 1);
     QVERIFY(s.shows("Load all"));
@@ -5513,13 +5546,13 @@ void TestDeviceUi::databasesFromPc()
     s.databases.tick(1000);
     s.databases.tick(2100);
     QCOMPARE(s.databases.view().state, State::FromPc);
-    s.dataPort.pc = {true, 2, 1, {Kind::TigerTag, 0, 500}};
+    s.dataPort.pc = {true, 2, 1, {Kind::TigerTag, 0, 2600000}};
     s.databases.tick(2150);
     s.dataPort.pc.begun = 3;
     s.databases.tick(2200);
     s.ui->open(Page::Databases);
     s.show();
-    QVERIFY(s.contains("TigerTag: file 2"));
+    QVERIFY(s.contains("TigerTag: 0.0 of 2.6 MB"));
     // Then it says how it went
     s.dataPort.pc = {false, 3, 3, {Kind::TigerTag, 500, 500}};
     s.databases.tick(2300);
@@ -5534,6 +5567,16 @@ void TestDeviceUi::databasesFromPc()
     s.dataPort.pc.runs = false;
     s.databases.tick(5100);
     s.databases.tick(7100);
+    QCOMPARE(s.databases.view().state, State::Idle);
+    // Given up between the data and its index
+    s.dataPort.pc = {true, 5, 3, {Kind::OpenPrintTag, 0, 500}};
+    s.databases.tick(8000);
+    s.card.files[osd::dataPath(osc::originals::dataName(Kind::OpenPrintTag))][10] ^= 1;
+    s.dataPort.pc = {false, 5, 4, {Kind::OpenPrintTag, 500, 500}};
+    s.databases.tick(8100);
+    s.databases.tick(10100);
+    s.show();
+    QVERIFY(s.shows("not loaded") && !s.shows("The update worked."));
     QCOMPARE(s.databases.view().state, State::Idle);
 }
 
@@ -5551,7 +5594,13 @@ void TestDeviceUi::databasesSetting()
     QVERIFY(s.shows("not loaded") && s.shows("built in"));
     fillData(&s.card);
     open();
-    QVERIFY(!s.shows("not loaded") && !s.shows("built in"));
+    QVERIFY(!s.shows("not loaded") && !s.shows("built in") && !s.shows("incomplete"));
+    for (const osd::DataKind kind : osc::database::Kinds) {
+        setIncomplete(&s.card, kind);
+        open();
+        QVERIFY2(s.shows("incomplete"), osc::database::name(kind));
+        fillData(&s.card);
+    }
     s.card.state = osd::Storage::State::NoCard;
     open();
     QVERIFY(s.shows("not loaded") && s.shows("built in"));
@@ -5563,29 +5612,40 @@ void TestDeviceUi::listsOfCard()
     Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true);
     fillData(&s.card);
     QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
-    const auto filament = [&s] {
+    int readings = 0;
+    const auto reading = [&s, &readings] {
+        readings += s.ui->page() == Page::Reading;
+        s.read();
+    };
+    const auto filament = [&s, &reading] {
         s.tap(160, 130);
-        if (s.ui->page() == Page::Reading) {
-            QVERIFY(s.contains("Reading the card"));
-            for (int i = 0; i < 20 && s.ui->page() == Page::Reading; ++i) {
-                s.device->now += 100;
-                s.show();
-            }
-            s.show();
-        }
+        reading();
         QCOMPARE(s.ui->page(), Page::Makers);
+    };
+    const auto maker = [&s, &reading](const char *name) {
+        const bool tapped = s.tap(plain(name));
+        reading();
+        return tapped;
     };
     // OpenPrintTag has its own one
     s.ui->openForm(osd::ui::Ui::Format::OpenPrintTag);
     s.show();
     s.tap(160, 130);
     QCOMPARE(s.ui->page(), Page::Reading);
+    QVERIFY(s.contains("Reading the card"));
     check(u"list-reading"_s);
     s.tap(28, 56); // back while it is read
     QCOMPARE(s.ui->page(), Page::Form);
     filament();
     QVERIFY(s.shows("Prusament") && !s.shows("Bambu Lab") && !s.shows("Acme"));
+    // Its materials only now
     QVERIFY(s.tap(plain("Prusament")));
+    QCOMPARE(s.ui->page(), Page::Reading);
+    check(u"list-reading-maker"_s);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Makers);
+    QVERIFY(maker("Prusament"));
+    QCOMPARE(s.ui->page(), Page::Materials);
     QVERIFY(s.tap(plain("PLA")));
     QVERIFY(s.contains("#FF8000"));
     check(u"list-colors"_s);
@@ -5599,7 +5659,7 @@ void TestDeviceUi::listsOfCard()
     // Without a code the user picks one
     for (const char *name : {"Uncoded", "Glass"}) {
         filament();
-        QVERIFY(s.tap(plain("Prusament")));
+        QVERIFY(maker("Prusament"));
         QVERIFY(s.tap(plain("PLA")));
         QVERIFY(s.tap(plain(name)));
         QCOMPARE(s.ui->page(), Page::Form);
@@ -5617,8 +5677,10 @@ void TestDeviceUi::listsOfCard()
     }
     // A listed name may be too long
     QVERIFY(!s.shows("Color name"));
+    readings = 0;
     filament();
-    QVERIFY(s.tap(plain("Prusament")));
+    QVERIFY(maker("Prusament"));
+    QCOMPARE(readings, 0); // in memory: at once
     QVERIFY(s.tap(plain("PETG")));
     const QList<lv_obj_t *> labels = s.labels();
     const auto cut = std::find_if(labels.begin(), labels.end(), [&s](lv_obj_t *l) { return s.text(l).startsWith(u"xxxx"_s); });
@@ -5635,23 +5697,27 @@ void TestDeviceUi::listsOfCard()
     QCOMPARE(s.ui->filament().data.colorName, std::string(63, 'x'));
     QCOMPARE(s.ui->filament().data.maxTemp, 250);
     QVERIFY(s.ui->filament().listed && !s.shows("Color name"));
-    // In memory: at once
-    s.tap(160, 130);
-    QCOMPARE(s.ui->page(), Page::Makers);
     // Others: the filament list
     s.ui->openForm(osd::ui::Ui::Format::OpenSpool);
     s.show();
     filament();
     QVERIFY(s.shows("Acme"));
     // Without its own list as before
-    s.card.files.erase("/OmniSpool/openprinttag_db.json");
+    s.card.files.erase(osd::dataPath(osc::originals::indexName(osd::DataKind::OpenPrintTag)));
     s.ui->openForm(osd::ui::Ui::Format::OpenPrintTag);
     s.show();
     filament();
     QVERIFY(s.shows("Acme"));
+    // Card pulled out: the built-in one, with materials
+    s.card.state = osd::Storage::State::NoCard;
+    s.tap(28, 56);
+    filament();
+    QVERIFY(!s.shows("Acme") && maker("3D-Fuel"));
+    QVERIFY(s.ui->page() == Page::Materials || s.ui->page() == Page::Colors);
+    s.card.state = osd::Storage::State::Ready;
     // Damaged: the built-in one
-    s.card.files["/OmniSpool/filament_db.json"].resize(120);
-    s.card.files["/OmniSpool/filament_db.json"].replace(27, 4, "2098");
+    s.card.files[osd::dataPath(osc::originals::dataName(osd::DataKind::OpenSpool))].resize(50);
+    s.lists.changed();
     s.ui->openForm(osd::ui::Ui::Format::OpenSpool);
     s.show();
     filament();
@@ -5671,10 +5737,7 @@ void TestDeviceUi::listsOfCardWithSpool()
     QVERIFY(tapStart(&s, "Acme"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
     QCOMPARE(s.ui->page(), Page::Reading);
-    for (int i = 0; i < 20 && s.ui->page() == Page::Reading; ++i) {
-        s.device->now += 100;
-        s.show();
-    }
+    s.read();
     QCOMPARE(s.ui->page(), Page::Form);
     QCOMPARE(s.ui->filament().data.colorHex, "0000FF"); // only the list has it
     QCOMPARE(s.ui->filament().data.weight, "1000");

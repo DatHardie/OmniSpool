@@ -77,6 +77,7 @@ const Entry German[] = {
     {"Database", "The data on the internet is incomplete. Try again later.", "Die Daten im Internet sind unvollst\303\244ndig. Sp\303\244ter erneut versuchen."},
     {"Database", "about %1 min left", "noch etwa %1 min"},
     {"Database", "about %1 s left", "noch etwa %1 s"},
+    {"Database", "too many downloads, try again later", "zu viele Downloads, sp\303\244ter noch einmal versuchen"},
 #if OSC_FEATURE_STEP_TEXTS
     {"MfcNdefJob", "%1: check the format", "%1: Format pr\303\274fen"},
     {"MfcNdefJob", "%1: check whether the tag is blank", "%1: pr\303\274fen, ob das Tag leer ist"},
@@ -432,7 +433,6 @@ const Entry German[] = {
     {"OsdUi", "%1 of %2 MB", "%1 von %2 MB"},
     {"OsdUi", "%1 s", "%1 s"},
     {"OsdUi", "%1: %2 of %3 MB", "%1: %2 von %3 MB"},
-    {"OsdUi", "%1: file %2", "%1: Datei %2"},
     {"OsdUi", "8 to 63 characters", "8 bis 63 Zeichen"},
     {"OsdUi", "8 to 63 characters, empty for an open network", "8 bis 63 Zeichen, leer bei offenem Netz"},
     {"OsdUi", "Address", "Adresse"},

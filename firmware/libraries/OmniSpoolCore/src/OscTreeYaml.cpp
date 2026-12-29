@@ -1,9 +1,10 @@
 #include "OscTree.h"
 
 #if OSC_DATA_PROJECTS
-#include "OscStrings.h"
 
 #include <algorithm>
+#include <array>
+#include <utility>
 
 // YAML 1.1 as PyYAML's SafeLoader reads it
 namespace osc {
@@ -81,10 +82,69 @@ bool isDate(std::string_view text)
     return at == text.size();
 }
 
+// What a character may mean, one bit each
+enum Meaning : std::uint8_t {
+    Blank = 1,
+    Flow = 2,
+    Sign = 4,       // no plain word starts like this
+    SignAlone = 8,  // the same, with a blank behind it
+    PlainStop = 16, // may end a plain word
+    QuoteStop = 32,
+    Special = 64, // else a plain word is a text
+};
+
+constexpr std::array<std::uint8_t, 256> meanings()
+{
+    std::array<std::uint8_t, 256> all{};
+    constexpr std::pair<std::string_view, std::uint8_t> List[] = {
+        {" \n\t", Blank}, {",[]{}", Flow}, {",[]{}#&*!|>'\"%@`", Sign}, {"-?:", SignAlone}, {"\n:#", PlainStop},
+        {"\n\\'\"", QuoteStop}, {"0123456789+-.~<=nNyYtTfFoO", Special},
+    };
+    for (const auto &entry : List) {
+        for (const char c : entry.first)
+            all[static_cast<unsigned char>(c)] = std::uint8_t(all[static_cast<unsigned char>(c)] | entry.second);
+    }
+    return all;
+}
+
+constexpr std::array<std::uint8_t, 256> Meanings = meanings();
+
+inline bool is(char c, int meaning)
+{
+    return (Meanings[static_cast<unsigned char>(c)] & meaning) != 0;
+}
+
+// 1000 or 1.75: most numbers are like that
+bool isSimpleNumber(std::string_view text)
+{
+    std::size_t at = 0, points = 0;
+    for (; at < text.size() && (isDigit(text[at]) || (text[at] == '.' && points++ == 0)); ++at)
+        ;
+    return at == text.size() && isDigit(text[0]) && (text[0] != '0' || text.size() == 1 || text[1] == '.');
+}
+
+// Starts with a letter, but no special word
+bool isOtherWord(std::string_view text)
+{
+    const char first = char(text[0] | 32), second = text.size() > 1 ? char(text[1] | 32) : ' ';
+    if (first < 'a')
+        return false;
+    constexpr std::string_view Starts = "yenutrfaonofno";
+    for (std::size_t i = 0; text.size() <= 5 && i < Starts.size(); i += 2) {
+        if (first == Starts[i] && second == Starts[i + 1])
+            return false;
+    }
+    return first != '~';
+}
+
 // Kind of a plain word; cleans up numbers
 Kind kindOf(char *word, std::size_t *size)
 {
     const std::string_view text(word, *size);
+    if (!text.empty() && (!is(text[0], Special) || isOtherWord(text)))
+        return Kind::String;
+    if (!text.empty() && isSimpleNumber(text))
+        return Kind::Number;
     if (isOneOf(text, {"", "~", "null", "Null", "NULL"}))
         return Kind::Null;
     if (isOneOf(text, {"yes", "Yes", "YES", "no", "No", "NO", "true", "True", "TRUE", "false", "False", "FALSE", "on",
@@ -129,7 +189,13 @@ Kind kindOf(char *word, std::size_t *size)
 class YamlText
 {
 public:
-    YamlText(std::string *text, Tree *tree) : m_text(*text), m_tree(tree) {}
+    // text: with Padding line ends behind it
+    YamlText(std::string *text, Tree *tree)
+        : m_begin(&(*text)[0]), m_end(m_begin + text->size() - Padding), m_at(m_begin), m_line(m_begin), m_tree(tree)
+    {
+    }
+
+    static constexpr std::size_t Padding = 4;
 
     bool parse()
     {
@@ -138,10 +204,10 @@ public:
             return false;
         if (m_column == 0 && isMarker("---")) {
             m_at += 3;
-            if (!nextLine() || (m_at < m_text.size() && !m_newLine))
+            if (!nextLine() || (m_at < m_end && !m_newLine))
                 return false; // more on the same line
         }
-        if (m_at >= m_text.size()) {
+        if (m_at >= m_end) {
             m_tree.add(0, &last, {});
             return true;
         }
@@ -149,48 +215,59 @@ public:
             return false;
         if (m_column == 0 && isMarker("..."))
             m_at += 3;
-        return nextLine() && m_at >= m_text.size() && !m_tree.isFull();
+        return nextLine() && m_at >= m_end && !m_tree.isFull();
     }
 
 private:
     static constexpr int MaxDepth = 16;
 
-    char here(std::size_t ahead = 0) const { return m_at + ahead < m_text.size() ? m_text[m_at + ahead] : '\n'; }
-    static bool isBlank(char c) { return c == ' ' || c == '\n' || c == '\t'; }
-    static bool isFlow(char c) { return std::string_view(",[]{}").find(c) != std::string_view::npos; }
-    bool isMarker(std::string_view marker) const
+    static bool isBlank(char c) { return is(c, Blank); }
+    static bool isFlow(char c) { return is(c, Flow); }
+    static std::string_view between(const char *from, const char *to) { return {from, std::size_t(to - from)}; }
+    static bool startsWith(const char *at, std::string_view three) { return std::string_view(at, 3) == three; }
+    static char *withoutBlanks(char *from, char *to)
     {
-        return m_text.compare(m_at, 3, marker) == 0 && isBlank(here(3));
+        while (to > from && isBlank(to[-1]))
+            --to;
+        return to;
     }
-    bool isDash() const { return here() == '-' && isBlank(here(1)); }
+    // At the latest the padding
+    static char *lineEnd(char *at)
+    {
+        while (*at != '\n')
+            ++at;
+        return at;
+    }
+    bool isMarker(std::string_view marker) const { return startsWith(m_at, marker) && isBlank(m_at[3]); }
+    bool isDash() const { return *m_at == '-' && isBlank(m_at[1]); }
     // No plain word starts like this
-    bool isIndicator() const
-    {
-        return std::string_view(",[]{}#&*!|>'\"%@`").find(here()) != std::string_view::npos
-               || (std::string_view("-?:").find(here()) != std::string_view::npos && isBlank(here(1)));
-    }
+    bool isIndicator() const { return is(*m_at, Sign) || (is(*m_at, SignAlone) && isBlank(m_at[1])); }
 
     // Past blanks and comments to the next content
     // m_column: its place in the line
     bool nextLine()
     {
-        m_newLine = m_at == 0;
-        std::size_t start = m_text.rfind('\n', m_at ? m_at - 1 : 0);
-        start = m_at == 0 || start == std::string::npos ? 0 : start + 1;
-        for (; m_at < m_text.size(); ++m_at) {
-            const char c = m_text[m_at];
+        m_newLine = m_at == m_begin;
+        char *at = m_at;
+        for (;; ++at) {
+            const char c = *at;
+            if (c == ' ')
+                continue;
             if (c == '\n') {
-                start = m_at + 1;
+                if (at >= m_end)
+                    break;
+                m_line = at + 1;
                 m_newLine = true;
-            } else if (c == '#' && (m_at == start || isBlank(m_text[m_at - 1]))) {
-                m_at = std::min(m_text.find('\n', m_at), m_text.size()) - 1;
+            } else if (c == '#' && (at == m_line || isBlank(at[-1]))) {
+                at = lineEnd(at) - 1;
             } else if (c == '\t') {
                 return false;
-            } else if (c != ' ') {
+            } else {
                 break;
             }
         }
-        m_column = int(m_at - start);
+        m_at = at;
+        m_column = int(at - m_line);
         return true;
     }
 
@@ -203,7 +280,7 @@ private:
         const std::uint32_t index = m_tree.add(parent, last, key);
         if (isDash())
             return list(index, depth);
-        const std::size_t start = m_at;
+        char *const start = m_at;
         std::string_view first;
         if (keyHere(&first))
             return map(index, first, depth);
@@ -214,9 +291,8 @@ private:
     // "key:"; else false, somewhere
     bool keyHere(std::string_view *out)
     {
-        const char c = here();
-        if (c == '"' || c == '\'') {
-            const std::size_t start = m_at;
+        if (*m_at == '"' || *m_at == '\'') {
+            char *const start = m_at;
             if (!isQuotedKey())
                 return false;
             m_at = start;
@@ -225,36 +301,43 @@ private:
         } else if (isIndicator()) {
             return false;
         } else {
-            const std::size_t start = m_at;
-            std::size_t end = start;
-            for (; here() != '\n' && !(here() == ':' && isBlank(here(1))); ++m_at) {
-                if (here() == '#' && m_at > start && isBlank(m_text[m_at - 1]))
+            char *const start = m_at;
+            char *at = start;
+            for (;; ++at) {
+                while (!is(*at, PlainStop))
+                    ++at;
+                if (*at == '\n' || (*at == ':' && isBlank(at[1])))
+                    break;
+                if (*at == '#' && at > start && isBlank(at[-1]))
                     return false;
-                if (!isBlank(here()))
-                    end = m_at + 1;
             }
-            *out = std::string_view(m_text).substr(start, end - start);
+            *out = between(start, withoutBlanks(start, at));
+            m_at = at;
         }
-        while (here() == ' ')
+        while (*m_at == ' ')
             ++m_at;
-        return here() == ':' && isBlank(here(1));
+        return *m_at == ':' && isBlank(m_at[1]);
     }
 
     // Looks only: quoted() changes the text
     bool isQuotedKey() const
     {
-        const char quote = here();
-        std::size_t at = m_at + 1;
-        for (; at < m_text.size() && m_text[at] != '\n'; ++at) {
-            if (quote == '"' && m_text[at] == '\\')
+        const char quote = *m_at;
+        const char *at = m_at + 1;
+        for (; at < m_end && *at != '\n'; ++at) {
+            if (quote == '"' && *at == '\\')
                 ++at;
-            else if (m_text[at] == quote && quote == '\'' && at + 1 < m_text.size() && m_text[at + 1] == quote)
+            else if (*at == quote && quote == '\'' && at[1] == quote)
                 ++at;
-            else if (m_text[at] == quote)
+            else if (*at == quote)
                 break;
         }
-        at = at < m_text.size() && m_text[at] == quote ? m_text.find_first_not_of(' ', at + 1) : std::string::npos;
-        return at != std::string::npos && m_text[at] == ':' && (at + 1 == m_text.size() || isBlank(m_text[at + 1]));
+        if (at >= m_end || *at != quote)
+            return false;
+        do {
+            ++at;
+        } while (*at == ' ');
+        return *at == ':' && isBlank(at[1]);
     }
 
     bool map(std::uint32_t index, std::string_view key, int depth)
@@ -267,13 +350,13 @@ private:
             ++m_at;
             if (!nextLine())
                 return false;
-            const bool below = m_newLine || m_at >= m_text.size();
-            if (below && (m_at >= m_text.size() || m_column < column || (m_column == column && !isDash())))
+            const bool below = m_newLine || m_at >= m_end;
+            if (below && (m_at >= m_end || m_column < column || (m_column == column && !isDash())))
                 m_tree.add(index, &last, key); // null
             else if (below ? !node(index, &last, key, column, depth + 1)
                            : isDash() || !scalar(m_tree.add(index, &last, key), column, depth))
                 return false;
-            if (m_at >= m_text.size() || m_column < column || (m_column == 0 && isMarker("...")))
+            if (m_at >= m_end || m_column < column || (m_column == 0 && isMarker("...")))
                 return true;
             if (m_column > column || isDash() || !keyHere(&key))
                 return false;
@@ -285,22 +368,22 @@ private:
         const int column = m_column;
         std::uint32_t last = 0;
         m_tree.set(index, Kind::List);
-        while (m_at < m_text.size() && m_column == column && isDash()) {
+        while (m_at < m_end && m_column == column && isDash()) {
             ++m_at;
             if (!nextLine())
                 return false;
-            if (m_at >= m_text.size() || (m_newLine && m_column <= column))
+            if (m_at >= m_end || (m_newLine && m_column <= column))
                 m_tree.add(index, &last, {}); // null
             else if (!node(index, &last, {}, column, depth + 1))
                 return false;
         }
-        return m_at >= m_text.size() || m_column <= column;
+        return m_at >= m_end || m_column <= column;
     }
 
     // Not a list or map of lines
     bool scalar(std::uint32_t index, int outer, int depth)
     {
-        const char c = here();
+        const char c = *m_at;
         std::string_view text;
         if (c == '|' || c == '>') {
             if (!block(outer, &text))
@@ -318,63 +401,72 @@ private:
         } else if (!plain(index, outer, false)) {
             return false;
         }
-        return nextLine() && (m_newLine || m_at >= m_text.size());
+        return nextLine() && (m_newLine || m_at >= m_end);
+    }
+
+    // To the next word; number of line ends
+    std::size_t skipBlanks()
+    {
+        std::size_t ends = 0;
+        for (; m_at < m_end && isBlank(*m_at); ++m_at) {
+            if (*m_at == '\n') {
+                m_line = m_at + 1;
+                ++ends;
+            }
+        }
+        return ends;
     }
 
     // Lines become words, empty lines line ends
     // At a line's end; to: the text's end
-    std::size_t fold(std::size_t to)
+    char *fold(char *to)
     {
-        std::size_t ends = 0;
-        while (m_at < m_text.size() && isBlank(m_text[m_at]))
-            ends += m_text[m_at++] == '\n' ? 1 : 0;
+        std::size_t ends = skipBlanks();
         if (ends == 1)
-            m_text[to++] = ' ';
+            *to++ = ' ';
         for (; ends > 1; --ends)
-            m_text[to++] = '\n';
+            *to++ = '\n';
         return to;
     }
 
     bool plain(std::uint32_t index, int outer, bool inFlow)
     {
-        if (isIndicator() || (inFlow && here() == '?'))
+        if (isIndicator() || (inFlow && *m_at == '?'))
             return false;
-        const std::size_t from = m_at;
-        std::size_t to = from, end = from; // end: without blanks
+        char *const from = m_at;
+        char *end = from; // of the text, without blanks
+        const int stops = inFlow ? PlainStop | Flow : PlainStop;
         for (;;) {
-            for (; here() != '\n'; ++m_at) {
-                const char c = here();
-                if (c == '#' && isBlank(m_text[m_at - 1]))
+            char *const start = m_at;
+            char *at = start;
+            for (;; ++at) {
+                while (!is(*at, stops))
+                    ++at;
+                if (*at == '\n' || (*at == '#' && isBlank(at[-1])) || (inFlow && isFlow(*at)))
                     break;
-                if (c == ':' && (isBlank(here(1)) || (inFlow && isFlow(here(1))))) {
+                if (*at == ':' && (isBlank(at[1]) || (inFlow && isFlow(at[1])))) {
                     if (!inFlow)
                         return false; // a key inside of a value
                     break;
                 }
-                if (inFlow && isFlow(c))
-                    break;
-                m_text[to++] = c;
-                if (!isBlank(c))
-                    end = to;
             }
-            if (here() != '\n' || m_at >= m_text.size())
+            char *const stop = withoutBlanks(start, at);
+            end = end == start ? stop : std::copy(start, stop, end);
+            m_at = at;
+            if (at >= m_end || *at != '\n')
                 break;
             // The next line, if it lies further right
-            const std::size_t stop = m_at;
-            std::size_t next = m_at, start = m_at;
-            for (; next < m_text.size() && isBlank(m_text[next]); ++next)
-                start = m_text[next] == '\n' ? next + 1 : start;
-            if (next >= m_text.size() || m_text[next] == '#' || (!inFlow && int(next - start) <= outer)
-                || (inFlow && isFlow(m_text[next]))
-                || (next == start && (m_text.compare(next, 3, "---") == 0 || m_text.compare(next, 3, "...") == 0))) {
-                m_at = stop;
+            const char *next = at, *line = at;
+            for (; next < m_end && isBlank(*next); ++next)
+                line = *next == '\n' ? next + 1 : line;
+            if (next >= m_end || *next == '#' || (!inFlow && int(next - line) <= outer) || (inFlow && isFlow(*next))
+                || (next == line && (startsWith(next, "---") || startsWith(next, "..."))))
                 break;
-            }
-            to = end = fold(end);
+            end = fold(end);
         }
-        std::size_t size = end - from;
-        const Kind kind = kindOf(&m_text[from], &size);
-        const std::string_view text = std::string_view(m_text).substr(from, size);
+        std::size_t size = std::size_t(end - from);
+        const Kind kind = kindOf(from, &size);
+        const std::string_view text(from, size);
         const bool yes = kind == Kind::Bool && ((text[0] | 32) == 'y' || (text[0] | 32) == 't' || (text[1] | 32) == 'n');
         m_tree.set(index, kind, kind == Kind::Bool ? yes ? "true" : "false" : kind == Kind::Null ? "" : text);
         return true;
@@ -383,60 +475,60 @@ private:
     // Decoded in place
     bool quoted(std::string_view *out)
     {
-        const char quote = m_text[m_at++];
-        const std::size_t from = m_at;
-        std::size_t to = from, end = from; // end: without blanks
-        while (m_at < m_text.size()) {
-            const char c = m_text[m_at];
-            if (c == quote) {
-                ++m_at;
-                if (quote == '\'' && here() == quote && m_at < m_text.size()) {
-                    m_text[to++] = quote;
-                    end = to;
-                    ++m_at;
-                    continue;
-                }
-                *out = std::string_view(m_text).substr(from, to - from);
-                return true;
-            }
-            if (c == '\n') {
-                to = end = fold(end);
+        const char quote = *m_at++;
+        char *const from = m_at;
+        char *to = from, *kept = from; // kept: with its blanks
+        while (m_at < m_end) {
+            char *at = m_at;
+            while (!is(*at, QuoteStop))
+                ++at;
+            to = to == m_at ? at : std::copy(m_at, at, to);
+            m_at = at;
+            if (at >= m_end)
+                break;
+            if (*at == '\n') {
+                to = kept = fold(withoutBlanks(kept, to));
                 continue;
             }
             ++m_at;
-            if (c == '\\' && quote == '"') {
+            if (*at == '\\' && quote == '"') {
                 if (!escape(&to))
                     return false;
-                end = to;
+                kept = to;
                 continue;
             }
-            m_text[to++] = c;
-            if (!isBlank(c))
-                end = to;
+            if (*at == quote) {
+                if (quote == '"' || *m_at != quote) {
+                    *out = between(from, to);
+                    return true;
+                }
+                ++m_at; // two of them mean one
+                kept = to + 1;
+            }
+            *to++ = *at;
         }
         return false;
     }
 
     // Behind the backslash
-    bool escape(std::size_t *to)
+    bool escape(char **to)
     {
         static constexpr std::string_view Names = "0abtnvfre \"/\\N_LP";
         static constexpr char32_t Codes[] = {0, 7, 8, 9, 10, 11, 12, 13, 27, ' ', '"', '/', '\\', 0x85, 0xA0, 0x2028, 0x2029};
-        const char name = here();
-        if (m_at++ >= m_text.size())
+        if (m_at >= m_end)
             return false;
-        if (name == '\n') { // the line goes on
-            while (m_at < m_text.size() && isBlank(m_text[m_at]))
-                ++m_at;
+        if (*m_at == '\n') { // the line goes on
+            skipBlanks();
             return true;
         }
+        const char name = *m_at++;
         char32_t code = 0;
         if (const std::size_t i = Names.find(name); i != std::string_view::npos) {
             code = Codes[i];
         } else {
             const int digits = name == 'x' ? 2 : name == 'u' ? 4 : name == 'U' ? 8 : 0;
             for (int i = 0; i < digits; ++i, ++m_at) {
-                const char c = here(), low = char(c | 32);
+                const char c = *m_at, low = char(c | 32);
                 if (!isDigit(c) && (low < 'a' || low > 'f'))
                     return false;
                 code = code << 4 | char32_t(isDigit(c) ? c - '0' : low - 'a' + 10);
@@ -446,56 +538,54 @@ private:
         }
         char bytes[4];
         const std::size_t size = putUtf8(code, bytes);
-        if (*to + size > m_at)
+        if (size > std::size_t(m_at - *to))
             return false; // no room; nobody writes so many
-        std::copy(bytes, bytes + size, m_text.begin() + std::ptrdiff_t(*to));
-        *to += size;
+        *to = std::copy(bytes, bytes + size, *to);
         return true;
     }
 
     // | keeps the lines, > folds them
     bool block(int outer, std::string_view *out)
     {
-        const bool folded = m_text[m_at++] == '>';
+        const bool folded = *m_at++ == '>';
         char chomp = ' ';
         int indent = 0, blank = 0; // longest blank line in front
-        for (; here() != '\n' && here() != ' '; ++m_at) {
-            if (here() == '+' || here() == '-')
-                chomp = here();
-            else if (here() >= '1' && here() <= '9')
-                indent = std::max(outer, 0) + here() - '0';
+        for (; *m_at != '\n' && *m_at != ' '; ++m_at) {
+            if (*m_at == '+' || *m_at == '-')
+                chomp = *m_at;
+            else if (*m_at >= '1' && *m_at <= '9')
+                indent = std::max(outer, 0) + *m_at - '0';
             else
                 return false;
         }
-        while (here() == ' ')
+        while (*m_at == ' ')
             ++m_at;
-        if (here() == '#')
-            m_at = std::min(m_text.find('\n', m_at), m_text.size());
-        if (here() != '\n')
+        if (*m_at == '#')
+            m_at = lineEnd(m_at);
+        if (*m_at != '\n')
             return false;
-        const std::size_t from = m_at;
-        std::size_t to = from, breaks = 0; // line ends not written yet
+        char *const from = m_at;
+        char *to = from;
+        std::size_t breaks = 0; // line ends not written yet
         bool any = false, wordBefore = false;
-        while (m_at < m_text.size()) {
-            const std::size_t start = m_at + 1; // of the next line
+        while (m_at < m_end) {
+            char *const start = m_at + 1; // of the next line
             breaks += m_at > from ? 1 : 0;
-            std::size_t at = start;
-            while (at < m_text.size() && m_text[at] == ' ' && (indent == 0 || at < start + std::size_t(indent)))
+            char *at = start;
+            while (at < m_end && *at == ' ' && (indent == 0 || at < start + indent))
                 ++at;
-            if (at < m_text.size() && m_text[at] != '\n') {
+            if (at < m_end && *at != '\n') {
                 const int column = int(at - start);
                 if (indent == 0 ? column <= std::max(outer, 0) || column < blank : column < indent)
                     break;
                 indent = column;
-                const std::size_t end = std::min(m_text.find('\n', at), m_text.size());
-                const bool word = m_text[at] != ' ' && m_text[at] != '\t';
+                char *const end = lineEnd(at);
+                const bool word = *at != ' ' && *at != '\t';
                 if (folded && wordBefore && word && --breaks == 0)
-                    m_text[to++] = ' ';
+                    *to++ = ' ';
                 for (; breaks > 0; --breaks)
-                    m_text[to++] = '\n';
-                std::copy(m_text.begin() + std::ptrdiff_t(at), m_text.begin() + std::ptrdiff_t(end),
-                          m_text.begin() + std::ptrdiff_t(to));
-                to += end - at;
+                    *to++ = '\n';
+                to = std::copy(at, end, to);
                 any = true;
                 wordBefore = word;
                 at = end;
@@ -507,49 +597,46 @@ private:
         if (chomp != '+')
             breaks = chomp == ' ' && any ? std::min<std::size_t>(breaks, 1) : 0;
         for (; breaks > 0; --breaks)
-            m_text[to++] = '\n';
-        *out = std::string_view(m_text).substr(from, to - from);
+            *to++ = '\n';
+        *out = between(from, to);
         return nextLine();
     }
 
     // From [ or { to behind its end
     bool flow(std::uint32_t index, int depth)
     {
-        const bool isMap = m_text[m_at++] == '{';
+        const bool isMap = *m_at++ == '{';
         const char end = isMap ? '}' : ']';
         std::uint32_t last = 0;
         m_tree.set(index, isMap ? Kind::Map : Kind::List);
         for (;;) {
             if (depth > MaxDepth || !nextLine())
                 return false;
-            if (here() == end && m_at < m_text.size()) {
+            if (*m_at == end) {
                 ++m_at;
                 return true;
             }
             std::string_view key;
             if (isMap) {
-                if (here() == '"' || here() == '\'') {
+                if (*m_at == '"' || *m_at == '\'') {
                     if (!quoted(&key))
                         return false;
-                } else if (isIndicator() || here() == '?') {
+                } else if (isIndicator() || *m_at == '?') {
                     return false;
                 } else {
-                    const std::size_t from = m_at;
-                    std::size_t to = from;
-                    while (here() != '\n' && !isFlow(here()) && !(here() == ':' && (isBlank(here(1)) || isFlow(here(1))))) {
+                    char *const from = m_at;
+                    while (*m_at != '\n' && !isFlow(*m_at) && !(*m_at == ':' && (isBlank(m_at[1]) || isFlow(m_at[1]))))
                         ++m_at;
-                        to = isBlank(m_text[m_at - 1]) ? to : m_at;
-                    }
-                    key = std::string_view(m_text).substr(from, to - from);
+                    key = between(from, withoutBlanks(from, m_at));
                 }
-                if (!nextLine() || here() != ':')
+                if (!nextLine() || *m_at != ':')
                     return false;
                 ++m_at;
                 if (!nextLine())
                     return false;
             }
             const std::uint32_t item = m_tree.add(index, &last, key);
-            const char c = here();
+            const char c = *m_at;
             std::string_view text;
             if (c == '[' || c == '{') {
                 if (!flow(item, depth + 1))
@@ -561,15 +648,17 @@ private:
             } else if (!(isMap && (c == ',' || c == end)) && !plain(item, -1, true)) {
                 return false;
             }
-            if (!nextLine() || (here() != ',' && here() != end))
+            if (!nextLine() || (*m_at != ',' && *m_at != end))
                 return false;
-            m_at += here() == ',' ? 1 : 0;
+            m_at += *m_at == ',' ? 1 : 0;
         }
     }
 
-    std::string &m_text;
+    char *const m_begin;
+    char *const m_end;
+    char *m_at;
+    char *m_line; // where the line of m_at starts
     TreeBuilder m_tree;
-    std::size_t m_at = 0;
     int m_column = 0;
     bool m_newLine = false; // the content began a line
 };
@@ -578,9 +667,11 @@ private:
 
 bool Tree::parseYaml(std::string *text)
 {
-    if (!isUtf8(*text))
+    if (!isText(*text))
         return false;
-    text->erase(std::remove(text->begin(), text->end(), '\r'), text->end());
+    if (text->find('\r') != std::string::npos)
+        text->erase(std::remove(text->begin(), text->end(), '\r'), text->end());
+    text->append(YamlText::Padding, '\n');
     return YamlText(text, this).parse();
 }
 

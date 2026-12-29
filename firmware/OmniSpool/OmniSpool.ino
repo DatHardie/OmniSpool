@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1055 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1056 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -520,14 +520,24 @@ static LineResult readLine() {
 #if WITH_NET
     // Endless network data must not stop the rest
     size_t left = in.port == &osu::net::port() ? UPDATE_LINE + 2 : SIZE_MAX;
+#endif
+#if defined(USB_PORT)
+    int ready = 0; // asking for each byte is slow
+    bool heard = false;
+    for (;;) {
+#if WITH_NET
+      if (left-- == 0) break;
+#endif
+      if (ready == 0) ready = in.port->available();
+      if (ready <= 0) break;
+      ready--;
+      heard = true;
+#elif WITH_NET
     while (left-- > 0 && in.port->available() > 0) {
 #else
     while (in.port->available() > 0) {
 #endif
       char c = (char)in.port->read();
-#if defined(USB_PORT)
-      in.last = millis();
-#endif
       if (c == '\n') {
         g_out = in.port;
         size_t end = in.len, start = 0;
@@ -548,6 +558,7 @@ static LineResult readLine() {
       in.buf[in.len++] = c;
     }
 #if defined(USB_PORT)
+    if (heard) in.last = millis();
     // The core dropped the end of the line
     if (in.overflow && in.port == &USB_PORT && millis() - in.last > 500) {
       in.overflow = false;

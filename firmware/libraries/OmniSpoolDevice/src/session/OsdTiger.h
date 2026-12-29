@@ -5,7 +5,6 @@
 
 #include <OmniSpoolCore.h>
 
-#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -17,19 +16,12 @@ namespace osd {
 class TigerData
 {
 public:
-    static constexpr const char *Dir = "/OmniSpool/tigertag"; // data/tigertag
-
-    // Held during many small reads; may be empty
-    using Memory = std::function<std::shared_ptr<void>()>;
-
     // builtIn: lines of an index without brand files
-    TigerData(Storage storage, const char *builtIn, Memory memory = {});
+    TigerData(Originals originals, const char *builtIn);
 
-    Storage::State state() const { return m_storage.state(); }
+    Storage::State state() const { return m_originals.storage.state(); }
     // Each time anew: the card may have changed
     void load();
-    // Hold it while card() is copied
-    std::shared_ptr<void> memory() const { return m_memory ? m_memory() : nullptr; }
     bool hasProducts() const { return !m_card.files.empty(); }
     const osc::tigerdb::Tables &card() const { return m_card; }
     // The newer ones
@@ -40,9 +32,10 @@ public:
     bool each(std::uint16_t brand, const std::function<bool(const osc::tigerdb::Product &)> &take) const;
 
 private:
-    Storage m_storage;
-    Memory m_memory;
+    Originals m_originals;
     osc::tigerdb::Tables m_builtIn, m_card;
+    osc::Bytes m_mark; // of m_card, see Originals
+    std::unique_ptr<Originals::Reader> m_files;
 };
 
 } // namespace osd

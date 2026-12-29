@@ -91,8 +91,7 @@ and `src/port` (the board). All are tested on the PC by `tst_device*`, `src/port
   (library `OmniSpoolFont`, drawn by LVGL's TinyTTF) for the boards in `_fw_display_ids`.
 - The screens send protocol commands like the PC, over `OsdLink`, a third input of the sketch.
 - Requests to Spoolman (`OsdHttp.cpp`), updates (`OsdOta.cpp`) and the download of databases (`OsdDataLoad.cpp`)
-  run in tasks of their own. `OscJsonList` cuts long lists into elements, so that only one is in memory; `OsdDumpIndex`
-  reads the index of the Bambu Lab dumps in pieces.
+  run in tasks of their own. `OscJsonList` cuts long lists into elements, so that only one is in memory.
 - HTTPS uses the certificate bundle of ESP-IDF; requests to Spoolman also `/OmniSpool/ca.pem` of the card, read once per
   action. If no authority matches, they try again with the bundle alone, for cross-signed roots.
 - Secrets are encrypted (`OsdVault.cpp`) in the NVS name space `osd_secrets`; the key is a file on the microSD card.
@@ -244,8 +243,9 @@ Environment variables, also honored by the programs:
 - `OMNISPOOL_FILAMENT_DB`, `OMNISPOOL_OPENPRINTTAG_DB`, `OMNISPOOL_BAMBU_DUMPS`: other data files; updates overwrite them.
 - `OMNISPOOL_BAMBU_SCANS_DIR`: other folder of the own scans.
 - `OMNISPOOL_DATA_URL`: load the databases from this copy of the branch `data`.
-- `OMNISPOOL_PROJECTS_URL`: load them from this server with the files of the original projects; only without
-  `OMNISPOOL_DATA_URL`.
+- `OMNISPOOL_PROJECTS_URL`: this server in place of those of the original projects, for the files a display gets;
+  without `OMNISPOOL_DATA_URL` also for the databases of the programs.
+- `OMNISPOOL_ORIGINALS_DIR`: other folder of the files a display gets.
 - `OMNISPOOL_TIGERTAG_DATA`: other folder of the shipped TigerTag data.
 - `OMNISPOOL_TIGERTAG_DIR`: other folder of its update.
 - `OMNISPOOL_ESPTOOL`, `OMNISPOOL_AVRDUDE`, `OMNISPOOL_DFU_UTIL`, `OMNISPOOL_BOSSAC`: other flashing tools.
@@ -307,7 +307,7 @@ python tests/tst_sources.py                  # test the parsers
 
 ### Downloads
 
-App and display load the data from the branch `data` of this repository.
+App and `omnispool-cli` load the data from the branch `data` of this repository.
 `.github/workflows/data.yml` renews the branch every day: it takes the newest commits of the sources, runs
 `tools/update_sources.py` and `tools/pack_data.py`, and replaces the branch by one new commit if something changed.
 `data/` in `main` stays as pinned.
@@ -316,7 +316,29 @@ App and display load the data from the branch `data` of this repository.
 - One file per database, a zlib stream; the files of `data/tigertag/` are packed into one. The files of the index
   before stay for one round, because GitHub serves old copies for some minutes.
 
-The format of the index only grows: every released program and firmware reads it.
+The format of the index only grows: every released program reads it.
 
-Built with `OMNISPOOL_DATA_FROM_ORIGIN`, app and display firmware load from the original projects and convert the data
-themselves. Both ways store the same files: `tst_databases` and `tst_sources` compare them with `tests/projects/expected`.
+Built with `OMNISPOOL_DATA_FROM_ORIGIN`, they load from the original projects and convert the data themselves. Both ways
+store the same files: `tst_databases` and `tst_sources` compare them with `tests/projects/expected`.
+
+### Files for displays
+
+A display uses the files of the original projects unchanged. It loads them over Wi-Fi, or the app loads and sends them
+(`OriginalsUpdate`, `DatabaseSender`), both with `osc::originals::Update`:
+
+- **OpenSpool, OpenPrintTag**: the first time the archive of the project, later the changed files with
+  [Git's protocol](https://git-scm.com/docs/gitprotocol-v2)
+- **Bambu Lab**: the `*-dump.bin` with Git's protocol
+- **TigerTag**: single files, stored as compressed as the server sends them
+
+Except in an archive, every file is checked against its Git id. Each database has two files, the same on card and PC
+(`OscOriginals.h`):
+
+- `<name>.data`: a head with a random id, then the contents one after another. An update only appends; when more than
+  half of it is out of date, it starts a new file.
+- `<name>.index`: the id of its data file, commit and date, then folder, name, position, size and Git id of every
+  file, and for Bambu Lab the UIDs. It is written last and ends with a SHA-1. After an interrupted load it is marked
+  incomplete, and the next load goes on from there; only an archive starts again.
+
+`osc::originals::Reader` reads both as `osc::Files`. `osc::makers`, `osc::tigerdb` and `osc::bambu::DumpTree` make the
+lists of the screens from them.

@@ -106,7 +106,9 @@ OmniSpool stands on the work of these projects. Thank you!
   [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag) (fields, material types and tags, test
   data; read with [PyYAML](https://github.com/yaml/pyyaml)),
   [OpenPrintTag Material Database](https://github.com/OpenPrintTag/openprinttag-database) (brands, products),
-  [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (products, brands, materials)
+  [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (products, brands, materials);
+  loaded as described by [Git](https://git-scm.com/docs/gitprotocol-v2) (protocol and
+  [pack format](https://git-scm.com/docs/gitformat-pack))
 - **Tag formats and knowledge:** [OpenSpool](https://github.com/spuder/OpenSpool),
   [Spoolman](https://github.com/Donkie/Spoolman),
   [RFID Tag Guide](https://github.com/Bambu-Research-Group/RFID-Tag-Guide) and

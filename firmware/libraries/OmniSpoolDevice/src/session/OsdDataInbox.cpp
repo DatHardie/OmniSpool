@@ -10,11 +10,12 @@ namespace {
 
 DataKind kindOf(const std::string &name)
 {
-    for (const DataKind kind : osc::database::Kinds) {
-        if (name == osc::database::fileName(kind))
-            return kind;
+    DataKind kind = DataKind::OpenSpool;
+    for (const DataKind k : osc::database::Kinds) {
+        if (name == osc::originals::dataName(k) || name == osc::originals::indexName(k))
+            kind = k;
     }
-    return DataKind::TigerTag; // files of its brands
+    return kind;
 }
 
 } // namespace
@@ -49,9 +50,11 @@ DataInbox::Answer DataInbox::begin(const std::string &name, std::size_t size, st
         m_claim->free();
         return noCard.isEmpty() ? notWritten(begun) : Answer{SP_ERR_NO_STORAGE, noCard.render()};
     }
-    m_unpack = m_newUnpacker([this](const char *data, std::size_t bytes) { return take(data, bytes); });
+    m_unpack = m_newUnpacker();
+    m_unpack->start(osc::Unpacker::Format::Zlib, [this](const char *data, std::size_t bytes) { return take(data, bytes); });
     m_hash = {};
     m_expected = std::move(expected);
+    m_name = name;
     m_left = size;
     m_packed = packed;
     m_offset = 0;
@@ -83,7 +86,7 @@ DataInbox::Answer DataInbox::add(std::size_t offset, const char *data, std::size
         return {}; // twice or missing: the reply says where
     if (size == 0 || size > m_packed - m_offset)
         return {SP_ERR_INVALID_ARGUMENT, "Invalid data"};
-    if (!m_unpack(data, size))
+    if (!m_unpack->feed(data, size))
         return m_written == Storage::Written::Ok ? end(SP_ERR_VERIFY_FAILED, Damaged) : notWritten(m_written);
     m_offset += size;
     {
@@ -97,6 +100,9 @@ DataInbox::Answer DataInbox::add(std::size_t offset, const char *data, std::size
     const Storage::Written written = m_storage.commit();
     if (written != Storage::Written::Ok)
         return notWritten(written);
+    // The old index would find wrong contents
+    if (const DataKind kind = kindOf(m_name); m_name == osc::originals::dataName(kind))
+        m_storage.remove(dataPath(osc::originals::indexName(kind)));
     {
         const std::lock_guard<std::mutex> lock(m_lock);
         ++m_progress.saved;
@@ -110,7 +116,7 @@ void DataInbox::drop()
     if (!runs())
         return;
     m_storage.drop();
-    m_unpack = nullptr;
+    m_unpack.reset();
     m_claim->free();
     const std::lock_guard<std::mutex> lock(m_lock);
     m_progress.runs = false;

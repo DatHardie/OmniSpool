@@ -14,9 +14,6 @@ set(_fw_display_ids esp32s3_lcdwiki_es3c40p)
 file(GLOB_RECURSE _fw_display_inputs CONFIGURE_DEPENDS
     ${_fw_src}/libraries/OmniSpoolDevice/src/*
     ${_fw_src}/libraries/OmniSpoolDevice/extras/*)
-# Written only on a change: builds them again
-set(_fw_origin ${CMAKE_BINARY_DIR}/firmware-build/data-from-origin.txt)
-file(GENERATE OUTPUT ${_fw_origin} CONTENT "${OMNISPOOL_DATA_FROM_ORIGIN}\n")
 set(_fw_lvgl)
 set(_fw_lvgl_version 9.6.1)
 set(_fw_font)
@@ -191,8 +188,8 @@ foreach(_i RANGE 0 ${_fw_last} 2)
             list(APPEND _fw_skipped ${_id}) # shipped image instead
             continue()
         endif()
-        set(_extra -DEXTRA_LIBRARIES=${_fw_lvgl} -DDATA_FROM_ORIGIN=${OMNISPOOL_DATA_FROM_ORIGIN})
-        list(APPEND _inputs ${_fw_display_inputs} ${_fw_font} ${_fw_origin})
+        set(_extra -DEXTRA_LIBRARIES=${_fw_lvgl})
+        list(APPEND _inputs ${_fw_display_inputs} ${_fw_font})
     endif()
     set(_stamp ${CMAKE_BINARY_DIR}/firmware-build/${_id}.stamp)
     add_custom_command(OUTPUT ${_stamp}
@@ -217,7 +214,7 @@ foreach(_i RANGE 0 ${_fw_last} 2)
     if(";${_fw_own}" MATCHES ";#define FW_VERSION_${_key} +[0-9]+")
         add_custom_target(update_firmware_image_${_id}
             COMMAND ${CMAKE_COMMAND} -DIDS=${_id} -DONLY=ON -DFW_DIR=${_fw_dir}
-                    -DIMAGES_DIR=${_fw_images} -DDATA_FROM_ORIGIN=${OMNISPOOL_DATA_FROM_ORIGIN}
+                    -DIMAGES_DIR=${_fw_images}
                     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/update_firmware_images.cmake
             DEPENDS ${_stamp}
             COMMENT "Renewing firmware/images for ${_id}"
@@ -268,7 +265,6 @@ if(_fw_stamps)
     string(REPLACE ";" "," _fw_ids "${_fw_ids}")
     add_custom_target(update_firmware_images
         COMMAND ${CMAKE_COMMAND} -DIDS=${_fw_ids} -DFW_DIR=${_fw_dir} -DIMAGES_DIR=${_fw_images}
-                -DDATA_FROM_ORIGIN=${OMNISPOOL_DATA_FROM_ORIGIN}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/update_firmware_images.cmake
         DEPENDS ${_fw_stamps}
         COMMENT "Renewing firmware/images"

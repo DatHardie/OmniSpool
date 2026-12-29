@@ -8,7 +8,7 @@
 #include <QObject>
 #include <QString>
 
-// Databases on their way: DatabaseUpdate, DatabaseSender
+// Databases on their way: WebUpdate, DatabaseSender
 class DatabaseTransfer : public QObject
 {
     Q_OBJECT
@@ -30,7 +30,7 @@ public:
     bool isRunning() const { return m_running; }
     const Result &result() const { return m_result; }
     // "Bambu Lab: 1.2 of 3.1 MB, about 10 s left"
-    QString progressText() const;
+    virtual QString progressText() const;
 
 signals:
     // Bytes; total 0: not known yet

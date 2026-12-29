@@ -5,6 +5,7 @@
 #include "core/protocol.h"
 
 #include <OscDatabase.h>
+#include <OscOriginals.h>
 
 #include <QByteArray>
 #include <QCryptographicHash>
@@ -39,11 +40,8 @@ public:
             if (!there)
                 return fail(SP_ERR_NO_STORAGE);
             QJsonObject out = ok();
-            for (const database::Kind kind : database::Kinds) {
-                const QByteArray head = files.value(QLatin1StringView(database::fileName(kind))).left(512);
-                out.insert(QLatin1StringView(database::name(kind)),
-                           corebridge::fromStd(database::dateFrom(kind, head.toStdString())));
-            }
+            for (const database::Kind kind : database::Kinds)
+                out.insert(QLatin1StringView(database::name(kind)), corebridge::fromStd(dateOf(kind)));
             return out;
         }
         if (!request.contains(u"data"))
@@ -79,6 +77,23 @@ public:
         QJsonObject out = ok();
         out.insert(u"offset", offset);
         return out;
+    }
+
+    // Those of both files, as OsdDatabases reads them
+    osc::originals::ReadPart reader() const
+    {
+        return [this](const std::string &name, std::size_t at, std::size_t size, osc::Bytes *out) {
+            const QByteArray content = files.value(QString::fromStdString(name));
+            if (at > std::size_t(content.size()) || size > std::size_t(content.size()) - at)
+                return false;
+            *out = content.sliced(qsizetype(at), qsizetype(size)).toStdString();
+            return true;
+        };
+    }
+    std::string dateOf(osc::database::Kind kind) const
+    {
+        osc::originals::Index index(kind, reader());
+        return index.open() ? index.head().date : std::string();
     }
 
 private:

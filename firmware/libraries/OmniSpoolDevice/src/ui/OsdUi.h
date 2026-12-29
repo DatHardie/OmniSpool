@@ -63,7 +63,6 @@ struct Hooks
     // Both null: no clones
     std::shared_ptr<const Dumps> dumps;
     std::function<std::shared_ptr<Mode>(const osc::bambu::Dump &, bool once, osc::bambu::CloneFlow::OwnDump)> cloneBambu;
-    osc::JsonParser parseJson; // for the index of the dumps
     // Both null: no tag passwords
     Passwords *passwords = nullptr; // closed outside of a process
     PasswordFiles *passwordFiles = nullptr;
@@ -193,8 +192,9 @@ private:
     DataKind listKind() const { return m_format == Format::OpenPrintTag ? DataKind::OpenPrintTag : DataKind::OpenSpool; }
     const filaments::Table &table(DataKind kind) const;
     const filaments::Table &table() const { return table(listKind()); }
-    // Reads a new list of the card first
-    void withList(DataKind kind, const std::string &title, Page from, Action then);
+    // Reads what is missing from the card first
+    // maker: whose materials are needed, empty: none
+    void withList(DataKind kind, const std::string &maker, const std::string &title, Page from, Action then);
     void readingScreen();
     void readList();
     void pickMaker(const std::string &name);
@@ -263,6 +263,7 @@ private:
     bool canClone() const;
     void openCollection();
     void loadCollection();
+    const Collection::Tree &dumps() const { return m_collection->tree(); }
     void collectionList(const std::string &title, const std::string &subtitle, Action back, int count, List::Fill fill,
                         std::function<void(int)> pick);
     void cloneMaterialsScreen();
@@ -430,7 +431,7 @@ private:
     std::string m_server, m_user, m_password; // entered, not checked yet
     bool m_keepPassword = false;              // the one of the device
     // Bambu Lab clones
-    DumpIndex m_dumps;
+    std::unique_ptr<Collection> m_collection; // null: not opened
     bool m_loading = false;   // reads the card after the next drawing
     bool m_noDumps = false;   // m_dumpsError: load them
     osc::Text m_dumpsError;   // of the index

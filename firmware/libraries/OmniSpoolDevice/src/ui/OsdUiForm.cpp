@@ -259,12 +259,12 @@ const filaments::Table &Ui::table(DataKind kind) const
     return m_hooks.lists ? m_hooks.lists->table(kind) : filaments::shipped();
 }
 
-void Ui::withList(DataKind kind, const std::string &title, Page from, Action then)
+void Ui::withList(DataKind kind, const std::string &maker, const std::string &title, Page from, Action then)
 {
     // Another table has other rows
     m_maker = m_material = -1;
     m_found.clear();
-    if (!m_hooks.lists || m_hooks.lists->prepare(kind))
+    if (!m_hooks.lists || m_hooks.lists->prepare(kind, maker))
         return then();
     m_readTitle = title;
     m_readFrom = from;
@@ -289,7 +289,7 @@ void Ui::readList()
 
 void Ui::openMakers()
 {
-    withList(listKind(), render(OSC_TR("OsdUi", "Brand")), Page::Form, [this] {
+    withList(listKind(), {}, render(OSC_TR("OsdUi", "Brand")), Page::Form, [this] {
         m_text.clear();
         m_searching = false;
         open(Page::Makers);
@@ -315,20 +315,19 @@ void Ui::makersScreen()
         else if (found <= FirstRecent)
             pickMaker(m_settings.makers[static_cast<size_t>(FirstRecent - found)]);
         else
-            openMaterials(found);
+            pickMaker(table().makers[found].name);
     });
 }
 
 void Ui::pickMaker(const std::string &name)
 {
-    const int maker = filaments::findMaker(table(), name);
-    if (maker >= 0) {
-        openMaterials(maker);
-        return;
-    }
-    m_maker = -1;
-    m_ownMaker = name;
-    open(Page::Types);
+    withList(listKind(), name, name, Page::Makers, [this, name] {
+        const int maker = filaments::findMaker(table(), name);
+        if (filaments::materials(table(), maker).count > 0)
+            return openMaterials(maker);
+        m_ownMaker = name;
+        open(Page::Types);
+    });
 }
 
 void Ui::openMaterials(int maker)

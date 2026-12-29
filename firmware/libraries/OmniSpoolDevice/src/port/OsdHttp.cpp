@@ -291,8 +291,15 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
         r = unreachable(osc::onlineText(osc::Online::NoMemory));
         return false;
     }
+    std::unique_lock<std::mutex> alone(handshake(), std::defer_lock);
+    if (secure)
+        alone.lock();
+    if (g_wanted != id)
+        return false;
     const std::int64_t start = esp_timer_get_time();
     const esp_err_t opened = esp_http_client_open(client, static_cast<int>(body.size()));
+    if (secure)
+        alone.unlock();
     if (opened != ESP_OK) {
         const int error = esp_http_client_get_errno(client);
         const bool late = opened == ESP_ERR_HTTP_CONNECTING || error == ETIMEDOUT || error == EINPROGRESS
@@ -410,6 +417,12 @@ bool next(Http::Reply *reply)
 }
 
 } // namespace
+
+std::mutex &handshake()
+{
+    static std::mutex lock;
+    return lock;
+}
 
 NoPowerSave::NoPowerSave()
 {

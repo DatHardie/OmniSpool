@@ -38,14 +38,29 @@ QString shippedPath(Kind kind)
     return QFile::exists(beside) ? beside : name; // started from the source folder
 }
 
+// Empty: no user folder
+QString userPath(const QString &name)
+{
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return base.isEmpty() ? QString() : base + u'/' + name;
+}
+
 } // namespace
 
 QString updatePath(Kind kind)
 {
     if (const QString other = otherFile(kind); !other.isEmpty())
         return other;
-    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return base.isEmpty() ? QString() : base + u'/' + QLatin1StringView(osc::database::fileName(kind));
+    return userPath(QLatin1StringView(osc::database::fileName(kind)));
+}
+
+QString originalPath(const std::string &name)
+{
+    const QString file = corebridge::fromStd(name);
+    // Tests: this folder instead
+    if (const QString other = qEnvironmentVariable("OMNISPOOL_ORIGINALS_DIR"); !other.isEmpty())
+        return other + file.sliced(file.lastIndexOf(u'/'));
+    return userPath(file);
 }
 
 QList<File> files(Kind kind)

@@ -20,6 +20,7 @@
 #include "fakefiles.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
+#include "fakeprojects.h"
 #include "fakereaderv.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
@@ -35,6 +36,7 @@
 #include <QScopeGuard>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLockFile>
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QProcessEnvironment>
@@ -540,7 +542,9 @@ void TestCli::initTestCase()
     qputenv("OMNISPOOL_BAMBU_DUMPS", m_dir.filePath(u"bambu_dumps.bin"_s).toUtf8());
     qputenv("OMNISPOOL_FILAMENT_DB", m_dir.filePath(u"filament_db.json"_s).toUtf8());
     qputenv("OMNISPOOL_OPENPRINTTAG_DB", m_dir.filePath(u"openprinttag_db.json"_s).toUtf8());
-    qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/"); // never the real source
+    for (const char *url : {"OMNISPOOL_DATA_URL", "OMNISPOOL_PROJECTS_URL"}) // never the real sources
+        qputenv(url, "http://127.0.0.1:9/");
+    qputenv("OMNISPOOL_ORIGINALS_DIR", m_dir.filePath(u"originals"_s).toUtf8());
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
     qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
     qputenv("OMNISPOOL_TIGERTAG_DIR", m_dir.filePath(u"tigertag"_s).toUtf8());
@@ -2905,8 +2909,8 @@ void TestCli::tigerTagDatabase()
         });
     });
     const auto restore = qScopeGuard([] {
-        qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/");
-        qunsetenv("OMNISPOOL_PROJECTS_URL");
+        for (const char *url : {"OMNISPOOL_DATA_URL", "OMNISPOOL_PROJECTS_URL"})
+            qputenv(url, "http://127.0.0.1:9/");
         qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
     });
     const QStringList update{u"--json"_s, u"database"_s, u"update"_s, u"tigertag"_s};
@@ -2941,8 +2945,8 @@ void TestCli::databaseUpdate()
     const auto clean = qScopeGuard([this] {
         for (const QString &name : {u"filament_db.json"_s, u"openprinttag_db.json"_s, u"bambu_dumps.bin"_s})
             QFile::remove(m_dir.filePath(name));
-        qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/");
-        qunsetenv("OMNISPOOL_PROJECTS_URL");
+        for (const char *url : {"OMNISPOOL_DATA_URL", "OMNISPOOL_PROJECTS_URL"})
+            qputenv(url, "http://127.0.0.1:9/");
     });
     write(u"filament_db.json"_s, filaments("2026-12-03"));
     QFile::remove(m_dir.filePath(u"openprinttag_db.json"_s));
@@ -3002,62 +3006,77 @@ void TestCli::databaseUpdate()
 void TestCli::databaseSend()
 {
     const QStringList send{u"--json"_s, u"--port"_s, u"wifi"_s, u"database"_s, u"send"_s};
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
     const auto clean = qScopeGuard([this] {
         ReaderSearch::setResponder(QHostAddress::LocalHost, 9);
         QSettings().remove(u"network"_s);
-        for (const QString &name : {u"filament_db.json"_s, u"bambu_dumps.bin"_s})
-            QFile::remove(m_dir.filePath(name));
+        QDir(m_dir.filePath(u"originals"_s)).removeRecursively();
+        qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/");
     });
-    QFile f(m_dir.filePath(u"filament_db.json"_s));
-    QVERIFY(f.open(QIODevice::WriteOnly));
-    f.write(filaments("2026-12-09T01:02:03Z"));
-    f.close();
-    storeBambuDump(bambuCard());
     FakeNetReader net;
     // Before connecting
     verifyError(run(send + QStringList{u"other"_s}, false), cli::Usage, u"invalid_argument"_s);
     verifyError(run(send, false), cli::Usage, u"missing_argument"_s);
-    verifyError(run(send + QStringList{u"openprinttag"_s}, false), cli::Failed, u"no_database"_s);
-    verifyError(run(send + QStringList{u"all"_s}, false), cli::Failed, u"no_database"_s);
     QCOMPARE(net.clients, 0);
     // A reader without screen
     const Run none = run(send + QStringList{u"openspool"_s}, false);
     verifyError(none, cli::ReaderProblem, u"not_supported"_s);
+    QVERIFY(web.requests.isEmpty());
     FakeDataCard card;
     net.reader.card = &card;
     for (const bool sent : {true, false}) {
         const Run r = run(send + QStringList{u"openspool"_s}, false);
         QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
         QCOMPARE(r.json[u"result"_s][u"databases"_s].toArray(),
-                 (QJsonArray{QJsonObject{{u"name"_s, u"openspool"_s}, {u"date"_s, u"2026-12-09"_s}, {u"sent"_s, sent}}}));
+                 (QJsonArray{QJsonObject{{u"name"_s, u"openspool"_s}, {u"date"_s, u"2026-01-02"_s}, {u"sent"_s, sent}}}));
     }
-    QCOMPARE(card.saved, QStringList{u"filament_db.json"_s});
-    QCOMPARE(card.files.value(u"filament_db.json"_s), filaments("2026-12-09T01:02:03Z"));
+    QCOMPARE(card.saved, (QStringList{u"originals/openspool.data"_s, u"originals/openspool.index"_s}));
+    QCOMPARE(card.dateOf(osc::database::Kind::OpenSpool), "2026-01-02T03:04:05Z");
     Run r = run({u"--port"_s, u"wifi"_s, u"database"_s, u"send"_s, u"tigertag"_s}, false);
     QVERIFY2(r.out.contains(u"Sent: TigerTag"_s), qPrintable(r.out + r.err));
-    QCOMPARE(card.saved.last(), u"tigertag/index.tsv"_s);
+    QCOMPARE(card.saved.last(), u"originals/tigertag.index"_s);
+    // Those the display has are dated, too
+    r = run(send + QStringList{u"all"_s}, false);
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    const QJsonArray all = r.json[u"result"_s][u"databases"_s].toArray();
+    QCOMPARE(all.size(), 4);
+    for (const QJsonValue &one : all) {
+        QCOMPARE(one[u"date"_s].toString(), u"2026-01-02"_s);
+        QCOMPARE(one[u"sent"_s].toBool(), one[u"name"_s] == u"openprinttag"_s || one[u"name"_s] == u"bambu"_s);
+    }
+    // The app is at it
+    QLockFile app(m_dir.filePath(u"originals/lock"_s));
+    QVERIFY(app.tryLock());
+    verifyError(run(send + QStringList{u"all"_s}, false), cli::ReaderProblem, u"busy"_s);
+    app.unlock();
     card.there = false;
     verifyError(run(send + QStringList{u"bambu"_s}, false), cli::Failed, u"no_storage"_s);
     card.there = card.busy = true;
+    card.files.clear();
     verifyError(run(send + QStringList{u"bambu"_s}, false), cli::ReaderProblem, u"busy"_s);
+    // No connection: those of this computer
+    card.busy = false;
+    web.close();
+    r = run(send + QStringList{u"bambu"_s}, false);
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QVERIFY(r.json[u"result"_s][u"databases"_s][0][u"sent"_s].toBool());
+    verifyError(run(send + QStringList{u"bambu"_s}, false), cli::Failed, u"network"_s);
 }
 
 // Ctrl+C: the display gives up, too
 void TestCli::databaseSendStopped()
 {
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
     const auto clean = qScopeGuard([this] {
         ReaderSearch::setResponder(QHostAddress::LocalHost, 9);
         QSettings().remove(u"network"_s);
-        QFile::remove(m_dir.filePath(u"bambu_dumps.bin"_s));
+        QDir(m_dir.filePath(u"originals"_s)).removeRecursively();
+        qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/");
     });
-    QList<bambupack::Dump> dumps;
-    QByteArray noise(1024, '\0');
-    for (int i = 0; i < 200; ++i) {
-        for (char &c : noise)
-            c = char(QRandomGenerator::global()->bounded(256));
-        dumps << bambupack::Dump{u"PLA"_s, u"A / B"_s, u"0A0000%1"_s.arg(i, 2, 16, u'0').toUpper(), noise};
-    }
-    QVERIFY(bambupack::write(m_dir.filePath(u"bambu_dumps.bin"_s), dumps));
+    for (int i = 3; i < 200; ++i)
+        web.addDump("0A0000" + QByteArray::number(i, 16).rightJustified(2, '0').toUpper());
     FakeNetReader net;
     FakeDataCard card;
     card.maxLine = 300; // many small blocks

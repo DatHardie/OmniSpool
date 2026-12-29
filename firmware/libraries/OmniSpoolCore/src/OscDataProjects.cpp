@@ -5,6 +5,7 @@
 #include <cstring>
 
 namespace osc::database {
+#if OSC_DATA_BRANCH
 namespace {
 
 constexpr std::size_t MaxProjectFile = 512 * 1024; // the largest one takes 120 KB
@@ -136,6 +137,8 @@ Loader::Next ProjectUpdate::fetched()
     }
     return next;
 }
+
+#endif // OSC_DATA_BRANCH
 
 std::string_view TextStore::keep(std::string_view text)
 {

@@ -806,16 +806,17 @@ Only boards that keep databases on a microSD card list `dataget` and `datasave` 
 ```json
 {"cmd":"dataget","id":7}
 {"status":"ok","cmd":"dataget","id":7,"openspool":"2026-12-21T15:07:41Z","openprinttag":"","tigertag":"","bambu":""}
-{"cmd":"datasave","id":8,"name":"openprinttag_db.json","size":1944988,"packed":191484,"sha256":"5d0a…"}
+{"cmd":"datasave","id":8,"name":"originals/openspool.data","size":1349674,"packed":83606,"sha256":"5d0a…"}
 {"status":"ok","cmd":"datasave","id":8,"offset":0,"maxline":4236}
 {"cmd":"datasave","id":9,"offset":0,"data":"78DA…"}
 {"status":"ok","cmd":"datasave","id":9,"offset":2048}
 ```
 
 - `dataget` tells the date of each database, on the card or built in, empty if there is none.
-- `datasave` sends one file. `name` is `filament_db.json`, `openprinttag_db.json`, `bambu_dumps.bin`,
-  `tigertag/index.tsv` or `tigertag/<number>.tsv`, all as in the folder `data` of OmniSpool. Send the index of
-  TigerTag after its other files.
+- `datasave` sends one file. Each database has two, `name` is `originals/<key of dataget>.data` or
+  `originals/<key of dataget>.index`. `.data` holds the files of the original project, `.index` where each of them is
+  ([format](../docs/development.md#files-for-displays)). Send `.index` right after its `.data`: until then the device
+  cannot use that database.
 - The first request has `size` (bytes) and `sha256` (64 hex) of the file, and `packed`, the size of its zlib
   stream (RFC 1950). `maxline` of the reply holds until this file ends.
 - Then the zlib stream in order, at most 2048 bytes per request. `offset` of the reply is the block that comes
@@ -984,7 +985,7 @@ Changes per protocol level:
   - Errors `wifi_failed`, `download_failed`, `update_refused`, `login_needed`
   - `ready`, `ping`: `name`, `address`
 - **23** (firmware 54, LCDWIKI ES3C40P 1042): `spoolsave`.
-- **24** (firmware 64, LCDWIKI ES3C40P 1054): `dataget`, `datasave`.
+- **24** (firmware 64, LCDWIKI ES3C40P 1056): `dataget`, `datasave`.
 
 ### Compatibility rule
 

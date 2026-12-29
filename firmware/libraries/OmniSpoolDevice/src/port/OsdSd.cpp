@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
 #include <mutex>
@@ -11,6 +12,7 @@
 #include <unistd.h>
 
 #include "driver/sdmmc_host.h"
+#include "esp_heap_caps.h"
 #include "esp_rom_crc.h"
 #include "esp_vfs_fat.h"
 #include "sdmmc_cmd.h"
@@ -24,6 +26,8 @@ constexpr gpio_num_t Clk = GPIO_NUM_38, Cmd = GPIO_NUM_40, D0 = GPIO_NUM_39, D1 
                      D3 = GPIO_NUM_47;
 constexpr const char *Root = "/sd";
 constexpr size_t MaxBytes = 8192; // a dump has 2269
+constexpr size_t BlockBytes = 16384; // of a transfer; 4096: half as fast
+constexpr size_t SmallBytes = 4096;  // read without a block
 
 std::recursive_mutex g_lock; // a mount closes the files of all tasks
 sdmmc_card_t *g_card = nullptr;
@@ -58,6 +62,32 @@ Storage::State mount()
     g_card = nullptr;
     return error == ESP_FAIL ? Storage::State::NoFileSystem : Storage::State::NoCard;
 }
+
+// Up to the next sector, then whole blocks
+size_t chunkAt(size_t at)
+{
+    constexpr size_t Sector = 512;
+    return at % Sector ? Sector - at % Sector : BlockBytes;
+}
+
+// Only from this memory in one transfer
+class Block
+{
+public:
+    Block() : m_data(static_cast<char *>(heap_caps_malloc_prefer(BlockBytes, 2, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL, MALLOC_CAP_SPIRAM)))
+    {
+    }
+    ~Block() { heap_caps_free(m_data); }
+    Block(const Block &) = delete;
+    Block &operator=(const Block &) = delete;
+
+    // Some of left, as ::read(); at: file position
+    ssize_t read(int file, size_t at, size_t left) const { return m_data ? ::read(file, m_data, std::min(left, chunkAt(at))) : -1; }
+    char *data() const { return m_data; }
+
+private:
+    char *const m_data;
+};
 
 Storage::Read read(const std::string &path, osc::Bytes *content)
 {
@@ -105,8 +135,16 @@ Storage::Read part(const std::string &path, std::size_t at, std::size_t size, os
     content->resize(size);
     std::size_t got = 0;
     ssize_t n = lseek(file, static_cast<off_t>(at), SEEK_SET) < 0 ? -1 : 1;
-    while (got < size && n > 0 && (n = ::read(file, &(*content)[got], size - got)) > 0)
-        got += static_cast<size_t>(n);
+    if (size < SmallBytes) {
+        while (got < size && n > 0 && (n = ::read(file, &(*content)[got], size - got)) > 0)
+            got += static_cast<size_t>(n);
+    } else {
+        const Block block;
+        while (got < size && n > 0 && (n = block.read(file, at + got, size - got)) > 0) {
+            memcpy(&(*content)[got], block.data(), static_cast<size_t>(n));
+            got += static_cast<size_t>(n);
+        }
+    }
     close(file);
     content->resize(n < 0 ? 0 : got);
     return n < 0 ? Storage::Read::Failed : Storage::Read::Ok;
@@ -185,17 +223,23 @@ Storage::Written write(const std::string &path, const osc::Bytes &content, bool 
     return full ? Storage::Written::Full : Storage::Written::Failed;
 }
 
-// In pieces, beside the old file until whole
-constexpr size_t BufferBytes = 4096;
+// In pieces: new file, or end of one
 int g_file = -1;
 unsigned g_fileMount = 0;
 std::string g_path;
-osc::Bytes g_buffer;
+bool g_isNew = false; // beside the old one until whole
+std::size_t g_from = 0, g_at = 0; // the part written
+osc::Bytes g_buffer; // behind it
 std::uint32_t g_crc = 0;
 
 std::string partOf(const std::string &path)
 {
     return path + ".new";
+}
+
+std::string written()
+{
+    return g_isNew ? partOf(g_path) : g_path;
 }
 
 // Of another mount: closed with it
@@ -208,8 +252,8 @@ Storage::Written giveUp(bool full)
 {
     if (isOpen())
         close(g_file);
-    if (std::exchange(g_file, -1) >= 0 && g_fileMount == g_mounts)
-        remove(partOf(g_path));
+    if (std::exchange(g_file, -1) >= 0 && g_isNew && g_fileMount == g_mounts)
+        remove(written());
     return full ? Storage::Written::Full : Storage::Written::Failed;
 }
 
@@ -230,7 +274,8 @@ bool recover(const std::string &path)
     return stat((Root + path).c_str(), &info) != 0 && rename(oldOf(path), path);
 }
 
-Storage::Written begin(const std::string &path)
+// at: npos for a new file
+Storage::Written start(const std::string &path, std::size_t at)
 {
     giveUp(false);
     if (mount() != Storage::State::Ready)
@@ -238,27 +283,56 @@ Storage::Written begin(const std::string &path)
     makeFolders(path);
     recover(path);
     g_path = path;
+    g_isNew = at == std::string::npos;
+    g_from = g_at = g_isNew ? 0 : at;
     g_buffer.clear();
     g_crc = 0;
     g_fileMount = g_mounts;
     errno = 0;
-    g_file = open((Root + partOf(path)).c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    return g_file >= 0 ? Storage::Written::Ok : errno == ENOSPC ? Storage::Written::Full : Storage::Written::Failed;
+    g_file = open((Root + written()).c_str(), g_isNew ? O_WRONLY | O_CREAT | O_TRUNC : O_WRONLY, 0666);
+    if (g_file < 0)
+        return errno == ENOSPC ? Storage::Written::Full : Storage::Written::Failed;
+    // FAT would fill a gap
+    struct stat info;
+    const bool fits = g_isNew
+        || (fstat(g_file, &info) == 0 && static_cast<std::size_t>(info.st_size) >= at
+            && lseek(g_file, static_cast<off_t>(at), SEEK_SET) >= 0);
+    return fits ? Storage::Written::Ok : giveUp(false);
 }
 
-Storage::Written writeBuffer()
+Storage::Written begin(const std::string &path)
+{
+    return start(path, std::string::npos);
+}
+
+Storage::Written extend(const std::string &path, std::size_t at)
+{
+    return start(path, at);
+}
+
+// Only whole blocks, or all
+Storage::Written writeBuffer(bool all)
 {
     if (!isOpen())
         return giveUp(false);
-    for (size_t size = 0; size < g_buffer.size();) {
+    const Block block;
+    size_t done = 0;
+    for (;;) {
+        const size_t chunk = chunkAt(g_at), size = std::min(chunk, g_buffer.size() - done);
+        if (size == 0 || (!all && size < chunk))
+            break;
+        if (!block.data())
+            return giveUp(false);
+        memcpy(block.data(), g_buffer.data() + done, size);
         errno = 0;
-        const ssize_t n = ::write(g_file, g_buffer.data() + size, g_buffer.size() - size);
+        const ssize_t n = ::write(g_file, block.data(), size);
         if (n <= 0) // 0: no room, too
             return giveUp(n == 0 || errno == ENOSPC);
-        size += static_cast<size_t>(n);
+        g_crc = esp_rom_crc32_le(g_crc, reinterpret_cast<const std::uint8_t *>(block.data()), static_cast<std::uint32_t>(n));
+        done += static_cast<size_t>(n);
+        g_at += static_cast<size_t>(n);
     }
-    g_crc = esp_rom_crc32_le(g_crc, reinterpret_cast<const std::uint8_t *>(g_buffer.data()), g_buffer.size());
-    g_buffer.clear();
+    g_buffer.erase(0, done);
     return Storage::Written::Ok;
 }
 
@@ -267,26 +341,42 @@ Storage::Written add(const char *data, std::size_t size)
     if (g_file < 0)
         return Storage::Written::Failed;
     g_buffer.append(data, size);
-    return g_buffer.size() < BufferBytes ? Storage::Written::Ok : writeBuffer();
+    return g_buffer.size() < BlockBytes ? Storage::Written::Ok : writeBuffer(false);
+}
+
+// What the card has is what was written
+bool isRight()
+{
+    const int file = open((Root + written()).c_str(), O_RDONLY);
+    if (file < 0)
+        return false;
+    const Block block;
+    std::uint32_t crc = 0;
+    std::size_t at = g_from;
+    ssize_t n = lseek(file, static_cast<off_t>(at), SEEK_SET) < 0 ? -1 : 1;
+    while (at < g_at && n > 0 && (n = block.read(file, at, g_at - at)) > 0) {
+        crc = esp_rom_crc32_le(crc, reinterpret_cast<const std::uint8_t *>(block.data()), static_cast<std::uint32_t>(n));
+        at += static_cast<std::size_t>(n);
+    }
+    close(file);
+    return at == g_at && crc == g_crc;
 }
 
 Storage::Written commit()
 {
     if (g_file < 0)
         return Storage::Written::Failed;
-    const Storage::Written written = writeBuffer();
-    if (written != Storage::Written::Ok)
-        return written;
+    const Storage::Written all = writeBuffer(true);
+    if (all != Storage::Written::Ok)
+        return all;
     errno = 0;
     const bool synced = fsync(g_file) == 0;
     const bool full = errno == ENOSPC;
     const bool closed = close(std::exchange(g_file, -1)) == 0;
-    std::uint32_t crc = 0;
-    const Storage::Read back = pieces(partOf(g_path), [&crc](const char *data, std::size_t size) {
-        crc = esp_rom_crc32_le(crc, reinterpret_cast<const std::uint8_t *>(data), size);
-        return true;
-    });
-    if (synced && closed && back == Storage::Read::Ok && crc == g_crc) {
+    const bool good = synced && closed && isRight();
+    if (good && !g_isNew)
+        return Storage::Written::Ok;
+    if (good) {
         // FAT renames onto no file
         remove(oldOf(g_path));
         const bool had = rename(g_path, oldOf(g_path));
@@ -298,7 +388,8 @@ Storage::Written commit()
         if (had)
             rename(oldOf(g_path), g_path);
     }
-    remove(partOf(g_path));
+    if (g_isNew)
+        remove(partOf(g_path));
     return full ? Storage::Written::Full : Storage::Written::Failed;
 }
 
@@ -322,7 +413,7 @@ std::function<Result(Args...)> locked(Result (*use)(Args...))
 Storage sdStorage()
 {
     return {locked(mount), locked(read), locked(write), locked(pieces), locked(part), locked(list),
-            locked(remove), locked(begin), locked(add), locked(commit), locked(drop), locked(recover)};
+            locked(remove), locked(begin), locked(add), locked(commit), locked(drop), locked(recover), locked(extend)};
 }
 
 } // namespace osd

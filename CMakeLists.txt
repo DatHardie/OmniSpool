@@ -37,7 +37,7 @@ option(OMNISPOOL_FETCH_LIBRARIES "Download QtKeychain and libsodium if not insta
 if(OMNISPOOL_FETCH_LIBRARIES)
     include(cmake/libraries.cmake)
 endif()
-option(OMNISPOOL_DATA_FROM_ORIGIN "Load newer databases from the original projects, not from the branch data" OFF)
+option(OMNISPOOL_DATA_FROM_ORIGIN "App and CLI load their newer databases from the original projects, not from the branch data" OFF)
 
 # Qt-free core (firmware/libraries/OmniSpoolCore)
 file(GLOB_RECURSE OMNISPOOL_CORELIB_SOURCES CONFIGURE_DEPENDS
@@ -98,6 +98,7 @@ qt_add_library(omnispool_core STATIC
     src/core/openspool.cpp src/core/openspool.h
     src/core/openspoolread.cpp src/core/openspoolread.h
     src/core/openspoolwrite.cpp src/core/openspoolwrite.h
+    src/core/originalsupdate.cpp src/core/originalsupdate.h
     src/core/passwordnames.h
     src/core/passwordstore.cpp src/core/passwordstore.h
     src/core/passwordtransfer.cpp src/core/passwordtransfer.h
@@ -123,6 +124,7 @@ qt_add_library(omnispool_core STATIC
     src/core/type5.cpp src/core/type5.h
     src/core/type5write.cpp src/core/type5write.h
     src/core/webfetch.cpp src/core/webfetch.h
+    src/core/webupdate.cpp src/core/webupdate.h
 )
 # Field tables of the OpenPrintTag specification
 qt_add_resources(omnispool_core "openprinttag_data" PREFIX "/" FILES data/openprinttag.json)
@@ -152,7 +154,7 @@ target_include_directories(omnispool_core PUBLIC
     firmware/libraries/OmniSpoolProtocol/src
 )
 target_compile_definitions(omnispool_core PUBLIC QT_NO_CAST_FROM_ASCII)
-# Read by DatabaseUpdate, for app and CLI
+# Read by DatabaseUpdate, not for displays
 if(OMNISPOOL_DATA_FROM_ORIGIN)
     target_compile_definitions(omnispool_core PRIVATE OSC_DATA_FROM_ORIGIN=1)
 endif()

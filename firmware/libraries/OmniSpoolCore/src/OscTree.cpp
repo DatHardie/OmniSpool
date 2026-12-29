@@ -3,21 +3,38 @@
 #if OSC_DATA_PROJECTS
 #include "OscStrings.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace osc {
 
 std::uint32_t TreeBuilder::add(std::uint32_t parent, std::uint32_t *last, std::string_view key)
 {
-    if (isFull())
-        return std::uint32_t(m_nodes.size() - 1); // the parser refuses it
     const auto index = std::uint32_t(m_nodes.size());
-    m_nodes.emplace_back();
-    m_nodes[index].key = key;
+    if (index >= MaxNodes)
+        return index - 1; // the parser refuses it
+    m_nodes.push_back({Kind::Null, 0, 0, key, {}});
+    Tree::Node *const nodes = m_nodes.data();
     if (index > 0)
-        (*last ? m_nodes[*last].next : m_nodes[parent].first) = index;
+        (*last ? nodes[*last].next : nodes[parent].first) = index;
     *last = index;
     return index;
+}
+
+bool isText(const std::string &text)
+{
+    // Many bytes at once
+    std::uint32_t all = 0, words[8];
+    std::size_t at = 0;
+    for (; text.size() - at >= sizeof words; at += sizeof words) {
+        std::memcpy(words, text.data() + at, sizeof words);
+        for (const std::uint32_t word : words)
+            all |= word;
+    }
+    for (; at < text.size(); ++at)
+        all |= static_cast<unsigned char>(text[at]);
+    return (all & 0x80808080) == 0 || isUtf8(text);
 }
 
 bool Tree::Value::number(double *out) const
@@ -49,14 +66,16 @@ bool Tree::Value::isTrue() const
 
 Tree::Value Tree::Value::operator[](std::string_view key) const
 {
-    Value found;
+    std::uint32_t found = 0;
     if (isMap()) {
-        for (Value v = first(); v; v = v.next()) {
-            if (v.key() == key)
-                found = v;
+        const Node *const nodes = m_tree->m_nodes.data();
+        for (std::uint32_t i = nodes[m_index].first; i != 0; i = nodes[i].next) {
+            const std::string_view name = nodes[i].key;
+            if (name.size() == key.size() && std::memcmp(name.data(), key.data(), key.size()) == 0)
+                found = i;
         }
     }
-    return found;
+    return at(found);
 }
 
 std::size_t putUtf8(char32_t c, char *out)
@@ -126,7 +145,8 @@ namespace {
 class JsonText
 {
 public:
-    JsonText(std::string *text, Tree *tree) : m_text(*text), m_tree(tree) {}
+    // The 0 behind the text stops every loop
+    JsonText(std::string *text, Tree *tree) : m_at(&(*text)[0]), m_end(m_at + text->size()), m_tree(tree) {}
 
     bool parse()
     {
@@ -135,68 +155,71 @@ public:
         if (!value(0, &last, {}, 0))
             return false;
         blanks();
-        return m_at == m_text.size() && !m_tree.isFull();
+        return m_at == m_end && !m_tree.isFull();
     }
 
 private:
     static constexpr int MaxDepth = 16; // the stack of a display is small
 
-    bool is(char c) const { return m_at < m_text.size() && m_text[m_at] == c; }
+    static std::string_view between(const char *from, const char *to) { return {from, std::size_t(to - from)}; }
     bool take(char c)
     {
-        const bool there = is(c);
+        const bool there = *m_at == c;
         m_at += there ? 1 : 0;
         return there;
     }
-    bool word(std::string_view w)
+    bool word(const char *w)
     {
-        const bool there = m_text.compare(m_at, w.size(), w) == 0;
-        m_at += there ? w.size() : 0;
+        const std::size_t size = std::strlen(w);
+        const bool there = std::strncmp(m_at, w, size) == 0;
+        m_at += there ? size : 0;
         return there;
     }
     void blanks()
     {
-        while (is(' ') || is('\n') || is('\r') || is('\t'))
-            ++m_at;
+        char *at = m_at;
+        while (*at == ' ' || *at == '\n' || *at == '\r' || *at == '\t')
+            ++at;
+        m_at = at;
     }
     std::size_t digits()
     {
-        const std::size_t from = m_at;
-        while (m_at < m_text.size() && m_text[m_at] >= '0' && m_text[m_at] <= '9')
+        const char *const from = m_at;
+        while (*m_at >= '0' && *m_at <= '9')
             ++m_at;
-        return m_at - from;
+        return std::size_t(m_at - from);
     }
 
     bool value(std::uint32_t parent, std::uint32_t *last, std::string_view key, int depth)
     {
         using Kind = Tree::Kind;
-        if (m_at >= m_text.size() || depth > MaxDepth || m_tree.isFull())
+        if (depth > MaxDepth || m_tree.isFull())
             return false;
         const std::uint32_t node = m_tree.add(parent, last, key);
-        const char c = m_text[m_at];
-        if (c == '{' || c == '[') {
-            m_tree.set(node, c == '{' ? Kind::Map : Kind::List);
-            return members(node, c == '{', depth);
-        }
         std::string_view text;
-        if (c == '"') {
+        const char *const from = m_at;
+        switch (*m_at) {
+        case '{':
+        case '[':
+            m_tree.set(node, *from == '{' ? Kind::Map : Kind::List);
+            return members(node, *from == '{', depth);
+        case '"':
             if (!string(&text))
                 return false;
             m_tree.set(node, Kind::String, text);
             return true;
-        }
-        for (const char *name : {"true", "false"}) {
-            if (word(name)) {
-                m_tree.set(node, Kind::Bool, name);
-                return true;
-            }
-        }
-        if (word("null"))
+        case 't':
+        case 'f':
+            m_tree.set(node, Kind::Bool, *from == 't' ? "true" : "false");
+            return word(*from == 't' ? "true" : "false");
+        case 'n':
+            return word("null");
+        default:
+            if (!number(&text))
+                return false;
+            m_tree.set(node, Kind::Number, text);
             return true;
-        if (!number(&text))
-            return false;
-        m_tree.set(node, Kind::Number, text);
-        return true;
+        }
     }
 
     bool members(std::uint32_t node, bool map, int depth)
@@ -211,7 +234,7 @@ private:
             std::string_view key;
             blanks();
             if (map) {
-                if (!is('"') || !string(&key))
+                if (*m_at != '"' || !string(&key))
                     return false;
                 blanks();
                 if (!take(':'))
@@ -227,7 +250,7 @@ private:
 
     bool number(std::string_view *out)
     {
-        const std::size_t from = m_at;
+        const char *const from = m_at;
         take('-');
         if (!take('0') && digits() == 0)
             return false;
@@ -239,7 +262,7 @@ private:
             if (digits() == 0)
                 return false;
         }
-        *out = std::string_view(m_text).substr(from, m_at - from);
+        *out = between(from, m_at);
         return true;
     }
 
@@ -247,7 +270,7 @@ private:
     {
         *out = 0;
         for (int i = 0; i < 4; ++i, ++m_at) {
-            const char c = m_at < m_text.size() ? m_text[m_at] : ' ';
+            const char c = *m_at;
             const int digit = c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : -1;
             if (digit < 0)
                 return false;
@@ -259,28 +282,29 @@ private:
     // Decoded in place: never longer than before
     bool string(std::string_view *out)
     {
-        const std::size_t from = ++m_at;
-        std::size_t to = from;
-        while (m_at < m_text.size()) {
-            const char c = m_text[m_at++];
-            if (c == '"') {
-                *out = std::string_view(m_text).substr(from, to - from);
+        char *const from = ++m_at;
+        char *to = from;
+        for (;;) {
+            char *at = m_at;
+            while (*at != '"' && *at != '\\' && static_cast<unsigned char>(*at) >= 0x20)
+                ++at;
+            to = to == m_at ? at : std::copy(m_at, at, to);
+            m_at = at + 1;
+            if (*at == '"') {
+                *out = between(from, to);
                 return true;
             }
-            if (static_cast<unsigned char>(c) < 0x20)
+            if (*at != '\\')
                 return false;
-            if (c != '\\') {
-                m_text[to++] = c;
-                continue;
-            }
             static constexpr std::string_view Names = "\"\\/bfnrt", Codes = "\"\\/\b\f\n\r\t";
-            const char name = m_at < m_text.size() ? m_text[m_at++] : ' ';
+            const char name = *m_at;
             if (const std::size_t i = Names.find(name); i != std::string_view::npos) {
-                m_text[to++] = Codes[i];
+                *to++ = Codes[i];
+                ++m_at;
                 continue;
             }
             char32_t code = 0, low = 0;
-            if (name != 'u' || !hex4(&code))
+            if (!take('u') || !hex4(&code))
                 return false;
             if (code >= 0xD800 && code < 0xDC00 && word("\\u")) {
                 if (!hex4(&low) || low < 0xDC00 || low > 0xDFFF)
@@ -289,21 +313,20 @@ private:
             }
             if (code >= 0xD800 && code <= 0xDFFF)
                 return false;
-            to += putUtf8(code, &m_text[to]);
+            to += putUtf8(code, to);
         }
-        return false;
     }
 
-    std::string &m_text;
+    char *m_at;
+    char *const m_end;
     TreeBuilder m_tree;
-    std::size_t m_at = 0;
 };
 
 } // namespace
 
 bool Tree::parseJson(std::string *text)
 {
-    return isUtf8(*text) && JsonText(text, this).parse();
+    return isText(*text) && JsonText(text, this).parse();
 }
 
 } // namespace osc

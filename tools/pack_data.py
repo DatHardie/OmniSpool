@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Packs data/ for the branch "data": app and display load it from there.
+"""Packs data/ for the branch "data": app and CLI load it from there.
 
 Writes one zlib file (RFC 1950) per tag type, index.json, README.md
 and the license of the Bambu Lab dumps.
@@ -38,7 +38,7 @@ TIGERTAG = {
 README = """# Databases of OmniSpool
 
 Made every day by `.github/workflows/data.yml` in [OmniSpool](https://github.com/DatHardie/OmniSpool);
-app and display load them from here. `index.json` names the files, each a zlib stream (RFC 1950).
+app and omnispool-cli load them from here. `index.json` names the files, each a zlib stream (RFC 1950).
 
 - `openspool`: filaments of [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), MIT License, see below
 - `openprinttag`: materials of the

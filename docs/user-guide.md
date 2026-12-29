@@ -168,8 +168,8 @@ Brands, products and Bambu Lab dumps are shipped with OmniSpool. **Databases...*
 TigerTag and Bambu Lab shows how new they are.
 
 - **Load from the web** loads what is newer. Nothing is loaded without your click.
-- **Send to display** copies them onto the microSD card in an [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#use).
-  It skips what is already there.
+- **Send to display** loads the newest data for an [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#databases) and
+  copies it onto its microSD card. It skips what is already there. Without internet it sends what it loaded before.
 
 ## Diagnostics
 
@@ -223,4 +223,5 @@ together with its UID. Locks and NTAG passwords are not copied.
   there.
 - **Passwords**: in the system keychain.
 - **Loaded [databases](#databases)**: `filament_db.json`, `openprinttag_db.json`, `bambu_dumps.bin` and `tigertag/`
-  in the same user data folder. OmniSpool uses the newer one of these and the shipped data.
+  in the same user data folder. OmniSpool uses the newer one of these and the shipped data. `originals/` is only for
+  **Send to display**; you may delete it.

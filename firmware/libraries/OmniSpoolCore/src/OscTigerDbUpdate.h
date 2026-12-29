@@ -3,17 +3,17 @@
 
 #include "OscDataLoader.h"
 #include "OscJson.h"
-#include "OscJsonList.h"
 #include "OscSha256.h"
 #include "OscText.h"
 #include "OscTigerDb.h"
+#include "OscTigerSource.h"
 
 #include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
 
-#if OSC_DATA_PROJECTS
+#if OSC_DATA_BRANCH
 namespace osc::tigerdb {
 
 // Loads what the source changed, index last
@@ -64,14 +64,13 @@ private:
     std::vector<std::size_t> m_wanted;
     std::size_t m_next = 0;
     std::size_t m_done = 0, m_total = 0;
-    std::unique_ptr<JsonList> m_list;
+    std::unique_ptr<ProductReader> m_reader;
     Sha256 m_hash;
     int m_products = 0;
-    bool m_unreadable = false; // a filament of the brand file
     bool m_saveFailed = false;
 };
 
 } // namespace osc::tigerdb
-#endif // OSC_DATA_PROJECTS
+#endif // OSC_DATA_BRANCH
 
 #endif // OSC_TIGERDBUPDATE_H

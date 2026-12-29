@@ -3,9 +3,11 @@
 
 #include <OmniSpoolCore.h>
 
-#include "OsdDumpIndex.h"
+#include <OscBambuTree.h>
+#include <OscOriginals.h>
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -37,9 +39,12 @@ struct Storage
     std::function<void()> drop; // gives up the file begun
     // The old file, if power failed during commit()
     std::function<bool(const std::string &path)> recover;
+    // Instead of begin(): writes on from there
+    // All before it stays, whatever happens
+    std::function<Written(const std::string &path, std::size_t at)> extend;
 };
 
-// Files of data/ on the card
+// Files of osc::originals on the card
 inline std::string dataPath(const std::string &name)
 {
     return "/OmniSpool/" + name;
@@ -52,8 +57,30 @@ Storage::Read recovering(const Storage &storage, const std::string &path, Read r
     const bool again = result == Storage::Read::Missing && storage.recover && storage.recover(path);
     return again ? read() : result;
 }
-// Date of the file; empty: none
-std::string dataDate(const Storage &storage, osc::database::Kind kind);
+osc::originals::ReadPart partsOf(const Storage &storage);
+
+struct DataState
+{
+    std::string date; // of the files; empty: none that are usable
+    bool isComplete = true;
+};
+DataState dataState(const Storage &storage, osc::database::Kind kind);
+
+// What reading them needs
+struct Originals
+{
+    using Kind = osc::database::Kind;
+    using Reader = osc::originals::Reader;
+
+    Storage storage;
+    Reader::NewUnpacker unpacker;
+    std::function<std::shared_ptr<void>()> memory; // for many small blocks; may be empty
+
+    std::shared_ptr<void> held() const { return memory ? memory() : nullptr; }
+    std::unique_ptr<Reader> open(Kind kind) const; // null: not usable
+    // Other bytes with every change; empty: none
+    osc::Bytes mark(Kind kind) const;
+};
 
 // Why the card cannot be used; Ready: empty
 inline osc::Text cardError(Storage::State state)
@@ -70,6 +97,26 @@ inline osc::Text cardError(Storage::State state)
     return {};
 }
 
+// Material, type, color of Bambu Lab dumps
+class Collection
+{
+public:
+    using Tree = osc::bambu::DumpTree;
+    enum class State { Reading, Read, Missing, Failed };
+
+    explicit Collection(const Originals &originals) : m_originals(originals) {}
+
+    State step(); // a part; Reading: again
+    bool isRead() const { return m_state == State::Read; }
+    const Tree &tree() const { return *m_tree; } // once read
+
+private:
+    Originals m_originals;
+    State m_state = State::Reading;
+    std::unique_ptr<Originals::Reader> m_files; // while it reads
+    std::unique_ptr<Tree> m_tree;
+};
+
 // Bambu Lab dumps: the collection and own scans
 class Dumps
 {
@@ -81,9 +128,9 @@ public:
     static constexpr const char *ScanDir = "/OmniSpool/bambu_scans";
     static constexpr std::size_t MaxScans = 1000; // listed
 
-    Dumps(Storage storage, Parser parse);
+    Dumps(Originals originals, Parser parse);
 
-    Storage::State state() const { return m_storage.state(); }
+    Storage::State state() const { return m_originals.storage.state(); }
     // Collection first, then own scans
     Found find(const std::string &uid, osc::bambu::Dump *dump) const;
     // Only own scans: the collection takes long
@@ -91,13 +138,12 @@ public:
     static std::string scanPath(const std::string &uid);
     // replace: only after Found::Broken
     Storage::Written save(const osc::bambu::Dump &dump, bool replace) const;
-    // Of the collection; Failed: not readable, or damaged
-    Storage::Read readIndex(DumpIndex *index) const;
+    std::unique_ptr<Collection> collection() const { return std::make_unique<Collection>(m_originals); }
     // UIDs by file name, reverse folder order
     Storage::Read scans(std::vector<std::string> *uids) const;
 
 private:
-    Storage m_storage;
+    Originals m_originals;
     Parser m_parse;
 };
 

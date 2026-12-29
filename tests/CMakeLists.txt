@@ -61,8 +61,8 @@ target_include_directories(tst_corelib PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/sketc
 # Session of the display boards, without LVGL
 set(_osds ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/session)
 omnispool_add_test(tst_device)
-target_sources(tst_device PRIVATE fakedevice.h fakewifi.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
-    ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdReader.cpp
+target_sources(tst_device PRIVATE fakedevice.h fakeoriginals.h fakewifi.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
+    ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdReader.cpp
     ${_osds}/OsdSecrets.cpp ${_osds}/OsdSession.cpp ${_osds}/OsdSounds.cpp ${_osds}/OsdTiger.cpp ${_osds}/../data/OsdFilaments.cpp
     ${_osds}/../data/OsdFilamentData.cpp
     ${_osds}/../data/OsdTigerTagData.cpp
@@ -71,9 +71,9 @@ target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
 target_compile_definitions(tst_device PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
 # Data of the tag types on its card
 omnispool_add_test(tst_devicedata)
-target_sources(tst_devicedata PRIVATE fakearchive.h fakedata.h fakedevice.h ${_osds}/OsdDatabases.cpp ${_osds}/OsdDataInbox.cpp
-    ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdLists.cpp ${_osds}/OsdTiger.cpp
-    ${_osds}/../data/OsdFilaments.cpp ${_osds}/../data/OsdFilamentData.cpp ${_osds}/../data/OsdFilamentList.cpp ${_osds}/../data/OsdJsonText.cpp)
+target_sources(tst_devicedata PRIVATE fakearchive.h fakedata.h fakedevice.h fakefiles.h fakegit.h fakeoriginals.h fakeprojects.h ${_osds}/OsdDatabases.cpp ${_osds}/OsdDataInbox.cpp
+    ${_osds}/OsdDumps.cpp ${_osds}/OsdLists.cpp ${_osds}/OsdTiger.cpp
+    ${_osds}/../data/OsdFilaments.cpp ${_osds}/../data/OsdFilamentData.cpp ${_osds}/../data/OsdFilamentList.cpp)
 target_include_directories(tst_devicedata PRIVATE ${_osr} ${_osds})
 target_compile_definitions(tst_devicedata PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
     PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects" TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
@@ -81,7 +81,7 @@ omnispool_add_test(tst_devicewifi)
 target_sources(tst_devicewifi PRIVATE fakedevice.h fakewifi.h ${_osds}/OsdSecrets.cpp ${_osds}/OsdWifi.cpp)
 target_include_directories(tst_devicewifi PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_devicepasswords)
-target_sources(tst_devicepasswords PRIVATE fakedevice.h fakehttp.h fakepasswords.h fakewifi.h ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp
+target_sources(tst_devicepasswords PRIVATE fakedevice.h fakehttp.h fakepasswords.h fakewifi.h ${_osds}/OsdDumps.cpp
     ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSpoolman.cpp
     ${_osds}/OsdTransfer.cpp ${_osds}/../data/OsdFilaments.cpp ${_osds}/../data/OsdFilamentData.cpp)
 target_include_directories(tst_devicepasswords PRIVATE ${_osr} ${_osds})
@@ -110,12 +110,18 @@ omnispool_add_test(tst_tigertagdb)
 target_compile_definitions(tst_tigertagdb PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_databases)
-target_sources(tst_databases PRIVATE bambupack.h fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h tigerpack.h)
+target_sources(tst_databases PRIVATE bambupack.h fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakeprojects.h tigerpack.h)
 target_compile_definitions(tst_databases PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag"
     PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects")
-# As a display image that asks the projects
+omnispool_add_test(tst_originals)
+target_sources(tst_originals PRIVATE fakearchive.h fakegit.h)
+omnispool_add_test(tst_originalsuse)
+target_sources(tst_originalsuse PRIVATE fakearchive.h)
+target_compile_definitions(tst_originalsuse PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag"
+    PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects")
+# As a display image
 add_library(omnispool_projects_check OBJECT ${OMNISPOOL_CORELIB_SOURCES})
-target_compile_definitions(omnispool_projects_check PRIVATE OSC_FEATURE_DEFAULT=0 OSC_DATA_FROM_ORIGIN=1)
+target_compile_definitions(omnispool_projects_check PRIVATE OSC_FEATURE_DEFAULT=0)
 target_include_directories(omnispool_projects_check PRIVATE $<TARGET_PROPERTY:omnispool_corelib,INCLUDE_DIRECTORIES>)
 add_dependencies(tst_databases omnispool_projects_check)
 omnispool_add_test(tst_passwordstore)
@@ -233,7 +239,7 @@ if(NOT MSVC) # OmniSpoolUpdate.cpp uses strcasecmp
     target_sources(tst_sketchdisplay PRIVATE sketchesp.h fakecard.h fakehttp.h fakewifi.h arduino/esp32/esp32.h
         arduino/esp32/hal/usb_serial_jtag_ll.h ${_osu}/OmniSpoolUpdate.cpp ${_osu}/OsuNet.cpp ${_osu}/OsuRelease.cpp
         ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/OsdTransfer.cpp
-        ${_osds}/OsdDataInbox.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp fakedata.h
+        ${_osds}/OsdDataInbox.cpp ${_osds}/OsdDumps.cpp fakedata.h
         ${_osds}/../data/OsdFilaments.cpp ${_osds}/../data/OsdFilamentData.cpp)
     target_include_directories(tst_sketchdisplay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/arduino/esp32 ${_osu} ${_osds}
         ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src)
@@ -339,7 +345,7 @@ omnispool_add_test(tst_devicefilaments)
 target_sources(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools/devicefilaments.cpp
     ${PROJECT_SOURCE_DIR}/tools/devicefilaments.h ${PROJECT_SOURCE_DIR}/tools/devicetexts.cpp
     ${PROJECT_SOURCE_DIR}/tools/devicetexts.h ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilaments.h
-    ${_osdd}/OsdFilamentData.cpp ${_osdd}/OsdFilamentList.cpp ${_osdd}/OsdJsonText.cpp ${_osdd}/OsdFilamentList.h)
+    ${_osdd}/OsdFilamentData.cpp ${_osdd}/OsdFilamentList.cpp ${_osdd}/OsdFilamentList.h)
 target_include_directories(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osdd})
 target_compile_definitions(tst_devicefilaments PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 add_custom_target(update_device_filaments
@@ -368,10 +374,10 @@ add_custom_target(update_device_openprinttag
 
 # TigerTag names of the display boards from data/tigertag/index.tsv
 omnispool_add_test(tst_devicetigertag)
-target_sources(tst_devicetigertag PRIVATE fakedevice.h ${PROJECT_SOURCE_DIR}/tools/devicetigertag.cpp
+target_sources(tst_devicetigertag PRIVATE fakedevice.h fakeoriginals.h ${PROJECT_SOURCE_DIR}/tools/devicetigertag.cpp
     ${PROJECT_SOURCE_DIR}/tools/devicetigertag.h ${PROJECT_SOURCE_DIR}/tools/devicetexts.cpp
     ${PROJECT_SOURCE_DIR}/tools/devicetexts.h ${_osdd}/OsdTigerTag.h ${_osdd}/OsdTigerTagData.cpp
-    ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdTiger.cpp)
+    ${_osds}/OsdDumps.cpp ${_osds}/OsdTiger.cpp)
 target_include_directories(tst_devicetigertag PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osr} ${_osds} ${_osdd})
 target_compile_definitions(tst_devicetigertag PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
@@ -393,13 +399,13 @@ if(_fw_lvgl AND _fw_font)
     target_compile_definitions(omnispool_lvgl PUBLIC LV_CONF_INCLUDE_SIMPLE)
     set(_osdu ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/ui)
     omnispool_add_test(tst_deviceui)
-    target_sources(tst_deviceui PRIVATE fakedevice.h fakehttp.h fakepasswords.h fakedata.h fakeupdate.h fakewifi.h fakenfcv.h fakereaderv.h
+    target_sources(tst_deviceui PRIVATE fakedevice.h fakehttp.h fakepasswords.h fakedata.h fakeoriginals.h fakeupdate.h fakewifi.h fakenfcv.h fakereaderv.h
         ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp
-        ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
+        ${_osds}/OsdCard.cpp ${_osds}/OsdCloneMode.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdFilament.cpp ${_osds}/OsdMode.cpp ${_osds}/OsdReader.cpp
         ${_osds}/OsdPasswordFiles.cpp ${_osds}/OsdPasswords.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdTransfer.cpp ${_osds}/OsdUpdate.cpp ${_osds}/OsdSession.cpp
         ${_osds}/OsdSounds.cpp ${_osds}/OsdSpoolman.cpp ${_osds}/OsdTiger.cpp
         ${_osds}/OsdDatabases.cpp ${_osds}/OsdDataInbox.cpp ${_osds}/OsdLists.cpp
-        ${_osds}/OsdWifi.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp ${_osdd}/OsdFilamentList.cpp ${_osdd}/OsdJsonText.cpp
+        ${_osds}/OsdWifi.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp ${_osdd}/OsdFilamentList.cpp
         ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp ${_osdd}/OsdTigerTagData.cpp
         ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp ${_osdu}/OsdScroll.cpp ${_osdu}/OsdSent.cpp
         ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiBambu.cpp ${_osdu}/OsdUiDatabases.cpp ${_osdu}/OsdUiForm.cpp
@@ -439,9 +445,9 @@ if(_fw_lvgl AND _fw_font)
         foreach(_header Arduino.h Preferences.h Stream.h driver/i2c_master.h driver/i2s_std.h driver/sdmmc_host.h
                 driver/spi_master.h esp32-hal-i2c.h esp_core_dump.h esp_crt_bundle.h esp_event.h esp_heap_caps.h
                 esp_http_client.h esp_lcd_io_spi.h esp_lcd_panel_io.h esp_netif.h esp_ota_ops.h esp_random.h
-                esp_rom_crc.h esp_timer.h esp_vfs_fat.h esp_wifi.h freertos/FreeRTOS.h freertos/queue.h
-                freertos/stream_buffer.h freertos/task.h mbedtls/ssl.h mbedtls/x509_crt.h miniz.h nvs.h
-                psa/crypto.h sdkconfig.h)
+                esp_rom_crc.h esp_task_wdt.h esp_timer.h esp_vfs_fat.h esp_wifi.h freertos/FreeRTOS.h
+                freertos/idf_additions.h freertos/queue.h freertos/stream_buffer.h freertos/task.h
+                mbedtls/platform.h mbedtls/ssl.h mbedtls/x509_crt.h miniz.h nvs.h psa/crypto.h sdkconfig.h)
             file(GENERATE OUTPUT ${_esp}/${_header} CONTENT "#include <fakeesp.h>\n")
         endforeach()
         file(GENERATE OUTPUT ${_esp}/cJSON.h CONTENT "#include <fakecjson.h>\n")
@@ -457,10 +463,10 @@ if(_fw_lvgl AND _fw_font)
         omnispool_add_test(tst_deviceport)
         set(_parts ${_port_sources})
         list(REMOVE_ITEM _parts ${_osdp}/OsdDevice.cpp) # the other program
-        target_sources(tst_deviceport PRIVATE ${_port_fakes} fakearchive.h fakecard.h ${_parts}
-            ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSounds.cpp
+        target_sources(tst_deviceport PRIVATE ${_port_fakes} fakearchive.h fakecard.h fakeoriginals.h ${_parts}
+            ${_osds}/OsdDumps.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSounds.cpp
             ${_osds}/OsdSpoolman.cpp ${_osds}/OsdTiger.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
-            ${_osds}/OsdDatabases.cpp ${_osds}/OsdLists.cpp ${_osdd}/OsdFilamentList.cpp ${_osdd}/OsdJsonText.cpp
+            ${_osds}/OsdDatabases.cpp ${_osds}/OsdLists.cpp ${_osdd}/OsdFilamentList.cpp
             ${_osdu}/OsdScroll.cpp ${_osdu}/OsdSent.cpp)
         target_compile_definitions(tst_deviceport PRIVATE ARDUINO_ARCH_ESP32
             PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects" TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
@@ -469,7 +475,8 @@ if(_fw_lvgl AND _fw_font)
         omnispool_add_test(tst_devicescript)
         set(_parts ${_display_sources})
         list(REMOVE_ITEM _parts ${OMNISPOOL_CORELIB_SOURCES})
-        target_sources(tst_devicescript PRIVATE ${_port_fakes} device_script.py ${_port_sources} ${_parts})
+        target_sources(tst_devicescript PRIVATE ${_port_fakes} device_script.py fakecard.h fakeoriginals.h
+            ${_port_sources} ${_parts})
         target_compile_definitions(tst_devicescript PRIVATE ARDUINO_ARCH_ESP32 OSD_SCRIPT
             DEVICE_SCRIPT="${CMAKE_CURRENT_SOURCE_DIR}/device_script.py")
         if(_python_ok)

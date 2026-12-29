@@ -1,6 +1,7 @@
 #include "OscDatabase.h"
 #include "OscBambuPack.h"
 #include "OscOnline.h"
+#include "OscOriginalsUpdate.h"
 #include "OscStrings.h"
 
 #include <algorithm>
@@ -63,16 +64,13 @@ bool kindFrom(std::string_view name, Kind *out)
 
 bool isDataFile(std::string_view path)
 {
+#if OSC_DATA_PROJECTS
     for (const Kind kind : Kinds) {
-        if (path == names(kind).file)
+        if (path == originals::dataName(kind) || path == originals::indexName(kind))
             return true;
     }
-    constexpr std::string_view dir = "tigertag/", end = ".tsv";
-    if (path.size() <= dir.size() + end.size() || path.substr(0, dir.size()) != dir
-        || path.substr(path.size() - end.size()) != end)
-        return false;
-    const std::string_view brand = path.substr(dir.size(), path.size() - dir.size() - end.size());
-    return brand.size() <= 5 && std::all_of(brand.begin(), brand.end(), [](char c) { return c >= '0' && c <= '9'; });
+#endif
+    return false;
 }
 
 std::string dateFrom(Kind kind, std::string_view head)
@@ -111,10 +109,18 @@ Loader::Next Loader::failed(const char *code)
     return next;
 }
 
+#if OSC_DATA_PROJECTS
+std::unique_ptr<Loader> makeOriginalsLoader(Kind kind, Loader::Store store, std::unique_ptr<Unpacker> unpacker,
+                                            std::string have, Bytes id)
+{
+    return std::make_unique<originals::Update>(kind, std::move(store), std::move(unpacker), std::move(have), std::move(id));
+}
+#endif
+
+#if OSC_DATA_BRANCH
 std::unique_ptr<Loader> makeLoader(Kind kind, JsonParser parse, Loader::Store store, std::string have,
                                    tigerdb::Tables tiger, Origin origin)
 {
-#if OSC_DATA_PROJECTS
     if (origin == Origin::Projects) {
         if (kind == Kind::TigerTag)
             return std::make_unique<tigerdb::Update>(std::move(parse), std::move(store), std::move(tiger));
@@ -126,19 +132,11 @@ std::unique_ptr<Loader> makeLoader(Kind kind, JsonParser parse, Loader::Store st
                                                                             : Bambu,
                                                fileName(kind), std::move(store), std::move(have));
     }
-#else
-    (void)origin;
-#endif
-#if OSC_DATA_BRANCH
     if (kind == Kind::TigerTag && !(tiger.isValid() && tigerdb::hasBrandFiles(tiger, store.exists)))
         have.clear(); // loads all again
     return std::make_unique<Update>(kind, std::move(parse), std::move(store), std::move(have));
-#else
-    return nullptr; // not in this build
-#endif
 }
 
-#if OSC_DATA_BRANCH
 // ---- Update
 
 namespace {
@@ -250,6 +248,12 @@ Update::Next Update::fetched()
 }
 
 #endif // OSC_DATA_BRANCH
+
+Text statusText(int status)
+{
+    // GitHub's limit for single files
+    return status == 429 ? OSC_TR("Database", "too many downloads, try again later") : Text("", "HTTP %1").arg(status);
+}
 
 // ---- TimeLeft
 

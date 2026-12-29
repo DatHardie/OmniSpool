@@ -2,11 +2,11 @@
 
 #include "corebridge.h"
 
+#include <OscDatabase.h>
 #include <OscOnline.h>
 
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QNetworkRequest>
 
 #include <utility>
 
@@ -14,9 +14,9 @@ using namespace Qt::StringLiterals;
 
 static constexpr qint64 MaxErrorPage = 1024 * 1024;
 
-WebFetch::WebFetch(QObject *parent)
+WebFetch::WebFetch(QNetworkAccessManager *network, QObject *parent)
     : QObject(parent)
-    , m_network(new QNetworkAccessManager(this))
+    , m_network(network)
 {
 }
 
@@ -35,12 +35,11 @@ void WebFetch::cancel()
     m_reply.clear();
 }
 
-void WebFetch::start(const QUrl &url, int timeoutMs, Take take, Done done)
+void WebFetch::start(QNetworkRequest request, const QByteArray &body, int timeoutMs, Take take, Done done)
 {
     cancel();
-    QNetworkRequest request(url);
     request.setTransferTimeout(timeoutMs);
-    QNetworkReply *reply = m_network->get(request);
+    QNetworkReply *reply = body.isEmpty() ? m_network->get(request) : m_network->post(request, body);
     m_reply = reply;
     connect(reply, &QNetworkReply::readyRead, this, [this, reply, take, done] {
         if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200) {
@@ -64,7 +63,7 @@ void WebFetch::start(const QUrl &url, int timeoutMs, Take take, Done done)
         reply->deleteLater();
         m_reply.clear();
         if (status != 0 && status != 200)
-            return fail(u"http"_s, u"HTTP %1"_s.arg(status));
+            return fail(u"http"_s, corebridge::toQString(osc::database::statusText(status)));
         if (error == QNetworkReply::OperationCanceledError || error == QNetworkReply::TimeoutError)
             return fail(u"timeout"_s, corebridge::toQString(osc::onlineText(osc::Online::TimedOut).arg(timeoutMs / 1000)));
         if (error != QNetworkReply::NoError)

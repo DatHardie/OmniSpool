@@ -1,10 +1,10 @@
 #include "devicetigertag.h"
 #include "fakedevice.h"
+#include "fakeoriginals.h"
 
 #include <OsdTiger.h>
 #include <OsdTigerTag.h>
 
-#include <QDir>
 #include <QFile>
 #include <QtTest>
 
@@ -33,21 +33,13 @@ QByteArray contents(const QString &path)
     return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
 }
 
-QString vectors(const QString &name)
-{
-    return QStringLiteral(TIGERTAG_VECTORS "/") + name;
-}
+constexpr osc::database::Kind Tiger = osc::database::Kind::TigerTag;
 
-std::string onCard(const QString &name)
+// Made-up products of tests/tigertag
+struct Source : FakeOriginals
 {
-    return TigerData::Dir + ("/" + name.toStdString());
-}
-
-void fill(FakeCard *card)
-{
-    for (const QString &name : QDir(vectors(u"expected"_s)).entryList(QDir::Files))
-        card->files[onCard(name)] = contents(vectors(u"expected/"_s + name)).toStdString();
-}
+    Source() { use(Tiger, QStringLiteral(TIGERTAG_VECTORS "/source")); }
+};
 
 } // namespace
 
@@ -90,15 +82,14 @@ void TestDeviceTigerTag::generatorRefuses()
 void TestDeviceTigerTag::products()
 {
     FakeCard card;
-    fill(&card);
-    TigerData data(card.storage(), osd::tigertag::shippedNames());
-    QVERIFY(!data.hasProducts());
+    Source().put(Tiger, &card.files);
+    TigerData data(card.originals(), osd::tigertag::shippedNames());
+    QVERIFY(!data.hasProducts()); // before load()
     Product p;
-    QVERIFY(data.find(1, 16, &p)); // also before load()
+    QVERIFY(!data.find(1, 16, &p));
     data.load();
     QVERIFY(data.hasProducts());
     QCOMPARE(data.card().brands.size(), 4U);
-    p = {};
     QVERIFY(data.find(1, 16, &p));
     QCOMPARE(p.name, std::string("Three colours"));
     QCOMPARE(int(p.data.brand), 1);
@@ -117,15 +108,29 @@ void TestDeviceTigerTag::products()
 void TestDeviceTigerTag::otherCards()
 {
     FakeCard card;
-    fill(&card);
-    TigerData data(card.storage(), osd::tigertag::shippedNames());
+    Source source;
+    source.put(Tiger, &card.files);
+    TigerData data(card.originals(), osd::tigertag::shippedNames());
     data.load();
     // Invented data of 2026-01-02 is older
     QVERIFY(data.names().brands.size() > 100);
-    osc::Bytes &index = card.files[onCard(u"index.tsv"_s)];
-    index.replace(index.find("2026-01-02"), 10, "2099-01-02");
+    source.setDate(Tiger, u"2099-01-02T03:04:05Z"_s);
+    source.put(Tiger, &card.files);
     data.load();
     QCOMPARE(data.names().brands.size(), 4U);
+    // Read once per version
+    const int parts = card.parts;
+    data.load();
+    QVERIFY(card.parts - parts <= 2);
+    // The PC sent only the data
+    const FakeOriginals::Files whole = card.files;
+    source.put(Tiger, &card.files);
+    card.files[osd::dataPath(osc::originals::indexName(Tiger))] = whole.at(osd::dataPath(osc::originals::indexName(Tiger)));
+    data.load();
+    QVERIFY(!data.hasProducts());
+    card.files = whole;
+    data.load();
+    QVERIFY(data.hasProducts());
     // Pulled out, then broken
     Product p;
     card.state = osd::Storage::State::NoCard;
@@ -134,23 +139,28 @@ void TestDeviceTigerTag::otherCards()
     QVERIFY(!data.hasProducts());
     QVERIFY(data.names().brands.size() > 100);
     card.state = osd::Storage::State::Ready;
-    for (const osc::Bytes &bad : {osc::Bytes(), osc::Bytes("\xFF\xFE"), osc::Bytes(300000, 'x'), osc::Bytes(100, '\n')}) {
-        index = bad;
+    const FakeOriginals::Files good = card.files;
+    const std::string index = osd::dataPath(osc::originals::indexName(Tiger)), content = osd::dataPath(osc::originals::dataName(Tiger));
+    for (const osc::Bytes &bad : {osc::Bytes(), osc::Bytes("\xFF\xFE"), osc::Bytes(300000, 'x'), good.at(index).substr(0, 100)}) {
+        card.files[index] = bad;
         data.load();
         QVERIFY(!data.hasProducts());
     }
-    card.files.erase(onCard(u"index.tsv"_s));
+    for (const osc::Bytes &bad : {osc::Bytes(), osc::Bytes(300000, 'x'), good.at(content).substr(0, 60),
+                                  good.at(content).substr(0, 40) + osc::Bytes(300000, 'x')}) {
+        card.files = good;
+        card.files[content] = bad;
+        data.load();
+        QVERIFY(!data.hasProducts());
+    }
+    card.files = {{content, good.at(content)}};
     data.load();
     QVERIFY(!data.hasProducts());
-    // Endless line, broken lines: only the good ones
-    int count = 0;
-    osc::Bytes &brand = card.files[onCard(u"1.tsv"_s)];
-    brand = "x\n\n1\t2\t3\n" + brand + osc::Bytes(100000, 'y');
-    const int before = card.pieces;
-    QVERIFY(data.each(1, [&](const Product &) { return ++count > 0; }));
-    QCOMPARE(count, 10);
-    QVERIFY(card.pieces - before < 6);
-    card.failingPiece = card.pieces;
+    // Fails on the way
+    card.files = good;
+    data.load();
+    QVERIFY(data.hasProducts());
+    card.files[content].resize(good.at(content).size() / 3);
     QVERIFY(!data.each(1, [](const Product &) { return true; }));
 }
 

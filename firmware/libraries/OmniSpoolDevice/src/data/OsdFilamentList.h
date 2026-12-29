@@ -3,6 +3,8 @@
 
 #include "OsdFilaments.h"
 
+#include <OscMakers.h>
+
 #include <climits>
 #include <cmath>
 #include <cstddef>
@@ -14,26 +16,12 @@
 #include <utility>
 #include <vector>
 
-// filament_db.json as a table
+// Makers and their products as a table
 // For the generator of OsdFilamentData.cpp and the device
 namespace osd::filaments {
 
-// As in the file; 0 or empty: unknown
-struct Product
-{
-    std::string name, material, hex;
-    int minTemp = 0, maxTemp = 0, minBed = 0, maxBed = 0;
-    double density = 0; // g/cm³
-    std::vector<int> weights;                    // g
-    std::vector<double> diameters;               // mm
-    std::vector<std::pair<int, double>> spools; // net weight, empty spool
-};
-struct Brand
-{
-    std::string name;
-    std::vector<std::string> materials;
-    std::vector<Product> products;
-};
+using Product = osc::makers::Product;
+using Brand = osc::makers::Maker;
 
 class Builder
 {
@@ -67,9 +55,7 @@ private:
     std::size_t m_bytes = 0;                  // of all
 };
 
-// One of "manufacturers", as JSON; false: damaged
-bool parseBrand(const std::string &json, Brand *brand);
-
+// One of "manufacturers" in filament_db.json
 // Value: see OscSpoolmanJson.h, members()
 template <typename Value>
 bool readBrand(const Value &value, Brand *brand)

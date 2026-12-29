@@ -6,12 +6,14 @@
 #include "core/databaseupdate.h"
 #include "core/filamentdb.h"
 #include "core/openspool.h"
+#include "core/originalsupdate.h"
 #include "core/processtracker.h"
 #include "core/readerconnection.h"
 #include "core/tigertagdb.h"
 #include "fakearchive.h"
 #include "fakefiles.h"
 #include "fakefwreader.h"
+#include "fakeprojects.h"
 #include "tigerpack.h"
 
 #include <QDirIterator>
@@ -55,6 +57,15 @@ QByteArray dumps(const QByteArray &date, const QString &uid)
     QByteArray data(1024, '\0');
     data.replace(2 * 16, 3, "PLA");
     return bambupack::build({{u"PLA"_s, u"PLA Basic / Black"_s, uid, data}}, date);
+}
+
+// Letters that do not pack well
+QByteArray noise(int size)
+{
+    QByteArray text(size, '\0');
+    for (char &c : text)
+        c = char('A' + QRandomGenerator::global()->bounded(26));
+    return text;
 }
 
 // Reader behind a connection, greeted and free
@@ -276,19 +287,24 @@ private slots:
     void projectCancelled();
     void packedIndex();
     void progressTexts();
-    void sendsNewer();
+    void sendsNewest();
+    void sendsWithoutWeb();
+    void sendNotSaved();
     void sendFails_data();
     void sendFails();
     void sendRepeats_data();
     void sendRepeats();
     void sendUnplugged();
     void sendCancelled();
+    void sendByTwoPrograms();
     void sendRefused();
 
 private:
     QString path(const QString &name) const { return m_dir->filePath(name); }
     // Old data of every type
     void writeOld();
+    // The wanted files of a project, no others
+    static void verifyOnCard(const FakeDataCard &card, Kind kind, const QMap<QByteArray, QByteArray> &files);
 
     QTemporaryDir m_settings;
     std::unique_ptr<QTemporaryDir> m_dir;
@@ -312,7 +328,9 @@ void TestDatabases::init()
     qputenv("OMNISPOOL_BAMBU_DUMPS", path(u"bambu_dumps.bin"_s).toUtf8());
     qputenv("OMNISPOOL_TIGERTAG_DIR", path(u"tigertag"_s).toUtf8());
     qputenv("OMNISPOOL_TIGERTAG_DATA", path(u"none"_s).toUtf8());
-    qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/"); // never the real source
+    qputenv("OMNISPOOL_ORIGINALS_DIR", path(u"originals"_s).toUtf8());
+    for (const char *url : {"OMNISPOOL_DATA_URL", "OMNISPOOL_PROJECTS_URL"}) // never the real sources
+        qputenv(url, "http://127.0.0.1:9/");
 }
 
 void TestDatabases::writeOld()
@@ -323,6 +341,21 @@ void TestDatabases::writeOld()
     const QDir expected(QStringLiteral(TIGERTAG_VECTORS "/expected"));
     for (const QString &name : expected.entryList(QDir::Files))
         write(path(u"tigertag/"_s + name), contents(expected.filePath(name)));
+}
+
+void TestDatabases::verifyOnCard(const FakeDataCard &card, Kind kind, const QMap<QByteArray, QByteArray> &files)
+{
+    osc::originals::Reader reader(kind, card.reader(), [] { return std::make_unique<osc::Inflate>(); });
+    QVERIFY(reader.open() && reader.isComplete());
+    QMap<QByteArray, QByteArray> found, wanted = files;
+    for (const std::string &folder : reader.folders()) {
+        QVERIFY(reader.each(folder, [&](std::string_view name, std::string *content) {
+            found.insert(QByteArray::fromStdString(folder + '/').append(name.data(), qsizetype(name.size())), QByteArray::fromStdString(*content));
+            return true;
+        }));
+    }
+    wanted.remove("README.md");
+    QCOMPARE(found, wanted);
 }
 
 void TestDatabases::newerFileWins_data()
@@ -860,6 +893,7 @@ void TestDatabases::updateFails_data()
         return Change([=](FakeDataBranch *w) { w->change(u"bambu"_s, QString::fromLatin1(key), value); });
     };
     QTest::newRow("status 500") << Change([](FakeDataBranch *w) { w->status = 500; }) << u"http"_s;
+    QTest::newRow("status 429") << Change([](FakeDataBranch *w) { w->status = 429; }) << u"http"_s;
     QTest::newRow("error page without end") << Change([](FakeDataBranch *w) { w->endless = true; }) << u"http"_s;
     QTest::newRow("no index") << Change([](FakeDataBranch *w) { w->files.remove(u"index.json"_s); }) << u"http"_s;
     QTest::newRow("no file") << Change([=](FakeDataBranch *w) { w->files.remove(file); }) << u"http"_s;
@@ -1174,46 +1208,153 @@ void TestDatabases::progressTexts()
     QVERIFY2(t.progressText().contains(u"0,1"_s), qPrintable(t.progressText()));
 }
 
-void TestDatabases::sendsNewer()
+// Loads the originals, sends what the display lacks
+void TestDatabases::sendsNewest()
 {
-    writeOld();
-    Databases all;
-    all.load();
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
     FakeDataCard card;
-    card.files[u"openprinttag_db.json"_s] = filaments("2026-12-07T11:08:22Z", "There");
-    card.files[u"bambu_dumps.bin"_s] = dumps("2026-12-04T14:42:52Z", u"0A000009"_s);
     Link link(&card);
     ReaderConnection &connection = link.connection;
     QVERIFY(DatabaseSender::isSupported(connection.readerInfo()));
-    DatabaseSender sender(&connection, &all);
-    QSignalSpy finished(&sender, &DatabaseTransfer::finished);
+    DatabaseSender sender(&connection);
+    QSignalSpy finished(&sender, &DatabaseTransfer::finished), log(&sender, &DatabaseTransfer::logMessage);
+    QStringList texts;
     qint64 done = 0, total = 0;
     connect(&sender, &DatabaseTransfer::progress, &sender, [&](qint64 d, qint64 t) {
-        QVERIFY(d >= done && d <= t && (total == 0 || t == total));
+        QVERIFY(d <= t && (d >= done || t != total));
         done = d;
         total = t;
+        texts << sender.progressText();
     });
-    QString error;
-    QVERIFY2(sender.start(All, &error), qPrintable(error));
-    QVERIFY(connection.processes()->isActive());
-    QVERIFY(!sender.start(All, &error)); // not twice
-    QVERIFY(finished.wait(10000));
-    QVERIFY2(finished.first().first().toBool(), qPrintable(sender.result().message));
-    QVERIFY(!connection.processes()->isActive());
-    QCOMPARE(sender.result().changed, (QList<Kind>{Kind::OpenSpool, Kind::TigerTag, Kind::Bambu}));
-    QCOMPARE(card.saved, (QStringList{u"filament_db.json"_s, u"tigertag/1.tsv"_s, u"tigertag/2.tsv"_s,
-                                      u"tigertag/index.tsv"_s, u"bambu_dumps.bin"_s}));
+    const auto send = [&] {
+        finished.clear();
+        card.saved.clear();
+        texts.clear();
+        web.requests.clear();
+        QString error;
+        return sender.start(All, &error) && finished.wait(10000) && finished.size() == 1 && finished.first().first().toBool();
+    };
+    QVERIFY2(send(), qPrintable(sender.result().message));
+    QCOMPARE(sender.result().changed, All);
+    QCOMPARE(card.saved, (QStringList{u"originals/openspool.data"_s, u"originals/openspool.index"_s, u"originals/openprinttag.data"_s,
+                                      u"originals/openprinttag.index"_s, u"originals/tigertag.data"_s, u"originals/tigertag.index"_s,
+                                      u"originals/bambu.data"_s, u"originals/bambu.index"_s}));
     for (const QString &name : std::as_const(card.saved))
         QCOMPARE(card.files.value(name), contents(path(name)));
+    for (const Kind kind : All) {
+        verifyOnCard(card, kind, web.git[kind].files);
+        QCOMPARE(sender.date(kind), u"2026-01-02"_s);
+    }
+    // As the server sent them
+    QVERIFY(card.files.value(u"originals/tigertag.data"_s).size() < 5000);
+    QCOMPARE(texts.first(), u"Preparing ..."_s);
+    for (const QString &text : {u"Loading OpenSpool ..."_s, u"Loading Bambu Lab ..."_s, u"Sending ..."_s, u"Sending: 0.0 of 0.0 MB"_s})
+        QVERIFY2(texts.contains(text), qPrintable(texts.join(u'\n')));
     QVERIFY(total > 0 && done == total);
     QVERIFY(link.reader.longest <= card.maxLine);
-    // All there now
-    finished.clear();
-    done = total = 0;
-    card.saved.clear();
+    QVERIFY(log.isEmpty() && !connection.processes()->isActive());
+    // All there now: one small request each
+    QVERIFY2(send(), qPrintable(sender.result().message));
+    QVERIFY(sender.result().changed.isEmpty() && card.saved.isEmpty());
+    QCOMPARE(web.requests.size(), 4);
+    QCOMPARE(sender.date(Kind::Bambu), u"2026-01-02"_s);
+    // Only the new dump, behind a crash's rest
+    QFile data(path(u"originals/bambu.data"_s));
+    QVERIFY(data.open(QIODevice::Append) && data.write("half a file") > 0);
+    data.close();
+    FakeGit &bambu = web.git[Kind::Bambu];
+    web.addDump("0A000003");
+    bambu.time += 24 * 3600;
+    bambu.asked.clear();
+    QVERIFY(send());
+    QCOMPARE(sender.result().changed, QList<Kind>{Kind::Bambu});
+    QCOMPARE(bambu.asked.size(), 1);
+    QCOMPARE(sender.date(Kind::Bambu), u"2026-01-03"_s);
+    verifyOnCard(card, Kind::Bambu, bambu.files);
+    // The display has them: not loaded
+    QVERIFY(QDir(path(u"originals"_s)).removeRecursively());
+    bambu.asked.clear();
+    QVERIFY(send());
+    QVERIFY(sender.result().changed.isEmpty() && bambu.asked.isEmpty());
+    QVERIFY(!QFile::exists(path(u"originals/bambu.data"_s)) && !QFile::exists(path(u"originals/openspool.data"_s)));
+}
+
+// Sends what is on this computer
+void TestDatabases::sendsWithoutWeb()
+{
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    FakeDataCard card;
+    Link link(&card);
+    DatabaseSender sender(&link.connection);
+    QSignalSpy finished(&sender, &DatabaseTransfer::finished), log(&sender, &DatabaseTransfer::logMessage);
+    const auto send = [&] {
+        finished.clear();
+        log.clear();
+        card.saved.clear();
+        web.requests.clear();
+        QString error;
+        return sender.start(All, &error) && finished.wait(10000);
+    };
+    // One of them fails: the others are sent
+    const QMap<QByteArray, QByteArray> dumps = std::exchange(web.git[Kind::Bambu].files, {});
+    const QString brand = QString::fromLatin1(FakeProjects::repository(Kind::TigerTag) + '/' + web.git[Kind::TigerTag].commit())
+                          + u"/database/brands/id_7.json"_s;
+    web.files[brand] = "damaged";
+    QVERIFY(send());
+    QCOMPARE(sender.result().code, u"bad_reply"_s);
+    QVERIFY2(sender.result().message.startsWith(u"TigerTag: "_s), qPrintable(sender.result().message));
+    QCOMPARE(sender.result().changed, (QList<Kind>{Kind::OpenSpool, Kind::OpenPrintTag}));
+    QCOMPARE(card.saved.size(), 4);
+    QVERIFY(sender.date(Kind::TigerTag).isEmpty() && sender.date(Kind::Bambu).isEmpty());
+    QVERIFY(OriginalsUpdate::files(Kind::TigerTag).date.isEmpty()); // not all there
+    // Goes on with those that are missing
+    web.files.remove(brand);
+    web.git[Kind::Bambu].files = dumps;
+    const int before = int(web.git[Kind::TigerTag].files.size());
+    QVERIFY(send());
+    QVERIFY2(sender.result().code.isEmpty(), qPrintable(sender.result().message));
+    QCOMPARE(sender.result().changed, (QList<Kind>{Kind::TigerTag, Kind::Bambu}));
+    const qsizetype again = web.asked(Kind::TigerTag).size() - 2; // commit and folders
+    QVERIFY2(again > 0 && again < before, QByteArray::number(again));
+    verifyOnCard(card, Kind::TigerTag, web.git[Kind::TigerTag].files);
+    // No connection, another display
+    web.close();
+    card.files.clear();
+    QVERIFY(send());
+    QVERIFY2(sender.result().code.isEmpty(), qPrintable(sender.result().message));
+    QCOMPARE(sender.result().changed, All);
+    QCOMPARE(log.size(), 1);
+    QVERIFY(log.first().first().toString().startsWith(u"OpenSpool: Download failed: "_s));
+    // Nothing to send, but perhaps newer ones
+    QVERIFY(send());
+    QCOMPARE(sender.result().code, u"network"_s);
+    QVERIFY(sender.result().changed.isEmpty() && card.saved.isEmpty() && log.isEmpty());
+    // Only some are here
+    QVERIFY(QFile::remove(path(u"originals/bambu.index"_s)));
+    card.files.clear();
+    QVERIFY(send());
+    QCOMPARE(sender.result().code, u"network"_s);
+    QCOMPARE(sender.result().changed, (QList<Kind>{Kind::OpenSpool, Kind::OpenPrintTag, Kind::TigerTag}));
+}
+
+// A file where the folder should be
+void TestDatabases::sendNotSaved()
+{
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    write(path(u"file"_s), "x");
+    qputenv("OMNISPOOL_ORIGINALS_DIR", path(u"file/originals"_s).toUtf8());
+    FakeDataCard card;
+    Link link(&card);
+    DatabaseSender sender(&link.connection);
+    QSignalSpy finished(&sender, &DatabaseTransfer::finished);
+    QString error;
     QVERIFY(sender.start(All, &error));
     QVERIFY(finished.wait(10000));
-    QVERIFY(finished.first().first().toBool() && sender.result().changed.isEmpty() && card.saved.isEmpty());
+    QCOMPARE(sender.result().code, u"save_failed"_s);
+    QVERIFY(sender.result().message.startsWith(u"OpenSpool: "_s) && card.starts == 0);
 }
 
 void TestDatabases::sendFails_data()
@@ -1244,18 +1385,14 @@ void TestDatabases::sendFails()
     QFETCH(QString, code);
     QFETCH(QString, message);
     QFETCH(int, stops);
-    // Several blocks, hard to pack
-    QByteArray noise(20000, '\0');
-    for (char &c : noise)
-        c = char('A' + QRandomGenerator::global()->bounded(26));
-    write(path(u"filament_db.json"_s), filaments("2026-12-08T01:02:03Z", noise));
-    Databases all;
-    all.load();
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    web.git[Kind::OpenSpool].files.insert("filaments/noise.json", noise(20000)); // several blocks
     FakeDataCard card;
     change(&card);
     Link link(&card);
     ReaderConnection &connection = link.connection;
-    DatabaseSender sender(&connection, &all);
+    DatabaseSender sender(&connection);
     sender.setTimeout(100);
     QSignalSpy finished(&sender, &DatabaseTransfer::finished);
     QString error;
@@ -1278,12 +1415,13 @@ void TestDatabases::sendRepeats_data()
     QTest::addColumn<QList<int>>("garbled");
     QTest::addColumn<QList<int>>("replyLost");
     QTest::addColumn<int>("starts");
-    const int last = 8; // of this file, see below
-    QTest::newRow("lines lost") << QList<int>{1, 2, 5} << QList<int>{} << QList<int>{} << 1;
-    QTest::newRow("lines garbled") << QList<int>{} << QList<int>{2, 3, 4} << QList<int>{} << 1;
-    QTest::newRow("reply lost") << QList<int>{} << QList<int>{} << QList<int>{3} << 1;
+    const int last = 8; // of the data file, see below
+    QTest::newRow("lines lost") << QList<int>{1, 2, 5} << QList<int>{} << QList<int>{} << 2;
+    QTest::newRow("lines garbled") << QList<int>{} << QList<int>{2, 3, 4} << QList<int>{} << 2;
+    QTest::newRow("reply lost") << QList<int>{} << QList<int>{} << QList<int>{3} << 2;
     // Saved or not: the file goes again
-    QTest::newRow("last reply lost") << QList<int>{} << QList<int>{} << QList<int>{last} << 2;
+    QTest::newRow("last reply lost") << QList<int>{} << QList<int>{} << QList<int>{last} << 3;
+    QTest::newRow("last reply of the index lost") << QList<int>{} << QList<int>{} << QList<int>{last + 1} << 3;
 }
 
 void TestDatabases::sendRepeats()
@@ -1292,75 +1430,71 @@ void TestDatabases::sendRepeats()
     QFETCH(QList<int>, garbled);
     QFETCH(QList<int>, replyLost);
     QFETCH(int, starts);
-    // 8 blocks: dumps that cannot be packed
-    QByteArray noise(1024, '\0');
-    QList<bambupack::Dump> list;
-    for (int i = 0; i < 15; ++i) {
-        for (char &c : noise)
-            c = char(QRandomGenerator::global()->bounded(256));
-        list << bambupack::Dump{u"PLA"_s, u"A / B"_s, u"0A0000%1"_s.arg(i, 2, 16, u'0').toUpper(), noise};
-    }
-    QVERIFY(bambupack::write(path(u"bambu_dumps.bin"_s), list));
-    Databases all;
-    all.load();
+    // 8 blocks: 15 dumps that cannot be packed
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    for (int i = 3; i <= 15; ++i)
+        web.addDump("0A0000" + QByteArray::number(i, 16).rightJustified(2, '0').toUpper());
     FakeDataCard card;
     card.lost = QSet<int>(lost.begin(), lost.end());
     card.garbled = QSet<int>(garbled.begin(), garbled.end());
     card.replyLost = QSet<int>(replyLost.begin(), replyLost.end());
     Link link(&card);
-    ReaderConnection &connection = link.connection;
-    DatabaseSender sender(&connection, &all);
+    DatabaseSender sender(&link.connection);
     sender.setTimeout(100);
     QSignalSpy finished(&sender, &DatabaseTransfer::finished);
     QString error;
     QVERIFY(sender.start({Kind::Bambu}, &error));
     QVERIFY(finished.wait(10000));
     QVERIFY2(finished.first().first().toBool(), qPrintable(sender.result().message));
-    QCOMPARE(card.files.value(u"bambu_dumps.bin"_s), contents(path(u"bambu_dumps.bin"_s)));
+    verifyOnCard(card, Kind::Bambu, web.git[Kind::Bambu].files);
     QCOMPARE(card.starts, starts);
     QCOMPARE(sender.result().changed, QList<Kind>{Kind::Bambu});
 }
 
 void TestDatabases::sendUnplugged()
 {
-    writeOld();
-    Databases all;
-    all.load();
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
     for (const bool restart : {false, true}) {
-        FakeDataCard card;
-        Link link(&card);
-        ReaderConnection &connection = link.connection;
-        DatabaseSender sender(&connection, &all);
-        QSignalSpy finished(&sender, &DatabaseTransfer::finished);
-        connect(&sender, &DatabaseTransfer::progress, &connection, [&](qint64 done, qint64) {
-            if (done == 0)
-                return;
-            if (restart)
-                link.greet();
-            else
-                connection.close();
-        });
-        QString error;
-        QVERIFY(sender.start(All, &error));
-        QTRY_COMPARE(finished.size(), 1);
-        QCOMPARE(sender.result().code, u"no_answer"_s);
-        QVERIFY(!sender.result().message.isEmpty());
-        QVERIFY(!connection.processes()->isActive());
-        QVERIFY(!sender.isRunning());
-        QTest::qWait(20);
-        QCOMPARE(finished.size(), 1);
+        for (const QString &step : {u"Loading OpenSpool ..."_s, u"Loading Tiger"_s, u"Sending ..."_s, u"Sending: "_s}) {
+            QDir(path(u"originals"_s)).removeRecursively();
+            FakeDataCard card;
+            Link link(&card);
+            ReaderConnection &connection = link.connection;
+            DatabaseSender sender(&connection);
+            QSignalSpy finished(&sender, &DatabaseTransfer::finished);
+            connect(&sender, &DatabaseTransfer::progress, &connection, [&] {
+                if (!sender.progressText().startsWith(step))
+                    return;
+                if (restart)
+                    link.greet();
+                else
+                    connection.close();
+            });
+            QString error;
+            QVERIFY(sender.start(All, &error));
+            QTRY_COMPARE(finished.size(), 1);
+            QCOMPARE(sender.result().code, u"no_answer"_s);
+            QVERIFY(!sender.result().message.isEmpty());
+            QVERIFY(!connection.processes()->isActive());
+            QVERIFY(!sender.isRunning());
+            QCOMPARE(card.starts > 0, step == u"Sending: "_s);
+            QTest::qWait(20);
+            QCOMPARE(finished.size(), 1);
+        }
     }
 }
 
 void TestDatabases::sendCancelled()
 {
-    writeOld();
-    Databases all;
-    all.load();
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    web.git[Kind::OpenPrintTag].files.insert("data/materials/acme/noise.yaml", noise(20000)); // several blocks
     FakeDataCard card;
     Link link(&card);
     ReaderConnection &connection = link.connection;
-    DatabaseSender sender(&connection, &all);
+    DatabaseSender sender(&connection);
     QSignalSpy finished(&sender, &DatabaseTransfer::finished);
     QString error;
     sender.cancel(); // nothing runs
@@ -1370,27 +1504,73 @@ void TestDatabases::sendCancelled()
     QVERIFY(finished.wait(10000));
     QCOMPARE(sender.result().code, u"cancelled"_s);
     QCOMPARE(card.starts + card.stops, 0);
-    // After the first whole file
+    QVERIFY(web.requests.isEmpty());
+    // While it loads
+    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::OpenPrintTag)) + u"/tar.gz/refs/heads/main"_s;
+    finished.clear();
+    QVERIFY(sender.start(All, &error));
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    sender.cancel();
+    QCOMPARE(finished.size(), 1);
+    QCOMPARE(sender.result().code, u"cancelled"_s);
+    QCOMPARE(card.starts + card.stops, 0);
+    QVERIFY(connection.blockedMessage(true).isEmpty());
+    web.mute.clear();
+    // Data is of no use without its index
+    int files = 0;
     connect(&sender, &DatabaseTransfer::progress, &sender, [&](qint64 done, qint64) {
-        if (done > 0)
+        if (done > 0 && sender.progressText().startsWith(u"Sending: "_s) && card.saved.size() == files)
             sender.cancel();
     });
+    files = 1;
     finished.clear();
     QVERIFY(sender.start(All, &error));
     QVERIFY(finished.wait(10000));
     QCOMPARE(sender.result().code, u"cancelled"_s);
     QCOMPARE(sender.result().changed, QList<Kind>{Kind::OpenSpool});
-    QCOMPARE(card.saved, QStringList{u"filament_db.json"_s});
+    QCOMPARE(card.saved, (QStringList{u"originals/openspool.data"_s, u"originals/openspool.index"_s}));
+    QCOMPARE(card.stops, 0);
+    // Within the data: the display drops it
+    files = 2;
+    finished.clear();
+    QVERIFY(sender.start(All, &error));
+    QVERIFY(finished.wait(10000));
+    QCOMPARE(sender.result().code, u"cancelled"_s);
+    QVERIFY(sender.result().changed.isEmpty());
+    QCOMPARE(card.saved.size(), 2);
+    QCOMPARE(card.stops, 1);
     // The reader is free again
     QVERIFY(connection.blockedMessage(true).isEmpty());
 }
 
+// They would write into the same files
+void TestDatabases::sendByTwoPrograms()
+{
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::Bambu)) + u"/git-upload-pack"_s;
+    FakeDataCard card, otherCard;
+    Link link(&card), otherLink(&otherCard);
+    DatabaseSender sender(&link.connection), other(&otherLink.connection);
+    QSignalSpy finished(&other, &DatabaseTransfer::finished);
+    QString error;
+    QVERIFY(sender.start({Kind::Bambu}, &error));
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    QVERIFY(!other.start(All, &error));
+    QCOMPARE(error, u"Another OmniSpool program is sending databases. Try again later."_s);
+    QVERIFY(!other.isRunning() && !otherLink.connection.processes()->isActive());
+    sender.cancel();
+    web.mute.clear();
+    QVERIFY(other.start(All, &error));
+    QVERIFY(finished.wait(10000));
+    QVERIFY2(finished.first().first().toBool(), qPrintable(other.result().message));
+    QVERIFY(sender.start(All, &error)); // free again
+}
+
 void TestDatabases::sendRefused()
 {
-    Databases all;
-    all.load();
     Link link; // no display
-    DatabaseSender sender(&link.connection, &all);
+    DatabaseSender sender(&link.connection);
     QSignalSpy finished(&sender, &DatabaseTransfer::finished);
     QString error;
     QVERIFY(!sender.start(All, &error));

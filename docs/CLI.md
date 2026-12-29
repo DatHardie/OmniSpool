@@ -285,8 +285,11 @@ Names: `openspool`, `openprinttag`, `tigertag`, `bambu`.
 - **`database update all`**: `databases`, each as above
   - After an error it goes on with the next one, but not without a connection; the first error is reported.
 - **`database send <name|all>`**: `databases`
-  - Copies data that is newer than on the microSD card to a display board. Ctrl+C stops it; whole files stay.
-  - `databases`: `name`, `date`, `sent` (`false`: the display had it already)
+  - Loads the newest files of the original projects, independent of `database update`, and copies what is newer
+    than on the microSD card to a display board.
+  - What it cannot load it sends as loaded before; it reports the error only if that is not newer than on the card.
+  - Ctrl+C stops it; whole databases stay.
+  - `databases`: `name`, `date` (of the data on the display), `sent` (`false`: the display had it already)
 
 ### `bambu` commands
 
@@ -634,8 +637,8 @@ The same situation has the same code in every command.
   read back differently than written: the same command is refused as locked then,
   too, although the lock may not be complete; use `tag analyse`), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
 - `not_found`: no password, dump or spool of this name;
-- Spoolman and `database update`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also `too_old`, `conflict`,
-  `database update` also `save_failed`, `cancelled` (Ctrl+C); `no_database`: the data is missing;
+- Spoolman, `database update` and `database send`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also
+  `too_old`, `conflict`, the other two also `save_failed`, `cancelled` (Ctrl+C); `no_database`: the data is missing;
 - firmware: `no_esptool`, `no_flash_tool`, `no_firmware`, `flash_failed`,
   `version_mismatch`, `cancelled` (Ctrl+C); over Wi-Fi `wifi_failed`, `download_failed`,
   `update_refused` (no firmware there, not for this board, another version since the question, or it cannot be used); the firmware did not change;
@@ -643,8 +646,8 @@ The same situation has the same code in every command.
   return, save or delete it; also `spoolman send`), `save_failed` (it could not be saved which password the tag
   gets; nothing written);
 - `passwords send`, `spoolman send`, `database send`: `no_storage` (the board could not save it, e.g. without its
-  microSD card), `cancelled` (stopped before the answer); `database send` also `write_failed` (card full) and
-  `verify_failed` (arrived damaged);
+  microSD card); the first two also `cancelled` (stopped before the answer), `database send` also `write_failed` (card
+  full) and `verify_failed` (arrived damaged);
 - `failed`: anything else.
 
 **Wrong call (2)**
@@ -675,7 +678,7 @@ The same situation has the same code in every command.
 - `no_reader`: no reader chip answers
 - `no_answer`
 - `unexpected_reply`
-- `busy`
+- `busy`: the reader is in use; `database send` also: another OmniSpool program sends databases
 
 ## Questions
 

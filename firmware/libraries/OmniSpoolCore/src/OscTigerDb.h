@@ -2,11 +2,11 @@
 #define OSC_TIGERDB_H
 
 #include "OscFeatures.h"
-#include "OscJson.h"
 #include "OscTigerTag.h"
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -107,14 +107,25 @@ std::string fileName(std::uint16_t brand);
 
 // Text of an object member, else empty
 std::string memberText(const std::string &json, const std::string &key);
-// Object with only these members
-std::string membersText(const std::string &json, const std::vector<std::string> &keys);
-// One element of the source lists; false: skip
-bool materialFrom(const std::string &json, const JsonParser &parse, Material *out);
-bool aspectFrom(const std::string &json, const JsonParser &parse, Aspect *out);
-bool brandFrom(const std::string &json, const JsonParser &parse, Brand *out);
-bool fileFrom(const std::string &json, const JsonParser &parse, BrandFile *out);
-bool productFrom(const std::string &json, const JsonParser &parse, Product *out);
+// Digits only, at most max
+template <typename T>
+bool wholeFrom(std::string_view digits, T *out, std::uint32_t max = std::numeric_limits<T>::max())
+{
+    std::uint64_t n = 0;
+    if (digits.empty() || digits.size() > 10)
+        return false;
+    for (const char c : digits) {
+        if (c < '0' || c > '9')
+            return false;
+        n = n * 10 + std::uint64_t(c - '0');
+    }
+    if (n > max)
+        return false;
+    *out = T(n);
+    return true;
+}
+// e.g. id_acme.json, without a folder
+bool isSourceName(std::string_view name);
 
 } // namespace osc::tigerdb
 

@@ -63,6 +63,8 @@ UpdatePort::Reply load(const Job &job)
     UpdatePort::Reply reply;
     const auto stop = [&job] { return g_wanted != job.id; };
     const NoPowerSave fast;
+    // Until data comes: it opens the connection itself
+    std::unique_lock<std::mutex> alone(handshake());
     osu::Answer answer;
     if (!job.board.empty()) {
         answer = osu::look(job.address, job.board, stop, &reply.offer);
@@ -71,7 +73,9 @@ UpdatePort::Reply load(const Job &job)
         firmware.address = job.address;
         firmware.offer = job.offer;
         firmware.stop = stop;
-        firmware.loaded = [](std::uint32_t bytes, std::uint32_t all) {
+        firmware.loaded = [&alone](std::uint32_t bytes, std::uint32_t all) {
+            if (alone)
+                alone.unlock();
             g_all = all;
             g_loaded = bytes;
         };

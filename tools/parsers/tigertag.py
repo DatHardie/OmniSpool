@@ -2,7 +2,7 @@
 
 Writes index.tsv (materials, aspects, brands, list of files) and one
 <brand id>.tsv per brand, lines of tab-separated fields. The program
-converts updates by the same rules: OscTigerDb.cpp, OscTigerDbUpdate.cpp.
+converts updates by the same rules: OscTigerSource.cpp, OscTigerDbUpdate.cpp.
 """
 import hashlib
 import json

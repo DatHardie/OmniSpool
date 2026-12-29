@@ -284,6 +284,21 @@ class Rounds(unittest.TestCase):
                 self.assertEqual(self.state()["writes"] > 0, state == "ok")
                 self.assertTrue(self.state()["open"])
 
+    def test_dumps(self):
+        """Only those the program accepts are used."""
+        dumps = release_tests.read_pack(release_tests.DUMPS)[2]
+        bad = [uid for uid, dump in dumps.items() if not release_tests.can_be_cloned(dump)]
+        self.assertFalse(release_tests.can_be_cloned(bytes(1024)))
+        port = self.reader("classic")
+        for uid in bad[:3]:
+            answer = self.cli("--port", port, "bambu", "clone", "--dump", uid, "--confirm", "magic-cuid")[1]
+            self.assertIn("invalid access bits", answer["message"])
+        self.assertEqual(self.state()["writes"], 0)
+        with mock.patch.object(release_tests, "Round", side_effect=StopIteration) as made, \
+                self.assertRaises(StopIteration), contextlib.redirect_stdout(io.StringIO()):
+            release_tests.readers(argparse.Namespace(reader=[("x", "y")]), self.cli, self.dir, self.dir)
+        self.assertEqual(set(made.call_args.args[3]), set(dumps) - set(bad))
+
     def test_spoolman(self):
         tag = (self.reader("classic"), UIDS["classic"])
         for version, reader, text in (("0.27.1", tag, "version 0.27.1"), ("0.27.1", None, "version 0.27.1"),
