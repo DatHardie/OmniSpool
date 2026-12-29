@@ -137,6 +137,8 @@ void Databases::look()
         set(DataKind::OpenSpool, std::move(list));
     else
         m_entries[static_cast<std::size_t>(DataKind::OpenSpool)] = {builtIn, true, true};
+    for (const DataKind kind : osc::database::Kinds)
+        m_unusable[static_cast<std::size_t>(kind)] = dataState(m_storage, kind).date > entry(kind).date;
 }
 
 void Databases::setDamaged(DataKind kind)
@@ -179,9 +181,9 @@ void Databases::start(std::vector<DataKind> kinds, bool online)
         return fail(osc::onlineText(osc::Online::NotConnected));
     if (m_port.busy())
         return fail(downloadStillEnds());
+    look(); // the card may be another one
     for (const DataKind kind : kinds) {
-        // Else a damaged one counts as new
-        if (entry(kind).date.empty() || entry(kind).builtIn)
+        if (isDamaged(kind)) // else it counts as new
             m_storage.remove(dataPath(osc::originals::indexName(kind)));
     }
     m_view.progress.kind = kinds.front();

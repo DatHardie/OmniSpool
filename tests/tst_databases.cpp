@@ -1319,6 +1319,26 @@ void TestDatabases::sendsWithoutWeb()
     const qsizetype again = web.asked(Kind::TigerTag).size() - 2; // commit and folders
     QVERIFY2(again > 0 && again < before, QByteArray::number(again));
     verifyOnCard(card, Kind::TigerTag, web.git[Kind::TigerTag].files);
+    // An update breaks off, another display
+    FakeGit &tiger = web.git[Kind::TigerTag];
+    for (const char *id : {"3", "12"})
+        tiger.files["database/brands/id_" + QByteArray(id) + ".json"] = "[\"" + QByteArray(id) + "\"]";
+    tiger.time += 24 * 3600;
+    const QString last = QString::fromLatin1(FakeProjects::repository(Kind::TigerTag) + '/' + tiger.commit())
+                         + u"/database/brands/id_3.json"_s;
+    web.files[last] = "damaged";
+    card.files.clear();
+    QVERIFY(send());
+    QVERIFY2(sender.result().code.isEmpty(), qPrintable(sender.result().message));
+    QCOMPARE(sender.result().changed, All);
+    QCOMPARE(sender.date(Kind::TigerTag), u"2026-01-02"_s);
+    QCOMPARE(log.size(), 1);
+    QVERIFY(card.files.value(u"originals/tigertag.data"_s) == contents(path(u"originals/tigertag.data"_s)));
+    web.files.remove(last);
+    QVERIFY(send());
+    QCOMPARE(sender.result().changed, QList<Kind>{Kind::TigerTag});
+    QCOMPARE(sender.date(Kind::TigerTag), u"2026-01-03"_s);
+    verifyOnCard(card, Kind::TigerTag, tiger.files);
     // No connection, another display
     web.close();
     card.files.clear();

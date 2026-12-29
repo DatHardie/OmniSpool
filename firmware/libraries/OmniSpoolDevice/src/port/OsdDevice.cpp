@@ -615,8 +615,10 @@ void dropPasswords()
 bool dataDates(DataDate dates[DataKinds], std::string *noCard)
 {
     *noCard = cardError(g_storage.state()).render();
-    for (const DataKind kind : osc::database::Kinds)
-        *dates++ = {osc::database::name(kind), std::max(dataState(g_storage, kind).date, builtInDate(kind))};
+    for (const DataKind kind : osc::database::Kinds) {
+        const std::string date = g_databases->isDamaged(kind) ? "" : dataState(g_storage, kind).date;
+        *dates++ = {osc::database::name(kind), std::max(date, builtInDate(kind))};
+    }
     return noCard->empty();
 }
 

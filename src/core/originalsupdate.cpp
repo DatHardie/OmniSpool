@@ -88,7 +88,8 @@ std::unique_ptr<OriginalsUpdate::Loader> OriginalsUpdate::newLoader(Kind kind, Q
 OriginalsUpdate::Files OriginalsUpdate::files(Kind kind)
 {
     originals::Index index(kind, readPart);
-    if (!index.open() || !index.head().isComplete)
+    // An interrupted update keeps the old files
+    if (!index.open() || index.head().date == originals::PartialDate)
         return {};
     const auto file = [](const std::string &name, std::size_t size) {
         return File{corebridge::fromStd(name), datafiles::originalPath(name), qint64(size)};

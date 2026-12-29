@@ -62,6 +62,7 @@ private slots:
     void update();
     void updateIncomplete();
     void updateRefused();
+    void cardInsertedLater();
     void timeLeft();
     void damagedAgain();
     void inbox();
@@ -1086,6 +1087,30 @@ void TestDeviceData::updateRefused()
     QCOMPARE(message(), std::string("x"));
 }
 
+// Its complete data stays
+void TestDeviceData::cardInsertedLater()
+{
+    FakeCard card;
+    FakeSource web;
+    web.web.use(DataKind::TigerTag, QStringLiteral(TIGERTAG_VECTORS "/source"));
+    const std::vector<DataKind> kinds(std::begin(osc::database::Kinds), std::end(osc::database::Kinds));
+    QVERIFY(web.load(&card, kinds).failed.empty());
+    const auto files = card.files;
+    card.state = osd::Storage::State::NoCard;
+    TigerData tiger(card.originals(), NoNames);
+    osd::Lists lists(card.originals());
+    FakePort port;
+    osd::Databases data(port.port(), card.storage(), &lists, &tiger);
+    data.look();
+    QVERIFY(data.entry(DataKind::Bambu).date.empty());
+    data.start(kinds, true);
+    QCOMPARE(data.view().state, DataView::State::Failed);
+    card.state = osd::Storage::State::Ready;
+    data.start(kinds, true);
+    QCOMPARE(port.starts, 1);
+    QVERIFY(card.files == files);
+}
+
 // Anew for each file
 void TestDeviceData::timeLeft()
 {
@@ -1162,12 +1187,13 @@ void TestDeviceData::damagedAgain()
             if (isDamaged && kind == DataKind::Bambu)
                 data.setDamaged(kind); // by the page that clones
             QCOMPARE(data.entry(kind).date.empty(), isDamaged);
+            QCOMPARE(data.isDamaged(kind), isDamaged); // for the PC
             data.start({kind}, true);
             QCOMPARE(card.files.count(index), std::size_t(isDamaged ? 0 : 1));
             QVERIFY(web.load(&card, {kind}).failed.empty());
             port.reply = osd::DataReply{isDamaged, {}};
             data.tick(0);
-            QVERIFY(!data.entry(kind).date.empty());
+            QVERIFY(!data.entry(kind).date.empty() && !data.isDamaged(kind));
         }
         QCOMPARE(found(&card, kind), good);
     }

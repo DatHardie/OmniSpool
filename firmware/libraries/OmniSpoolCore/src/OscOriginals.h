@@ -32,6 +32,7 @@ std::string dataName(Kind kind);  // originals/bambu.data
 std::string indexName(Kind kind); // originals/bambu.index
 
 inline constexpr std::uint32_t MaxCount = 100000; // files or folders
+inline constexpr char PartialDate[] = "1970-01-01T00:00:00Z"; // the first load broke off
 
 struct DataHead
 {

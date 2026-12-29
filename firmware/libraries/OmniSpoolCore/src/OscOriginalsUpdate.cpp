@@ -36,7 +36,6 @@ constexpr std::size_t Piece = 16 * 1024; // of a write
 constexpr std::size_t IdSize = std::tuple_size<git::Id>::value;
 constexpr std::size_t DumpSize = std::size_t(bambu::Dump::BlockCount * bambu::Dump::BlockSize);
 constexpr std::uint32_t Refused = 1; // position of an unusable file
-constexpr char PartialDate[] = "1970-01-01T00:00:00Z"; // older than any
 
 const Source &sourceOf(Kind kind)
 {

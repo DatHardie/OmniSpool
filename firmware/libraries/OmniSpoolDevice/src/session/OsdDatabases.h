@@ -132,6 +132,8 @@ public:
     void look(); // the card may be another one
     void setDamaged(DataKind kind); // its contents, seen in use
     const Entry &entry(DataKind kind) const { return m_entries[static_cast<std::size_t>(kind)]; }
+    // Not usable, for any task
+    bool isDamaged(DataKind kind) const { return m_unusable[static_cast<std::size_t>(kind)]; }
 
     void start(std::vector<DataKind> kinds, bool online);
     void cancel(); // also forgets a result
@@ -150,6 +152,7 @@ private:
     TigerData *m_tiger;
     PerKind<Entry> m_entries;
     PerKind<bool> m_damaged{}; // until something changes
+    PerKind<std::atomic<bool>> m_unusable{};
     DataView m_view;
     osc::database::TimeLeft m_left;
     unsigned m_revision = 0;
