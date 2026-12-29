@@ -9235,6 +9235,15 @@ void TestMainWindow::databasesDialogSends()
     send->click();
     QTRY_VERIFY(send->isEnabled());
     QCOMPARE(status->text(), u"The display is up to date."_s);
+    // Only for the tags the display uses
+    card.files.clear();
+    card.saved.clear();
+    card.unused = {u"openspool"_s, u"openprinttag"_s, u"bambu"_s};
+    send->click();
+    QTRY_VERIFY(send->isEnabled());
+    QCOMPARE(status->text(), u"Sent: TigerTag"_s);
+    QCOMPARE(card.saved.size(), 2);
+    card.unused = {};
     // The index still follows: the click shows
     bool isTaken = false;
     card.files.clear();

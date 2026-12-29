@@ -89,6 +89,10 @@ struct Secret
 };
 void wipe(Secrets::Fields *fields);
 
+// The key stays: it opens what is saved
+// held: for the next try
+bool formatCard(const Storage &card, Secret *held);
+
 } // namespace osd
 
 #endif // OSD_SECRETS_H

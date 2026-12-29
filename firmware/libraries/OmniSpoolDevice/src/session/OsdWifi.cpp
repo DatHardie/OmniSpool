@@ -49,7 +49,7 @@ void Wifi::joinStored(long long nowMs)
     view.searchFailed = m_view.searchFailed;
     view.stored = m_hasRecord;
     m_view = std::move(view);
-    m_entered = m_known = false;
+    m_entered = m_known = m_repeated = false;
     m_rejoinAt = 0;
     m_pauses = 0;
     changed();
@@ -159,8 +159,9 @@ void Wifi::lost(int reason, long long nowMs)
 {
     m_busy = false;
     m_joinEnd = 0;
-    if (m_entered && !std::exchange(m_repeated, true))
-        return run(again(), nowMs); // once more, quietly
+    // Quietly once more: routers may ignore the first
+    if ((m_entered || m_view.state == State::Joining) && !std::exchange(m_repeated, true))
+        return run(again(), nowMs);
     fail(errorOf(reason), nowMs);
 }
 

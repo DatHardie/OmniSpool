@@ -33,14 +33,17 @@ std::recursive_mutex g_lock; // a mount closes the files of all tasks
 sdmmc_card_t *g_card = nullptr;
 unsigned g_mounts = 0;
 
-// No card detect: ask the card every time
-Storage::State mount()
+esp_vfs_fat_mount_config_t configOf(bool formats)
 {
-    if (g_card && sdmmc_get_status(g_card) == ESP_OK)
-        return Storage::State::Ready;
-    if (g_card)
-        esp_vfs_fat_sdcard_unmount(Root, g_card);
-    g_card = nullptr;
+    esp_vfs_fat_mount_config_t config = VFS_FAT_MOUNT_DEFAULT_CONFIG();
+    config.format_if_mount_failed = formats;
+    config.max_files = 4;
+    config.allocation_unit_size = 32768; // when formatting
+    return config;
+}
+
+esp_err_t mountAs(bool formats)
+{
     const sdmmc_host_t host = SDMMC_HOST_DEFAULT(); // slot 1, 20 MHz
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.clk = Clk;
@@ -50,16 +53,32 @@ Storage::State mount()
     slot.d2 = D2;
     slot.d3 = D3;
     slot.width = 4;
-    esp_vfs_fat_mount_config_t config = VFS_FAT_MOUNT_DEFAULT_CONFIG();
-    config.format_if_mount_failed = false; // never
-    config.max_files = 4;
-    esp_err_t error = esp_vfs_fat_sdmmc_mount(Root, &host, &slot, &config, &g_card);
-    if (error == ESP_FAIL) // no file system, or a bad contact
-        error = esp_vfs_fat_sdmmc_mount(Root, &host, &slot, &config, &g_card);
+    const esp_vfs_fat_mount_config_t config = configOf(formats);
     ++g_mounts;
+    const esp_err_t error = esp_vfs_fat_sdmmc_mount(Root, &host, &slot, &config, &g_card);
+    if (error != ESP_OK)
+        g_card = nullptr;
+    return error;
+}
+
+void unmount()
+{
+    if (g_card)
+        esp_vfs_fat_sdcard_unmount(Root, g_card);
+    g_card = nullptr;
+}
+
+// No card detect: ask the card every time
+Storage::State mount()
+{
+    if (g_card && sdmmc_get_status(g_card) == ESP_OK)
+        return Storage::State::Ready;
+    unmount();
+    esp_err_t error = mountAs(false);
+    if (error == ESP_FAIL) // no file system, or a bad contact
+        error = mountAs(false);
     if (error == ESP_OK)
         return Storage::State::Ready;
-    g_card = nullptr;
     return error == ESP_FAIL ? Storage::State::NoFileSystem : Storage::State::NoCard;
 }
 
@@ -398,6 +417,19 @@ void drop()
     giveUp(false);
 }
 
+bool format()
+{
+    giveUp(false);
+    const Storage::State state = mount();
+    if (state == Storage::State::NoCard)
+        return false;
+    esp_vfs_fat_mount_config_t config = configOf(true);
+    const esp_err_t error = state == Storage::State::Ready ? esp_vfs_fat_sdcard_format_cfg(Root, g_card, &config) : mountAs(true);
+    // Read it as after a start
+    unmount();
+    return error == ESP_OK && mount() == Storage::State::Ready;
+}
+
 // One task at a time
 template <typename Result, typename... Args>
 std::function<Result(Args...)> locked(Result (*use)(Args...))
@@ -413,7 +445,7 @@ std::function<Result(Args...)> locked(Result (*use)(Args...))
 Storage sdStorage()
 {
     return {locked(mount), locked(read), locked(write), locked(pieces), locked(part), locked(list),
-            locked(remove), locked(begin), locked(add), locked(commit), locked(drop), locked(recover), locked(extend)};
+            locked(remove), locked(begin), locked(add), locked(commit), locked(drop), locked(recover), locked(extend), locked(format)};
 }
 
 } // namespace osd

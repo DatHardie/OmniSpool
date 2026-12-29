@@ -9,6 +9,7 @@
 
 #include <QByteArray>
 #include <QCryptographicHash>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
 #include <QSet>
@@ -31,6 +32,7 @@ public:
     int wrongOffset = -1;  // answered to every block
     QSet<int> lost, garbled, replyLost; // blocks, counted from 1
     int blocks = 0, starts = 0, stops = 0;
+    QJsonArray unused; // tag types off the start screen
 
     // Empty: no answer
     QJsonObject handle(const QJsonObject &request)
@@ -42,6 +44,8 @@ public:
             QJsonObject out = ok();
             for (const database::Kind kind : database::Kinds)
                 out.insert(QLatin1StringView(database::name(kind)), corebridge::fromStd(dateOf(kind)));
+            if (!unused.isEmpty())
+                out.insert(QStringLiteral("unused"), unused);
             return out;
         }
         if (!request.contains(u"data"))

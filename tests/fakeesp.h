@@ -119,6 +119,7 @@ public:
     bool isKey(const char *key);
     bool remove(const char *key);
     std::size_t putBool(const char *key, bool value) { return putUInt(key, value); }
+    bool getBool(const char *key, bool fallback) { return getUInt(key, fallback) != 0; }
     std::size_t putUInt(const char *key, std::uint32_t value);
     std::uint32_t getUInt(const char *key, std::uint32_t fallback);
     std::size_t putString(const char *key, const char *value);
@@ -284,14 +285,16 @@ struct esp_vfs_fat_mount_config_t
 {
     bool format_if_mount_failed;
     int max_files;
+    std::size_t allocation_unit_size;
 };
 #define SDMMC_HOST_DEFAULT() {1}
 #define SDMMC_SLOT_CONFIG_DEFAULT() {}
-#define VFS_FAT_MOUNT_DEFAULT_CONFIG() {false, 5}
+#define VFS_FAT_MOUNT_DEFAULT_CONFIG() {false, 5, 0}
 esp_err_t sdmmc_get_status(sdmmc_card_t *card);
 esp_err_t esp_vfs_fat_sdmmc_mount(const char *root, const sdmmc_host_t *host, const void *slot,
                                   const esp_vfs_fat_mount_config_t *config, sdmmc_card_t **card);
 esp_err_t esp_vfs_fat_sdcard_unmount(const char *root, sdmmc_card_t *card);
+esp_err_t esp_vfs_fat_sdcard_format_cfg(const char *root, sdmmc_card_t *card, esp_vfs_fat_mount_config_t *config);
 
 // ---- Wi-Fi
 
@@ -533,6 +536,8 @@ struct FakeEsp
     std::string sdDir;
     esp_err_t sdMount = ESP_OK; // of the next attempts
     int sdMounts = 0;
+    int sdFormats = -1; // done; -1: never allowed
+    esp_err_t sdFormat = ESP_OK; // of the next ones
     bool sdZero = false;  // full: 0 bytes written, no error
     int sdSyncError = 0;  // errno of fsync(), 0: works
     bool sdGone = false;     // no answer, no file works

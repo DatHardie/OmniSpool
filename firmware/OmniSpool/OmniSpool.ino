@@ -106,7 +106,7 @@ static SPIClass g_spi3(HSPI);
 #error "ES3C40P: use the FQBN from cmake/firmware.cmake"
 #endif
 #define OMNI_BOARD "esp32s3_lcdwiki_es3c40p" // sent as board
-#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1056 // own count
+#define FW_VERSION_ESP32S3_LCDWIKI_ES3C40P 1057 // own count
 #define OMNI_FW_VERSION FW_VERSION_ESP32S3_LCDWIKI_ES3C40P
 #define OMNI_NO_PN5180    // no pins left for BUSY, RST
 #define OMNI_SHARED_WIRE  // touch and codec share it
@@ -3398,7 +3398,13 @@ static void handleDataGet() {
   std::string noCard;
   if (!osd::dataDates(dates, &noCard)) { saveFailed(SP_ERR_NO_STORAGE, noCard); return; }
   jBegin(SP_ST_OK);
-  for (const osd::DataDate &d : dates) jStr(d.key, d.date.c_str());
+  bool anyUnused = false;
+  for (const osd::DataDate &d : dates) { jStr(d.key, d.date.c_str()); anyUnused |= !d.isUsed; }
+  if (anyUnused) {
+    jArr(SP_KEY_UNUSED);
+    for (const osd::DataDate &d : dates) if (!d.isUsed) { jSep(); jQuote(d.key); }
+    jClose(']');
+  }
   jEnd();
 }
 

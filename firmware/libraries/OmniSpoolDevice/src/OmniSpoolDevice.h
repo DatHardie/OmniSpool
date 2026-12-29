@@ -60,6 +60,7 @@ struct DataDate
 {
     const char *key; // of the reply
     std::string date; // empty: none
+    bool isUsed = true; // its tag type is on the start screen
 };
 inline constexpr int DataKinds = 4;
 // false: noCard says why

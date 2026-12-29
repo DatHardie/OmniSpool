@@ -286,6 +286,7 @@ Names: `openspool`, `openprinttag`, `tigertag`, `bambu`.
 - **`database send <name|all>`**: `databases`
   - Loads newer data first, unless the display has it already, and copies what is newer than on the microSD card to a
     display board.
+  - `all` also sends databases of tag types that are not on the start screen of the display.
   - What it cannot load it sends as it is here; it reports the error only if that is not newer than on the card.
   - Ctrl+C stops it; whole databases stay.
   - `databases`: `name`, `date` (of the data on the display), `sent` (`false`: the display had it already)

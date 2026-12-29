@@ -812,7 +812,8 @@ Only boards that keep databases on a microSD card list `dataget` and `datasave` 
 {"status":"ok","cmd":"datasave","id":9,"offset":2048}
 ```
 
-- `dataget` tells the date of each database, on the card or built in, empty if there is none.
+- `dataget` tells the date of each database, on the card or built in, empty if there is none. `unused`, if there, lists
+  those of tag types that are not on the start screen, e.g. `["bambu"]`: send them only if the user asks for them.
 - `datasave` sends one file. Each database has two, `name` is `originals/<key of dataget>.data` or
   `originals/<key of dataget>.index`. `.data` holds the files of the original project, `.index` where each of them is
   ([format](../docs/development.md#database-files)). Send `.index` right after its `.data`: until then the device

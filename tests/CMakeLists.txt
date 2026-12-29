@@ -428,7 +428,7 @@ if(_fw_lvgl AND _fw_font)
         ${_osdd}/OsdOpenPrintTag.cpp ${_osdd}/OsdOpenPrintTagData.cpp ${_osdd}/OsdTigerTagData.cpp
         ${_osdu}/OsdFonts.cpp ${_osdu}/OsdFormat.cpp ${_osdu}/OsdKeys.cpp ${_osdu}/OsdList.cpp ${_osdu}/OsdScroll.cpp ${_osdu}/OsdSent.cpp
         ${_osdu}/OsdUi.cpp ${_osdu}/OsdUiBambu.cpp ${_osdu}/OsdUiDatabases.cpp ${_osdu}/OsdUiForm.cpp
-        ${_osdu}/OsdUiPasswords.cpp ${_osdu}/OsdUiSounds.cpp ${_osdu}/OsdUiSpoolman.cpp ${_osdu}/OsdUiTiger.cpp ${_osdu}/OsdUiUpdate.cpp ${_osdu}/OsdUiWifi.cpp
+        ${_osdu}/OsdUiPasswords.cpp ${_osdu}/OsdUiSetup.cpp ${_osdu}/OsdUiSounds.cpp ${_osdu}/OsdUiSpoolman.cpp ${_osdu}/OsdUiTiger.cpp ${_osdu}/OsdUiUpdate.cpp ${_osdu}/OsdUiWifi.cpp
         ${_osdu}/OsdWidgets.cpp
         ${_osd}/OsdTexts.cpp ${_osd}/OsdTextsDe.cpp)
     target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd} ${_osdd})

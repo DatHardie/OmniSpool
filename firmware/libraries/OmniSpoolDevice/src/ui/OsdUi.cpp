@@ -89,6 +89,9 @@ void Ui::update()
         if (!outdated && !tooEarly())
             action();
     }
+    // Starting, PcBusy: as before
+    if (const View::Tag tag = m_session.view().tag; tag != View::Tag::Starting && tag != View::Tag::PcBusy)
+        m_readerKnown = tag != View::Tag::NoReader;
     if (!m_stale && m_hooks.wifi && m_wifiRevision != m_hooks.wifi->revision())
         wifiChanged();
     if (m_hooks.spoolman) {
@@ -107,7 +110,7 @@ void Ui::update()
         m_stale = true;
     // Once: it goes on without the page, too
     const bool pc = m_hooks.databases && m_hooks.databases->view().state == DataView::State::FromPc;
-    if (std::exchange(m_pcShown, pc) != pc && pc && m_page != Page::Databases)
+    if (std::exchange(m_pcShown, pc) != pc && pc && !m_setup && m_page != Page::Databases)
         openDatabases(m_page);
     // The PC took the reader: nothing runs here
     if (m_page != Page::Firmware && m_hooks.update->view().state == UpdateView::State::FromPc)
@@ -118,6 +121,8 @@ void Ui::update()
     }
     if (m_revision != m_session.revision()) {
         m_revision = m_session.revision();
+        if ((m_page == Page::SetupTags || m_page == Page::Databases) && m_possible != possibleModes())
+            return rebuild(); // the reader is known now
         fillStatusBar();
         updateFit();
     }
@@ -132,6 +137,8 @@ void Ui::update()
         loadCollection();
     else if (m_page == Page::Reading && isDrawn)
         readList();
+    else if (m_page == Page::SetupCard && m_cardStep == CardStep::Format && isDrawn)
+        formatCard();
     else if (m_scanWanted >= 0)
         loadScan();
     if (m_stepRevision != m_session.stepRevision())
@@ -153,6 +160,7 @@ void Ui::rebuild()
     m_filesRevision = m_hooks.passwordFiles ? m_hooks.passwordFiles->revision() : 0;
     m_transferRevision = m_hooks.transfer ? m_hooks.transfer->revision() : 0;
     m_updateRevision = m_hooks.update->revision();
+    m_possible = possibleModes();
     m_databasesRevision = m_hooks.databases ? m_hooks.databases->revision() : 0;
     m_loadBar = m_loadText = m_loadLeft = nullptr;
     m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
@@ -219,6 +227,8 @@ std::array<int, 4> Ui::shownNow() const
         shown[2] = static_cast<int>(m_hooks.databases->view().state);
     } else if (m_page == Page::TigerProducts) {
         shown[2] = m_loading;
+    } else if (m_page == Page::SetupCard) {
+        shown[2] = static_cast<int>(m_cardStep);
     }
     return shown;
 }
@@ -342,6 +352,12 @@ void Ui::pageScreen()
         return databasesScreen();
     case Page::Reading:
         return readingScreen();
+    case Page::SetupLanguage:
+        return setupLanguageScreen();
+    case Page::SetupCard:
+        return setupCardScreen();
+    case Page::SetupTags:
+        return setupTagsScreen();
     }
 }
 
@@ -769,7 +785,7 @@ void Ui::settingsScreen()
             [this] { openTagPasswords(); });
         y += 56;
     }
-    if (m_hooks.databases) {
+    if (m_hooks.databases && !usedKinds().empty()) {
         row(list, y, 56, render(OSC_TR("OsdUi", "Databases")), {}, true,
             [this] { openDatabases(Page::Settings); });
         y += 56;

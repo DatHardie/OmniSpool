@@ -169,8 +169,8 @@ TigerTag and Bambu Lab shows how new they are.
 
 - **Load from the web** loads what is newer from the original projects. Nothing is loaded without your click.
 - **Send to display** copies what is newer onto the microSD card of an
-  [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#databases). It loads newer data first, unless the display has it
-  already. Without internet it sends what OmniSpool has.
+  [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#databases), for the tags you use there. It loads newer data first,
+  unless the display has it already. Without internet it sends what OmniSpool has.
 
 ## Diagnostics
 

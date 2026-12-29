@@ -14,7 +14,7 @@ namespace {
 using State = DataView::State;
 using texts::render;
 
-constexpr int RowHeight = 56, Below = 92 + 4 * RowHeight + 8;
+constexpr int RowHeight = 56;
 
 void setText(lv_obj_t *label, const std::string &text)
 {
@@ -67,34 +67,55 @@ void Ui::databasesScreen()
     const DataView &view = m_hooks.databases->view();
     const bool pc = view.state == State::FromPc, loads = pc || view.state == State::Loading;
     statusBar();
-    header(render(OSC_TR("OsdUi", "Databases")), [this] { leaveDatabases(); },
+    header(render(OSC_TR("OsdUi", "Databases")), [this] {
+        if (!m_setup)
+            return leaveDatabases();
+        m_hooks.databases->cancel(); // other tags maybe
+        open(Page::SetupTags);
+    },
            pc ? render(OSC_TR("OsdUi", "From the PC")) : std::string());
-    lv_obj_t *list = box(m_screen, 12, 92, 296, 4 * RowHeight, color::Background);
+    const std::vector<DataKind> kinds = usedKinds();
+    const int below = 92 + static_cast<int>(kinds.size()) * RowHeight + 8;
+    lv_obj_t *list = box(m_screen, 12, 92, 296, below - 100, color::Background);
     int y = 0;
-    for (const DataKind kind : osc::database::Kinds) {
+    for (const DataKind kind : kinds) {
         const Action load = [this, kind] { loadDatabases({kind}); };
-        row(list, y, RowHeight, osc::database::title(kind), databaseDate(kind), !loads, loads ? Action() : load, LV_SYMBOL_DOWNLOAD);
+        const bool now = loads && view.progress.kind == kind;
+        row(list, y, RowHeight, osc::database::title(kind), now ? render(OSC_TR("OsdUi", "loading ...")) : databaseDate(kind), !loads, loads ? Action() : load, LV_SYMBOL_DOWNLOAD);
         y += RowHeight;
     }
     if (loads) {
         m_loadBar = lv_bar_create(m_screen);
-        styleBar(m_loadBar, Below + 6);
-        m_loadText = centered(m_screen, Below + 20, "", Size::Medium, color::Text);
-        m_loadLeft = centered(m_screen, Below + 50, "", Size::Small, color::Muted);
+        styleBar(m_loadBar, below + 6);
+        m_loadText = centered(m_screen, below + 20, "", Size::Medium, color::Text);
+        m_loadLeft = centered(m_screen, below + 50, "", Size::Small, color::Muted);
         showDatabaseLoaded();
-        if (!pc)
+        if (m_setup)
+            actionButton(0, 1, render(OSC_TR("OsdUi", "Start screen")), color::Primary, [this] { endSetup(); });
+        else if (!pc)
             actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, [this] { m_hooks.databases->cancel(); });
         return;
     }
-    lv_obj_t *area = scrollArea(m_screen, 12, Below, 304, 404 - Below);
+    lv_obj_t *area = scrollArea(m_screen, 12, below, 304, 404 - below);
     std::string text;
     for (const DataReply::Failed &failed : view.failed)
         text += (text.empty() ? "" : "\n") + failedText(failed);
     if (view.state == State::Done)
-        text = render(view.changed ? OSC_TR("OsdUi", "The update worked.") : OSC_TR("OsdUi", "No update needed."));
+        text = render(view.changed ? OSC_TR("OsdUi", "Loaded.") : OSC_TR("OsdUi", "No update needed."));
     label(area, 4, 0, 284, text, Size::Small, view.state == State::Done ? color::GoodLight : color::Warning);
-    actionButton(0, 1, render(OSC_TR("OsdUi", "Load all")), color::Primary,
-                 [this] { loadDatabases({std::begin(osc::database::Kinds), std::end(osc::database::Kinds)}); });
+    const bool isThere = std::all_of(kinds.begin(), kinds.end(), [this](DataKind kind) {
+        const Databases::Entry &entry = m_hooks.databases->entry(kind);
+        return entry.builtIn || (entry.isComplete && !entry.date.empty());
+    });
+    const Action load = [this, kinds] { loadDatabases(kinds); };
+    if (m_setup && isThere)
+        return void(actionButton(0, 1, render(OSC_TR("OsdUi", "Start screen")), color::Primary, [this] { endSetup(); }));
+    if (kinds.empty()) // the PC sent others
+        return;
+    if (m_setup)
+        actionButton(0, 2, render(OSC_TR("OsdUi", "Later")), color::Raised, [this] { endSetup(); });
+    actionButton(m_setup ? 1 : 0, m_setup ? 2 : 1, render(isThere ? OSC_TR("OsdUi", "Update") : OSC_TR("OsdUi", "Load")),
+                 color::Primary, load);
 }
 
 void Ui::showDatabaseLoaded()

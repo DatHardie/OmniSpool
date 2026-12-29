@@ -105,7 +105,7 @@ private:
     std::string m_password;    // until stored or known
     bool m_hasRecord = false;  // maybe of another network
     bool m_entered = false;    // not connected since join()
-    bool m_repeated = false;   // the second try of join()
+    bool m_repeated = false;   // the second try
     bool m_known = false;      // the radio can rejoin()
     bool m_busy = false;       // Lost will come
     bool m_joined = false;     // waits for the address

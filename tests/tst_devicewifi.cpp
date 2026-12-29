@@ -87,6 +87,7 @@ private slots:
     void keyMade();
     void keyNeverReplaced();
     void recordFaults();
+    void formatKeepsKey();
     void otherKey();
     void notStored();
     void cardGoneWhileStoring();
@@ -354,6 +355,59 @@ void TestDeviceWifi::recordFaults()
     QVERIFY(secrets.has("wifi"));
     QCOMPARE(secrets.read("wifi", &out), Secret::NotReadable);
     vault.loadFails = false;
+    QCOMPARE(secrets.read("wifi", &out), Secret::Ok);
+}
+
+void TestDeviceWifi::formatKeepsKey()
+{
+    FakeCard card;
+    FakeVault vault;
+    const osd::Storage storage = card.storage();
+    const Secrets secrets(storage, vault.hooks());
+    osd::Secret held;
+    QCOMPARE(secrets.write("wifi", fields(), true), Secret::Ok);
+    card.files["/photo.jpg"] = "x";
+    QVERIFY(osd::formatCard(storage, &held));
+    QCOMPARE(card.files.size(), size_t(1));
+    Secrets::Fields out;
+    QCOMPARE(secrets.read("wifi", &out), Secret::Ok);
+    QVERIFY(out == fields());
+    // A card without one
+    card.files.clear();
+    card.files["/photo.jpg"] = "x";
+    QVERIFY(osd::formatCard(storage, &held));
+    QVERIFY(card.files.empty());
+    // Not readable: no key to keep
+    card.state = osd::Storage::State::NoFileSystem;
+    QVERIFY(osd::formatCard(storage, &held));
+    QCOMPARE(card.state, osd::Storage::State::Ready);
+    card.state = osd::Storage::State::NoCard;
+    QVERIFY(!osd::formatCard(storage, &held));
+    // Then the key cannot be saved
+    card.state = osd::Storage::State::Ready;
+    QCOMPARE(secrets.write("wifi", fields(), true), Secret::Ok);
+    card.fault = osd::Storage::Written::Full;
+    QVERIFY(!osd::formatCard(storage, &held));
+    QVERIFY(card.files.empty());
+    card.fault = osd::Storage::Written::Ok; // the next try has it
+    QVERIFY(osd::formatCard(storage, &held));
+    QCOMPARE(secrets.read("wifi", &out), Secret::Ok);
+    QVERIFY(held.bytes.empty());
+    // A key made meanwhile wins
+    card.fault = osd::Storage::Written::Full;
+    QVERIFY(!osd::formatCard(storage, &held));
+    card.fault = osd::Storage::Written::Ok;
+    QCOMPARE(secrets.write("wifi", fields(), true), Secret::Ok);
+    QVERIFY(osd::formatCard(storage, &held));
+    QCOMPARE(secrets.read("wifi", &out), Secret::Ok);
+    // The card fails twice, then for good
+    card.readFaults = 2;
+    QVERIFY(osd::formatCard(storage, &held));
+    QCOMPARE(secrets.read("wifi", &out), Secret::Ok);
+    const int before = card.formats;
+    card.readFaults = 3;
+    QVERIFY(!osd::formatCard(storage, &held));
+    QCOMPARE(card.formats, before);
     QCOMPARE(secrets.read("wifi", &out), Secret::Ok);
 }
 
@@ -696,10 +750,18 @@ void TestDeviceWifi::pauses()
     s.stored();
     s.wifi.begin(0);
     s.radio.calls();
+    // The first one again at once, quietly
+    unsigned before = s.wifi.revision();
+    s.radio.lost(2);
+    s.tick();
+    QCOMPARE(s.radio.calls(), "rejoin");
+    QCOMPARE(s.view().state, State::Joining);
+    QCOMPARE(s.wifi.revision(), before);
     s.radio.lost(201);
     s.tick();
+    QCOMPARE(s.radio.calls(), "");
     QCOMPARE(s.view().error, Error::NotFound);
-    const unsigned before = s.wifi.revision();
+    before = s.wifi.revision();
     for (const int seconds : {5, 10, 30, 60, 60}) {
         s.tick(seconds * 1000 - 10);
         QCOMPARE(s.radio.calls(), "");
@@ -982,6 +1044,10 @@ void TestDeviceWifi::searchWaits()
     s.wifi.search(s.now);
     s.radio.lost(201);
     s.tick();
+    QCOMPARE(s.radio.calls(), "rejoin");
+    QVERIFY(s.view().searchWaits);
+    s.radio.lost(201);
+    s.tick();
     QCOMPARE(s.radio.calls(), "start, search");
     QVERIFY(!s.view().searchWaits && s.view().searching);
     // And joins again only after the search
@@ -1068,10 +1134,10 @@ void TestDeviceWifi::joinFailsOnce()
     // The stored one: again after the pauses
     Setup t;
     t.stored();
-    t.radio.badJoins = 2;
+    t.radio.badJoins = 3;
     t.wifi.begin(0);
     QCOMPARE(t.view().error, Error::Refused);
-    t.radio.calls();
+    QCOMPARE(t.radio.calls(), "start, join Heimnetz, start, join Heimnetz");
     for (const int seconds : {5, 10}) {
         t.tick(seconds * 1000 - 10);
         QCOMPARE(t.radio.calls(), "");

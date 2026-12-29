@@ -5,7 +5,7 @@
 
 namespace osd {
 
-// microSD card with FAT; never formats it
+// microSD card with FAT
 // Blocking; begin() to commit(): one task only
 Storage sdStorage();
 

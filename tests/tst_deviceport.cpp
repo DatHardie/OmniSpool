@@ -79,6 +79,7 @@ private slots:
     void storageFaults_data();
     void storageFaults();
     void cardMounts();
+    void cardFormats();
     void cardChecksFiles();
     void cardPulledWhileWriting();
     void cardFailsAtTheEnd();
@@ -808,6 +809,46 @@ void TestDevicePort::cardMounts()
     QCOMPARE(esp().sdMounts, 3);
     esp().sdMount = ESP_OK;
     QCOMPARE(card.storage.state(), Storage::State::Ready);
+}
+
+void TestDevicePort::cardFormats()
+{
+    Card card(true);
+    const Storage &s = card.storage;
+    esp().sdFormats = 0;
+    const auto restore = qScopeGuard([] {
+        esp().sdFormats = -1;
+        esp().sdFormat = esp().sdMount = ESP_OK;
+        esp().sdGone = false;
+    });
+    // In use, one file begun
+    card.put("/a/old", "old");
+    QCOMPARE(s.begin("/a/new"), Written::Ok);
+    QVERIFY(s.format());
+    QCOMPARE(esp().sdFormats, 1);
+    QVERIFY(!card.has("/a/old") && !card.has("/a"));
+    QCOMPARE(s.commit(), Written::Failed);
+    QCOMPARE(s.write("/a/new", "new", false), Written::Ok);
+    // exFAT
+    s.drop();
+    esp().sdGone = true;
+    QCOMPARE(s.state(), Storage::State::NoCard);
+    QVERIFY(!s.format());
+    esp().sdGone = false;
+    esp().sdMount = ESP_FAIL;
+    QCOMPARE(s.state(), Storage::State::NoFileSystem);
+    QCOMPARE(esp().sdFormats, 1); // only when asked
+    QVERIFY(s.format());
+    QCOMPARE(esp().sdFormats, 2);
+    QVERIFY(!card.has("/a/new"));
+    QCOMPARE(s.state(), Storage::State::Ready);
+    // The card refuses
+    esp().sdFormat = ESP_FAIL;
+    QVERIFY(!s.format());
+    esp().sdMount = ESP_FAIL;
+    QVERIFY(!s.format());
+    QCOMPARE(s.state(), Storage::State::NoFileSystem);
+    QCOMPARE(esp().sdFormats, 2);
 }
 
 // What is read back decides

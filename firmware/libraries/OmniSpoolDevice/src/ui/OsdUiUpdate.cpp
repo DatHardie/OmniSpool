@@ -44,7 +44,7 @@ void Ui::leaveFirmware()
         return; // installed already
     if (m_settings.firmwareNote != FirmwareNote::Checking)
         m_settings.firmwareNote = FirmwareNote::None; // read
-    open(Page::Settings);
+    open(m_setup ? Page::SetupLanguage : Page::Settings);
 }
 
 void Ui::lookForUpdate()

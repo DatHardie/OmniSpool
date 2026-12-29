@@ -69,7 +69,9 @@ void Ui::wifiChanged()
     fillStatusBar();
     if (m_process || asksTransfer()) // its list is not on the screen
         return;
-    if (m_page == Page::Wifi)
+    if (m_page == Page::Wifi && m_setup && m_current != (m_hooks.wifi->view().state != State::Off))
+        m_stale = true; // the button, too
+    else if (m_page == Page::Wifi)
         showNetworks();
     else if (m_page == Page::WifiNetwork || m_page == Page::Settings)
         m_stale = true;
@@ -88,7 +90,7 @@ void Ui::openWifi()
 void Ui::wifiScreen()
 {
     statusBar();
-    header(render(OSC_TR("OsdUi", "Wi-Fi")), [this] { open(Page::Settings); });
+    header(render(OSC_TR("OsdUi", "Wi-Fi")), [this] { m_setup ? openSetupCard() : open(Page::Settings); });
     m_refresh = box(m_screen, 264, 28, 56, 56, color::Background);
     lv_obj_center(label(m_refresh, 0, 0, 0, LV_SYMBOL_REFRESH, Size::Large, color::Text));
     tapped(m_refresh, [this] { m_hooks.wifi->search(m_hooks.now()); });
@@ -118,7 +120,12 @@ void Ui::wifiScreen()
         else
             m_pending = [this] { openInput(Page::WifiName, {}, Keys::Layout::Letters); };
     };
-    m_list = std::make_unique<List>(m_screen, 116, 364, fill, taps, true);
+    m_list = std::make_unique<List>(m_screen, 116, m_setup ? 288 : 364, fill, taps, true);
+    if (m_setup) {
+        const bool isSet = m_hooks.wifi->view().state != State::Off;
+        actionButton(0, 1, render(isSet ? OSC_TR("OsdUi", "Next") : OSC_TR("OsdUi", "Skip")),
+                     isSet ? color::Primary : color::Raised, [this] { open(Page::SetupTags); });
+    }
     showNetworks();
 }
 
@@ -247,7 +254,7 @@ void Ui::wifiNetworkScreen()
                      back);
     } else if (connected) {
         actionButton(0, view.stored ? 1 : 2, "OK", view.stored ? color::Primary : color::Raised,
-                     [this] { open(Page::Settings); });
+                     [this] { open(m_setup ? Page::SetupTags : Page::Settings); });
         if (!view.stored)
             actionButton(1, 2, render(OSC_TR("OsdUi", "Save")), color::Primary, again);
     } else {

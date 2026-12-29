@@ -42,6 +42,8 @@ struct Storage
     // Instead of begin(): writes on from there
     // All before it stays, whatever happens
     std::function<Written(const std::string &path, std::size_t at)> extend;
+    // FAT32 on the whole card, takes seconds
+    std::function<bool()> format;
 };
 
 // Files of osc::originals on the card

@@ -12,6 +12,7 @@
 #include <deque>
 #include <dirent.h>
 #include <fcntl.h>
+#include <filesystem>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -734,6 +735,18 @@ bool canChange()
 }
 }
 
+esp_err_t formatted(const esp_vfs_fat_mount_config_t *config)
+{
+    if (fakeEsp().sdFormats < 0 || config->allocation_unit_size != 32768)
+        std::abort();
+    if (fakeEsp().sdFormat != ESP_OK)
+        return fakeEsp().sdFormat;
+    ++fakeEsp().sdFormats;
+    for (const auto &entry : std::filesystem::directory_iterator(fakeEsp().sdDir))
+        std::filesystem::remove_all(entry.path());
+    return ESP_OK;
+}
+
 esp_err_t sdmmc_get_status(sdmmc_card_t *)
 {
     return fakeEsp().sdGone || fakeEsp().sdMount != ESP_OK ? ESP_ERR_TIMEOUT : ESP_OK;
@@ -744,10 +757,10 @@ esp_err_t esp_vfs_fat_sdmmc_mount(const char *root, const sdmmc_host_t *, const 
 {
     static sdmmc_card_t only;
     ++fakeEsp().sdMounts;
-    if (config->format_if_mount_failed)
-        std::abort(); // never
     if (fakeEsp().sdGone)
         return ESP_ERR_TIMEOUT;
+    if (fakeEsp().sdMount == ESP_FAIL && config->format_if_mount_failed && formatted(config) == ESP_OK)
+        fakeEsp().sdMount = ESP_OK;
     if (fakeEsp().sdMount != ESP_OK)
         return fakeEsp().sdMount;
     g_mounted = true;
@@ -760,6 +773,11 @@ esp_err_t esp_vfs_fat_sdcard_unmount(const char *, sdmmc_card_t *)
 {
     g_mounted = false;
     return ESP_OK;
+}
+
+esp_err_t esp_vfs_fat_sdcard_format_cfg(const char *, sdmmc_card_t *, esp_vfs_fat_mount_config_t *config)
+{
+    return g_mounted ? formatted(config) : ESP_ERR_INVALID_STATE;
 }
 
 int sdOpen(const char *path, int flags, int mode)

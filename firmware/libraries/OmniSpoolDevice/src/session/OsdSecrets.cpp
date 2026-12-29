@@ -86,6 +86,28 @@ void wipe(Secrets::Fields *fields)
     fields->clear();
 }
 
+bool formatCard(const Storage &card, Secret *held)
+{
+    constexpr int Tries = 3;
+    if (card.state() == Storage::State::Ready) {
+        Secret key;
+        Storage::Read read = Storage::Read::Failed;
+        for (int i = 0; i < Tries && read == Storage::Read::Failed; ++i)
+            read = card.read(Secrets::KeyPath, &key.bytes);
+        if (read == Storage::Read::Failed)
+            return false;
+        if (read == Storage::Read::Ok) // maybe a newer one
+            held->bytes.swap(key.bytes);
+    }
+    if (!card.format())
+        return false;
+    for (int i = 0; i < Tries && !held->bytes.empty(); ++i) {
+        if (card.write(Secrets::KeyPath, held->bytes, true) == Storage::Written::Ok)
+            osc::wipe(&held->bytes);
+    }
+    return held->bytes.empty();
+}
+
 Secrets::Secrets(Storage card, Hooks hooks) : m_card(std::move(card)), m_hooks(std::move(hooks)) {}
 
 osc::Bytes Secrets::idOf(const osc::Bytes &key) const

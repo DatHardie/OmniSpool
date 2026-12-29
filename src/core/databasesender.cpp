@@ -8,6 +8,7 @@
 #include "readerconnection.h"
 
 #include <QCryptographicHash>
+#include <QJsonArray>
 
 #include <algorithm>
 #include <utility>
@@ -65,7 +66,7 @@ QString DatabaseSender::notSupportedMessage()
     return tr("Connect a display with current firmware first.");
 }
 
-bool DatabaseSender::start(const QList<Kind> &kinds, QString *error)
+bool DatabaseSender::start(const QList<Kind> &kinds, QString *error, bool onlyUsed)
 {
     if (const QString reason = m_connection->blockedMessage(true); !reason.isEmpty()) {
         *error = reason;
@@ -82,6 +83,7 @@ bool DatabaseSender::start(const QList<Kind> &kinds, QString *error)
     m_sent = m_all = 0;
     m_tries = 0;
     m_again = m_cancelled = false;
+    m_onlyUsed = onlyUsed;
     m_error.clear();
     m_process = m_connection->processes()->begin(tr("Send databases"));
     begin();
@@ -207,6 +209,8 @@ void DatabaseSender::onReply(const QJsonObject &reply)
     if (m_step == Step::Dates) {
         for (auto it = m_dates.begin(); it != m_dates.end(); ++it)
             it.value() = reply.value(QLatin1StringView(osc::database::name(it.key()))).toString();
+        const QJsonArray unused = m_onlyUsed ? reply.value(proto::str(SP_KEY_UNUSED)).toArray() : QJsonArray();
+        m_dates.removeIf([&unused](const auto &date) { return unused.contains(QLatin1StringView(osc::database::name(date.key()))); });
         m_step = Step::Load;
         if (QString error; !m_update->start(m_dates, &error))
             stop(proto::str(SP_ERR_BUSY), error);

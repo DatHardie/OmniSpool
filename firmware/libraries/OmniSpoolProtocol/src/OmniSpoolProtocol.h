@@ -105,6 +105,7 @@ static const char SP_KEY_BUS[] SP_PROGMEM   = "bus";   // readers entry: SP_BUS_
 static const char SP_KEY_SIZE[] SP_PROGMEM  = "size";  // fwupdate, datasave: bytes when unpacked
 static const char SP_KEY_PACKED[] SP_PROGMEM = "packed"; // datasave: bytes of the zlib stream
 static const char SP_KEY_SHA256[] SP_PROGMEM = "sha256"; // datasave: of the unpacked file, hex
+static const char SP_KEY_UNUSED[] SP_PROGMEM = "unused"; // dataget: databases of tag types not in use
 static const char SP_KEY_MD5[] SP_PROGMEM   = "md5";   // fwupdate: checksum of the new firmware as hex
 static const char SP_KEY_BAUD[] SP_PROGMEM  = "baud";  // fwupdate: serial port speed until the end
 static const char SP_KEY_OFFSET[] SP_PROGMEM = "offset"; // position of the data; reply: next one

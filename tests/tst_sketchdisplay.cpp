@@ -31,6 +31,7 @@ struct Screens
     osd::Transfer transfer{&passwords, &spoolman};
     osd::Arbiter arbiter;
     osd::DataClaim claim;
+    QList<osc::database::Kind> unused; // off the start screen
     osd::DataInbox inbox{card.storage(), fakedevice::newUnpacker, &claim};
     User user = User::Away;
     int asked = 0;
@@ -113,7 +114,7 @@ bool dataDates(DataDate dates[DataKinds], std::string *noCard)
     const Storage card = g_screens->card.storage();
     *noCard = cardError(card.state()).render();
     for (const osc::database::Kind kind : osc::database::Kinds)
-        *dates++ = {osc::database::name(kind), dataState(card, kind).date};
+        *dates++ = {osc::database::name(kind), dataState(card, kind).date, !g_screens->unused.contains(kind)};
     return noCard->empty();
 }
 DataAnswer beginData(const char *name, std::uint32_t size, std::uint32_t packed, const char *sha256)
@@ -240,6 +241,11 @@ private slots:
         for (const auto kind : {osc::database::Kind::OpenSpool, osc::database::Kind::Bambu})
             web.put(kind, &g_screens->card.files);
         QCOMPARE(request(u"dataget"_s), merged(none, {{u"openspool"_s, u"2099-01-02T03:04:05Z"_s}, {u"bambu"_s, u"2026-01-02T03:04:05Z"_s}}));
+        // Only named if there are some
+        g_screens->unused = {osc::database::Kind::OpenPrintTag, osc::database::Kind::Bambu};
+        QCOMPARE(request(u"dataget"_s)["unused"_L1].toArray(), (QJsonArray{u"openprinttag"_s, u"bambu"_s}));
+        g_screens->unused.clear();
+        QVERIFY(!request(u"dataget"_s).contains("unused"_L1));
         g_screens->card.files.erase(ListPath); // only half of it
         QCOMPARE(request(u"dataget"_s), merged(none, {{u"bambu"_s, u"2026-01-02T03:04:05Z"_s}}));
         g_screens->card.state = osd::Storage::State::NoCard;

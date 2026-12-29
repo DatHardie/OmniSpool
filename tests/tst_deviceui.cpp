@@ -121,7 +121,8 @@ class Screens
 {
 public:
     explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false,
-                     bool withSpoolman = false, osd::FirmwareNote note = osd::FirmwareNote::None, bool withTiger = false)
+                     bool withSpoolman = false, osd::FirmwareNote note = osd::FirmwareNote::None, bool withTiger = false,
+                     std::uint32_t hiddenModes = 0)
         : tiger(card.originals(), osd::tigertag::shippedNames()), lists(card.originals()),
           databases(dataPort.port(), card.storage(), &lists, &tiger),
           device(std::make_unique<Device>(reader, 300, &tiger))
@@ -145,6 +146,7 @@ public:
         settings.firmware = 1005;
         settings.offSeconds = 30;
         settings.firmwareNote = note;
+        settings.hiddenModes = hiddenModes;
         settings.networkName = "omnispool-1a2b3c";
         ui = std::make_unique<osd::ui::Ui>(device->session, settings,
                                            osd::ui::Hooks{[this] { return device->now; },
@@ -173,7 +175,9 @@ public:
                                                           [this](int sound, int volume) {
                                                               tried.push_back({sound, volume});
                                                           },
-                                                          withTiger ? &tiger : nullptr, &lists, &databases});
+                                                          withTiger ? &tiger : nullptr, &lists, &databases,
+                                                          [this] { ++setupsEnded; }, [this] { return card.state; },
+                                                          [this] { return osd::formatCard(card.storage(), &heldKey); }});
         device->dumps = card.dumps();
         device->passwords = passwords.get();
         ui->create(lv_screen_active());
@@ -339,6 +343,8 @@ public:
     osd::TigerData tiger;
     osd::Lists lists;
     osd::Databases databases;
+    int setupsEnded = 0;
+    osd::Secret heldKey;
     fakeupdate::FakeUpdate releases;
     std::unique_ptr<osd::Update> update;
     osd::SoundSettings sounds; // stored
@@ -500,6 +506,11 @@ private slots:
     void tigerTagScreens();
     void tigerTagProducts();
     void tigerTagOwnValues();
+    void setupScreens_data();
+    void setupScreens();
+    void setupCard_data();
+    void setupCard();
+    void setupSteps();
     void databasesScreens_data();
     void databasesScreens();
     void databasesUpdate();
@@ -1692,7 +1703,7 @@ void TestDeviceUi::bambuCloneCollection()
     QVERIFY(s.tap(plain("PLA Basic")));
     QVERIFY(s.tap(plain("Blue")));
     QVERIFY(s.contains("The Bambu Lab data on the microSD card is damaged."));
-    s.tapTwice(160, 440); // "Load", then at this place "Load all"
+    s.tapTwice(160, 440); // "Load", then the same at this place
     QCOMPARE(s.ui->page(), Page::Databases);
     QVERIFY(s.databases.entry(osd::DataKind::Bambu).date.empty());
     QCOMPARE(s.databases.view().state, osd::DataView::State::Idle);
@@ -2623,21 +2634,17 @@ void TestDeviceUi::wifiScreens()
         s.ui->open(Page::WifiNetwork);
         s.show();
         shot("joining-saved");
-        s.radio.lost(201);
-        s.air();
+        s.refuse(201);
         shot("not-found");
         QVERIFY(s.tap(again));
-        s.radio.lost(2);
-        s.air();
+        s.refuse(2);
         shot("refused");
         QVERIFY(s.tap(again));
-        s.radio.lost(202);
-        s.air();
+        s.refuse(202);
         shot("wrong-password");
         s.ui->open(Page::WifiNetwork);
         s.wifi->retry(s.device->now);
-        s.radio.lost(211);
-        s.air();
+        s.refuse(211);
         shot("protection");
     }
     // Every state of the key file
@@ -2650,8 +2657,7 @@ void TestDeviceUi::wifiScreens()
         s.card.files[osd::Secrets::KeyPath] = file;
         if (file.empty())
             s.card.state = osd::Storage::State::NoCard;
-        s.radio.lost(201);
-        s.air();
+        s.refuse(201);
         s.wifi->begin(s.device->now); // as after a restart
         s.ui->open(Page::WifiNetwork);
         s.show();
@@ -2927,8 +2933,7 @@ void TestDeviceUi::wifiProtection()
     // The stored one is open now
     for (const bool found : {true, false}) {
         Screens t(Language::English, Rc522, true);
-        t.radio.lost(211);
-        t.air();
+        t.refuse(211);
         t.radio.networks.clear();
         if (found)
             t.radio.networks.push_back({"Heimnetz", {}, -50});
@@ -2973,8 +2978,7 @@ void TestDeviceUi::wifiAgain()
     QVERIFY(s.vault.records.empty());
     // The password of a stored network changed
     Screens t(Language::English, Rc522, true);
-    t.radio.lost(202);
-    t.air();
+    t.refuse(202);
     t.ui->open(Page::WifiNetwork);
     t.show();
     QVERIFY(t.tap(OSC_TR("OsdUi", "Enter password")));
@@ -5413,6 +5417,302 @@ void setIncomplete(FakeCard *card, osd::DataKind kind)
 
 } // namespace
 
+void TestDeviceUi::setupScreens_data()
+{
+    wifiScreens_data();
+}
+
+void TestDeviceUi::setupScreens()
+{
+    using Kind = osd::DataKind;
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"setup-"_s + QString::fromUtf8(name) + suffix); };
+    Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    s.ui->startSetup();
+    s.show();
+    shot("language");
+    QVERIFY(tapText(&s, language == Language::German ? "Deutsch" : "English"));
+    QCOMPARE(osd::texts::language(), language);
+    QCOMPARE(s.stored, language);
+    QCOMPARE(s.ui->page(), Page::SetupCard);
+    shot("card");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+    QCOMPARE(s.ui->page(), Page::Wifi);
+    s.radio.networks = Networks;
+    s.radio.done();
+    s.air();
+    shot("wifi");
+    QVERIFY(tapText(&s, "Heimnetz"));
+    QVERIFY(typeExact(&s, u"Blau-Wal 7"_s));
+    QVERIFY(s.key(u"OK"_s) || (s.key(u"ABC"_s) && s.key(u"OK"_s)));
+    s.radio.address();
+    s.air();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    shot("wifi-connected");
+    QVERIFY(tapText(&s, "OK"));
+    QCOMPARE(s.ui->page(), Page::SetupTags);
+    shot("tags");
+    QVERIFY(tapText(&s, "TigerTag"));
+    s.show();
+    shot("tags-one");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+    QCOMPARE(s.hidden, osd::ui::mode::OpenSpool | osd::ui::mode::OpenPrintTag | osd::ui::mode::BambuClone);
+    shot("load");
+    QVERIFY(!s.shows("OpenSpool") && !s.shows("OpenPrintTag") && !s.shows("Bambu Lab"));
+    QCOMPARE(s.dataPort.starts, 0); // only when asked
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Load")));
+    QCOMPARE(s.dataPort.job, osd::DataJob{Kind::TigerTag});
+    s.dataPort.progress = {Kind::TigerTag, 100000, 2550000};
+    s.databases.tick(0);
+    s.dataPort.progress.done = 1190000;
+    s.databases.tick(9000);
+    s.show();
+    shot("loading");
+    fillData(&s.card);
+    s.dataPort.reply = osd::DataReply{true, {}};
+    s.databases.tick(25000);
+    s.show();
+    shot("loaded");
+    QCOMPARE(s.setupsEnded, 0);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Start screen")));
+    QCOMPARE(s.setupsEnded, 1);
+    QCOMPARE(s.ui->page(), Page::Start);
+    shot("start");
+    QVERIFY(s.contains("TigerTag") && !s.contains("OpenSpool") && !s.contains("Bambu"));
+    // Later: updates only when asked
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Databases")));
+    shot("databases");
+    QCOMPARE(s.dataPort.starts, 1);
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Update")));
+    QCOMPARE(s.dataPort.starts, 2);
+    QCOMPARE(s.dataPort.job, osd::DataJob{Kind::TigerTag});
+}
+
+void TestDeviceUi::setupCard_data()
+{
+    setupScreens_data();
+}
+
+void TestDeviceUi::setupCard()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"setup-card-"_s + QString::fromUtf8(name) + suffix); };
+    Screens s(language, EveryMode, false, false, osd::FirmwareNote::None, true);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    const osc::Text format = OSC_TR("OsdUi", "Format"), again = OSC_TR("OsdUi", "Try again");
+    s.card.state = osd::Storage::State::NoCard;
+    s.ui->startSetup();
+    s.show();
+    QVERIFY(tapText(&s, language == Language::German ? "Deutsch" : "English"));
+    shot("none");
+    QVERIFY(!s.tap(format));
+    QVERIFY(s.tap(again));
+    QCOMPARE(s.ui->page(), Page::SetupCard);
+    // Inserted, with exFAT
+    s.card.state = osd::Storage::State::NoFileSystem;
+    QVERIFY(s.tap(again));
+    shot("exfat");
+    QVERIFY(s.tap(format));
+    shot("question");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QCOMPARE(s.card.formats, 0);
+    // The card refuses
+    s.card.fault = osd::Storage::Written::Failed;
+    QVERIFY(s.tap(format));
+    QVERIFY(s.tap(format)); // yes
+    shot("formatting");
+    s.show();
+    QCOMPARE(s.card.formats, 0); // first drawn
+    s.device->now += 100;
+    s.show();
+    QCOMPARE(s.card.formats, 1);
+    s.show();
+    shot("failed");
+    s.card.fault = osd::Storage::Written::Ok;
+    QVERIFY(s.tap(again));
+    s.tapTwice(237, 440); // "Cancel" comes there
+    QVERIFY(s.tap(format));
+    s.device->now += 100;
+    s.show();
+    QCOMPARE(s.card.formats, 2);
+    QCOMPARE(s.card.state, osd::Storage::State::Ready);
+    // Ready: only on request
+    s.card.files["/photo.jpg"] = "x";
+    s.show();
+    QVERIFY(s.tap(format));
+    s.tap(28, 56); // no way back there
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+    QCOMPARE(s.card.files.size(), std::size_t(1));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+    QCOMPARE(s.ui->page(), Page::Wifi);
+}
+
+// Steps left out or taken back
+void TestDeviceUi::setupSteps()
+{
+    using Kind = osd::DataKind;
+    const auto begin = [](Screens *s) {
+        s->ui->startSetup();
+        s->show();
+        QVERIFY(tapText(s, "English"));
+        QVERIFY(s->tap(OSC_TR("OsdUi", "Next")));
+        QCOMPARE(s->ui->page(), Page::Wifi);
+    };
+    {
+        // Nothing chosen: all stay
+        Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        begin(&s);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Skip")));
+        QCOMPARE(s.ui->page(), Page::SetupTags);
+        QVERIFY(tapText(&s, "Bambu Lab"));
+        s.show();
+        QVERIFY(tapText(&s, "Bambu Lab")); // not after all
+        s.show();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Skip")));
+        QCOMPARE(s.ui->page(), Page::Start);
+        QCOMPARE(s.setupsEnded, 1);
+        QCOMPARE(s.hidden, 0U);
+        QCOMPARE(s.dataPort.starts, 0);
+    }
+    {
+        // Without Wi-Fi nothing to load
+        Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        begin(&s);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Skip")));
+        QVERIFY(tapText(&s, "OpenSpool"));
+        s.show();
+        s.tap(28, 56); // back twice
+        QCOMPARE(s.ui->page(), Page::Wifi);
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::SetupCard);
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::SetupLanguage);
+        QVERIFY(tapText(&s, "English"));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Skip")));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Next"))); // still chosen
+        QCOMPARE(s.ui->page(), Page::Start);
+        QCOMPARE(s.setupsEnded, 1);
+    }
+    {
+        // A saved network, a reader that comes later
+        Screens s(Language::English, EveryMode, true, false, osd::FirmwareNote::None, true);
+        begin(&s);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+        for (const char *name : {"OpenSpool", "OpenPrintTag", "TigerTag", "Bambu Lab"})
+            QVERIFY2(s.shows(name), name);
+        QVERIFY(tapText(&s, "OpenPrintTag"));
+        s.show();
+        QVERIFY(tapText(&s, "Bambu Lab"));
+        s.show();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+        check(u"setup-load-two-en"_s);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Load")));
+        QCOMPARE(s.dataPort.starts, 0); // not connected yet
+        s.radio.address();
+        s.air();
+        s.databases.tick(0);
+        s.show();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Load")));
+        QCOMPARE(s.dataPort.job, (osd::DataJob{Kind::OpenPrintTag, Kind::Bambu}));
+        s.dataPort.progress = {Kind::OpenPrintTag, 200000, 3300000};
+        s.databases.tick(0);
+        s.dataPort.progress.done = 2100000;
+        s.databases.tick(20000);
+        s.show();
+        check(u"setup-loading-two-en"_s);
+        // Back ends it: other tags maybe
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::SetupTags);
+        QCOMPARE(s.databases.view().state, osd::DataView::State::Idle);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Later")));
+        QCOMPARE(s.ui->page(), Page::Start);
+        QCOMPARE(s.setupsEnded, 1);
+    }
+    {
+        // The PC does not end the setup
+        Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        begin(&s);
+        s.dataPort.pc = {true, 1, 0, {Kind::OpenPrintTag, 0, 265331}};
+        s.databases.tick(0);
+        s.show();
+        QCOMPARE(s.ui->page(), Page::Wifi);
+        s.update->fromPc(1000, 3000000);
+        s.show();
+        QCOMPARE(s.ui->page(), Page::Firmware);
+        s.update->fromPc(0, 0);
+        s.show();
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::SetupLanguage);
+        QCOMPARE(s.setupsEnded, 0);
+    }
+    {
+        // Chosen before the power was lost
+        Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true,
+                  osd::ui::mode::OpenSpool | osd::ui::mode::OpenPrintTag | osd::ui::mode::BambuClone);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        begin(&s);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Skip")));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+        QCOMPARE(s.hidden, osd::ui::mode::OpenSpool | osd::ui::mode::OpenPrintTag | osd::ui::mode::BambuClone);
+    }
+    {
+        // No tag type in use
+        Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true,
+                  osd::ui::mode::OpenSpool | osd::ui::mode::OpenPrintTag | osd::ui::mode::TigerTag | osd::ui::mode::BambuClone);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        QVERIFY(s.ui->usedKinds().empty());
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(!s.shows("Databases"));
+        s.ui->open(Page::Databases);
+        s.show();
+        QVERIFY(!s.shows("Load") && !s.shows("Update"));
+    }
+    {
+        // The PC takes the reader: still not known
+        Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true);
+        s.device->chip = "{}";
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::NoReader; }));
+        QCOMPARE(s.ui->usedKinds().size(), std::size_t(4));
+        s.device->pc = true;
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::PcBusy; }));
+        QCOMPARE(s.ui->usedKinds().size(), std::size_t(4));
+    }
+    {
+        // This reader knows no OpenPrintTag
+        Screens s(Language::English, Rc522, false, false, osd::FirmwareNote::None, true);
+        begin(&s);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Skip")));
+        QVERIFY(s.shows("OpenPrintTag"));
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        QVERIFY(!s.shows("OpenPrintTag") && s.shows("TigerTag"));
+    }
+    {
+        // It is found when only that was chosen
+        Screens s(Language::English, Rc522, true, false, osd::FirmwareNote::None, true);
+        begin(&s);
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+        QVERIFY(tapText(&s, "OpenPrintTag"));
+        s.show();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Next")));
+        QVERIFY(s.shows("OpenPrintTag") && s.shows("Load"));
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        QVERIFY(!s.shows("OpenPrintTag") && !s.shows("Load"));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Start screen")));
+        QCOMPARE(s.setupsEnded, 1);
+    }
+}
+
 void TestDeviceUi::databasesScreens_data()
 {
     wifiScreens_data();
@@ -5486,7 +5786,7 @@ void TestDeviceUi::databasesUpdate()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Databases")));
     QVERIFY(s.shows("built in") && s.shows("not loaded"));
     // Without Wi-Fi
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Load all")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Load")));
     QCOMPARE(s.dataPort.starts, 0);
     QCOMPARE(s.databases.view().state, osd::DataView::State::Failed);
     openList(&s);
@@ -5522,14 +5822,14 @@ void TestDeviceUi::databasesUpdate()
     s.dataPort.reply = osd::DataReply{true, {}};
     s.databases.tick(6000);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Databases")));
-    QVERIFY(s.shows("The update worked.") && s.shows("2098-01-02") && !s.shows("built in"));
+    QVERIFY(s.shows("Loaded.") && s.shows("2098-01-02") && !s.shows("built in"));
     // All, given up
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Load all")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Update")));
     QCOMPARE(s.dataPort.job.size(), std::size(osc::database::Kinds));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
     QCOMPARE(s.dataPort.abandoned, 1);
-    QVERIFY(s.shows("Load all"));
-    QVERIFY(s.tap(OSC_TR("OsdUi", "Load all")));
+    QVERIFY(s.shows("Update"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Update")));
     s.dataPort.reply = osd::DataReply{false, {}};
     s.databases.tick(7000);
     s.show();
@@ -5556,7 +5856,7 @@ void TestDeviceUi::databasesFromPc()
     s.databases.tick(100);
     s.show();
     QCOMPARE(s.ui->page(), Page::Databases);
-    QVERIFY(s.shows("From the PC") && s.contains("OpenSpool: 0.0 of 0.1 MB") && !s.shows("Cancel") && !s.shows("Load all"));
+    QVERIFY(s.shows("From the PC") && s.contains("OpenSpool: 0.0 of 0.1 MB") && !s.shows("Cancel") && !s.shows("Load") && !s.shows("Update"));
     s.databases.start({Kind::Bambu}, true); // not now
     QCOMPARE(s.dataPort.starts, 0);
     s.tap(28, 56);
@@ -5583,7 +5883,7 @@ void TestDeviceUi::databasesFromPc()
     s.databases.tick(4300);
     s.show();
     QCOMPARE(s.databases.view().state, State::Done);
-    QVERIFY(s.shows("The update worked.") && s.shows("2099-01-02"));
+    QVERIFY(s.shows("Loaded.") && s.shows("2099-01-02"));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Databases")));
     // A file that did not arrive changes nothing
     s.dataPort.pc = {true, 4, 3, {Kind::Bambu, 0, 500}};
@@ -5600,7 +5900,7 @@ void TestDeviceUi::databasesFromPc()
     s.databases.tick(8100);
     s.databases.tick(10100);
     s.show();
-    QVERIFY(s.shows("not loaded") && !s.shows("The update worked."));
+    QVERIFY(s.shows("not loaded") && !s.shows("Loaded."));
     QCOMPARE(s.databases.view().state, State::Idle);
 }
 

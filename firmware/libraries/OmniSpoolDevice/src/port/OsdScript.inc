@@ -20,6 +20,7 @@
 // !sd get NAME FROM
 // !sd cut NAME
 // !sd names: files in PasswordFiles::Dir
+// !sd all DIR: files, and folders with /
 // !sd cut /PATH: any other file
 // !sd old /PATH: to PATH.old
 // !sd pw: state and saved names, no passwords
@@ -41,6 +42,8 @@
 // !data cancel
 // !data list NAME [MAKER]: reads this list anew
 // !data clear: deletes all data files, see state
+// !setup state
+// !setup fresh: the next start asks again
 // !tiger each BRAND
 // !tiger find BRAND ID
 // !answer Y [Y2]: taps X 160, 0 none
@@ -342,6 +345,25 @@ void lookAfterClearing()
     g_databases->look();
 }
 
+void scriptSetup(const char *what, char *answer, std::size_t size)
+{
+    const char *const keys[] = {PrefSetup, PrefLanguage, PrefHidden, PrefOffSeconds, PrefMakers, PrefSounds};
+    Preferences prefs;
+    if (!prefs.begin(Prefs, false)) {
+        snprintf(answer, size, "unknown");
+        return;
+    }
+    if (strcmp(what, "fresh") == 0) {
+        for (const char *key : keys)
+            prefs.remove(key);
+    }
+    int stored = 0;
+    for (const char *key : keys)
+        stored += prefs.isKey(key);
+    prefs.end();
+    snprintf(answer, size, "stored=%d open=%d used=%u", stored, g_setup, g_usedKinds.load());
+}
+
 void scriptData(const char *what, char *answer, std::size_t size)
 {
     char name[16] = "";
@@ -503,6 +525,15 @@ void scriptCard()
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", rename(from.c_str(), (from + ".old").c_str()) == 0);
     } else if (sscanf(g_cardLine, "cut %63s", file) == 1) {
         snprintf(g_cardAnswer, sizeof g_cardAnswer, "ok=%d", card.remove(file[0] == '/' ? file : std::string(PasswordFiles::Dir) + '/' + file));
+    } else if (sscanf(g_cardLine, "all %63s", file) == 1) {
+        std::string all;
+        unsigned count = 0;
+        if (DIR *folder = card.state() == Storage::State::Ready ? opendir(("/sd" + std::string(file)).c_str()) : nullptr) {
+            for (; const dirent *entry = readdir(folder); ++count)
+                all += (all.empty() ? "" : "|") + std::string(entry->d_name) + (entry->d_type == DT_DIR ? "/" : "");
+            closedir(folder);
+        }
+        snprintf(g_cardAnswer, sizeof g_cardAnswer, "count=%u names=%s", count, all.c_str());
     } else if (strcmp(g_cardLine, "names") == 0) {
         std::vector<std::string> names;
         const osc::Text problem = g_passwordFiles->list(&names);
@@ -581,6 +612,8 @@ void scriptCard()
                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), v.message.render().c_str());
     } else if (strncmp(g_cardLine, "data ", 5) == 0) {
         scriptData(g_cardLine + 5, g_cardAnswer, sizeof g_cardAnswer);
+    } else if (strncmp(g_cardLine, "setup ", 6) == 0) {
+        scriptSetup(g_cardLine + 6, g_cardAnswer, sizeof g_cardAnswer);
     } else if (strncmp(g_cardLine, "tiger ", 6) == 0) {
         unsigned brand = 0, id = 0, count = 0;
         osc::tigerdb::Product product;
@@ -635,10 +668,11 @@ bool runScript(const char *line, const Stream *port, Stream &pc)
         pc.println(text);
     } else if ((strncmp(line, "!sd ", 4) == 0 || strncmp(line, "!net ", 5) == 0
                 || strncmp(line, "!web ", 5) == 0 || strncmp(line, "!ota ", 5) == 0 || strncmp(line, "!data ", 6) == 0
+                || strncmp(line, "!setup ", 7) == 0
                 || strncmp(line, "!tiger ", 7) == 0
                 || strncmp(line, "!tone ", 6) == 0)
                && strlen(line + 1) < sizeof g_cardLine && !g_cardAsked) {
-        const bool sd = line[1] == 's';
+        const bool sd = strncmp(line, "!sd ", 4) == 0;
         strcpy(g_cardLine, line + (sd ? 4 : 1));
         g_cardAsked = true;
         for (int i = 0; g_cardAsked && i < 3000; ++i)

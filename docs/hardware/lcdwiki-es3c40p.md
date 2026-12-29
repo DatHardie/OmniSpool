@@ -12,7 +12,7 @@ What is tested on this board, and with which reader: [test status](../test-statu
 
 You need the board and a [reader module](readers.md). A microSD card keeps Wi-Fi and Spoolman server over a
 restart and holds the [databases](#databases); tag passwords work only with the card in the board. It needs FAT32;
-cards over 32 GB are usually sold with exFAT. The board never formats a card.
+cards over 32 GB are usually sold with exFAT. The [first start](#use) can format it.
 
 ## Connect the reader
 
@@ -45,6 +45,10 @@ Then flash it as in [Getting started](../getting-started.md#3-flash-the-firmware
 the audio codec. OmniSpool refuses it only when the board already runs its own firmware.
 
 ## Use
+
+The first start asks for the language, checks the microSD card, then asks for Wi-Fi and the tags you use, and offers to
+load their [databases](#databases). You can skip each step; the gear has all but the card later. **Format** deletes
+everything on the card; only the key to passwords the board has saved stays.
 
 Lay a tag on the reader: the start screen shows chip and filament, a tap on it the details. Tap what you want
 to do. The board checks the tag first and says why if it cannot do it. With more than four tiles the names are
@@ -84,12 +88,14 @@ makes only the tone for the placed tag.
 
 ### Databases
 
-The filaments to choose from are on the microSD card. Gear → **Databases** shows the date of each database. Tap
-one to load it over Wi-Fi, or **Load all**. The first time takes about 2 minutes for all, later only changed files are
-loaded.
+The filaments to choose from are on the microSD card. Gear → **Databases** shows them for the tags you
+use, that is for the tiles under gear → **Start screen**. Tap one to load it over Wi-Fi, or **Load** for all of them,
+later **Update**. The display loads nothing on its own. The first time takes about 2 minutes for all four, later only
+changed files are loaded.
 **incomplete** means that loading was interrupted: load it again to get the rest.
 
-From a PC, over USB or Wi-Fi: click **Databases...** in a tab of OmniSpool, then **Send to display**.
+From a PC, over USB or Wi-Fi: click **Databases...** in a tab of OmniSpool, then **Send to display**. It
+sends only those for the tags you use.
 
 | Database | Without it |
 |---|---|

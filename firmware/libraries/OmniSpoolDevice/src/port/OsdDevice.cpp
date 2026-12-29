@@ -62,7 +62,7 @@ namespace {
 constexpr std::uint32_t DefaultOffSeconds = 30; // user decision 2026-12-20
 constexpr const char *Prefs = "omnispool";
 constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers", *PrefHidden = "modes_off",
-                      *PrefSounds = "tones";
+                      *PrefSounds = "tones", *PrefSetup = "setup";
 constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
 // Certificates of github.com take 3 to 5 s
 // The core's 5 s restarted a busy display
@@ -99,6 +99,8 @@ Joined g_joined;
 std::atomic<bool> g_isJoined{false}, g_stopping{false}, g_stopped{false};
 std::atomic<std::uint32_t> g_pcDone{0}, g_pcAll{0};
 std::uint32_t g_offSeconds = DefaultOffSeconds, g_hiddenModes = 0;
+bool g_setup = false; // the first start has not ended
+std::atomic<std::uint32_t> g_usedKinds{~0u}; // bits by DataKind, for loop()
 Arbiter g_arbiter;
 portMUX_TYPE g_arbiterLock = portMUX_INITIALIZER_UNLOCKED; // loop() and UI task
 
@@ -158,6 +160,16 @@ void storeHiddenModes(std::uint32_t modes)
     Preferences prefs;
     if (prefs.begin(Prefs, false)) {
         prefs.putUInt(PrefHidden, modes);
+        prefs.end();
+    }
+}
+
+void storeSetup(bool isOpen)
+{
+    g_setup = isOpen;
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putBool(PrefSetup, isOpen);
         prefs.end();
     }
 }
@@ -226,14 +238,21 @@ std::vector<std::string> loadMakers()
 void loadSettings()
 {
     texts::Language language = texts::Language::English;
+    g_setup = true;
     Preferences prefs;
     if (prefs.begin(Prefs, true)) {
+        // Set up before there was a setup
+        const char *const others[] = {PrefOffSeconds, PrefLanguage, PrefMakers, PrefHidden, PrefSounds};
+        const bool isOld = std::any_of(std::begin(others), std::end(others), [&prefs](const char *key) { return prefs.isKey(key); });
+        g_setup = prefs.getBool(PrefSetup, !isOld);
         g_offSeconds = prefs.getUInt(PrefOffSeconds, DefaultOffSeconds); // 0: never
         g_hiddenModes = prefs.getUInt(PrefHidden, 0);
         language = texts::fromCode(prefs.getString(PrefLanguage, "en").c_str());
         prefs.end();
     }
     texts::setLanguage(language);
+    if (g_setup)
+        storeSetup(true); // goes on after a restart
 }
 
 // Requests and replies, until nothing is left
@@ -364,6 +383,10 @@ void uiTask(void *)
         g_databases->tick(now());
         confirm();
         g_ui->update();
+        std::uint32_t used = 0;
+        for (const DataKind kind : g_ui->usedKinds())
+            used |= 1u << static_cast<int>(kind);
+        g_usedKinds = used;
         keepAwake();
         g_sounds.tick(g_session->view(), now(), waitedMs);
 #if defined(OSD_SCRIPT)
@@ -504,7 +527,19 @@ bool begin(int firmware, const char *board)
                                           g_transfer, g_update, speaker ? storeSounds : nullptr,
                                           speaker ? audio::play : nullptr,
                                           [](int sound, int volume) { audio::run(sound, volume, 2000); },
-                                          g_tiger, g_lists, g_databases});
+                                          g_tiger, g_lists, g_databases, [] { storeSetup(false); },
+                                          [] { return g_storage.state(); }, [] {
+                                              static Secret key;
+                                              if (!g_dataClaim.take()) // the PC sends
+                                                  return false;
+                                              const bool ok = formatCard(g_storage, &key);
+                                              g_dataClaim.free();
+                                              g_lists->changed();
+                                              g_databases->look();
+                                              return ok;
+                                          }});
+    if (g_setup)
+        g_ui->startSetup();
     if (settings.firmwareNote != FirmwareNote::None)
         g_ui->open(ui::Ui::Page::Firmware); // says how it went
     g_ui->create(lv_screen_active());
@@ -617,7 +652,8 @@ bool dataDates(DataDate dates[DataKinds], std::string *noCard)
     *noCard = cardError(g_storage.state()).render();
     for (const DataKind kind : osc::database::Kinds) {
         const std::string date = g_databases->isDamaged(kind) ? "" : dataState(g_storage, kind).date;
-        *dates++ = {osc::database::name(kind), std::max(date, builtInDate(kind))};
+        *dates++ = {osc::database::name(kind), std::max(date, builtInDate(kind)),
+                    (g_usedKinds & 1u << static_cast<int>(kind)) != 0};
     }
     return noCard->empty();
 }

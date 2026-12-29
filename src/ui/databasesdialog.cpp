@@ -95,7 +95,7 @@ DatabasesDialog::DatabasesDialog(Databases *databases, ReaderConnection *connect
     });
     connect(m_send, &QPushButton::clicked, this, [this] {
         QString error;
-        if (!m_sender->start(allKinds(), &error))
+        if (!m_sender->start(allKinds(), &error, true))
             say(error);
         updateControls();
     });

@@ -126,6 +126,17 @@ public:
             m_open = false;
         };
         storage.recover = [this](const std::string &path) { return isReady() && recover(path); };
+        storage.format = [this] {
+            ++formats;
+            if (state == osd::Storage::State::NoCard || fault == Written::Failed)
+                return false;
+            files.clear();
+            m_folders.clear();
+            m_order.clear();
+            m_open = false;
+            state = osd::Storage::State::Ready;
+            return true;
+        };
         return storage;
     }
     osd::Originals originals() { return {storage(), newUnpacker, [held = inUse] { return held; }}; }
@@ -143,6 +154,7 @@ public:
     int parts = 0; // read by position
     int failingPart = -1;
     int writes = 0;
+    int formats = 0; // tried
 
 private:
     static constexpr std::size_t Piece = 4096, Block = 16384, Sector = 512;

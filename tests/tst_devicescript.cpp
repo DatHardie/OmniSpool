@@ -8,6 +8,7 @@
 #include <OmniSpoolDevice.h>
 #include <OsdDatabases.h>
 #include <OsdFilaments.h>
+#include <OsdUi.h>
 #include <OscProtocol.h>
 
 #include <sodium.h>
@@ -47,6 +48,8 @@ private slots:
     void starts();
     void withoutScreens_data();
     void withoutScreens();
+    void firstStart_data();
+    void firstStart();
     void commands_data();
     void commands();
     void touch();
@@ -281,6 +284,36 @@ void TestDeviceScript::withoutScreens()
     QCOMPARE(board.exitCode(), code);
 }
 
+void TestDeviceScript::firstStart_data()
+{
+    QTest::addColumn<QString>("stored"); // settings, as key=value
+    QTest::addColumn<bool>("opens");     // the setup
+    QTest::addColumn<QString>("used");   // databases
+    const QString all = u"openspool openprinttag tigertag bambu"_s;
+    QTest::newRow("new") << QString() << true << all;
+    QTest::newRow("power lost during the setup") << u"setup=1,lang=de"_s << true << all;
+    QTest::newRow("done") << u"setup=0"_s << false << all;
+    QTest::newRow("done, with settings") << u"setup=0,lang=de,modes_off=4"_s << false << u"openspool tigertag bambu"_s;
+    QTest::newRow("only TigerTag") << u"setup=0,modes_off=37"_s << false << u"tigertag"_s;
+    QTest::newRow("none") << u"setup=0,modes_off=101"_s << false << QString();
+    for (const char *key : {"disp_off_s", "lang", "makers", "modes_off", "tones"}) // before there was a setup
+        QTest::addRow("only %s", key) << QString::fromLatin1(key) + u"=1"_s << false
+                                                     << (QLatin1StringView(key) == "modes_off"_L1 ? u"openprinttag tigertag bambu"_s : all);
+}
+
+void TestDeviceScript::firstStart()
+{
+    QFETCH(const QString, stored);
+    QFETCH(const bool, opens);
+    QFETCH(const QString, used);
+    QProcess board;
+    board.start(QCoreApplication::applicationFilePath(), {u"--first"_s, stored});
+    QVERIFY(board.waitForFinished(60000));
+    QCOMPARE(board.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(QString::fromLatin1(board.readAllStandardOutput()).trimmed(),
+             QString((opens ? u"opens stored; "_s : u"stays; "_s) + used).trimmed());
+}
+
 void TestDeviceScript::commands_data()
 {
     QTest::addColumn<QByteArray>("line");
@@ -297,6 +330,8 @@ void TestDeviceScript::commands_data()
     row("!answer 0", "!ok");
     row("!sd state", "!sd state=0 ms=\\d+");
     row("!sd nothing", "!sd unknown");
+    row("!sd all /OmniSpool", "!sd count=\\d+ names=.*");
+    row("!setup state", "!net stored=3 open=0 used=1[35]"); // 13: this reader is known
     row("!sd find 3A1C6DAE", "!sd found=\\d ms=\\d+ trailer=");
     row("!sd file 3A1C6DAE 0", "!sd ok=0 size=0 part=");
     row("!sd remove 3A1C6DAE", "!sd ok=0");
@@ -976,6 +1011,39 @@ int beginWithout(const char *task)
     return (begun ? 1 : 0) + (osd::link().print("x") ? 2 : 0);
 }
 
+// Does the setup open, and stay open?
+void beginFirst(const QString &stored)
+{
+    static QTemporaryDir card;
+    fakeEsp().sdDir = card.path().toStdString();
+    fakeEsp().i2c = [](int address, const std::vector<std::uint8_t> &, std::vector<std::uint8_t> *read) {
+        std::fill(read->begin(), read->end(), std::uint8_t(0));
+        return address == 0x38 || address == 0x18;
+    };
+    fakeEsp().lcd = [](int, const std::vector<std::uint8_t> &) {};
+    for (const QString &entry : stored.split(u',', Qt::SkipEmptyParts)) {
+        const QStringList parts = entry.split(u'=');
+        Preferences prefs;
+        prefs.begin("omnispool", false);
+        parts.first() == u"lang" || parts.first() == u"makers"
+            ? prefs.putString(parts.first().toLatin1().constData(), parts.last().toLatin1().constData())
+            : prefs.putUInt(parts.first().toLatin1().constData(), parts.last().toUInt());
+        prefs.end();
+    }
+    if (!osd::begin(1041, "esp32s3_lcdwiki_es3c40p") || !untilState("on", "1"))
+        return void(std::puts("failed"));
+    const bool opens = value(script("!state"), "page").toInt() == int(osd::ui::Ui::Page::SetupLanguage);
+    Preferences prefs;
+    const bool open = prefs.begin("omnispool", true) && prefs.getBool("setup", false);
+    std::string text = std::string(opens ? "opens" : "stays") + (open ? " stored;" : ";");
+    osd::DataDate dates[osd::DataKinds];
+    std::string noCard;
+    osd::dataDates(dates, &noCard);
+    for (const osd::DataDate &date : dates)
+        text += date.isUsed ? std::string(" ") + date.key : std::string();
+    std::puts(text.c_str());
+}
+
 int main(int argc, char *argv[])
 {
     QCoreApplication app(argc, argv);
@@ -984,6 +1052,11 @@ int main(int argc, char *argv[])
         return 1;
     if (argc == 3 && std::strcmp(argv[1], "--begin") == 0)
         std::_Exit(beginWithout(argv[2]));
+    if (argc == 3 && std::strcmp(argv[1], "--first") == 0) {
+        beginFirst(QString::fromLatin1(argv[2]));
+        std::fflush(nullptr);
+        std::_Exit(0);
+    }
     TestDeviceScript test;
     const int result = QTest::qExec(&test, argc, argv);
     std::fflush(nullptr);

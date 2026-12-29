@@ -75,6 +75,9 @@ struct Hooks
     TigerData *tiger = nullptr; // null: no TigerTags
     Lists *lists = nullptr; // null: only the built-in one
     Databases *databases = nullptr; // null: no page for them
+    std::function<void()> endSetup; // stores it
+    std::function<Storage::State()> card;
+    std::function<bool()> formatCard; // takes seconds
 };
 
 // Last row of a list: own entry
@@ -94,7 +97,8 @@ public:
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
         PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume,
-        TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, Databases, Reading
+        TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, Databases, Reading,
+        SetupLanguage, SetupCard, SetupTags // first start, with Wifi and Databases
     };
     enum class Format { OpenSpool, OpenPrintTag, TigerTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -108,6 +112,8 @@ public:
     // from: the page to go back to
     void openForm(Format format, Page from = Page::Start);
     void confirmed(); // this firmware stays
+    void startSetup(); // first start
+    std::vector<DataKind> usedKinds() const; // of the modes on offer
     Page page() const { return m_page; }
     const Filament &filament() const { return m_filament; }
 
@@ -159,6 +165,13 @@ private:
     void compactTile(lv_obj_t *t, int height, const Tile &tile);
     void largeTile(lv_obj_t *t, const Tile &tile);
     std::uint32_t knownModes() const; // of this device and reader
+    std::uint32_t possibleModes() const; // all while no reader is known
+    void setupLanguageScreen();
+    void openSetupCard();
+    void setupCardScreen();
+    void formatCard();
+    void setupTagsScreen();
+    void endSetup();
     bool isOffered(std::uint32_t mode) const { return !(m_settings.hiddenModes & mode); }
     // Name of a mode on tiles and lists
     static osc::Text modeTitle(std::uint32_t bit);
@@ -458,6 +471,12 @@ private:
     Source m_source;
     // Data of all tag types
     unsigned m_databasesRevision = 0;
+    bool m_setup = false;         // first start
+    enum class CardStep { Look, Ask, Format, Failed };
+    CardStep m_cardStep = CardStep::Look;
+    std::uint32_t m_setupTags = 0; // ticked there, bits of mode::
+    std::uint32_t m_possible = 0;  // on the page now
+    bool m_readerKnown = false;    // what it can do
     Page m_databasesFrom = Page::Settings;
     bool m_pcShown = false; // what the PC sends
     // Tag passwords

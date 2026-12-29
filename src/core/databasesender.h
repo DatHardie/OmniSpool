@@ -23,7 +23,8 @@ public:
     static bool isSupported(const ReaderInfo &info);
     static QString notSupportedMessage();
     // false: nothing sent, error says why
-    bool start(const QList<Kind> &kinds, QString *error);
+    // onlyUsed: of tag types on its start screen
+    bool start(const QList<Kind> &kinds, QString *error, bool onlyUsed = false);
     void cancel() override;
     QString progressText() const override;
     // yyyy-MM-dd, of the display's data; empty: none
@@ -73,6 +74,7 @@ private:
     int m_tries = 0; // of the same line
     bool m_again = false; // this file a second time
     bool m_cancelled = false;
+    bool m_onlyUsed = false;
     QString m_error; // the first one of a line
 };
 

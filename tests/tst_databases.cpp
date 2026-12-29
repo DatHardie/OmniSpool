@@ -221,6 +221,7 @@ private slots:
     void updateForBuild();
     void progressTexts();
     void sendsNewest();
+    void sendsUsedOnly();
     void sendsWithoutWeb();
     void sendsShipped();
     void sendNotSaved();
@@ -1111,6 +1112,34 @@ void TestDatabases::sendsNewest()
     QVERIFY(send());
     QVERIFY(sender.result().changed.isEmpty() && bambu.asked.isEmpty());
     QVERIFY(!QFile::exists(path(u"originals/bambu.data"_s)) && !QFile::exists(path(u"originals/openspool.data"_s)));
+}
+
+// Not what the display leaves unused
+void TestDatabases::sendsUsedOnly()
+{
+    FakeProjects web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    FakeDataCard card;
+    Link link(&card);
+    DatabaseSender sender(&link.connection);
+    QSignalSpy finished(&sender, &DatabaseTransfer::finished);
+    const auto send = [&](const QJsonArray &unused, bool onlyUsed) {
+        finished.clear();
+        web.requests.clear();
+        card.unused = unused;
+        QString error;
+        return sender.start(All, &error, onlyUsed) && (!finished.isEmpty() || finished.wait(10000)) && finished.size() == 1
+               && finished.first().first().toBool();
+    };
+    const QStringList allNames{u"openspool"_s, u"openprinttag"_s, u"tigertag"_s, u"bambu"_s};
+    QVERIFY2(send(QJsonArray::fromStringList(allNames), true), qPrintable(sender.result().message)); // none in use
+    QVERIFY(sender.result().changed.isEmpty() && card.saved.isEmpty() && web.requests.isEmpty());
+    QVERIFY(send({u"openspool"_s, u"openprinttag"_s, u"bambu"_s, u"later"_s, 7}, true));
+    QCOMPARE(sender.result().changed, QList<Kind>{Kind::TigerTag});
+    QCOMPARE(card.saved, (QStringList{u"originals/tigertag.data"_s, u"originals/tigertag.index"_s}));
+    QVERIFY(!QFile::exists(path(u"originals/bambu.data"_s))); // not loaded, either
+    QVERIFY(send({u"openspool"_s, u"openprinttag"_s, u"bambu"_s}, false)); // omnispool-cli database send all
+    QCOMPARE(sender.result().changed, (QList<Kind>{Kind::OpenSpool, Kind::OpenPrintTag, Kind::Bambu}));
 }
 
 // Sends what is on this computer
