@@ -98,8 +98,8 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
   written exactly as specified, so that every known reader still works.
   Extensions are optional fields only. Reading stays tolerant (e.g.
   `color_hex` with `#` or 8 digits, numbers instead of strings).
-- **Generated files** are never edited by hand: `data/` (except the source
-  list `data/sources.json`), `firmware/images/OmniSpool-*`,
+- **Generated files** are never edited by hand: `data/openprinttag.json`,
+  `firmware/images/OmniSpool-*`,
   `docs/screenshots/`, and `src/i18n/OsdTextsDe.cpp` and `src/data/Osd*Data.cpp`
   of `OmniSpoolDevice`. What makes them:
   [after a change](docs/development.md#after-a-change),

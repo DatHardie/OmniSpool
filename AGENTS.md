@@ -36,7 +36,7 @@ for, given for that specific action:
   `wifi join`, `wifi forget`, `wifi protect`, `wifi unprotect` and the
   firmware commands `wifiset`, `wifipwd` (Wi-Fi network and access password
   stored on a board),
-  `bambu read` without `--no-save` (their scan collection), `database update` (their product data),
+  `bambu read` without `--no-save` (their scan collection), `database update` and `database send` (their product data),
   `--reader-password-stdin` (the access key goes into the system keychain), or run
   `tst_keychain` with `OMNISPOOL_TEST_KEYCHAIN=1` or
   `tests/release_tests.py` with `--keychain` or `--spoolman`;
@@ -122,8 +122,8 @@ Every rule exists once ([layers](docs/development.md#layers)):
 - Make the smallest change that solves the task. No drive-by reformatting,
   renaming, refactoring or "cleanup".
 - Never weaken, skip or delete tests to get a green run.
-- Do not edit generated files by hand: `data/` (except the source list
-  `data/sources.json`) comes from `tools/update_sources.py`,
+- Do not edit generated files by hand: `data/openprinttag.json` comes from
+  `tools/update_sources.py`,
   `firmware/images/OmniSpool-*` from `update_firmware_images` or
   `update_firmware_image_<id>` (the license
   texts in `firmware/images/licenses` are kept by hand, CONTRIBUTING.md
@@ -164,9 +164,9 @@ cmake --build build --target update_translations       # after text changes
 cmake --build build --target update_screenshots        # after UI changes
 cmake --build build --target update_device_screenshots # after changes of the device screens
 cmake --build build --target update_device_texts       # after translating texts of OmniSpoolCore or device screens, or putting them behind a feature
-cmake --build build --target update_device_filaments   # after data/filament_db.json changes
+cmake --build build --target update_device_filaments   # after a new commit of spoolmandb in data/sources.json
 cmake --build build --target update_device_openprinttag # after data/openprinttag.json changes
-cmake --build build --target update_device_tigertag    # after data/tigertag changes
+cmake --build build --target update_device_tigertag    # after a new commit of tigertag in data/sources.json
 cmake --build build --target update_firmware_images    # after FW_VERSION changes; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and the cores of all shipped images
 cmake --build build --target update_firmware_image_<id> # after FW_VERSION_<ID> changes of a board image; needs -DOMNISPOOL_BUILD_FIRMWARE=ON and that board's core
 build/omnispool-cli --port /dev/ttyUSB0 --json tag info # CLI, docs/CLI.md
@@ -174,7 +174,7 @@ arduino-cli compile --fqbn esp8266:esp8266:d1_mini --libraries firmware/librarie
 ```
 
 Tests run with `QT_QPA_PLATFORM=offscreen`, `OMNISPOOL_NO_KEYCHAIN=1`,
-`OMNISPOOL_BAMBU_SCANS_DIR` and `OMNISPOOL_TIGERTAG_DIR` (set by ctest). ctest passes on
+`OMNISPOOL_BAMBU_SCANS_DIR` and `OMNISPOOL_ORIGINALS_DIR` (set by ctest). ctest passes on
 `OMNISPOOL_TEST_PORT` and `OMNISPOOL_TEST_KEYCHAIN` from your shell: then
 `tst_hardware` writes to the real tag and `tst_keychain` uses the real
 keychain. Never set them without the human's OK, nor
