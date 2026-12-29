@@ -106,12 +106,14 @@ void Ui::update()
         m_stale = true;
     if (m_page == Page::Firmware && m_updateRevision != m_hooks.update->revision())
         m_stale = true;
+    if (!m_nextKinds.empty())
+        loadNext();
     if (m_page == Page::Databases && m_databasesRevision != m_hooks.databases->revision())
         m_stale = true;
     // Once: it goes on without the page, too
     const bool pc = m_hooks.databases && m_hooks.databases->view().state == DataView::State::FromPc;
     if (std::exchange(m_pcShown, pc) != pc && pc && !m_setup && m_page != Page::Databases)
-        openDatabases(m_page);
+        openDatabases(m_page == Page::AskLoad ? Page::Settings : m_page); // that answers it
     // The PC took the reader: nothing runs here
     if (m_page != Page::Firmware && m_hooks.update->view().state == UpdateView::State::FromPc)
         open(Page::Firmware);
@@ -352,6 +354,8 @@ void Ui::pageScreen()
         return databasesScreen();
     case Page::Reading:
         return readingScreen();
+    case Page::AskLoad:
+        return askLoadScreen();
     case Page::SetupLanguage:
         return setupLanguageScreen();
     case Page::SetupCard:
@@ -839,7 +843,7 @@ osc::Text Ui::modeTitle(std::uint32_t bit)
 void Ui::modesScreen()
 {
     statusBar();
-    header(render(OSC_TR("OsdUi", "Start screen")), [this] { open(Page::Settings); });
+    header(render(OSC_TR("OsdUi", "Start screen")), [this] { leaveModes(); });
     lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
     const std::uint32_t modes[] = {mode::OpenSpool,    mode::Reset,      mode::OpenPrintTag,
                                    mode::TigerTag,     mode::BambuClone, mode::Spoolman};
@@ -850,6 +854,7 @@ void Ui::modesScreen()
         choice(list, index++, render(modeTitle(bit)), isOffered(bit), [this, changed = bit] {
             m_settings.hiddenModes ^= changed;
             m_hooks.setHiddenModes(m_settings.hiddenModes);
+            m_addedModes = (m_addedModes ^ changed) & ~m_settings.hiddenModes;
             m_stale = true;
         });
     }

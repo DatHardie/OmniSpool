@@ -511,6 +511,8 @@ private slots:
     void setupCard_data();
     void setupCard();
     void setupSteps();
+    void addedTags_data();
+    void addedTags();
     void databasesScreens_data();
     void databasesScreens();
     void databasesUpdate();
@@ -5710,6 +5712,120 @@ void TestDeviceUi::setupSteps()
         QVERIFY(!s.shows("OpenPrintTag") && !s.shows("Load"));
         QVERIFY(s.tap(OSC_TR("OsdUi", "Start screen")));
         QCOMPARE(s.setupsEnded, 1);
+    }
+}
+
+void TestDeviceUi::addedTags_data()
+{
+    screens_data();
+}
+
+// Turned on later: the first download is offered
+void TestDeviceUi::addedTags()
+{
+    using Kind = osd::DataKind;
+    namespace mode = osd::ui::mode;
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto visit = [](Screens *s, const std::vector<osc::Text> &taps) {
+        s->ui->open(Page::Settings);
+        s->show();
+        QVERIFY(s->tap(OSC_TR("OsdUi", "Start screen")));
+        QCOMPARE(s->ui->page(), Page::Modes);
+        for (const osc::Text &tap : taps) {
+            QVERIFY2(s->tap(tap), osd::texts::render(tap).c_str());
+            s->show();
+        }
+        s->tap(28, 56);
+    };
+    const osc::Text tiger = OSC_TR("OsdUi", "Write TigerTag"), bambu = OSC_TR("OsdUi", "Write Bambu Lab"),
+                    openSpool = OSC_TR("OsdUi", "Write OpenSpool"), reset = OSC_TR("TagResetFlow", "Reset tag");
+    const osc::Text yes = OSC_TR("OsdUi", "Yes"), no = OSC_TR("OsdUi", "No");
+    constexpr std::uint32_t Off = mode::OpenSpool | mode::OpenPrintTag | mode::TigerTag | mode::BambuClone | mode::Reset;
+    {
+        Screens s(language, EveryMode, true, false, osd::FirmwareNote::None, true, Off);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        s.radio.address();
+        s.air();
+        // Several: one question
+        visit(&s, {tiger, bambu});
+        QCOMPARE(s.ui->page(), Page::AskLoad);
+        QVERIFY(s.contains("TigerTag, Bambu Lab") && !s.contains("OpenPrintTag"));
+        check(u"added-tags"_s + suffix);
+        QVERIFY(s.tap(no));
+        QCOMPARE(s.ui->page(), Page::Settings);
+        QCOMPARE(s.dataPort.starts, 0);
+        // Not again, and not for the others
+        visit(&s, {});
+        QCOMPARE(s.ui->page(), Page::Settings);
+        visit(&s, {openSpool, reset}); // built in
+        QCOMPARE(s.ui->page(), Page::Settings);
+        visit(&s, {tiger});
+        QCOMPARE(s.ui->page(), Page::Settings);
+        visit(&s, {tiger, tiger});
+        QCOMPARE(s.ui->page(), Page::Settings);
+        // Only this one, goes on without the page
+        visit(&s, {tiger});
+        QVERIFY(s.contains("TigerTag") && !s.contains("Bambu Lab"));
+        QVERIFY(s.tap(yes));
+        QCOMPARE(s.ui->page(), Page::Databases);
+        QCOMPARE(s.dataPort.starts, 1);
+        QCOMPARE(s.dataPort.job, osd::DataJob{Kind::TigerTag});
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::Settings);
+        QCOMPARE(s.dataPort.abandoned, 0);
+        // The next one waits
+        visit(&s, {bambu});
+        visit(&s, {bambu});
+        QVERIFY(s.tap(yes));
+        QCOMPARE(s.dataPort.starts, 1);
+        s.dataPort.reply = osd::DataReply{true, {}};
+        s.databases.tick(0);
+        s.show();
+        QCOMPARE(s.dataPort.starts, 2);
+        QCOMPARE(s.dataPort.job, osd::DataJob{Kind::Bambu});
+        // Not after "Cancel"
+        s.tap(28, 56);
+        visit(&s, {tiger});
+        visit(&s, {tiger});
+        QVERIFY(s.tap(yes));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+        s.show();
+        QCOMPARE(s.dataPort.starts, 2);
+        QCOMPARE(s.dataPort.abandoned, 1);
+        // The PC sends it: no question any more
+        visit(&s, {tiger});
+        visit(&s, {tiger});
+        QCOMPARE(s.ui->page(), Page::AskLoad);
+        s.dataPort.pc = {true, 1, 0, {Kind::TigerTag, 0, 265331}};
+        s.databases.tick(0);
+        s.show();
+        QCOMPARE(s.ui->page(), Page::Databases);
+        fillData(&s.card);
+        s.dataPort.pc.runs = false;
+        s.dataPort.pc.saved = 1;
+        s.databases.tick(60000);
+        s.show();
+        QCOMPARE(s.databases.view().state, osd::DataView::State::Done);
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::Settings);
+        QCOMPARE(s.dataPort.starts, 2);
+        // There already
+        visit(&s, {tiger, bambu});
+        visit(&s, {tiger, bambu});
+        QCOMPARE(s.ui->page(), Page::Settings);
+        // The card is gone
+        s.card.files.clear();
+        visit(&s, {tiger});
+        visit(&s, {tiger});
+        QCOMPARE(s.ui->page(), Page::AskLoad);
+    }
+    {
+        // Nothing to load without Wi-Fi
+        Screens s(language, EveryMode, false, false, osd::FirmwareNote::None, true, Off);
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        visit(&s, {tiger});
+        QCOMPARE(s.ui->page(), Page::Settings);
     }
 }
 

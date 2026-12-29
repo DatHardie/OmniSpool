@@ -97,7 +97,7 @@ public:
         CloneMaterials, CloneTypes, CloneColors, CloneScans, CloneSource,
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
         PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume,
-        TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, Databases, Reading,
+        TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, Databases, AskLoad, Reading,
         SetupLanguage, SetupCard, SetupTags // first start, with Wifi and Databases
     };
     enum class Format { OpenSpool, OpenPrintTag, TigerTag };
@@ -172,6 +172,7 @@ private:
     void formatCard();
     void setupTagsScreen();
     void endSetup();
+    std::vector<DataKind> kindsOf(std::uint32_t modes) const;
     bool isOffered(std::uint32_t mode) const { return !(m_settings.hiddenModes & mode); }
     // Name of a mode on tiles and lists
     static osc::Text modeTitle(std::uint32_t bit);
@@ -342,6 +343,10 @@ private:
     // Data of all tag types (OsdUiDatabases.cpp)
     void openDatabases(Page from);
     void leaveDatabases();
+    bool hasDatabase(DataKind kind) const;
+    void leaveModes();
+    void askLoadScreen();
+    void loadNext();
     std::string databaseDate(DataKind kind) const;
     void databasesScreen();
     void loadDatabases(std::vector<DataKind> kinds);
@@ -478,6 +483,9 @@ private:
     std::uint32_t m_possible = 0;  // on the page now
     bool m_readerKnown = false;    // what it can do
     Page m_databasesFrom = Page::Settings;
+    std::uint32_t m_addedModes = 0;      // turned on, page Modes
+    std::vector<DataKind> m_addedKinds; // not loaded yet, page AskLoad
+    std::vector<DataKind> m_nextKinds;  // wanted, once nothing else loads
     bool m_pcShown = false; // what the PC sends
     // Tag passwords
     std::vector<TagPassword> m_tagPasswords;

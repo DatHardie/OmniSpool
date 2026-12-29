@@ -22,14 +22,19 @@ std::uint32_t Ui::possibleModes() const
     return knownModes() | (m_readerKnown ? 0 : mode::OpenPrintTag | (m_hooks.cloneBambu ? mode::BambuClone : 0));
 }
 
-std::vector<DataKind> Ui::usedKinds() const
+std::vector<DataKind> Ui::kindsOf(std::uint32_t modes) const
 {
     std::vector<DataKind> kinds;
     for (const auto &[bit, kind] : TagModes) {
-        if ((possibleModes() & bit) && isOffered(bit))
+        if (modes & bit)
             kinds.push_back(kind);
     }
     return kinds;
+}
+
+std::vector<DataKind> Ui::usedKinds() const
+{
+    return kindsOf(possibleModes() & ~m_settings.hiddenModes);
 }
 
 void Ui::startSetup()

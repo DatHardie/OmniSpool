@@ -4,6 +4,7 @@
 #include "OsdWidgets.h"
 
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 // Tag type data, from the internet or PC
@@ -45,6 +46,54 @@ void Ui::leaveDatabases()
     if (m_hooks.databases->view().state != State::Loading)
         m_hooks.databases->cancel();
     m_databasesFrom == Page::CloneMaterials ? openCollection() : open(m_databasesFrom);
+}
+
+bool Ui::hasDatabase(DataKind kind) const
+{
+    const Databases::Entry &entry = m_hooks.databases->entry(kind);
+    return entry.builtIn || (entry.isComplete && !entry.date.empty());
+}
+
+// Tag types just added: offers what is missing
+void Ui::leaveModes()
+{
+    m_addedKinds.clear();
+    const std::vector<DataKind> kinds = kindsOf(std::exchange(m_addedModes, 0));
+    if (!kinds.empty() && m_hooks.databases && m_hooks.wifi && m_hooks.wifi->view().state != WifiView::State::Off) {
+        m_hooks.databases->look(); // the card may be another one
+        std::copy_if(kinds.begin(), kinds.end(), std::back_inserter(m_addedKinds), [this](DataKind kind) { return !hasDatabase(kind); });
+    }
+    open(m_addedKinds.empty() ? Page::Settings : Page::AskLoad);
+}
+
+void Ui::askLoadScreen()
+{
+    std::string names;
+    for (const DataKind kind : m_addedKinds)
+        names += (names.empty() ? "" : ", ") + std::string(osc::database::title(kind));
+    osc::Question question;
+    question.title = OSC_TR("OsdUi", "Load now?");
+    question.text = OSC_TR("OsdUi", "Database not loaded yet: %1").arg(names);
+    questionScreen(question, [this](bool yes) {
+        if (!yes)
+            return open(Page::Settings);
+        m_nextKinds.insert(m_nextKinds.end(), m_addedKinds.begin(), m_addedKinds.end());
+        openDatabases(Page::Settings);
+    });
+}
+
+void Ui::loadNext()
+{
+    const State state = m_hooks.databases->view().state;
+    if (state == State::Loading || state == State::FromPc)
+        return;
+    std::vector<DataKind> kinds;
+    for (const DataKind kind : std::exchange(m_nextKinds, {})) {
+        if (!hasDatabase(kind) && std::find(kinds.begin(), kinds.end(), kind) == kinds.end())
+            kinds.push_back(kind);
+    }
+    if (!kinds.empty())
+        loadDatabases(std::move(kinds));
 }
 
 std::string Ui::databaseDate(DataKind kind) const
@@ -93,7 +142,10 @@ void Ui::databasesScreen()
         if (m_setup)
             actionButton(0, 1, render(OSC_TR("OsdUi", "Start screen")), color::Primary, [this] { endSetup(); });
         else if (!pc)
-            actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, [this] { m_hooks.databases->cancel(); });
+            actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, [this] {
+                m_nextKinds.clear();
+                m_hooks.databases->cancel();
+            });
         return;
     }
     lv_obj_t *area = scrollArea(m_screen, 12, below, 304, 404 - below);
@@ -103,10 +155,7 @@ void Ui::databasesScreen()
     if (view.state == State::Done)
         text = render(view.changed ? OSC_TR("OsdUi", "Loaded.") : OSC_TR("OsdUi", "No update needed."));
     label(area, 4, 0, 284, text, Size::Small, view.state == State::Done ? color::GoodLight : color::Warning);
-    const bool isThere = std::all_of(kinds.begin(), kinds.end(), [this](DataKind kind) {
-        const Databases::Entry &entry = m_hooks.databases->entry(kind);
-        return entry.builtIn || (entry.isComplete && !entry.date.empty());
-    });
+    const bool isThere = std::all_of(kinds.begin(), kinds.end(), [this](DataKind kind) { return hasDatabase(kind); });
     const Action load = [this, kinds] { loadDatabases(kinds); };
     if (m_setup && isThere)
         return void(actionButton(0, 1, render(OSC_TR("OsdUi", "Start screen")), color::Primary, [this] { endSetup(); }));

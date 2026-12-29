@@ -1947,9 +1947,10 @@ void TestDevicePort::dataAgain()
     std::atomic<std::thread::id> first{};
     esp().server = [&](const FakeRequest &r) { // one at a time
         FakeAnswer a = projects.answerTo(r);
-        if (count(Raw) == 1)
+        // Under load they come in any order
+        if (r.url.find("/id_aspect.json") != std::string::npos)
             first = std::this_thread::get_id();
-        if (lost.empty() && count(Raw) == 3)
+        else if (lost.empty() && r.url.find(Raw) != std::string::npos)
             lost = r.url;
         if (r.url == lost) {
             a.complete = ++asked > 1;

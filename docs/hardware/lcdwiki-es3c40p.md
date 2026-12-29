@@ -90,8 +90,8 @@ makes only the tone for the placed tag.
 
 The filaments to choose from are on the microSD card. Gear → **Databases** shows them for the tags you
 use, that is for the tiles under gear → **Start screen**. Tap one to load it over Wi-Fi, or **Load** for all of them,
-later **Update**. The display loads nothing on its own. The first time takes about 2 minutes for all four, later only
-changed files are loaded.
+later **Update**. The display loads nothing on its own; when you turn on a tile whose database is missing, it
+asks. The first time takes about 2 minutes for all four, later only changed files are loaded.
 **incomplete** means that loading was interrupted: load it again to get the rest.
 
 From a PC, over USB or Wi-Fi: click **Databases...** in a tab of OmniSpool, then **Send to display**. It
