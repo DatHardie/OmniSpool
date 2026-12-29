@@ -3,6 +3,7 @@
 #include "core/bambudumpstore.h"
 #include "core/corebridge.h"
 #include "core/databases.h"
+#include "core/databaseupdate.h"
 #include "core/exportcrypto.h"
 #include "core/filamentcolors.h"
 #include "core/filamentdb.h"
@@ -26,6 +27,7 @@
 #include "fakentag.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
+#include "tigerpack.h"
 #include "core/tagreport.h"
 #include "core/tigertagdb.h"
 #include "mainwindow.h"
@@ -602,8 +604,7 @@ void TestMainWindow::initTestCase()
     qputenv("OMNISPOOL_OPENPRINTTAG_DB", QDir::toNativeSeparators(m_dataDir.filePath(u"openprinttag_db.json"_s)).toUtf8());
     qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
     qputenv("OMNISPOOL_TIGERTAG_DIR", QDir::toNativeSeparators(m_dataDir.filePath(u"tigertag"_s)).toUtf8());
-    qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/"); // never the real source
-    qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/");
+    qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/"); // never the real source
     qputenv("OMNISPOOL_NO_KEYCHAIN", "1"); // never the real keychain
     ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // nor the real network
 }
@@ -8751,12 +8752,13 @@ void TestMainWindow::tigerTagTabUpdate()
     store("Acme One");
     QVERIFY(db->load());
     store("Acme Two");
-    db->update();
-    db->cancel();
+    DatabaseUpdate update(m_window->findChild<Databases *>());
+    update.start({osc::database::Kind::TigerTag});
+    update.cancel();
     QVERIFY(brand->findText(u"Acme Two"_s) >= 0);
     store("Acme Three");
-    QSignalSpy updated(db, &TigerTagDb::updated);
-    db->update(); // port 9: nobody answers
+    QSignalSpy updated(&update, &DatabaseTransfer::finished);
+    update.start({osc::database::Kind::TigerTag}); // port 9: nobody answers
     QTRY_COMPARE(updated.size(), 1);
     QVERIFY(!updated.first().first().toBool());
     QVERIFY(brand->findText(u"Acme Three"_s) >= 0);
@@ -8860,14 +8862,10 @@ void TestMainWindow::databasesDialogLoads()
     web.put(u"openprinttag"_s, "2026-12-09T00:00:00Z", filaments("Print"));
     m_dumps << bambupack::Dump{u"PETG"_s, u"PETG HF / Red"_s, u"0A000005"_s, bytesOf(blocks("PETG", "PETG HF", "FF0000FF"))};
     web.put(u"bambu"_s, "2026-12-09T00:00:00Z", bambupack::build(m_dumps, "2026-12-09T00:00:00Z"));
-    FakeFiles tiger; // says nothing at first
-    tiger.silent = true;
+    web.put(u"tigertag"_s, "2026-12-09T00:00:00Z", "damaged");
+    web.mute = u"tigertag-0a1b.z"_s; // says nothing at first
     qputenv("OMNISPOOL_DATA_URL", web.url().toUtf8());
-    qputenv("OMNISPOOL_TIGERTAG_URL", tiger.url().toUtf8());
-    const auto restore = qScopeGuard([] {
-        qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/");
-        qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/");
-    });
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/"); });
     // The chosen variant stays chosen
     auto *variant = child<QComboBox>(u"bambuVariant"_s);
     child<QComboBox>(u"bambuMaterial"_s)->setCurrentText(u"PLA"_s);
@@ -8882,7 +8880,8 @@ void TestMainWindow::databasesDialogLoads()
     const QSize size = dialog->size();
     load->click();
     QVERIFY(!load->isEnabled() && !cancel->isHidden() && !bar->isHidden());
-    QTRY_COMPARE(status->text(), u"TigerTag ..."_s);
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    QVERIFY2(status->text().startsWith(u"TigerTag: 0"_s) && status->text().endsWith(u" MB"_s), qPrintable(status->text()));
     // Closing stops it; what came stays
     dialog->reject();
     QVERIFY(dialog && dialog->isVisible());
@@ -8895,7 +8894,8 @@ void TestMainWindow::databasesDialogLoads()
     QVERIFY(child<QComboBox>(u"optBrand"_s)->findText(u"Print"_s) >= 0 && child<QComboBox>(u"optBrand"_s)->findText(u"Spool"_s) < 0);
     QVERIFY(child<QComboBox>(u"bambuMaterial"_s)->findText(u"PETG"_s) < 0);
     // The rest; TigerTag is not there
-    tiger.silent = false;
+    web.files.remove(web.mute);
+    web.mute.clear();
     load->click();
     QTRY_VERIFY(load->isEnabled());
     QVERIFY2(status->text().startsWith(u"TigerTag: Download failed: "_s), qPrintable(status->text()));
@@ -8904,12 +8904,7 @@ void TestMainWindow::databasesDialogLoads()
     QCOMPARE(variant->currentText(), u"PLA Basic / Black"_s);
     QCOMPARE(child<QLabel>(u"bambuDbInfo"_s)->text(), u"Filament database as of 2026-12-09"_s);
     // Everything there
-    const QDir source(QStringLiteral(TIGERTAG_VECTORS "/source/database"));
-    for (const QString &file : {u"manifest.json"_s}) {
-        QFile f(source.filePath(file));
-        QVERIFY(f.open(QIODevice::ReadOnly));
-        tiger.files.insert(file, f.readAll());
-    }
+    web.put(u"tigertag"_s, "2026-01-02T03:04:05Z", tigerpack::build(tigerpack::files(QStringLiteral(TIGERTAG_VECTORS "/expected"))));
     load->click();
     QTRY_VERIFY(load->isEnabled());
     QCOMPARE(status->text(), u"Everything is up to date."_s);

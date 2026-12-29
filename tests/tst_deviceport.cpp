@@ -1,3 +1,4 @@
+#include "fakearchive.h"
 #include "fakecard.h"
 #include "fakecjson.h"
 #include "fakeesp.h"
@@ -106,6 +107,12 @@ private slots:
     void dataFails_data();
     void dataFails();
     void dataGivenUp();
+    void dataArchives_data();
+    void dataArchives();
+    void dataArchivesFail_data();
+    void dataArchivesFail();
+    void dataAfterError();
+    void dataArchivesGivenUp();
 
     void otaLooks();
     void otaInstalls();
@@ -270,6 +277,8 @@ void TestDevicePort::init()
     esp().sdMount = ESP_OK;
     esp().sdGone = esp().sdBroken = esp().sdFlips = false;
     esp().sdRoom = SIZE_MAX;
+    esp().onSdWrite = {};
+    esp().freePsram = 6800000;
     esp().sdZero = false;
     esp().sdSyncError = 0;
     esp().sdFailingRename = 0;
@@ -1351,10 +1360,17 @@ FakeAnswer tigerFile(const FakeRequest &r, int flags, std::size_t size, int spac
     return a;
 }
 
-osd::DataReply load(const osd::DataPort &port, std::vector<osd::DataKind> kinds = {osd::DataKind::TigerTag})
+using osc::database::Origin;
+
+osd::DataReply load(const osd::DataPort &port, osd::DataKind kind = osd::DataKind::TigerTag, Origin origin = Origin::Projects,
+                    const std::string &have = {})
 {
     osd::DataReply reply;
-    port.start({std::move(kinds), {}, {}});
+    osd::DataJob job;
+    job.kinds = {kind};
+    job.dates[std::size_t(kind)] = have;
+    job.origin = origin;
+    port.start(std::move(job));
     if (!until([&] { return port.next(&reply); }))
         qWarning("no reply");
     return reply;
@@ -1374,6 +1390,30 @@ FakeAnswer packedFile(const FakeRequest &r, const std::string &content, const st
                        + R"(,"packed":)" + std::to_string(file.size()) + R"(,"sha256":")" + osc::toHex(osc::sha256(content))
                        + "\"}}"});
     return r.url == base + "b.z" ? answer(cut(file, size)) : answer({}, 404);
+}
+
+struct Archive
+{
+    osd::DataKind kind;
+    QString folder;   // of tests/projects
+    std::string path; // of the project
+};
+const Archive Archives[] = {{osd::DataKind::OpenSpool, u"spoolmandb"_s, "Donkie/SpoolmanDB"},
+                            {osd::DataKind::OpenPrintTag, u"openprinttagdb"_s, "OpenPrintTag/openprinttag-database"},
+                            {osd::DataKind::Bambu, u"bambu"_s, "queengooborg/Bambu-Lab-RFID-Library"}};
+
+std::string pathOf(const Archive &archive)
+{
+    return osd::dataPath(osc::database::fileName(archive.kind));
+}
+
+// As codeload.github.com sends it, cut: at its end
+FakeAnswer archiveFile(const FakeRequest &r, const Archive &archive, std::size_t size, std::size_t cutOff = 0)
+{
+    if (r.url != osc::database::ProjectsUrl + archive.path + "/tar.gz/refs/heads/main")
+        return answer({}, 404);
+    const std::string file = packed(FakeArchive(QStringLiteral(PROJECT_VECTORS "/") + archive.folder).tar().toStdString(), 0);
+    return answer(cut(file.substr(0, file.size() - cutOff), size));
 }
 
 } // namespace
@@ -1474,7 +1514,7 @@ void TestDevicePort::dataPacked()
         return packedFile(r, content.toStdString(), file.toStdString(), std::size_t(size));
     };
     const osd::DataPort port = osd::dataPort(card.storage, &claim);
-    const osd::DataReply reply = load(port, {osd::DataKind::Bambu});
+    const osd::DataReply reply = load(port, osd::DataKind::Bambu, Origin::Branch);
     QCOMPARE(reply.failed.empty(), good);
     QCOMPARE(reply.changed, good);
     QCOMPARE(card.get(path), good ? content.toStdString() : "old");
@@ -1526,12 +1566,14 @@ void TestDevicePort::dataFails()
     QFETCH(const FakeAnswer, answer);
     QFETCH(const int, times);
     QFETCH(const QString, text);
-    for (const osd::DataKind kind : {osd::DataKind::TigerTag, osd::DataKind::OpenSpool}) {
+    using osd::DataKind;
+    for (const auto &[kind, origin] : {std::pair(DataKind::TigerTag, Origin::Projects), std::pair(DataKind::OpenSpool, Origin::Branch),
+                                       std::pair(DataKind::OpenSpool, Origin::Projects)}) {
         Card card(true);
         osd::DataClaim claim;
         esp().requests.clear();
         esp().server = [answer](const FakeRequest &) { return answer; };
-        const osd::DataReply reply = load(osd::dataPort(card.storage, &claim), {kind});
+        const osd::DataReply reply = load(osd::dataPort(card.storage, &claim), kind, origin);
         QVERIFY(reply.failed.size() == 1 && !reply.changed);
         if (!text.isEmpty())
             QCOMPARE(QString::fromStdString(errorOf(reply)), u"Download failed: "_s + text);
@@ -1554,7 +1596,7 @@ void TestDevicePort::dataGivenUp()
         while (!goOn)
             vTaskDelay(1);
     };
-    const osd::DataJob tiger = {{osd::DataKind::TigerTag}, {}, {}};
+    const osd::DataJob tiger = {{osd::DataKind::TigerTag}, {}, {}, Origin::Projects};
     port.start(tiger);
     QVERIFY(until([&] { return waits.load(); }));
     QVERIFY(!claim.take()); // nor the PC now
@@ -1594,6 +1636,182 @@ void TestDevicePort::dataGivenUp()
     QCOMPARE(esp().requests[1].url, esp().requests[2].url);
     QCOMPARE(esp().connections, 2);
     QVERIFY(until([&] { return !port.busy(); }));
+}
+
+void TestDevicePort::dataArchives_data()
+{
+    QTest::addColumn<int>("which");
+    QTest::addColumn<int>("size");
+    for (int i = 0; i < 3; ++i) {
+        for (const int size : {1, 2048})
+            QTest::addRow("%s in %d", Archives[i].path.c_str(), size) << i << size;
+    }
+}
+
+// Archives of the projects, unpacked and converted
+void TestDevicePort::dataArchives()
+{
+    QFETCH(const int, which);
+    QFETCH(const int, size);
+    const Archive &archive = Archives[which];
+    Card card(true);
+    card.put(pathOf(archive), "old");
+    osd::DataClaim claim;
+    esp().server = [=](const FakeRequest &r) { return archiveFile(r, archive, std::size_t(size)); };
+    std::atomic<int> reads{0};
+    std::atomic<bool> external{true};
+    esp().onRead = [&] {
+        ++reads;
+        external = external && esp().smallBlocks == 0;
+    };
+    const osd::DataPort port = osd::dataPort(card.storage, &claim);
+    osd::DataReply reply = load(port, archive.kind);
+    QVERIFY2(reply.failed.empty() && reply.changed, errorOf(reply).c_str());
+    QVERIFY(external); // thousands of small blocks
+    const QLatin1StringView name(osc::database::fileName(archive.kind));
+    const QByteArray expected = contents(QStringLiteral(PROJECT_VECTORS "/expected/") + name);
+    QVERIFY(QByteArray::fromStdString(card.get(pathOf(archive))) == expected);
+    QVERIFY(!card.has(pathOf(archive) + ".new") && !card.has(pathOf(archive) + ".old"));
+    QCOMPARE(esp().requests.size(), std::size_t(1));
+    QCOMPARE(esp().requests[0].headers.at("Accept-Encoding"), std::string("identity"));
+    QVERIFY(until([&] { return !port.busy(); }));
+    // Not newer: only its start, the connection ends
+    const int all = reads.exchange(0);
+    esp().connections = 0;
+    for (int i = 1; i <= 2; ++i) {
+        reply = load(port, archive.kind, Origin::Projects, "2026-01-02T03:04:05Z");
+        QVERIFY2(reply.failed.empty() && !reply.changed, errorOf(reply).c_str());
+        QCOMPARE(esp().connections, i);
+        QVERIFY(until([&] { return !port.busy(); }));
+    }
+    QVERIFY(reads <= 2 * (100 / size + 4) && reads / 2 < all);
+    QVERIFY(QByteArray::fromStdString(card.get(pathOf(archive))) == expected);
+    QCOMPARE(esp().openClients, 0);
+    esp().onRead = {};
+}
+
+void TestDevicePort::dataArchivesFail_data()
+{
+    QTest::addColumn<int>("which");
+    QTest::addColumn<QString>("fault");
+    QTest::addColumn<QString>("text");
+    const QString bad = u"The data on the internet is incomplete. Try again later."_s;
+    for (int i = 0; i < 3; ++i) {
+        const auto row = [i](const char *fault, const QString &text) {
+            QTest::addRow("%s %s", Archives[i].path.c_str(), fault) << i << QString::fromLatin1(fault) << text;
+        };
+        row("lost", u"Download failed: connection lost"_s);
+        row("cut", bad);
+        row("not packed", bad);
+        row("no memory", u"Download failed: out of memory"_s);
+        row("full", u"The microSD card is full."_s);
+        row("not written", u"The data could not be saved."_s);
+        row("read back differs", u"The data could not be saved."_s);
+    }
+}
+
+// The old file stays, nothing else
+void TestDevicePort::dataArchivesFail()
+{
+    QFETCH(const int, which);
+    QFETCH(const QString, fault);
+    QFETCH(const QString, text);
+    const Archive &archive = Archives[which];
+    Card card(true);
+    card.put(pathOf(archive), "old");
+    osd::DataClaim claim;
+    esp().server = [=](const FakeRequest &r) {
+        FakeAnswer a = archiveFile(r, archive, 2048, fault == u"cut" ? 3000 : 0);
+        if (fault == u"lost") {
+            a.pieces.resize(a.pieces.size() / 2);
+            a.complete = false;
+        }
+        if (fault == u"not packed")
+            a.pieces.assign(20, std::string(700, 'x'));
+        return a;
+    };
+    if (fault == u"no memory")
+        esp().freePsram = 900000;
+    if (fault == u"full")
+        esp().sdRoom = 100;
+    esp().sdBroken = fault == u"not written";
+    esp().sdFlips = fault == u"read back differs";
+    const osd::DataPort port = osd::dataPort(card.storage, &claim);
+    const osd::DataReply reply = load(port, archive.kind);
+    QVERIFY(!reply.changed);
+    QCOMPARE(QString::fromStdString(errorOf(reply)), text);
+    QVERIFY(until([&] { return !port.busy(); }));
+    const QStringList files = QDir(card.disk("/OmniSpool")).entryList(QDir::Files);
+    QCOMPARE(files, QStringList{QLatin1StringView(osc::database::fileName(archive.kind))});
+    QCOMPARE(card.get(pathOf(archive)), osc::Bytes("old"));
+}
+
+// The page of an error ends with it
+void TestDevicePort::dataAfterError()
+{
+    const Archive &good = Archives[2];
+    Card card(true);
+    osd::DataClaim claim;
+    esp().server = [&](const FakeRequest &r) {
+        return r.url.find(good.path) == std::string::npos ? answer({"404: Not Found"}, 404) : archiveFile(r, good, 2048);
+    };
+    const osd::DataPort port = osd::dataPort(card.storage, &claim);
+    osd::DataJob job;
+    job.kinds = {Archives[0].kind, Archives[1].kind, good.kind};
+    job.origin = Origin::Projects;
+    port.start(std::move(job));
+    osd::DataReply reply;
+    QVERIFY(until([&] { return port.next(&reply); }));
+    QCOMPARE(reply.failed.size(), std::size_t(1));
+    QCOMPARE(reply.failed[0].kinds.size(), std::size_t(2));
+    QCOMPARE(errorOf(reply), std::string("Download failed: HTTP 404"));
+    QVERIFY(reply.changed && card.has(pathOf(good)));
+}
+
+// While it loads, and between two writes
+void TestDevicePort::dataArchivesGivenUp()
+{
+    FakeArchive large(QStringLiteral(PROJECT_VECTORS "/bambu"));
+    const QByteArray dump = large.files.value("PLA/PLA Basic/Black/hf-mf-00000002-dump.json");
+    for (int i = 0; i < 100; ++i) {
+        const QByteArray uid = QByteArray::number(0x10000000 + i, 16).toUpper();
+        large.files["PLA/A/B/" + uid + "-dump.json"] = QByteArray(dump).replace("00000002", uid);
+    }
+    const std::string file = packed(large.tar().toStdString(), 0);
+    for (const bool writes : {false, true}) {
+        const Archive &archive = Archives[2];
+        Card card(true);
+        card.put(pathOf(archive), "old");
+        osd::DataClaim claim;
+        std::atomic<bool> waits{false}, goOn{false};
+        esp().requests.clear();
+        esp().server = [&file](const FakeRequest &) { return answer(cut(file, 2048)); };
+        (writes ? esp().onSdWrite : esp().onRead) = [&] {
+            waits = true;
+            while (!goOn)
+                vTaskDelay(1);
+        };
+        const osd::DataPort port = osd::dataPort(card.storage, &claim);
+        osd::DataJob job;
+        job.kinds = {archive.kind, osd::DataKind::TigerTag};
+        job.origin = Origin::Projects;
+        port.start(job);
+        QVERIFY(until([&] { return waits.load(); }));
+        const osd::DataProgress progress = port.progress();
+        QVERIFY(progress.done < progress.total);
+        QCOMPARE(progress.done > progress.total / 2, writes);
+        QCOMPARE(card.has(pathOf(archive) + ".new"), writes);
+        port.abandon();
+        QVERIFY(port.busy());
+        goOn = true;
+        QVERIFY(until([&] { return !port.busy(); }));
+        osd::DataReply reply;
+        QVERIFY(!port.next(&reply));
+        QCOMPARE(esp().requests.size(), std::size_t(1)); // nothing after it
+        QCOMPARE(card.get(pathOf(archive)), osc::Bytes("old"));
+        QVERIFY(!card.has(pathOf(archive) + ".new") && !card.has(pathOf(archive) + ".old"));
+        esp().onRead = esp().onSdWrite = {};
+    }
 }
 
 // ---- Firmware updates

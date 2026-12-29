@@ -33,7 +33,7 @@ jobs:
       - name: Load the newest data
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 tools/update_sources.py --bump --only spoolmandb --only openprinttagdb --only bambu
+        run: python3 tools/update_sources.py --bump --only spoolmandb --only openprinttagdb --only tigertag --only bambu
 
       # Made in this clone: the repository has SHA-256 objects
       - name: Pack it

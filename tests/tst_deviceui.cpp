@@ -5448,6 +5448,14 @@ void TestDeviceUi::databasesUpdate()
     s.show();
     QVERIFY(s.contains("Bambu Lab: 1.0 of 3.0 MB"));
     QVERIFY(s.contains("about 10 s left"));
+    // After the download only the bar goes on
+    s.dataPort.progress = {Kind::Bambu, 3200000, 3500000, 500000};
+    s.databases.tick(5100);
+    s.show();
+    QVERIFY(s.contains("Bambu Lab: 3.0 of 3.0 MB"));
+    s.dataPort.progress = {Kind::Bambu, 1000000, 3000000};
+    s.databases.tick(5200);
+    s.show();
     // Goes on without the page
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::Settings);

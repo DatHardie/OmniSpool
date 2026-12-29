@@ -426,6 +426,11 @@ void heap_caps_free(void *memory)
     std::free(memory);
 }
 
+std::size_t heap_caps_get_free_size(std::uint32_t caps)
+{
+    return caps & MALLOC_CAP_SPIRAM ? fakeEsp().freePsram.load() : 100000;
+}
+
 void heap_caps_malloc_extmem_enable(std::size_t limit)
 {
     fakeEsp().smallBlocks = limit;
@@ -745,6 +750,13 @@ ssize_t sdRead(int file, void *data, std::size_t size)
 
 ssize_t sdWrite(int file, const void *data, std::size_t size)
 {
+    std::function<void()> onSdWrite;
+    {
+        const Lock lock(fakeEsp().lock);
+        onSdWrite = fakeEsp().onSdWrite;
+    }
+    if (onSdWrite)
+        onSdWrite();
     std::size_t &room = fakeEsp().sdRoom;
     if (fakeEsp().sdGone || !canChange()) {
         errno = EIO;
@@ -1044,6 +1056,7 @@ struct esp_http_client
     int timeoutMs = 0;
     std::size_t piece = 0, at = 0;
     bool open = false;
+    std::string unread; // came with the head, stays after close
 };
 
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config)
@@ -1113,6 +1126,8 @@ esp_err_t esp_http_client_open(esp_http_client_handle_t client, int bodySize)
         esp.answers.erase(esp.answers.begin());
     }
     client->piece = client->at = 0;
+    if (client->answer.opened == ESP_OK && !client->unread.empty())
+        client->answer.pieces.insert(client->answer.pieces.begin(), std::exchange(client->unread, {}));
     client->request.body.clear();
     client->request.announced = bodySize;
     if (!client->open)
@@ -1196,7 +1211,16 @@ esp_err_t esp_http_client_get_and_clear_last_tls_error(esp_http_client_handle_t 
 
 esp_err_t esp_http_client_close(esp_http_client_handle_t client)
 {
+    if (client->open && client->piece == 0 && client->at == 0 && !client->answer.pieces.empty())
+        client->unread = client->answer.pieces.front();
     client->open = false;
+    return ESP_OK;
+}
+
+esp_err_t esp_http_client_clear_response_buffer(esp_http_client_handle_t client)
+{
+    client->unread.clear();
+    client->answer.pieces.clear();
     return ESP_OK;
 }
 

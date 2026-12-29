@@ -77,4 +77,24 @@ Bytes sha256(std::string_view data)
     return h.result();
 }
 
+#if OSC_DATA_PROJECTS
+Bytes hmacSha256(const Bytes &key, const Bytes &message)
+{
+    constexpr std::size_t Block = 64;
+    const Bytes &used = key.size() > Block ? sha256(key) : key;
+    char inside[Block], outside[Block];
+    for (std::size_t i = 0; i < Block; ++i) {
+        const char c = i < used.size() ? used[i] : '\0';
+        inside[i] = char(c ^ 0x36);
+        outside[i] = char(c ^ 0x5C);
+    }
+    Sha256 inner, outer;
+    inner.add({inside, Block});
+    inner.add(message);
+    outer.add({outside, Block});
+    outer.add(inner.result());
+    return outer.result();
+}
+#endif // OSC_DATA_PROJECTS
+
 } // namespace osc

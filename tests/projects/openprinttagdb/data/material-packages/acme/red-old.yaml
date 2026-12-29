@@ -1,0 +1,7 @@
+material:
+  slug: acme-pla-red
+container:
+  slug: unknown
+class: FFF
+nominal_netto_full_weight: 750.0
+filament_diameter: 1750

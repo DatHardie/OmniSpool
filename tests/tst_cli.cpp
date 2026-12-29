@@ -15,6 +15,7 @@
 #include "core/secretbackend.h"
 #include "bambupack.h"
 #include "certifiedtiger.h"
+#include "fakearchive.h"
 #include "fakeclassic.h"
 #include "fakefiles.h"
 #include "fakenetreader.h"
@@ -22,6 +23,7 @@
 #include "fakereaderv.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
+#include "tigerpack.h"
 
 #include <OscTigerTag.h>
 #include <OsrReader.h>
@@ -542,7 +544,6 @@ void TestCli::initTestCase()
     qputenv("OMNISPOOL_FIRMWARE_DIR", m_dir.filePath(u"no-firmware"_s).toUtf8());
     qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
     qputenv("OMNISPOOL_TIGERTAG_DIR", m_dir.filePath(u"tigertag"_s).toUtf8());
-    qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/");
     ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // never the real network
 }
 
@@ -2904,14 +2905,16 @@ void TestCli::tigerTagDatabase()
         });
     });
     const auto restore = qScopeGuard([] {
-        qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/");
+        qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/");
+        qunsetenv("OMNISPOOL_PROJECTS_URL");
         qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
     });
     const QStringList update{u"--json"_s, u"database"_s, u"update"_s, u"tigertag"_s};
     verifyError(run(update), cli::Failed, u"network"_s);
     qputenv("OMNISPOOL_TIGERTAG_DATA", m_dir.filePath(u"none"_s).toUtf8());
     verifyError(run({u"--json"_s, u"tigertag"_s, u"lists"_s}), cli::Failed, u"no_database"_s);
-    qputenv("OMNISPOOL_TIGERTAG_URL", u"http://127.0.0.1:%1/"_s.arg(server.serverPort()).toUtf8());
+    qputenv("OMNISPOOL_PROJECTS_URL", u"http://127.0.0.1:%1/"_s.arg(server.serverPort()).toUtf8());
+    qunsetenv("OMNISPOOL_DATA_URL");
     for (const bool changed : {true, false}) {
         r = run(update);
         QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.out));
@@ -2939,7 +2942,7 @@ void TestCli::databaseUpdate()
         for (const QString &name : {u"filament_db.json"_s, u"openprinttag_db.json"_s, u"bambu_dumps.bin"_s})
             QFile::remove(m_dir.filePath(name));
         qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/");
-        qputenv("OMNISPOOL_TIGERTAG_URL", "http://127.0.0.1:9/");
+        qunsetenv("OMNISPOOL_PROJECTS_URL");
     });
     write(u"filament_db.json"_s, filaments("2026-12-03"));
     QFile::remove(m_dir.filePath(u"openprinttag_db.json"_s));
@@ -2969,13 +2972,10 @@ void TestCli::databaseUpdate()
     }
     // One fails: the others are there
     r = run({u"--json"_s, u"database"_s, u"update"_s, u"all"_s});
-    verifyError(r, cli::Failed, u"network"_s);
+    verifyError(r, cli::Failed, u"bad_reply"_s);
     QVERIFY(r.json[u"message"_s].toString().startsWith(u"TigerTag: "_s));
     QVERIFY2(r.err.contains(u"OpenPrintTag data updated, as of 2026-12-09."_s), qPrintable(r.err));
-    QFile manifest(QStringLiteral(TIGERTAG_VECTORS "/source/database/manifest.json"));
-    QVERIFY(manifest.open(QIODevice::ReadOnly));
-    web.files[u"manifest.json"_s] = manifest.readAll();
-    qputenv("OMNISPOOL_TIGERTAG_URL", web.url().toUtf8());
+    web.put(u"tigertag"_s, "2026-01-02T03:04:05Z", tigerpack::build(tigerpack::files(QStringLiteral(TIGERTAG_VECTORS "/expected"))));
     r = run({u"--json"_s, u"database"_s, u"update"_s, u"all"_s});
     QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
     const QJsonArray all = r.json[u"result"_s][u"databases"_s].toArray();
@@ -2983,6 +2983,20 @@ void TestCli::databaseUpdate()
     for (const QJsonValue &one : all)
         QCOMPARE(one[u"changed"_s], QJsonValue(false));
     QCOMPARE(all.last().toObject(), (QJsonObject{{u"name"_s, u"bambu"_s}, {u"date"_s, u"2026-01-02"_s}, {u"changed"_s, false}}));
+
+    // From the original project
+    FakeArchive archive(QStringLiteral(OMNISPOOL_SOURCE_DIR "/tests/projects/spoolmandb"));
+    archive.time = 1796778123; // 2026-12-09T01:02:03Z
+    web.files[u"Donkie/SpoolmanDB/tar.gz/refs/heads/main"_s] = FakeArchive::gzip(archive.tar());
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    qunsetenv("OMNISPOOL_DATA_URL");
+    write(u"filament_db.json"_s, filaments("2026-12-03"));
+    for (const bool changed : {true, false}) {
+        r = run({u"--json"_s, u"database"_s, u"update"_s, u"openspool"_s});
+        QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+        QCOMPARE(r.json[u"result"_s][u"date"_s].toString(), u"2026-12-09"_s);
+        QCOMPARE(r.json[u"result"_s][u"changed"_s].toBool(), changed);
+    }
 }
 
 void TestCli::databaseSend()

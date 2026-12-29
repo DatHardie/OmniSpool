@@ -29,6 +29,18 @@ bool parsePackHead(std::string_view start, PackHead *out)
     return out->indexSize <= MaxIndex && out->count <= MaxDumps;
 }
 
+#if OSC_DATA_PROJECTS
+std::string packHead(const std::string &date, const std::string &index, std::size_t count)
+{
+    std::string out = std::string(Magic) + date;
+    for (const std::size_t n : {index.size(), count}) {
+        for (int shift = 0; shift < 32; shift += 8)
+            out += char(n >> shift & 0xFF);
+    }
+    return out + index;
+}
+#endif // OSC_DATA_PROJECTS
+
 Found findInPack(const PackHead &head, const ReadAt &read, const std::string &uid, Dump *dump)
 {
     Bytes wanted;

@@ -146,7 +146,7 @@ void *heap_caps_malloc_prefer(std::size_t size, std::size_t count, ...);
 void *heap_caps_realloc_prefer(void *old, std::size_t size, std::size_t count, ...);
 void heap_caps_free(void *memory);
 void heap_caps_malloc_extmem_enable(std::size_t limit);
-inline std::size_t heap_caps_get_free_size(std::uint32_t) { return 100000; }
+std::size_t heap_caps_get_free_size(std::uint32_t caps);
 inline std::size_t heap_caps_get_largest_free_block(std::uint32_t) { return 50000; }
 inline std::size_t heap_caps_get_minimum_free_size(std::uint32_t) { return 40000; }
 
@@ -419,6 +419,7 @@ bool esp_http_client_is_complete_data_received(esp_http_client_handle_t client);
 int esp_http_client_get_errno(esp_http_client_handle_t client);
 esp_err_t esp_http_client_get_and_clear_last_tls_error(esp_http_client_handle_t client, int *code, int *flags);
 esp_err_t esp_http_client_close(esp_http_client_handle_t client);
+esp_err_t esp_http_client_clear_response_buffer(esp_http_client_handle_t client);
 
 // ---- ROM: inflate, here only stored blocks
 
@@ -494,6 +495,7 @@ struct FakeEsp
     std::string noTask; // the one of this name fails
     std::atomic<int> tasks{0}; // still running
     std::atomic<std::size_t> smallBlocks{CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL}; // limit of the heap
+    std::atomic<std::size_t> freePsram{6800000};
     std::atomic<int> restarts{0};
     std::atomic<bool> hasCoreDump{false};
     std::map<int, int> pins;
@@ -517,6 +519,7 @@ struct FakeEsp
     int sdSyncError = 0;  // errno of fsync(), 0: works
     bool sdGone = false;     // no answer, no file works
     std::size_t sdRoom = SIZE_MAX; // bytes that can still be written
+    std::function<void()> onSdWrite; // before each one
     bool sdBroken = false;   // nothing on it can be changed
     int sdFailingRename = 0; // 1: only the next one
     bool sdFlips = false;    // what is read is not what was written

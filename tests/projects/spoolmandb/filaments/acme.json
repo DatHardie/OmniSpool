@@ -1,0 +1,103 @@
+{
+  "manufacturer": " Acme ",
+  "filaments": [
+    {
+      "name": "{color_name}",
+      "material": "PLA",
+      "density": 1.24,
+      "weights": [
+        {
+          "weight": 1000.0,
+          "spool_weight": 168.7
+        },
+        {
+          "weight": 250,
+          "spool_weight": 90
+        }
+      ],
+      "diameters": [
+        2.85,
+        1.75
+      ],
+      "extruder_temp": 210,
+      "bed_temp_range": [
+        60,
+        50
+      ],
+      "colors": [
+        {
+          "name": "Übergrün \"matt\"",
+          "hex": "00ff00"
+        },
+        {
+          "name": "Duo",
+          "hexes": [
+            "AA0000",
+            "00AA00"
+          ]
+        },
+        {
+          "name": "  ",
+          "hex": "111111"
+        },
+        {
+          "hex": "222222"
+        }
+      ]
+    },
+    {
+      "name": "Duo",
+      "material": "PLA",
+      "density": 1.24,
+      "weights": [
+        {
+          "weight": 1000,
+          "spool_weight": 170
+        },
+        {
+          "weight": 750,
+          "spool_weight": null
+        },
+        {
+          "weight": 0.2,
+          "spool_weight": 5
+        }
+      ],
+      "diameters": [
+        1.75
+      ],
+      "extruder_temp": 220,
+      "colors": [
+        {
+          "name": "",
+          "hex": "AA0000"
+        }
+      ]
+    },
+    {
+      "name": "Silk {color_name} {color_name}",
+      "material": "PLA+",
+      "density": 0,
+      "weights": null,
+      "extruder_temp_range": [
+        0,
+        220
+      ],
+      "extruder_temp": 0,
+      "bed_temp_range": [
+        50
+      ],
+      "bed_temp": 45.9,
+      "colors": [
+        {
+          "name": "Red\\Blue",
+          "hex": " FF0000 "
+        }
+      ]
+    },
+    {
+      "name": "No colors",
+      "material": "ABS"
+    }
+  ]
+}

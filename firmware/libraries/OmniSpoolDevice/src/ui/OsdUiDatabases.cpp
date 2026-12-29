@@ -3,6 +3,7 @@
 #include "OsdFormat.h"
 #include "OsdWidgets.h"
 
+#include <algorithm>
 #include <utility>
 
 // Tag type data, from the internet or PC
@@ -110,12 +111,13 @@ void Ui::showDatabaseLoaded()
     lv_bar_set_value(m_loadBar, static_cast<std::int32_t>(now.done / 100), LV_ANIM_OFF);
     if (files)
         setText(m_loadText, render(OSC_TR("OsdUi", "%1: file %2").arg(title).arg(view.files)));
-    else if (known)
+    else if (known) {
+        const std::size_t size = now.total - now.work;
         setText(m_loadText, render(OSC_TR("OsdUi", "%1: %2 of %3 MB")
                                        .arg(title)
-                                       .arg(megabytes(static_cast<std::uint32_t>(now.done)))
-                                       .arg(megabytes(static_cast<std::uint32_t>(now.total)))));
-    else
+                                       .arg(megabytes(static_cast<std::uint32_t>(std::min(now.done, size))))
+                                       .arg(megabytes(static_cast<std::uint32_t>(size)))));
+    } else
         setText(m_loadText, std::string(title) + " ...");
     setText(m_loadLeft, known ? render(view.left) : std::string());
 }

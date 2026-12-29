@@ -243,10 +243,11 @@ Environment variables, also honored by the programs:
 - `OMNISPOOL_SETTINGS_DIR`: other folder for the settings, only `omnispool-cli`.
 - `OMNISPOOL_FILAMENT_DB`, `OMNISPOOL_OPENPRINTTAG_DB`, `OMNISPOOL_BAMBU_DUMPS`: other data files; updates overwrite them.
 - `OMNISPOOL_BAMBU_SCANS_DIR`: other folder of the own scans.
-- `OMNISPOOL_DATA_URL`: other source than the branch `data`.
+- `OMNISPOOL_DATA_URL`: load the databases from this copy of the branch `data`.
+- `OMNISPOOL_PROJECTS_URL`: load them from this server with the files of the original projects; only without
+  `OMNISPOOL_DATA_URL`.
 - `OMNISPOOL_TIGERTAG_DATA`: other folder of the shipped TigerTag data.
 - `OMNISPOOL_TIGERTAG_DIR`: other folder of its update.
-- `OMNISPOOL_TIGERTAG_URL`: other source of its update.
 - `OMNISPOOL_ESPTOOL`, `OMNISPOOL_AVRDUDE`, `OMNISPOOL_DFU_UTIL`, `OMNISPOOL_BOSSAC`: other flashing tools.
 - `OMNISPOOL_FIRMWARE_DIR`: other firmware folder.
 - `OMNISPOOL_UF2_DRIVES`: other boot loader drive.
@@ -292,8 +293,9 @@ vectors in `tests/openprinttag/` with `tests/encode_decode` of the source by han
 (`OscBambuPack.h`). Keys that follow from the UID are 00 there; `Dump::addDerivedKeys()` puts them back.
 
 `data/tigertag/` has an `index.tsv` with the names, the date and the checksums of the source files, and one file per
-brand. `osc::tigerdb` reads them; its `Update` makes the same files from the source on the PC and on the display
-(`tst_tigertagdb` compares both ways with `tests/tigertag/`).
+brand. `osc::tigerdb` reads them; its `Update` makes the same files from the source
+(`tst_tigertagdb` compares both ways with `tests/tigertag/`). It is used only with `OMNISPOOL_DATA_FROM_ORIGIN`, see
+[Downloads](#downloads).
 
 ```bash
 python tools/update_sources.py               # from the pinned commits
@@ -305,13 +307,16 @@ python tests/tst_sources.py                  # test the parsers
 
 ### Downloads
 
-App and display load the data from the branch `data` of this repository, TigerTag products from their source.
+App and display load the data from the branch `data` of this repository.
 `.github/workflows/data.yml` renews the branch every day: it takes the newest commits of the sources, runs
 `tools/update_sources.py` and `tools/pack_data.py`, and replaces the branch by one new commit if something changed.
 `data/` in `main` stays as pinned.
 
 - `index.json`: name, date, size and SHA-256 of each file. `osc::database::Update` reads it, checks and stores.
-- One file per database, a zlib stream. The files of the index before stay for one round, because GitHub serves old
-  copies for some minutes.
+- One file per database, a zlib stream; the files of `data/tigertag/` are packed into one. The files of the index
+  before stay for one round, because GitHub serves old copies for some minutes.
 
 The format of the index only grows: every released program and firmware reads it.
+
+Built with `OMNISPOOL_DATA_FROM_ORIGIN`, app and display firmware load from the original projects and convert the data
+themselves. Both ways store the same files: `tst_databases` and `tst_sources` compare them with `tests/projects/expected`.

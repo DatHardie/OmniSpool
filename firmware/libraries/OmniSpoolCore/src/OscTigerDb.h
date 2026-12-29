@@ -6,6 +6,7 @@
 #include "OscTigerTag.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,6 +97,8 @@ void fillFromMaterial(tiger::Data *data, const Material &material);
 
 // false: broken, *out is unusable
 bool parseTables(std::string_view text, Tables *out);
+// Every brand file of the index is there
+bool hasBrandFiles(const Tables &tables, const std::function<bool(const std::string &name)> &exists);
 std::string tablesText(const Tables &tables);
 bool parseProduct(std::string_view line, Product *out);
 std::string productLine(const Product &product); // with the line end

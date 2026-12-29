@@ -1,0 +1,7 @@
+material:
+  slug: acme-pla-red
+container:
+  slug: spool
+class: FFF
+nominal_netto_full_weight: 2000
+filament_diameter: 1.75

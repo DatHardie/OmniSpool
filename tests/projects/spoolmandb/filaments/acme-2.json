@@ -1,0 +1,56 @@
+{
+  "manufacturer": "ACME",
+  "filaments": [
+    {
+      "name": "Later",
+      "material": "asa",
+      "density": 1.07,
+      "diameters": [
+        1.75
+      ],
+      "colors": [
+        {
+          "name": "x",
+          "hex": ""
+        }
+      ]
+    },
+    {
+      "name": "Later",
+      "material": "asa",
+      "weights": [
+        {
+          "weight": 500
+        }
+      ],
+      "extruder_temp_range": [
+        250,
+        240
+      ],
+      "density": 1.07,
+      "colors": [
+        {
+          "name": "y"
+        }
+      ]
+    },
+    {
+      "name": "Later",
+      "material": "ASA",
+      "weights": [
+        {
+          "weight": 500
+        },
+        {
+          "weight": 700
+        }
+      ],
+      "colors": [
+        {
+          "name": "z",
+          "hex": "ABCDEF"
+        }
+      ]
+    }
+  ]
+}

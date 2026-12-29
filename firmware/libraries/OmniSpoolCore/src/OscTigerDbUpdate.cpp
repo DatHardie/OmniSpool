@@ -1,4 +1,6 @@
 #include "OscTigerDbUpdate.h"
+
+#if OSC_DATA_PROJECTS
 #include "OscStrings.h"
 
 #include <algorithm>
@@ -103,7 +105,7 @@ Update::Next Update::fetched()
             || !entry("id_material.json", &m_materials) || !entry("id_aspect.json", &m_aspects)
             || !entry("id_brand.json", &m_brands))
             return fail("bad_reply");
-        if (m_old.isValid() && m_new.date <= m_old.date && hasAll()) {
+        if (m_old.isValid() && m_new.date <= m_old.date && hasBrandFiles(m_old, m_store.exists)) {
             m_new = m_old;
             m_state = State::Idle;
             Next next;
@@ -260,10 +262,5 @@ void Update::keep()
         m_store.commit();
 }
 
-bool Update::hasAll() const
-{
-    return std::all_of(m_old.files.begin(), m_old.files.end(),
-                       [this](const BrandFile &f) { return m_store.exists(fileName(f.brand)); });
-}
-
 } // namespace osc::tigerdb
+#endif // OSC_DATA_PROJECTS

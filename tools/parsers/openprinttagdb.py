@@ -14,6 +14,7 @@ the same code. Takes the materials of class FFF:
 color_rgba with an alpha of FF becomes 6 digits. Others keep all 8: the
 program does not put those on a tag, the user enters the color. The same
 goes for a product listed twice with different colors: its hex stays empty.
+The program converts by the same rules: OscDataFilaments.cpp.
 """
 import re
 import sys

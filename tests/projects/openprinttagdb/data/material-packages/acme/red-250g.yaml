@@ -1,0 +1,7 @@
+material:
+  slug: acme-pla-red
+container:
+  slug: card
+class: FFF
+nominal_netto_full_weight: 250
+filament_diameter: 2.85

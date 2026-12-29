@@ -46,6 +46,22 @@
 #ifndef OSC_FEATURE_STEP_TEXTS
 #define OSC_FEATURE_STEP_TEXTS OSC_FEATURE_DEFAULT
 #endif
+// Unpacking of downloads; displays have it in ROM
+#ifndef OSC_FEATURE_INFLATE
+#define OSC_FEATURE_INFLATE OSC_FEATURE_DEFAULT
+#endif
+// Databases from both origins, see below
+#ifndef OSC_FEATURE_ALL_DATA_ORIGINS
+#define OSC_FEATURE_ALL_DATA_ORIGINS OSC_FEATURE_DEFAULT
+#endif
+
+// Where the databases come from
+// 0: branch "data"; 1: the original projects
+#ifndef OSC_DATA_FROM_ORIGIN
+#define OSC_DATA_FROM_ORIGIN 0
+#endif
+#define OSC_DATA_BRANCH (OSC_FEATURE_ALL_DATA_ORIGINS || !OSC_DATA_FROM_ORIGIN)
+#define OSC_DATA_PROJECTS (OSC_FEATURE_ALL_DATA_ORIGINS || OSC_DATA_FROM_ORIGIN)
 
 // The tag clone uses parts of both
 #if OSC_FEATURE_TAG_CLONE && !(OSC_FEATURE_TAG_REPORT && OSC_FEATURE_BLOCK_WRITE)

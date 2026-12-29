@@ -1,5 +1,6 @@
 #include "OscDatabase.h"
 #include "OscBambuPack.h"
+#include "OscOnline.h"
 #include "OscStrings.h"
 
 #include <algorithm>
@@ -7,8 +8,6 @@
 
 namespace osc::database {
 namespace {
-
-constexpr std::size_t MaxIndex = 16 * 1024;
 
 struct Names
 {
@@ -32,14 +31,6 @@ bool isDate(std::string_view text)
            && std::all_of(text.begin(), text.end(), [](char c) {
                   return (c >= '0' && c <= '9') || c == '-' || c == ':' || c == '.' || c == 'T' || c == 'Z';
               });
-}
-
-// No path, no other server
-bool isPlainName(const std::string &file)
-{
-    return !file.empty() && file.size() <= 80 && file[0] != '.' && std::all_of(file.begin(), file.end(), [](char c) {
-        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '_' || c == '-' || c == '.';
-    });
 }
 
 } // namespace
@@ -108,7 +99,61 @@ std::string dateFrom(Kind kind, std::string_view head)
     return isDate(date) ? date : std::string();
 }
 
+// ---- Loader
+
+Loader::Next Loader::failed(const char *code)
+{
+    Next next;
+    next.code = code;
+    next.message = next.code == "save_failed" ? OSC_TR("Database", "The data could not be saved.")
+                   : next.code == "no_memory" ? onlineText(Online::NoMemory)
+                                              : OSC_TR("Database", "The data on the internet is incomplete. Try again later.");
+    return next;
+}
+
+std::unique_ptr<Loader> makeLoader(Kind kind, JsonParser parse, Loader::Store store, std::string have,
+                                   tigerdb::Tables tiger, Origin origin)
+{
+#if OSC_DATA_PROJECTS
+    if (origin == Origin::Projects) {
+        if (kind == Kind::TigerTag)
+            return std::make_unique<tigerdb::Update>(std::move(parse), std::move(store), std::move(tiger));
+        static constexpr Project OpenSpool{"Donkie/SpoolmanDB/tar.gz/refs/heads/main", 120156, 60000, openSpoolConverter},
+            OpenPrintTag{"OpenPrintTag/openprinttag-database/tar.gz/refs/heads/main", 2716869, 500000, openPrintTagConverter},
+            Bambu{"queengooborg/Bambu-Lab-RFID-Library/tar.gz/refs/heads/main", 28512738, 2500000, bambuConverter};
+        return std::make_unique<ProjectUpdate>(kind == Kind::OpenSpool      ? OpenSpool
+                                               : kind == Kind::OpenPrintTag ? OpenPrintTag
+                                                                            : Bambu,
+                                               fileName(kind), std::move(store), std::move(have));
+    }
+#else
+    (void)origin;
+#endif
+#if OSC_DATA_BRANCH
+    if (kind == Kind::TigerTag && !(tiger.isValid() && tigerdb::hasBrandFiles(tiger, store.exists)))
+        have.clear(); // loads all again
+    return std::make_unique<Update>(kind, std::move(parse), std::move(store), std::move(have));
+#else
+    return nullptr; // not in this build
+#endif
+}
+
+#if OSC_DATA_BRANCH
 // ---- Update
+
+namespace {
+
+constexpr std::size_t MaxIndex = 16 * 1024;
+
+// No path, no other server
+bool isPlainName(const std::string &file)
+{
+    return !file.empty() && file.size() <= 80 && file[0] != '.' && std::all_of(file.begin(), file.end(), [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || c == '_' || c == '-' || c == '.';
+    });
+}
+
+} // namespace
 
 Update::Update(Kind kind, JsonParser parse, Store store, std::string have)
     : m_kind(kind), m_parse(std::move(parse)), m_store(std::move(store)), m_have(std::move(have))
@@ -118,12 +163,7 @@ Update::Update(Kind kind, JsonParser parse, Store store, std::string have)
 Update::Next Update::fail(const char *code)
 {
     m_state = State::Idle;
-    Next next;
-    next.code = code;
-    next.message = code == std::string_view("save_failed")
-                       ? OSC_TR("Database", "The data could not be saved.")
-                       : OSC_TR("Database", "The data on the internet is incomplete. Try again later.");
-    return next;
+    return failed(code);
 }
 
 Update::Next Update::start()
@@ -151,6 +191,12 @@ bool Update::data(const char *data, std::size_t size)
         return true;
     }
     m_hash.add({data, size});
+    if (m_files) {
+        const bool good = m_files->feed({data, size});
+        m_saveFailed = m_files->notSaved();
+        m_tooLong = !good; // or damaged
+        return good;
+    }
     m_saveFailed = !m_store.write({data, size});
     return !m_saveFailed;
 }
@@ -166,7 +212,7 @@ Update::Next Update::fetched()
         return fail("bad_reply");
     Next next;
     if (state == State::File) {
-        if (m_size != m_expected || !equalNoCase(toHex(m_hash.result()), m_sha256))
+        if (m_size != m_expected || !equalNoCase(toHex(m_hash.result()), m_sha256) || (m_files && !m_files->isComplete()))
             return fail("bad_reply");
         if (!m_store.commit())
             return fail("save_failed");
@@ -189,7 +235,8 @@ Update::Next Update::fetched()
         next.kind = Next::Kind::Finished;
         return next;
     }
-    if (!m_store.begin(fileName(m_kind)))
+    m_files = m_kind == Kind::TigerTag ? std::make_unique<tigerdb::PackReader>(m_store) : nullptr;
+    if (!m_files && !m_store.begin(fileName(m_kind)))
         return fail("save_failed");
     m_state = State::File;
     m_size = 0;
@@ -197,10 +244,12 @@ Update::Next Update::fetched()
     m_hash = {};
     next.kind = Next::Kind::Fetch;
     next.url = SourceUrl + file;
-    next.packed = true;
+    next.packed = Next::Packed::Zlib;
     next.bytes = next.total = std::size_t(packed);
     return next;
 }
+
+#endif // OSC_DATA_BRANCH
 
 // ---- TimeLeft
 

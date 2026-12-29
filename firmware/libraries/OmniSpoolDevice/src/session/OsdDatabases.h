@@ -38,6 +38,7 @@ struct DataProgress
 {
     DataKind kind = DataKind::OpenSpool;
     std::size_t done = 0, total = 0; // bytes; total 0: not known yet
+    std::size_t work = 0;            // part of total after the download
 };
 
 // ---- From the internet
@@ -47,6 +48,7 @@ struct DataJob
     std::vector<DataKind> kinds; // one after another
     PerKind<std::string> dates;  // of what is there
     osc::tigerdb::Tables tiger;  // index of the card, may be empty
+    osc::database::Origin origin = osc::database::BuiltOrigin;
 };
 
 struct DataReply
@@ -66,10 +68,11 @@ struct DataSource
     osc::JsonParser parse;
     // One file; empty: complete. status: of HTTP
     // got: bytes before they are unpacked
-    std::function<osc::Text(const osc::tigerdb::Update::Next &file, const Take &take,
+    std::function<osc::Text(const osc::database::Loader::Next &file, const Take &take,
                             const std::function<void(std::size_t)> &got, int *status)>
         get;
     std::function<bool()> stop; // the user gave up
+    std::function<void()> rest; // before each step without a download
     std::function<void(const DataProgress &)> loaded;
 };
 // Loads what is newer; blocks for minutes

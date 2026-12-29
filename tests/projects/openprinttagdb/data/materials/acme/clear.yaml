@@ -1,0 +1,11 @@
+slug: acme-clear
+brand:
+    slug: acme
+name: >-
+  PETG
+  Clear
+type: null
+abbreviation: PETG
+primary_color:
+    color_rgba: "#fefefe80"
+properties: {}

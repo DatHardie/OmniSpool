@@ -1,0 +1,7 @@
+material:
+  slug: acme-pla-red
+container:
+  slug: spool
+class: SLA
+nominal_netto_full_weight: 5000
+filament_diameter: 1.75

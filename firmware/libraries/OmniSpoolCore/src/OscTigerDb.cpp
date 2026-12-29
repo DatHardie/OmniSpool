@@ -340,6 +340,12 @@ bool parseTables(std::string_view text, Tables *out)
     return out->isValid();
 }
 
+bool hasBrandFiles(const Tables &tables, const std::function<bool(const std::string &name)> &exists)
+{
+    return std::all_of(tables.files.begin(), tables.files.end(),
+                       [&exists](const BrandFile &f) { return exists(fileName(f.brand)); });
+}
+
 std::string productLine(const Product &p)
 {
     const tiger::Data &d = p.data;

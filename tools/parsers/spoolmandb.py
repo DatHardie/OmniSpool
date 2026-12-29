@@ -4,6 +4,7 @@ Reads the maker files directly instead of running the upstream script.
 Takes maker, material, name (with {color_name} filled in), color code,
 nozzle and bed temperature (range or single value), net weights with the
 empty spool weight, diameters and density.
+The program converts by the same rules: OscDataFilaments.cpp.
 """
 import json
 

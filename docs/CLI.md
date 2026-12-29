@@ -279,8 +279,8 @@ Names: `openspool`, `openprinttag`, `tigertag`, `bambu`.
 - **`database status`**: `databases`
   - `databases`: `name`, `date` (of the data, `null`: not there), `products` (not `bambu`)
 - **`database update <name>`**: `name`, `date`, `products` (not `bambu`), `changed`
-  - Loads newer data from the web: `tigertag` from its [source](../THIRD_PARTY_NOTICES.md), the others from the
-    branch `data` of this project. On an error the old data stays.
+  - Loads newer data from the web, from the branch `data` of this project
+    ([other source](building.md#options)). On an error the old data stays.
   - `changed`: `false` if it was up to date
 - **`database update all`**: `databases`, each as above
   - After an error it goes on with the next one, but not without a connection; the first error is reported.

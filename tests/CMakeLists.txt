@@ -71,12 +71,12 @@ target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
 target_compile_definitions(tst_device PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
 # Data of the tag types on its card
 omnispool_add_test(tst_devicedata)
-target_sources(tst_devicedata PRIVATE fakedata.h fakedevice.h ${_osds}/OsdDatabases.cpp ${_osds}/OsdDataInbox.cpp
+target_sources(tst_devicedata PRIVATE fakearchive.h fakedata.h fakedevice.h ${_osds}/OsdDatabases.cpp ${_osds}/OsdDataInbox.cpp
     ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdLists.cpp ${_osds}/OsdTiger.cpp
     ${_osds}/../data/OsdFilaments.cpp ${_osds}/../data/OsdFilamentData.cpp ${_osds}/../data/OsdFilamentList.cpp ${_osds}/../data/OsdJsonText.cpp)
 target_include_directories(tst_devicedata PRIVATE ${_osr} ${_osds})
 target_compile_definitions(tst_devicedata PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
-    TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+    PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects" TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_devicewifi)
 target_sources(tst_devicewifi PRIVATE fakedevice.h fakewifi.h ${_osds}/OsdSecrets.cpp ${_osds}/OsdWifi.cpp)
 target_include_directories(tst_devicewifi PRIVATE ${_osr} ${_osds})
@@ -110,8 +110,14 @@ omnispool_add_test(tst_tigertagdb)
 target_compile_definitions(tst_tigertagdb PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_databases)
-target_sources(tst_databases PRIVATE bambupack.h fakedatacard.h fakefiles.h fakefwreader.h)
-target_compile_definitions(tst_databases PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+target_sources(tst_databases PRIVATE bambupack.h fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h tigerpack.h)
+target_compile_definitions(tst_databases PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag"
+    PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects")
+# As a display image that asks the projects
+add_library(omnispool_projects_check OBJECT ${OMNISPOOL_CORELIB_SOURCES})
+target_compile_definitions(omnispool_projects_check PRIVATE OSC_FEATURE_DEFAULT=0 OSC_DATA_FROM_ORIGIN=1)
+target_include_directories(omnispool_projects_check PRIVATE $<TARGET_PROPERTY:omnispool_corelib,INCLUDE_DIRECTORIES>)
+add_dependencies(tst_databases omnispool_projects_check)
 omnispool_add_test(tst_passwordstore)
 target_sources(tst_passwordstore PRIVATE fakeserial.h)
 omnispool_add_test(tst_keychain)
@@ -451,13 +457,13 @@ if(_fw_lvgl AND _fw_font)
         omnispool_add_test(tst_deviceport)
         set(_parts ${_port_sources})
         list(REMOVE_ITEM _parts ${_osdp}/OsdDevice.cpp) # the other program
-        target_sources(tst_deviceport PRIVATE ${_port_fakes} fakecard.h ${_parts}
+        target_sources(tst_deviceport PRIVATE ${_port_fakes} fakearchive.h fakecard.h ${_parts}
             ${_osds}/OsdDumpIndex.cpp ${_osds}/OsdDumps.cpp ${_osds}/OsdSecrets.cpp ${_osds}/OsdSounds.cpp
             ${_osds}/OsdSpoolman.cpp ${_osds}/OsdTiger.cpp ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilamentData.cpp
             ${_osds}/OsdDatabases.cpp ${_osds}/OsdLists.cpp ${_osdd}/OsdFilamentList.cpp ${_osdd}/OsdJsonText.cpp
             ${_osdu}/OsdScroll.cpp ${_osdu}/OsdSent.cpp)
         target_compile_definitions(tst_deviceport PRIVATE ARDUINO_ARCH_ESP32
-            TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+            PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects" TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 
         # Test build with OSD_SCRIPT, all of the screens
         omnispool_add_test(tst_devicescript)

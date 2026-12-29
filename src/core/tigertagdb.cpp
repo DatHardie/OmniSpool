@@ -1,6 +1,4 @@
 #include "tigertagdb.h"
-#include "corebridge.h"
-#include "webfetch.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -12,14 +10,7 @@ namespace db = osc::tigerdb;
 
 TigerTagDb::TigerTagDb(QObject *parent)
     : QObject(parent)
-    , m_fetch(new WebFetch(this))
 {
-}
-
-TigerTagDb::~TigerTagDb()
-{
-    blockSignals(true); // the tabs may be gone
-    cancel();
 }
 
 QString TigerTagDb::shippedDir()
@@ -115,110 +106,31 @@ std::optional<db::Product> TigerTagDb::product(quint32 id) const
     return std::nullopt;
 }
 
-void TigerTagDb::setSource(const QString &baseUrl, int timeoutMs)
+bool TigerTagDb::beginUpdate()
 {
-    m_baseUrl = baseUrl;
-    m_timeoutMs = timeoutMs;
-}
-
-void TigerTagDb::update()
-{
-    if (m_update)
-        return;
-    const QString dir = userDir();
-    if (dir.isEmpty() || !QDir().mkpath(dir)) {
-        emit updated(false, false, u"save_failed"_s, QCoreApplication::translate("TigerDb", "The TigerTag data could not be saved."));
-        return;
-    }
+    const QString path = userDir();
+    if (path.isEmpty() || !QDir().mkpath(path))
+        return false;
     if (!m_own) {
         // Older than the program's data
-        QDir old(dir);
-        const QStringList files = old.entryList({u"*.tsv"_s}, QDir::Files);
+        QDir dir(path);
+        const QStringList files = dir.entryList({u"*.tsv"_s}, QDir::Files);
         for (const QString &name : files)
-            old.remove(name);
+            dir.remove(name);
     }
-    db::Update::Store store;
-    store.exists = [this](const std::string &name) { return QFile::exists(filePath(QString::fromStdString(name))); };
-    store.begin = [this, dir](const std::string &name) {
-        m_file = std::make_unique<QSaveFile>(dir + u'/' + QString::fromStdString(name));
-        return m_file->open(QIODevice::WriteOnly);
-    };
-    store.write = [this](std::string_view data) {
-        return m_file && m_file->write(data.data(), qint64(data.size())) == qint64(data.size());
-    };
-    store.commit = [this] {
-        const bool ok = m_file && m_file->commit();
-        m_file.reset();
-        return ok;
-    };
-    m_update = std::make_unique<db::Update>(corebridge::parseJsonObject, std::move(store), m_tables);
-    run(m_update->start());
+    return true;
 }
 
-void TigerTagDb::cancel()
+QString TigerTagDb::updatePath(const QString &name)
 {
-    if (!m_update)
-        return;
-    m_fetch->cancel();
-    breakOff();
+    const QString dir = userDir();
+    return dir.isEmpty() ? QString() : dir + u'/' + name;
 }
 
-void TigerTagDb::run(const db::Update::Next &next)
+QString TigerTagDb::updateMessage(bool changed) const
 {
-    using Kind = db::Update::Next::Kind;
-    if (next.kind == Kind::Failed)
-        return finish(false, false, corebridge::fromStd(next.code), corebridge::toQString(next.message));
-    if (next.kind == Kind::Finished) {
-        const bool changed = m_update->changed();
-        if (changed) {
-            m_tables = m_update->tables();
-            m_own = true;
-            emit loaded();
-        }
-        //: %1 = number of products, %2 = date
-        return finish(true, changed, {},
-                      (changed ? tr("TigerTag data updated: %1 products, as of %2.")
-                               : tr("The TigerTag data is up to date: %1 products, as of %2."))
-                          .arg(QString::number(productCount()), date()));
-    }
-    m_done = qint64(next.done);
-    m_total = qint64(next.total);
-    emit progress(m_done, m_total);
-    QString url = corebridge::fromStd(next.url);
-    const QString other = m_baseUrl.isEmpty() ? qEnvironmentVariable("OMNISPOOL_TIGERTAG_URL") : m_baseUrl; // tests
-    if (!other.isEmpty())
-        url.replace(QLatin1StringView(db::SourceUrl), other);
-    m_fetch->start(QUrl(url), m_timeoutMs,
-                   [this](const QByteArray &data) {
-                       if (!m_update->data(data.constData(), size_t(data.size())))
-                           return false;
-                       m_done += data.size();
-                       if (m_total > 0)
-                           emit progress(m_done, m_total);
-                       return true;
-                   },
-                   [this](const QString &code, const QString &message) {
-                       if (code.isEmpty())
-                           run(m_update->fetched());
-                       else
-                           finish(false, false, code, message);
-                   });
-}
-
-// Loaded brand files stay, with their index
-void TigerTagDb::breakOff()
-{
-    m_update->keep();
-    m_update.reset();
-    m_file.reset(); // drops the new file
-    load();
-}
-
-void TigerTagDb::finish(bool ok, bool changed, const QString &code, const QString &message)
-{
-    if (!ok)
-        breakOff();
-    m_update.reset();
-    m_file.reset();
-    emit updated(ok, changed, code, message);
+    //: %1 = number of products, %2 = date
+    return (changed ? tr("TigerTag data updated: %1 products, as of %2.")
+                    : tr("The TigerTag data is up to date: %1 products, as of %2."))
+        .arg(QString::number(productCount()), date());
 }

@@ -1,5 +1,8 @@
 # Built firmware to firmware/images, all or none
-# Inputs: IDS (comma list), FW_DIR, IMAGES_DIR, ONLY
+# Inputs: IDS (comma list), FW_DIR, IMAGES_DIR, ONLY, DATA_FROM_ORIGIN
+if(DATA_FROM_ORIGIN)
+    message(FATAL_ERROR "OmniSpool: firmware/images is only for OMNISPOOL_DATA_FROM_ORIGIN=OFF")
+endif()
 string(REPLACE "," ";" IDS "${IDS}")
 set(_files)
 set(_missing)

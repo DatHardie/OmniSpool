@@ -1,3 +1,4 @@
+#include "fakearchive.h"
 #include "fakedata.h"
 #include "fakedevice.h"
 
@@ -48,6 +49,12 @@ private slots:
     void loadPacked_data();
     void loadPacked();
     void loadAll();
+    void loadProjects();
+    void loadProject_data();
+    void loadProject();
+    void loadProjectStopped();
+    void loadPackage();
+    void otherOrigin();
     void update();
     void updateRefused();
     void timeLeft();
@@ -111,11 +118,51 @@ std::string sha256(const std::string &data)
     return osc::toHex(osc::sha256(data));
 }
 
-// Both sources: tests/tigertag and the branch "data"
+using osc::database::Origin;
+constexpr DataKind Archives[] = {DataKind::OpenSpool, DataKind::OpenPrintTag, DataKind::Bambu};
+constexpr char ArchiveDate[] = "2026-01-02T03:04:05Z"; // of FakeArchive
+
+std::string fileOf(DataKind kind)
+{
+    return osd::dataPath(osc::database::fileName(kind));
+}
+
+// What tools/parsers makes of tests/projects
+std::string converted(DataKind kind)
+{
+    return contents(QStringLiteral(PROJECT_VECTORS "/expected/") + QLatin1StringView(osc::database::fileName(kind))).toStdString();
+}
+
+osd::DataJob jobFor(std::vector<DataKind> kinds, Origin origin)
+{
+    osd::DataJob job;
+    job.kinds = std::move(kinds);
+    job.origin = origin;
+    return job;
+}
+
+// All TigerTag files as tools/pack_data.py packs them
+std::string tigerPackage()
+{
+    std::string out = std::string("OSTIGER1") + ArchiveDate;
+    QStringList names = QDir(vectors(u"expected"_s)).entryList(QDir::Files);
+    names.removeOne(u"index.tsv"_s);
+    names << u"index.tsv"_s;
+    for (const QString &name : std::as_const(names)) {
+        const QByteArray content = contents(vectors(u"expected/"_s + name));
+        out += name.toStdString() + '\t' + std::to_string(content.size()) + '\n' + content.toStdString();
+    }
+    return out;
+}
+
+// All sources: tests/tigertag, tests/projects, branch "data"
 struct FakeSource
 {
     std::vector<std::string> asked;
     std::map<std::string, std::string> packed; // of the branch, by name
+    std::map<std::string, std::string> archives; // by a part of their address
+    std::size_t received = 0; // bytes, packed
+    int rests = 0, stopsAtRest = -1; // steps without a download
     std::string failing; // part of an address
     int status = 200;    // of it
     osc::Text error;     // of it, after its first half
@@ -132,6 +179,19 @@ struct FakeSource
                                    {u"size"_s, qint64(content.size())}, {u"packed"_s, qint64(content.size() + 1)},
                                    {u"sha256"_s, QString::fromStdString(sha256(content))}});
         packed["index.json"] = QJsonDocument(m_index).toJson().toStdString();
+    }
+
+    // Its archive, to be changed
+    std::string &addArchive(DataKind kind)
+    {
+        const bool spool = kind == DataKind::OpenSpool, print = kind == DataKind::OpenPrintTag;
+        const QString folder = spool ? u"spoolmandb"_s : print ? u"openprinttagdb"_s : u"bambu"_s;
+        FakeArchive archive(QStringLiteral(PROJECT_VECTORS "/") + folder);
+        if (spool) // larger than the known size
+            archive.files["LICENSE"] = QByteArray(300000, 'x');
+        std::string &file = archives[spool ? "/SpoolmanDB/" : print ? "/openprinttag-database/" : "/Bambu-Lab-RFID-Library/"];
+        file = pack(archive.tar().toStdString());
+        return file;
     }
 
     osd::DataSource source()
@@ -151,11 +211,15 @@ struct FakeSource
                 body = contents(vectors(u"source/database/"_s + QString::fromStdString(file.url.substr(tiger.size())))).toStdString();
             } else if (const auto it = packed.find(file.url.substr(std::min(data.size(), file.url.size()))); it != packed.end()) {
                 body = it->second;
+            } else if (const auto of = std::find_if(archives.begin(), archives.end(),
+                                                    [&file](const auto &a) { return file.url.find(a.first) != std::string::npos; });
+                       of != archives.end() && file.url.rfind(osc::database::ProjectsUrl, 0) == 0) {
+                body = of->second;
             } else {
                 *code = 404;
                 return osc::Text();
             }
-            const osd::DataSource::Take use = file.packed ? unpack(take) : take;
+            const osd::DataSource::Take use = file.packed == osc::database::Loader::Next::Packed::None ? take : unpack(take);
             for (std::size_t at = 0; at < body.size(); at += 100) {
                 if (fails && at > body.size() / 2) {
                     stopped = stops;
@@ -163,12 +227,14 @@ struct FakeSource
                 }
                 const std::size_t size = std::min<std::size_t>(100, body.size() - at);
                 got(size);
+                received += size;
                 if (!use(body.data() + at, size))
                     break;
             }
             return osc::Text();
         };
         s.stop = [this] { return stopped; };
+        s.rest = [this] { stopped = stopped || rests++ == stopsAtRest; };
         s.loaded = [this](const osd::DataProgress &p) { progress.push_back(p); };
         return s;
     }
@@ -179,7 +245,7 @@ private:
 
 osd::DataReply loadTiger(FakeCard *card, const osc::tigerdb::Tables &current, FakeSource *web)
 {
-    return osd::loadData(card->storage(), {{DataKind::TigerTag}, {}, current}, web->source());
+    return osd::loadData(card->storage(), {{DataKind::TigerTag}, {}, current, Origin::Projects}, web->source());
 }
 
 std::string errorOf(const osd::DataReply &reply)
@@ -647,7 +713,7 @@ void TestDeviceData::loadPacked()
                 card.state = osd::Storage::State::NoCard;
         };
     }
-    const osd::DataReply reply = osd::loadData(card.storage(), {{DataKind::Bambu}, {}, {}}, source);
+    const osd::DataReply reply = osd::loadData(card.storage(), jobFor({DataKind::Bambu}, Origin::Branch), source);
     if (error.isEmpty() && fault.isEmpty()) {
         QVERIFY2(reply.failed.empty() && reply.changed, errorOf(reply).c_str());
         QVERIFY(card.files[path] == content);
@@ -670,8 +736,9 @@ void TestDeviceData::loadAll()
     web.add(DataKind::OpenSpool, "one");
     web.add(DataKind::OpenPrintTag, "two");
     web.add(DataKind::Bambu, "three");
-    osd::DataJob job;
-    job.kinds.assign(std::begin(osc::database::Kinds), std::end(osc::database::Kinds));
+    web.add(DataKind::TigerTag, tigerPackage(), ArchiveDate);
+    const std::vector<DataKind> all{std::begin(osc::database::Kinds), std::end(osc::database::Kinds)};
+    osd::DataJob job = jobFor(all, Origin::Branch);
     osd::DataReply reply = osd::loadData(card.storage(), job, web.source());
     QVERIFY2(reply.failed.empty() && reply.changed, errorOf(reply).c_str());
     QCOMPARE(card.files["/OmniSpool/filament_db.json"], "one");
@@ -689,14 +756,14 @@ void TestDeviceData::loadAll()
     job.dates[0] = job.dates[1] = job.dates[3] = "2099-01-02T03:04:05Z";
     TigerData tiger(card.storage(), NoNames);
     tiger.load();
+    job.dates[2] = tiger.card().date;
     job.tiger = tiger.card();
     reply = osd::loadData(card.storage(), job, web.source());
     QVERIFY(reply.failed.empty() && !reply.changed);
     QCOMPARE(web.asked.size() - asked, 4U);
     // Same reason: said once
-    job = {};
-    job.kinds.assign(std::begin(osc::database::Kinds), std::end(osc::database::Kinds));
-    web.failing = "manifest.json";
+    job = jobFor(all, Origin::Branch);
+    web.failing = "tigertag.z";
     web.status = 500;
     web.packed["openspool.z"] = "x";
     web.packed["bambu.z"] = "x";
@@ -712,6 +779,218 @@ void TestDeviceData::loadAll()
     web.status = 200;
     reply = osd::loadData(card.storage(), job, web.source());
     QCOMPARE(web.asked.size(), 1U);
+}
+
+// Straight from the projects, converted here
+void TestDeviceData::loadProjects()
+{
+    FakeCard card;
+    FakeSource web;
+    for (const DataKind kind : Archives)
+        web.addArchive(kind);
+    osd::DataJob job = jobFor({std::begin(osc::database::Kinds), std::end(osc::database::Kinds)}, Origin::Projects);
+    osd::DataReply reply = osd::loadData(card.storage(), job, web.source());
+    QVERIFY2(reply.failed.empty() && reply.changed, errorOf(reply).c_str());
+    for (const DataKind kind : Archives)
+        QVERIFY2(card.files[fileOf(kind)] == converted(kind), osc::database::name(kind));
+    TigerData tiger(card.storage(), NoNames);
+    tiger.load();
+    QVERIFY(tiger.hasProducts());
+    for (const std::string &url : web.asked)
+        QVERIFY2(url.rfind(osc::database::SourceUrl, 0) != 0, url.c_str());
+    // The bar goes on until the work ends
+    QVERIFY(web.rests >= 6);
+    for (const DataKind kind : Archives) {
+        std::size_t done = 0, total = 0;
+        for (const osd::DataProgress &p : web.progress) {
+            if (p.kind != kind)
+                continue;
+            QVERIFY(p.done >= done && p.done < p.total && (total == 0 || p.total == total));
+            done = p.done;
+            total = p.total;
+        }
+        QVERIFY(done > total / 2);
+    }
+    // Nothing newer: only the start of each
+    for (const DataKind kind : osc::database::Kinds)
+        job.dates[std::size_t(kind)] = kind == DataKind::TigerTag ? tiger.card().date : osd::dataDate(card.storage(), kind);
+    QCOMPARE(job.dates[0], ArchiveDate);
+    job.kinds = {std::begin(Archives), std::end(Archives)};
+    web.received = 0;
+    const auto before = card.files;
+    reply = osd::loadData(card.storage(), job, web.source());
+    QVERIFY(reply.failed.empty() && !reply.changed);
+    QVERIFY(web.received <= 3 * 1600);
+    QVERIFY(card.files == before);
+}
+
+void TestDeviceData::loadProject_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<QString>("fault");
+    QTest::addColumn<QString>("error"); // empty: given up
+    const QString bad = u"The data on the internet is incomplete. Try again later."_s;
+    for (const DataKind kind : Archives) {
+        const auto row = [kind](const char *fault, const QString &error) {
+            QTest::addRow("%s %s", osc::database::name(kind), fault) << int(kind) << QString::fromLatin1(fault) << error;
+        };
+        row("half", bad);
+        row("without its end", bad);
+        row("damaged", bad);
+        row("no gzip", bad);
+        row("empty", bad);
+        row("missing", u"Download failed: HTTP 404"_s);
+        row("lost", u"Download failed: connection lost"_s);
+        row("stopped", QString());
+        row("card full", u"The microSD card is full."_s);
+        row("card broken", u"The data could not be saved."_s);
+        row("card pulled out", u"The data could not be saved."_s);
+    }
+}
+
+// The old file stays
+void TestDeviceData::loadProject()
+{
+    QFETCH(int, kind);
+    QFETCH(QString, fault);
+    QFETCH(QString, error);
+    const auto of = DataKind(kind);
+    FakeCard card;
+    card.files[fileOf(of)] = "old";
+    FakeSource web;
+    std::string &file = web.addArchive(of);
+    const std::string address = web.archives.begin()->first;
+    if (fault == "half"_L1)
+        file.resize(file.size() / 2);
+    else if (fault == "without its end"_L1)
+        file.resize(file.size() - 1024);
+    else if (fault == "damaged"_L1)
+        file[1541] ^= 1;
+    else if (fault == "no gzip"_L1)
+        file[0] = 'x';
+    else if (fault == "empty"_L1)
+        file.clear();
+    else if (fault == "missing"_L1)
+        web.archives.clear();
+    else if (fault == "card full"_L1)
+        card.room = 100;
+    else if (fault == "card broken"_L1)
+        card.fault = osd::Storage::Written::Failed;
+    if (fault == "lost"_L1 || fault == "stopped"_L1) {
+        web.failing = address;
+        web.error = osc::onlineText(osc::Online::Lost);
+        web.stops = fault == "stopped"_L1;
+    }
+    osd::DataSource source = web.source();
+    if (fault == "card pulled out"_L1)
+        source.rest = [&card] { card.state = osd::Storage::State::NoCard; };
+    const osd::DataReply reply = osd::loadData(card.storage(), jobFor({of}, Origin::Projects), source);
+    QVERIFY(!reply.changed);
+    QCOMPARE(QString::fromStdString(errorOf(reply)), error);
+    QCOMPARE(card.files, (std::map<std::string, osc::Bytes>{{fileOf(of), "old"}}));
+}
+
+// Before each step after the download
+void TestDeviceData::loadProjectStopped()
+{
+    for (const DataKind kind : Archives) {
+        int steps = 0;
+        for (int stop = 0; stop <= steps; ++stop) {
+            FakeCard card;
+            card.files[fileOf(kind)] = "old";
+            FakeSource web;
+            web.addArchive(kind);
+            web.stopsAtRest = stop;
+            const osd::DataJob job = jobFor({kind, DataKind::TigerTag}, Origin::Projects);
+            const osd::DataReply reply = osd::loadData(card.storage(), job, web.source());
+            steps = web.rests;
+            if (!web.stopped)
+                break;
+            QVERIFY(reply.failed.empty() && !reply.changed);
+            QCOMPARE(card.drops, 1);
+            QCOMPARE(web.asked.size(), 1U); // nothing after it
+            QCOMPARE(card.files, (std::map<std::string, osc::Bytes>{{fileOf(kind), "old"}}));
+        }
+        QVERIFY(steps >= 2); // sorting and writing
+    }
+}
+
+// TigerTag of the branch
+void TestDeviceData::loadPackage()
+{
+    FakeCard card;
+    FakeSource web;
+    const std::string package = tigerPackage();
+    web.add(DataKind::TigerTag, package, ArchiveDate);
+    osd::DataJob job = jobFor({DataKind::TigerTag}, Origin::Branch);
+    osd::DataReply reply = osd::loadData(card.storage(), job, web.source());
+    QVERIFY2(reply.failed.empty() && reply.changed, errorOf(reply).c_str());
+    QVERIFY(isAsExpected(card));
+    QCOMPARE(web.asked.size(), 2U);
+    TigerData tiger(card.storage(), NoNames);
+    tiger.load();
+    job.dates[std::size_t(DataKind::TigerTag)] = tiger.card().date;
+    job.tiger = tiger.card();
+    reply = osd::loadData(card.storage(), job, web.source());
+    QVERIFY(reply.failed.empty() && !reply.changed);
+    QCOMPARE(web.asked.size(), 3U);
+    // Breaks off: the index stays the old one
+    job.dates = {};
+    std::string &file = web.packed["tigertag.z"];
+    for (const char *fault : {"half", "stopped", "card full", "card broken"}) {
+        const std::string is = fault;
+        card.files = {{onCard(u"index.tsv"_s), "old"}};
+        file = pack(is == "half" ? package.substr(0, package.size() / 2) : package);
+        web.failing = is == "stopped" ? "tigertag.z" : "";
+        web.stops = is == "stopped";
+        web.stopped = false;
+        card.room = is == "card full" ? 200 : SIZE_MAX;
+        card.fault = is == "card broken" ? osd::Storage::Written::Failed : osd::Storage::Written::Ok;
+        reply = osd::loadData(card.storage(), job, web.source());
+        QVERIFY2(!reply.changed && reply.failed.empty() == web.stops, fault);
+        QCOMPARE(card.files[onCard(u"index.tsv"_s)], "old");
+    }
+}
+
+// What one loads the other goes on with
+void TestDeviceData::otherOrigin()
+{
+    FakeCard card;
+    FakeSource web;
+    TigerData tiger(card.storage(), NoNames);
+    const auto load = [&](DataKind kind, Origin origin) {
+        tiger.load();
+        osd::DataJob job = jobFor({kind}, origin);
+        job.tiger = tiger.card();
+        const std::string products = tiger.hasProducts() ? tiger.card().date : std::string();
+        job.dates[std::size_t(kind)] = kind == DataKind::TigerTag ? products : osd::dataDate(card.storage(), kind);
+        web.asked.clear();
+        const osd::DataReply reply = osd::loadData(card.storage(), job, web.source());
+        return reply.failed.empty() && reply.changed;
+    };
+    for (const DataKind kind : Archives) {
+        web.addArchive(kind);
+        web.add(kind, "", ArchiveDate); // empty: nobody asks for it
+        QVERIFY(load(kind, Origin::Projects) && !load(kind, Origin::Branch));
+        QCOMPARE(web.asked.size(), 1U);
+        web.add(kind, kind == DataKind::Bambu ? fakedevice::packFile("{}", {}, "2099-01-02T03:04:05Z") : listFile(""));
+        QVERIFY(load(kind, Origin::Branch) && !load(kind, Origin::Projects));
+        QCOMPARE(osd::dataDate(card.storage(), kind), "2099-01-02T03:04:05Z");
+    }
+    web.add(DataKind::TigerTag, tigerPackage(), ArchiveDate);
+    QVERIFY(load(DataKind::TigerTag, Origin::Branch) && !load(DataKind::TigerTag, Origin::Projects));
+    QCOMPARE(web.asked.size(), 1U); // the manifest
+    // Single files broken off: the package has all
+    for (const QString &name : {u"index.tsv"_s, u"1.tsv"_s, u"2.tsv"_s})
+        card.files.erase(onCard(name));
+    web.failing = "id_beta-2.json";
+    web.error = osc::onlineText(osc::Online::Lost);
+    QVERIFY(!load(DataKind::TigerTag, Origin::Projects));
+    QVERIFY(card.files.count(onCard(u"index.tsv"_s)) && !card.files.count(onCard(u"2.tsv"_s)));
+    QVERIFY(load(DataKind::TigerTag, Origin::Branch));
+    QCOMPARE(card.files[onCard(u"2.tsv"_s)], contents(vectors(u"expected/2.tsv"_s)).toStdString());
+    tiger.load();
+    QCOMPARE(tiger.card().date, ArchiveDate);
 }
 
 void TestDeviceData::update()
@@ -829,6 +1108,16 @@ void TestDeviceData::timeLeft()
     port.progress.done = 200;
     data.tick(40000);
     QCOMPARE(data.view().left.render(), "about 2 min left");
+    // The size is known before the server answers
+    port.progress = {DataKind::OpenPrintTag, 0, 3100};
+    data.tick(50000);
+    data.tick(70000);
+    port.progress.done = 100;
+    data.tick(71000);
+    QVERIFY(data.view().left.isEmpty());
+    port.progress.done = 200;
+    data.tick(81000);
+    QCOMPARE(data.view().left.render(), "about 3 min left");
 }
 
 // ---- From the PC

@@ -6838,14 +6838,14 @@ void TestCoreLib::databaseUpdate()
         db::Update::Next next = update.start();
         QCOMPARE(next.kind, Kind::Fetch);
         QCOMPARE(next.url, std::string(db::SourceUrl) + "index.json");
-        QVERIFY(!next.packed);
+        QVERIFY(next.packed == db::Update::Next::Packed::None);
         const std::string index = indexOf("bambu-0123456789ab.z", "2026-12-04T14:42:54Z", "7", "8");
         QVERIFY(update.data(index.data(), 10));
         QVERIFY(update.data(index.data() + 10, index.size() - 10));
         next = update.fetched();
         QCOMPARE(next.kind, Kind::Fetch);
         QCOMPARE(next.url, std::string(db::SourceUrl) + "bambu-0123456789ab.z");
-        QVERIFY(next.packed);
+        QVERIFY(next.packed == db::Update::Next::Packed::Zlib);
         QCOMPARE(next.total, std::size_t(7));
         QVERIFY(update.data("new ", 4));
         QVERIFY(update.data("data", 4));

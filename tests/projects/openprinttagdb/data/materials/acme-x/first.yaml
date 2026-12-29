@@ -1,0 +1,7 @@
+slug: x
+brand:
+  slug: acme-x
+name: Öl
+type: PA6
+properties:
+  density: .9

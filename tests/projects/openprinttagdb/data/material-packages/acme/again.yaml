@@ -1,0 +1,7 @@
+material:
+  slug: acme-pla-again
+container:
+  slug: spool
+class: FFF
+nominal_netto_full_weight: '1000'
+filament_diameter: 0x10

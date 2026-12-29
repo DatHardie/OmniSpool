@@ -24,7 +24,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # Names and files as in OscDatabase.cpp
-FILES = {"openspool": "filament_db.json", "openprinttag": "openprinttag_db.json", "bambu": "bambu_dumps.bin"}
+FILES = {"openspool": "filament_db.json", "openprinttag": "openprinttag_db.json", "tigertag": "tigertag/index.tsv",
+         "bambu": "bambu_dumps.bin"}
+# Columns after the number, tools/parsers/tigertag.py
+TIGERTAG = {
+    "product": ("series", "name", "sku", "material", "aspect 1", "aspect 2", "diameter", "weight", "nozzle min",
+                "nozzle max", "dry temp", "dry time", "bed min", "bed max", "color", "alpha", "color 2", "color 3"),
+    "material": ("type", "name", "family", "nozzle min", "nozzle max", "dry temp", "dry time", "bed min", "bed max"),
+    "aspect": ("colors", "name"),
+    "brand": ("filament", "name"),
+}
 
 README = """# Databases of OmniSpool
 
@@ -34,6 +43,9 @@ app and display load them from here. `index.json` names the files, each a zlib s
 - `openspool`: filaments of [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), MIT License, see below
 - `openprinttag`: materials of the
   [OpenPrintTag Material Database](https://github.com/OpenPrintTag/openprinttag-database), MIT License, see below
+- `tigertag`: products, brands and materials of the
+  [TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (`database/`),
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - `bambu`: tag dumps of the
   [Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library) by queengooborg and contributors,
   [GNU General Public License v3.0](GPL-3.0.txt)
@@ -54,10 +66,58 @@ OmniSpool converted all of them (`tools/parsers` there) and kept only what it us
 """
 
 
+def check_date(file, date):
+    if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", date):
+        raise ValueError(f"{file}: no full date: {date!r}")
+
+
+def bundle(folder):
+    """data/tigertag as one file.
+
+    OSTIGER1, date (20 bytes), then name<TAB>size<LF> and the bytes
+    of each file, index.tsv last.
+    """
+    index = (folder / "index.tsv").read_bytes()
+    files = {p.name: p.read_bytes() for p in folder.glob("*.tsv") if p.name != "index.tsv"}
+    rows = [line.split(b"\t") for line in index.split(b"\n")]
+    listed = {f"{int(row[1])}.tsv" for row in rows if row[0] == b"file"}
+    # Only names that the program stores
+    if listed != files.keys() or not all(re.fullmatch(r"\d{1,5}\.tsv", name) and int(name[:-4]) < 65536 for name in files):
+        raise ValueError(f"tigertag: index.tsv does not fit the files: {sorted(listed ^ files.keys())}")
+    date = rows[0][-1].decode()
+    check_date("tigertag/index.tsv", date)
+    parts = [b"OSTIGER1", date.encode()]
+    for name in sorted(files, key=lambda name: int(name[:-4])) + ["index.tsv"]:
+        content = files.get(name, index)
+        parts += [f"{name}\t{len(content)}\n".encode(), content]
+    return b"".join(parts)
+
+
+def unbundle(raw):
+    """The files of bundle() by name."""
+    files, at = {}, 28
+    while at < len(raw):
+        start = raw.index(b"\n", at) + 1
+        name, size = raw[at:start].decode().split("\t")
+        at = start + int(size)
+        files[name] = raw[start:at]
+    return files
+
+
+def read(data_dir, name):
+    return bundle(data_dir / "tigertag") if name == "tigertag" else (data_dir / FILES[name]).read_bytes()
+
+
 def split(name, raw):
     """(date, content without date and commit)"""
     if name == "bambu":  # tools/parsers/bambu.py
         return raw[8:28].decode("ascii"), raw[:8] + raw[28:]
+    if name == "tigertag":
+        files = unbundle(raw)
+        rows = [line.split(b"\t") for line in files["index.tsv"].split(b"\n")[1:]]
+        # Without size, checksum and name at the source
+        files["index.tsv"] = [row[:3] if row[0] == b"file" else row for row in rows]
+        return raw[8:28].decode("ascii"), files
     data = json.loads(raw)
     date = data.pop("updated")
     del data["source"]
@@ -80,7 +140,9 @@ def packed_before(folder, entry):
 
 def dated(name, raw, date):
     """The file with another date."""
-    if name == "bambu":
+    if name == "tigertag":  # also in index.tsv
+        raw = re.sub(rb"(\ntigertag\t\d+\t)[^\n]*", rb"\g<1>" + date.encode("ascii"), raw, count=1)
+    if name in ("bambu", "tigertag"):
         return raw[:8] + date.encode("ascii") + raw[28:]
     return re.sub(rb'("updated": ?")[^"]*', rb"\g<1>" + date.encode("ascii"), raw, count=1)
 
@@ -93,6 +155,16 @@ def counts(name, raw):
     """How much is in it, by kind of content."""
     if name == "bambu":
         return Counter(dumps=int.from_bytes(raw[32:36], "little"))
+    if name == "tigertag":
+        found = Counter()
+        for file, content in unbundle(raw).items():
+            for line in content.decode().split("\n")[:-1]:
+                kind, _, *values = (line if file == "index.tsv" else f"product\t{line}").split("\t")
+                if kind in TIGERTAG:
+                    found[f"{kind}s"] += 1
+                    found.update(f"{kind} {column}" for column, value in zip(TIGERTAG[kind], values)
+                                 if value not in ("", "0"))
+        return found
     makers = json.loads(raw)["manufacturers"]
     colors = [c for m in makers for c in m["colors"]]
     return Counter(key for c in colors for key, value in c.items() if value) + Counter(
@@ -113,10 +185,9 @@ def pack(data_dir, out_dir, previous=None, kept=None):
         if (previous / entry["file"]).exists():
             (out_dir / entry["file"]).write_bytes((previous / entry["file"]).read_bytes())
     for name, file in FILES.items():
-        raw = (data_dir / file).read_bytes()
+        raw = read(data_dir, name)
         date, content = split(name, raw)
-        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", date):
-            raise ValueError(f"{file}: no full date: {date!r}")
+        check_date(file, date)
         before = packed_before(previous, old[name]) if name in old else None
         lost = losses(name, before, raw) if before and kept is not None else []
         if lost:

@@ -1,0 +1,6 @@
+slug: acme-pla-again
+brand: {slug: acme}
+name: PLA Red
+type: PLA
+primary_color: {color_rgba: '#FF0000'}
+properties: {density: 1.25, max_bed_temperature: 60}

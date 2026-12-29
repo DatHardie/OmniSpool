@@ -15,6 +15,7 @@ the reader of that dump did not know them.
 
 Duplicate UIDs: the first in sorted order counts.
 Dumps missing in the source are removed.
+The program converts by the same rules: OscDataBambu.cpp.
 """
 import hashlib
 import hmac

@@ -29,6 +29,11 @@ struct PackHead
 // false: no such file
 bool parsePackHead(std::string_view start, PackHead *out);
 
+#if OSC_DATA_PROJECTS
+// Start of the file; date: 20 characters
+std::string packHead(const std::string &date, const std::string &index, std::size_t count);
+#endif
+
 // Part of the file; false: not readable
 using ReadAt = std::function<bool(std::size_t at, std::size_t size, Bytes *out)>;
 // Kept: not readable

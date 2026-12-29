@@ -3,22 +3,24 @@
 #include "OsdUpdate.h"
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace osd {
 
 namespace {
 
-using Next = osc::tigerdb::Update::Next;
+using osc::database::Loader;
+using Next = Loader::Next;
 
-// Files as Update sees them
-osc::tigerdb::Update::Store storeFor(const Storage &storage, const std::string &dir, bool *full)
+// Files as Loader sees them
+Loader::Store storeFor(const Storage &storage, const std::string &dir, bool *full)
 {
     const auto good = [full](Storage::Written written) {
         *full = *full || written == Storage::Written::Full;
         return written == Storage::Written::Ok;
     };
-    osc::tigerdb::Update::Store store;
+    Loader::Store store;
     store.exists = [&storage, dir](const std::string &name) {
         const std::string path = dir + name;
         osc::Bytes none;
@@ -31,22 +33,25 @@ osc::tigerdb::Update::Store storeFor(const Storage &storage, const std::string &
 }
 
 // Empty: finished; stopped: before the rest
-template <typename Update>
-osc::Text run(Update *update, DataKind kind, const DataSource &source, const std::function<void()> &stopped)
+osc::Text run(Loader *update, DataKind kind, const DataSource &source, const std::function<void()> &stopped)
 {
     Next next = update->start();
-    while (next.kind == Next::Kind::Fetch) {
+    while (next.kind == Next::Kind::Fetch || next.kind == Next::Kind::Work) {
         std::size_t got = 0;
-        int status = 0;
-        source.loaded({kind, next.done, next.total});
-        const osc::Text error = source.get(
-            next, [update](const char *data, std::size_t size) { return update->data(data, size); },
-            [&](std::size_t size) {
-                got += size;
-                if (next.total)
-                    source.loaded({kind, next.done + got, next.total});
-            },
-            &status);
+        int status = 200;
+        osc::Text error;
+        source.loaded({kind, next.done, next.total, next.work});
+        if (next.kind == Next::Kind::Work)
+            source.rest();
+        else
+            error = source.get(
+                next, [update](const char *data, std::size_t size) { return update->data(data, size); },
+                [&](std::size_t size) {
+                    got += size;
+                    if (next.total)
+                        source.loaded({kind, next.doneAt(got), next.total, next.work});
+                },
+                &status);
         if (source.stop() || !error.isEmpty() || status != 200) {
             stopped();
             const osc::Text http = osc::Text("", "HTTP %1").arg(status);
@@ -63,20 +68,15 @@ osc::Text run(Update *update, DataKind kind, const DataSource &source, const std
 osc::Text loadOne(const Storage &storage, DataKind kind, const DataJob &job, const DataSource &source, bool *changed)
 {
     bool full = false;
-    osc::Text error;
-    if (kind == DataKind::TigerTag) {
-        osc::tigerdb::Update update(source.parse, storeFor(storage, TigerData::Dir + std::string("/"), &full), job.tiger);
-        error = run(&update, kind, source, [&] {
-            storage.drop();
-            update.keep(); // the next time goes on from here
-        });
-        *changed = update.changed();
-    } else {
-        osc::database::Update update(kind, source.parse, storeFor(storage, dataPath({}), &full),
-                                     job.dates[static_cast<std::size_t>(kind)]);
-        error = run(&update, kind, source, [&] { storage.drop(); });
-        *changed = update.changed();
-    }
+    const std::string dir = kind == DataKind::TigerTag ? TigerData::Dir + std::string("/") : dataPath({});
+    const std::unique_ptr<Loader> update =
+        osc::database::makeLoader(kind, source.parse, storeFor(storage, dir, &full),
+                                  job.dates[static_cast<std::size_t>(kind)], job.tiger, job.origin);
+    const osc::Text error = run(update.get(), kind, source, [&] {
+        storage.drop();
+        update->keep(); // the next time goes on from here
+    });
+    *changed = update->changed();
     return full ? OSC_TR("OsdTiger", "The microSD card is full.") : error;
 }
 
@@ -229,7 +229,7 @@ void Databases::tick(long long nowMs)
     const DataProgress &now = m_view.progress;
     if (now.kind != before.kind)
         reload(); // of the one before
-    if (now.kind != before.kind || now.total != before.total)
+    if (now.kind != before.kind || now.total != before.total || now.done == 0) // nothing came yet
         m_left.start(nowMs);
     m_left.update(now.done, now.total, nowMs);
     m_view.left = m_left.text();

@@ -37,6 +37,7 @@ option(OMNISPOOL_FETCH_LIBRARIES "Download QtKeychain and libsodium if not insta
 if(OMNISPOOL_FETCH_LIBRARIES)
     include(cmake/libraries.cmake)
 endif()
+option(OMNISPOOL_DATA_FROM_ORIGIN "Load newer databases from the original projects, not from the branch data" OFF)
 
 # Qt-free core (firmware/libraries/OmniSpoolCore)
 file(GLOB_RECURSE OMNISPOOL_CORELIB_SOURCES CONFIGURE_DEPENDS
@@ -151,6 +152,10 @@ target_include_directories(omnispool_core PUBLIC
     firmware/libraries/OmniSpoolProtocol/src
 )
 target_compile_definitions(omnispool_core PUBLIC QT_NO_CAST_FROM_ASCII)
+# Read by DatabaseUpdate, for app and CLI
+if(OMNISPOOL_DATA_FROM_ORIGIN)
+    target_compile_definitions(omnispool_core PRIVATE OSC_DATA_FROM_ORIGIN=1)
+endif()
 # Gui only for QColor (filamentcolors)
 target_link_libraries(omnispool_core PUBLIC
     omnispool_corelib

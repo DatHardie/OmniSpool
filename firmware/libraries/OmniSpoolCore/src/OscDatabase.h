@@ -1,13 +1,17 @@
 #ifndef OSC_DATABASE_H
 #define OSC_DATABASE_H
 
+#include "OscDataLoader.h"
+#include "OscDataProjects.h"
 #include "OscJson.h"
 #include "OscSha256.h"
 #include "OscText.h"
 #include "OscTigerDbUpdate.h"
+#include "OscTigerPack.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -30,28 +34,35 @@ inline constexpr std::size_t MaxFile = 64 * 1024 * 1024; // packed or not
 inline constexpr std::size_t HeadBytes = 512;
 std::string dateFrom(Kind kind, std::string_view head);
 
+// Where they come from: branch "data", original projects
+enum class Origin { Branch, Projects };
+inline constexpr Origin BuiltOrigin = OSC_DATA_FROM_ORIGIN ? Origin::Projects : Origin::Branch;
+
+// have: date of the old data, maybe empty
+// tiger: old index for Kind::TigerTag, maybe empty
+// Names in store: fileName(), TigerTag's without folder
+std::unique_ptr<Loader> makeLoader(Kind kind, JsonParser parse, Loader::Store store, std::string have,
+                                   tigerdb::Tables tiger, Origin origin = BuiltOrigin);
+
+#if OSC_DATA_BRANCH
 // Branch "data": index.json and one file each
 // Files are zlib streams (RFC 1950)
 inline constexpr char SourceUrl[] = "https://raw.githubusercontent.com/DatHardie/OmniSpool/data/";
 
-// Loads a newer file; not for TigerTag
-class Update
+// Loads a newer file of the branch
+class Update : public Loader
 {
 public:
-    using Store = tigerdb::Update::Store;
-    using Next = tigerdb::Update::Next; // bytes, done, total: packed
-
     // have: date of the old file, maybe empty
     Update(Kind kind, JsonParser parse, Store store, std::string have);
 
-    Next start();
-    // Next piece, unpacked; false: stop, fetched()
-    bool data(const char *data, std::size_t size);
-    Next fetched();
+    Next start() override;
+    bool data(const char *data, std::size_t size) override;
+    Next fetched() override;
 
     // Once finished
-    bool changed() const { return m_changed; }
-    const std::string &date() const { return m_date; }
+    bool changed() const override { return m_changed; }
+    const std::string &date() const override { return m_date; }
 
 private:
     enum class State { Idle, Index, File };
@@ -67,8 +78,10 @@ private:
     std::string m_sha256;
     std::size_t m_expected = 0, m_size = 0;
     Sha256 m_hash;
+    std::unique_ptr<tigerdb::PackReader> m_files; // of TigerTag
     bool m_tooLong = false, m_saveFailed = false, m_changed = false;
 };
+#endif // OSC_DATA_BRANCH
 
 // How long a running transfer still takes
 class TimeLeft

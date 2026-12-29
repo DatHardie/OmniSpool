@@ -14,6 +14,7 @@
 #include <utility>
 
 #include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -22,6 +23,8 @@
 namespace osd {
 
 namespace {
+
+using Next = osc::database::Loader::Next;
 
 constexpr std::uint32_t StackBytes = 12288; // TLS
 
@@ -65,12 +68,13 @@ public:
     Fetcher &operator=(const Fetcher &) = delete;
 
     // got: bytes of the file, still packed
-    osc::Text get(const osc::tigerdb::Update::Next &file, const Pieces &take, const std::function<void(std::size_t)> &got,
-                  int *status)
+    osc::Text get(const Next &file, const Pieces &take, const std::function<void(std::size_t)> &got, int *status)
     {
+        using Packed = Next::Packed;
         // A twentieth of the bytes for plain texts
+        const char *const encoding = file.packed == Packed::None ? "gzip" : "identity";
         if (!m_client || esp_http_client_set_url(m_client, file.url.c_str()) != ESP_OK
-            || esp_http_client_set_header(m_client, "Accept-Encoding", file.packed ? "identity" : "gzip") != ESP_OK)
+            || esp_http_client_set_header(m_client, "Accept-Encoding", encoding) != ESP_OK)
             return osc::onlineText(osc::Online::NoMemory);
         osc::Text error;
         // The server may have ended the connection meanwhile
@@ -81,14 +85,18 @@ public:
             esp_http_client_close(m_client);
         }
         *status = error.isEmpty() ? esp_http_client_get_status_code(m_client) : 0;
-        if (*status == 200)
-            error = read([&got, take = file.packed ? inflate(take) : take](const char *data, std::size_t size) {
+        if (*status == 200) {
+            const Pieces plain = file.packed == Packed::Zlib ? inflate(take) : file.packed == Packed::Gzip ? gunzip(take) : take;
+            error = read([&](const char *data, std::size_t size) {
                 got(size);
-                return take(data, size);
+                return plain(data, size);
             });
+        }
         m_open = *status == 200 && esp_http_client_is_complete_data_received(m_client);
-        if (!m_open)
+        if (!m_open) {
+            esp_http_client_clear_response_buffer(m_client); // else it precedes the next answer
             esp_http_client_close(m_client);
+        }
         return error;
     }
 
@@ -142,6 +150,8 @@ private:
         const auto piece = std::make_unique<char[]>(PieceBytes);
         while (!m_stop()) {
             vTaskDelay(1); // the idle task is watched
+            if (heap_caps_get_free_size(MALLOC_CAP_SPIRAM) < LeastFree) // new would restart the board
+                return osc::onlineText(osc::Online::NoMemory);
             const std::int64_t got = patiently([&] { return esp_http_client_read(m_client, piece.get(), PieceBytes); });
             if (got < 0)
                 return reasonOf(got);
@@ -154,6 +164,7 @@ private:
     }
 
     static constexpr int PieceBytes = 2048;
+    static constexpr std::size_t LeastFree = 1024 * 1024; // sorting and writing take 0.6 MB
 
     std::function<bool()> m_stop;
     esp_http_client_handle_t m_client = nullptr;
@@ -168,12 +179,13 @@ DataReply load(const Job &job)
     DataSource source;
     source.parse = json::parseObject;
     source.stop = [&job] { return g_wanted != job.id; };
+    source.rest = [] { vTaskDelay(1); }; // the idle task is watched
     source.loaded = [](const DataProgress &progress) {
         const std::lock_guard<std::mutex> lock(g_lock);
         g_progress = progress;
     };
     Fetcher fetcher(source.stop);
-    source.get = [&fetcher](const osc::tigerdb::Update::Next &file, const DataSource::Take &take,
+    source.get = [&fetcher](const Next &file, const DataSource::Take &take,
                             const std::function<void(std::size_t)> &got, int *status) {
         return fetcher.get(file, take, got, status);
     };

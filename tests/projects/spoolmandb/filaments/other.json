@@ -1,0 +1,3 @@
+{"filaments": [{"material": null, "name": "Caf\u00e9 \ud83d\ude00\t{color_name}", "density": 1.5e0, "diameters": [true, "1.75", 1.750, 0],
+  "colors": [{"name": "\u00c1", "hex": null}]}], "filaments": [{"name": "Last\/one", "density": 12e-1, "weights": [{"weight": 1e3, "spool_weight": 0}, null],
+  "colors": [{"name": "a", "hex": "010203"}]}], "manufacturer": ""}

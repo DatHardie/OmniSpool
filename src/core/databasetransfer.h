@@ -43,7 +43,8 @@ protected:
     void begin();
     // Now this one; empty: all
     void beginPart(const QString &name);
-    void setProgress(qint64 done, qint64 total);
+    // work: part of total after the download
+    void setProgress(qint64 done, qint64 total, qint64 work = 0);
     // Only the first failure counts
     void fail(const QString &code, const QString &message, bool logged = false);
     void failCancelled();
@@ -56,6 +57,7 @@ private:
     QString m_part;
     qint64 m_done = 0;
     qint64 m_total = 0;
+    qint64 m_work = 0;
     QElapsedTimer m_clock;
     osc::database::TimeLeft m_left;
 };

@@ -46,6 +46,9 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
   OmniSpool then uses `esptool` (version 5 or newer), `avrdude`, `dfu-util` and `bossac` from `PATH`.
 - `OMNISPOOL_BUILD_FIRMWARE` (default `OFF`): `ON` builds the reader firmware instead of using the shipped images. The
   LCDWIKI ES3C40P needs LVGL and Noto Sans, too.
+- `OMNISPOOL_DATA_FROM_ORIGIN` (default `OFF`): app and display firmware built with `ON` load newer
+  databases straight from the original projects instead of the [branch `data`](development.md#downloads) of this
+  repository.
 
 ## Reader firmware
 

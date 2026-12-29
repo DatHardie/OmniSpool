@@ -36,6 +36,7 @@
 // !web yes|no
 // !web cancel
 // !data state: ms per kind, as in Kinds
+// origin 1: from the original projects
 // !data dates
 // !data start NAME: openspool ... bambu, all
 // !data cancel
@@ -399,10 +400,11 @@ void scriptData(const char *what, char *answer, std::size_t size)
     }
     snprintf(answer, size,
              "ok=%d state=%d kind=%s loaded=%u size=%u left=%.20s changed=%d busy=%d ms=%u/%u/%u/%u clearing=%d cleared=%u/%u/%u "
-             "stack=%u ramlow=%u psram=%u text=%.80s",
+             "origin=%d stack=%u ramlow=%u psram=%u text=%.80s",
              ok, static_cast<int>(v.state), osc::database::name(v.progress.kind), static_cast<unsigned>(v.progress.done),
              static_cast<unsigned>(v.progress.total), v.left.isEmpty() ? "-" : v.left.render().c_str(), v.changed, g_databases->busy(),
-             g_loadMs[0], g_loadMs[1], g_loadMs[2], g_loadMs[3], g_clearing.load(), g_cleared.load(), g_clearFailed.load(), g_clearMs.load(), dataStackLeft(),
+             g_loadMs[0], g_loadMs[1], g_loadMs[2], g_loadMs[3], g_clearing.load(), g_cleared.load(), g_clearFailed.load(), g_clearMs.load(),
+             OSC_DATA_FROM_ORIGIN, dataStackLeft(),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), text.c_str());
 }

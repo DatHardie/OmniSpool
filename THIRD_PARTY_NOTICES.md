@@ -25,8 +25,8 @@ components and data.
   - Used in: `data/openprinttag_db.json`, compiled by `tools/parsers/openprinttagdb.py`, and the branch `data`
   - License: MIT
 - **[TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide)**
-  - Used in: `data/tigertag/` (products, brands and materials, compiled by `tools/parsers/tigertag.py`), updated by the
-    program from `database/` there
+  - Used in: `data/tigertag/` (products, brands and materials, compiled by `tools/parsers/tigertag.py` from `database/`
+    there), and the branch `data`
   - Used in: reader firmware binary (LCDWIKI ES3C40P), names of the screens
   - License: CC0-1.0 (`database/`)
 - **[ndeflib](https://github.com/nfcpy/ndeflib)**
@@ -171,7 +171,7 @@ Release binaries, shipped next to the app for "Flash firmware" (separate program
   - Used in: reader firmware binary (LCDWIKI ES3C40P), replies of the reader for the screens
   - License: MIT
 - **[http_parser](https://github.com/nodejs/http-parser)** 2.7.0 (in ESP-IDF)
-  - Used in: reader firmware binary (LCDWIKI ES3C40P), requests to Spoolman and for the TigerTag products
+  - Used in: reader firmware binary (LCDWIKI ES3C40P), requests to Spoolman and for the databases
   - License: MIT
 - **[FatFs](http://elm-chan.org/fsw/ff/)** R0.16 and the SD/MMC driver derived from
   **[OpenBSD](https://www.openbsd.org/)** (both in ESP-IDF)

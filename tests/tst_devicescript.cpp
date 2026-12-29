@@ -302,7 +302,7 @@ void TestDeviceScript::commands_data()
     row("!net drop", "!net dropped");
     row("!web state", "!net state=0 action=0 .*stored=0 .*");
     row("!web cancel", "!net state=0 .*");
-    row("!data state", "!net ok=1 state=0 kind=openspool loaded=0 size=0 left=- changed=0 busy=0 ms=0/0/0/0 clearing=0 .*");
+    row("!data state", "!net ok=1 state=0 kind=openspool loaded=0 size=0 left=- changed=0 busy=0 ms=0/0/0/0 clearing=0 cleared=0/0/0 origin=[01] .*");
     row("!data dates", "!net openspool=\\d{4}-.+\\* openprinttag= tigertag= bambu=");
     row("!data start bambu", "!net ok=1 state=4 .*text=.+"); // no network
     row("!data start nothing", "!net ok=0 .*");

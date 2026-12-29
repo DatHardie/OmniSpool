@@ -1,0 +1,7 @@
+slug: two-a
+brand:
+  slug: acme
+name: Two
+type: PLA
+primary_color:
+  color_rgba: '#111111ff'

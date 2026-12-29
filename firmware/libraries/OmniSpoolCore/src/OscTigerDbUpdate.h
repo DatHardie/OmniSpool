@@ -1,6 +1,7 @@
 #ifndef OSC_TIGERDBUPDATE_H
 #define OSC_TIGERDBUPDATE_H
 
+#include "OscDataLoader.h"
 #include "OscJson.h"
 #include "OscJsonList.h"
 #include "OscSha256.h"
@@ -8,55 +9,30 @@
 #include "OscTigerDb.h"
 
 #include <cstddef>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#if OSC_DATA_PROJECTS
 namespace osc::tigerdb {
 
-// Loads what the source changed
-// The caller fetches and stores; index last
-class Update
+// Loads what the source changed, index last
+// The bar counts the brand files
+class Update : public database::Loader
 {
 public:
-    // Files of the database, by name
-    struct Store
-    {
-        std::function<bool(const std::string &name)> exists;
-        // New content; the old file stays until commit()
-        std::function<bool(const std::string &name)> begin;
-        std::function<bool(std::string_view data)> write;
-        std::function<bool()> commit;
-    };
-
-    struct Next
-    {
-        enum class Kind { Fetch, Finished, Failed };
-        Kind kind = Kind::Failed;
-        std::string url;       // GET, then data() and fetched()
-        bool packed = false;   // a zlib stream, data() unpacked
-        std::size_t bytes = 0; // expected, 0: unknown
-        std::size_t done = 0;  // bytes of the brand files
-        std::size_t total = 0;
-        std::string code; // "bad_reply", "save_failed" or the caller's
-        Text message;
-    };
-
     // current: may be empty
     Update(JsonParser parse, Store store, Tables current);
 
-    Next start();
-    // Next piece of the file; false: stop, fetched()
-    bool data(const char *data, std::size_t size);
-    Next fetched();
-    // Broken off: indexes what is there
-    // The next update goes on; not after Finished
-    void keep();
+    Next start() override;
+    bool data(const char *data, std::size_t size) override;
+    Next fetched() override;
+    // Indexes what is there for the next time
+    // Not after Finished
+    void keep() override;
 
-    // Once finished
-    const Tables &tables() const { return m_new; }
-    bool changed() const { return m_changed; }
+    bool changed() const override { return m_changed; }
+    const std::string &date() const override { return m_new.date; }
 
 private:
     enum class State { Idle, Manifest, Files, Materials, Aspects, Brands, Products };
@@ -66,7 +42,6 @@ private:
     Next nextBrand();
     Next finish();
     Next fail(const char *code);
-    bool hasAll() const;
 
     JsonParser m_parse;
     Store m_store;
@@ -97,5 +72,6 @@ private:
 };
 
 } // namespace osc::tigerdb
+#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_TIGERDBUPDATE_H

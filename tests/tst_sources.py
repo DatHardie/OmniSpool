@@ -715,6 +715,20 @@ class UpdateSources(Base):
         self.assertEqual(files(self.us.fetch("plain", src)), [".complete", "a.json"])
 
 
+class Projects(Base):
+    """tests/projects/expected, which tst_databases compares, too."""
+    def test_expected(self):
+        projects = ROOT / "tests" / "projects"
+        for parser, folder, repo, file in (
+                ("spoolmandb", "spoolmandb", "Donkie/SpoolmanDB", "filament_db.json"),
+                ("openprinttagdb", "openprinttagdb", "OpenPrintTag/openprinttag-database", "openprinttag_db.json"),
+                ("bambu", "bambu", "queengooborg/Bambu-Lab-RFID-Library", "bambu_dumps.bin")):
+            with self.subTest(parser):
+                load(parser).parse(projects / folder, self.dir / file, {
+                    "repo": repo, "commit": "0123456789abcdef0123456789abcdef01234567", "date": "2026-01-02T03:04:05Z"})
+                self.assertEqual((self.dir / file).read_bytes(), (projects / "expected" / file).read_bytes())
+
+
 class PackData(Base):
     """pack_data.py: what osc::database::Update loads."""
 
@@ -730,6 +744,22 @@ class PackData(Base):
         for file in ("filament_db.json", "openprinttag_db.json"):
             (self.data / file).write_text(json.dumps({"source": date, "updated": date, "manufacturers": makers}))
         (self.data / "bambu_dumps.bin").write_bytes(b"OSBAMBU1" + date.encode() + struct.pack("<II", 2, len(dumps)) + dumps)
+        PackData.fill_tigertag(self, date, names)
+
+    def fill_tigertag(self, date, series, products=10, weight=1000, nozzle=190, filament=1):
+        """Two brands; checksums of the source change with the date."""
+        folder = self.data / "tigertag"
+        folder.mkdir(exist_ok=True)
+        lines = [f"{i}\t{series}\tRed\tA{i}\t100\t104\t0\t56\t{weight}\t190\t240\t50\t8\t45\t55\tFF0000\t255\t"
+                 "\t\n" for i in range(1, products + 1)]
+        (folder / "7.tsv").write_text("".join(lines), encoding="utf-8", newline="\n")
+        (folder / "12.tsv").write_text(lines[0], encoding="utf-8", newline="\n")
+        size, sha256 = sum(date.encode()), hashlib.sha256(date.encode()).hexdigest()
+        (folder / "index.tsv").write_text(
+            f"tigertag\t1\t{date}\nmaterial\t100\t142\tPLA\tPLA\t{nozzle}\t240\t50\t8\t45\t55\n"
+            f"aspect\t104\t1\tBasic\nbrand\t7\t{filament}\tAcme\nbrand\t12\t1\tGr\u00fcn\n"
+            f"file\t7\t{products}\t{size}\t{sha256}\ta.json\nfile\t12\t1\t{size}\t{sha256}\tb.json\n",
+            encoding="utf-8", newline="\n")
 
     def pack(self, name, previous=None):
         index = self.pack_data.pack(self.data, self.dir / name, previous and self.dir / previous)
@@ -741,9 +771,9 @@ class PackData(Base):
 
     def test_packages(self):
         index = self.pack("new")
-        self.assertEqual(list(index), ["openspool", "openprinttag", "bambu"])
+        self.assertEqual(list(index), ["openspool", "openprinttag", "tigertag", "bambu"])
         for name, entry in index.items():
-            raw = (self.data / self.pack_data.FILES[name]).read_bytes()
+            raw = self.pack_data.read(self.data, name)
             packed = self.files("new")[entry["file"]]
             with self.subTest(name):
                 self.assertEqual(zlib.decompress(packed), raw)
@@ -751,12 +781,13 @@ class PackData(Base):
                 self.assertEqual(entry, {"file": f"{name}-{sha256[:12]}.z", "date": "2026-01-01T00:00:00Z",
                                          "packed": len(packed), "size": len(raw), "sha256": sha256})
                 self.assertRegex(entry["file"], r"^[a-z0-9_.-]+$")
-        self.assertEqual(len(self.files("new")), 6)
+        self.assertEqual(len(self.files("new")), 7)
         license = (ROOT / "data/GPL-3.0.txt").read_bytes()
         self.assertEqual((self.dir / "new" / "GPL-3.0.txt").read_bytes(), license)
         self.assertLess((self.dir / "new" / "index.json").stat().st_size, 16 * 1024)
         readme = self.files("new")["README.md"].decode()
-        for text in ("Copyright (c) 2024 Donkie", "Copyright 2025 PRUSA RESEARCH A.S.", "GNU General Public License v3.0"):
+        for text in ("Copyright (c) 2024 Donkie", "Copyright 2025 PRUSA RESEARCH A.S.", "/TigerTag-RFID-Guide)",
+                     "[CC0 1.0]", "GNU General Public License v3.0"):
             self.assertIn(text, readme)
         self.pack("again")
         self.assertEqual(self.files("again"), self.files("new"))
@@ -771,7 +802,8 @@ class PackData(Base):
         old = self.pack("one")
         self.fill("2026-02-02T00:00:00Z", "one", b"more dumps")
         new = self.pack("two", "one")
-        self.assertEqual((new["openspool"], new["openprinttag"]), (old["openspool"], old["openprinttag"]))
+        for name in ("openspool", "openprinttag", "tigertag"):
+            self.assertEqual(new[name], old[name])
         self.assertEqual(new["bambu"]["date"], "2026-02-02T00:00:00Z")
         # The old one stays for one round
         self.assertEqual(self.files("one").keys() - self.files("two").keys(), set())
@@ -780,7 +812,7 @@ class PackData(Base):
         self.pack("three", "two")
         self.assertNotIn(old["bambu"]["file"], self.files("three"))
         self.assertIn(old["openspool"]["file"], self.files("three"))
-        self.assertEqual(len(self.files("three")), 8)
+        self.assertEqual(len(self.files("three")), 10)
 
     def test_changed_data_of_the_same_commit(self):
         # Program and display load only newer dates
@@ -793,8 +825,10 @@ class PackData(Base):
                     raw = zlib.decompress((self.dir / "two" / entry["file"]).read_bytes())
                     self.assertEqual(entry["date"], "2026-01-01T00:00:01Z")
                     self.assertEqual(entry["sha256"], hashlib.sha256(raw).hexdigest())
-                    before = (self.data / self.pack_data.FILES[name]).read_bytes()
+                    before = self.pack_data.read(self.data, name)
                     self.assertEqual(self.pack_data.split(name, raw), (entry["date"], self.pack_data.split(name, before)[1]))
+                    if name == "tigertag":  # all of its dates
+                        self.assertEqual(raw, before.replace(date.encode(), entry["date"].encode()))
                 self.assertEqual(self.pack("three", "two"), new)
         self.assertNotEqual(old, new)
 
@@ -814,8 +848,103 @@ class PackData(Base):
                 index = self.pack_data.pack(self.data, self.dir / "two", self.dir / "one", kept)
                 self.assertEqual(kept, want)
                 for name in index:
-                    self.assertEqual(index[name] == old[name], name in want or (name == "bambu" and dumps == b"dumps"))
+                    same = name in want or name == "tigertag" or (name == "bambu" and dumps == b"dumps")
+                    self.assertEqual(index[name] == old[name], same)
                 self.assertNotIn(old["bambu"], [self.pack("three", "one")["bambu"]] if dumps != b"dumps" else [])
+
+    def test_tigertag_layout(self):
+        """The files tst_tigertagdb holds the program to."""
+        folder = TigerTag.VECTORS / "expected"
+        files = {name: (folder / name).read_bytes() for name in ("1.tsv", "2.tsv", "index.tsv")}
+        shutil.rmtree(self.data / "tigertag")
+        shutil.copytree(folder, self.data / "tigertag")
+        entry = self.pack("new")["tigertag"]
+        raw = zlib.decompress(self.files("new")[entry["file"]])
+        self.assertEqual(raw, b"OSTIGER12026-01-02T03:04:05Z" + b"".join(
+            f"{name}\t{len(content)}\n".encode() + content for name, content in files.items()))
+        self.assertEqual(entry["date"], "2026-01-02T03:04:05Z")
+        self.assertEqual(self.pack_data.unbundle(raw), files)
+
+    def test_tigertag_order(self):
+        (self.data / "tigertag" / "12.tsv").write_text("")  # a brand without products
+        files = self.pack_data.unbundle(self.pack_data.read(self.data, "tigertag"))
+        self.assertEqual((list(files), files["12.tsv"]), (["7.tsv", "12.tsv", "index.tsv"], b""))
+
+    def test_tigertag_changes(self):
+        old = self.pack("one")["tigertag"]
+        date = "2026-02-02T00:00:00Z"
+        self.fill_tigertag(date, "one")  # only other checksums
+        self.assertEqual(self.pack("two", "one")["tigertag"], old)
+        for changed in ({"series": "two"}, {"products": 11}, {"weight": 750}, {"nozzle": 200}):
+            self.fill_tigertag(date, **{"series": "one"} | changed)
+            with self.subTest(changed):
+                new = self.pack("two", "one")
+                self.assertEqual(new["tigertag"]["date"], date)
+                self.assertEqual(new["bambu"], self.pack("one")["bambu"])
+            self.fill_tigertag("2026-01-01T00:00:00Z", "one")
+            self.assertEqual(self.pack("one")["tigertag"], old)
+
+    def test_tigertag_lost_data(self):
+        old = self.pack("one")["tigertag"]
+        for changed, want in (
+                ({"products": 8}, "products: 11 -> 9"), ({"weight": 0}, "product weight: 11 -> 0"),
+                ({"nozzle": 0}, "material nozzle min: 1 -> 0"), ({"filament": 0}, "brand filament: 2 -> 1"),
+                ({"products": 9}, None)):
+            self.fill_tigertag("2026-02-02T00:00:00Z", "one", **changed)
+            with self.subTest(changed):
+                kept = {}
+                index = self.pack_data.pack(self.data, self.dir / "two", self.dir / "one", kept)
+                self.assertEqual(list(kept), ["tigertag"] if want else [])
+                self.assertEqual(index["tigertag"] == old, bool(want))
+                if want:
+                    self.assertIn(want, kept["tigertag"])
+                    self.assertNotEqual(self.pack("three", "one")["tigertag"], old)  # --fewer
+
+    def test_tigertag_joins_an_older_branch(self):
+        old = self.pack("one")
+        entry = old.pop("tigertag")
+        (self.dir / "one" / entry["file"]).unlink()
+        (self.dir / "one" / "index.json").write_text(json.dumps(old))
+        self.assertEqual(self.pack("two", "one"), old | {"tigertag": entry})
+
+    def test_tigertag_unusable(self):
+        folder = self.data / "tigertag"
+        index = (folder / "index.tsv").read_text(encoding="utf-8")
+        date = "2026-01-01T00:00:00Z"
+        for name, content, error in (
+                ("9.tsv", "", "does not fit"), ("notes.tsv", "", "does not fit"),
+                ("index.tsv", index.replace("file\t12", "file\t13"), "does not fit"),
+                ("index.tsv", index.replace("file\t12", "file\t../12"), "invalid literal"),
+                ("index.tsv", index.replace(date, "2026-01-01"), "no full date"),
+                ("index.tsv", index.replace(date, "2026-01-01T00:00:00.123Z"), "no full date"),
+                ("index.tsv", index.split("\n", 1)[1], "no full date"), ("index.tsv", "", "does not fit")):
+            self.fill("2026-01-01T00:00:00Z", "one", b"dumps")
+            (folder / name).write_text(content, encoding="utf-8", newline="\n")
+            with self.subTest(name, content=content[:40]), self.assertRaisesRegex(ValueError, error):
+                self.pack("new")
+            if name != "index.tsv":
+                (folder / name).unlink()
+        # In the index, but no name to store
+        self.fill("2026-01-01T00:00:00Z", "one", b"dumps")
+        (folder / "123456.tsv").write_text("")
+        (folder / "index.tsv").write_text(index + "file\t123456\t0\t1\t0\tc.json\n", encoding="utf-8", newline="\n")
+        with self.assertRaisesRegex(ValueError, "does not fit"):
+            self.pack("new")
+        (folder / "index.tsv").unlink()
+        self.assertRaises(FileNotFoundError, self.pack, "new")
+        # The programs read 16 bits
+        (folder / "123456.tsv").unlink()
+        for number, good in ((65535, True), (65536, False)):
+            self.fill("2026-01-01T00:00:00Z", "one", b"dumps")
+            (folder / f"{number}.tsv").write_text("")
+            (folder / "index.tsv").write_text(index + f"file\t{number}\t0\t1\t0\tc.json\n", encoding="utf-8", newline="\n")
+            with self.subTest(number=number):
+                if good:
+                    self.pack("other")
+                else:
+                    self.assertRaisesRegex(ValueError, "does not fit", self.pack, "new")
+            (folder / f"{number}.tsv").unlink()
+        self.assertFalse((self.dir / "new" / "index.json").exists())
 
     def test_previous_files_missing_or_damaged(self):
         good = self.pack("old")
@@ -861,7 +990,7 @@ class Workflow(Base):
             us.main(script.split()[2:])
         us.latest_commit.assert_called_once()
         named = {a for a, before in zip(script.split()[1:], script.split()) if before == "--only"}
-        self.assertEqual(named, {"spoolmandb", "openprinttagdb", "bambu"})
+        self.assertEqual(named, {"spoolmandb", "openprinttagdb", "tigertag", "bambu"})
 
     @unittest.skipUnless(sys.platform == "linux" and shutil.which("git"), "needs Linux and Git")
     def test_publishes_only_changes(self):
@@ -906,15 +1035,15 @@ class Workflow(Base):
             return run("git rev-parse data", remote), set(run("git ls-tree --name-only data", remote).split())
 
         first = day(1, "2026-01-01T00:00:00Z", "one", b"dumps")
-        self.assertEqual((len(first[0]), len(first[1])), (64, 6))
+        self.assertEqual((len(first[0]), len(first[1])), (64, 7))
         self.assertEqual(day(2, "2026-02-02T00:00:00Z", "one", b"dumps"), first)
         third = day(3, "2026-03-03T00:00:00Z", "one", b"more dumps")
         self.assertNotEqual(third[0], first[0])
-        self.assertEqual((first[1] - third[1], len(third[1])), (set(), 7))
+        self.assertEqual((first[1] - third[1], len(third[1])), (set(), 8))
         # Filaments are published, the dumps stay
         fourth = day(4, "2026-04-04T00:00:00Z", "two", b"few", fails=True, fewer="false")
         index = json.loads(run("git show data:index.json", remote))
-        self.assertEqual([e["date"][:7] for e in index.values()], ["2026-04", "2026-04", "2026-03"])
+        self.assertEqual([e["date"][:7] for e in index.values()], ["2026-04", "2026-04", "2026-04", "2026-03"])
         self.assertNotEqual(fourth[0], third[0])
         day(5, "2026-04-04T00:00:00Z", "two", b"few", fewer="true")
         self.assertEqual(json.loads(run("git show data:index.json", remote))["bambu"]["date"][:7], "2026-04")

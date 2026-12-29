@@ -1,6 +1,9 @@
-#include "core/tigertagdb.h"
 #include "core/corebridge.h"
+#include "core/databases.h"
+#include "core/databaseupdate.h"
+#include "core/tigertagdb.h"
 #include "fakefiles.h"
+#include "tigerpack.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -67,21 +70,98 @@ public:
     }
 };
 
+// The app's data, updated file by file
+struct OwnData
+{
+    Databases all;
+    DatabaseUpdate update{&all};
+
+    explicit OwnData(const FakeSource &source, int timeoutMs = 5000)
+    {
+        update.setSource(source.url(), timeoutMs, DatabaseUpdate::Origin::Projects);
+    }
+    TigerTagDb *db() const { return all.tigerTag(); }
+    TigerTagDb *operator->() const { return all.tigerTag(); }
+    void start() { update.start({osc::database::Kind::TigerTag}); }
+};
+
 struct Result
 {
     bool ok = false, changed = false;
     QString code, message;
 };
 
-Result updated(TigerTagDb *data)
+Result updated(OwnData *data)
 {
-    QSignalSpy spy(data, &TigerTagDb::updated);
-    data->update();
-    if (spy.isEmpty() && !spy.wait(15000))
+    QSignalSpy finished(&data->update, &DatabaseTransfer::finished), log(&data->update, &DatabaseTransfer::logMessage);
+    data->start();
+    if (finished.isEmpty() && !finished.wait(15000))
         return {false, false, u"no signal"_s, {}};
-    const QVariantList v = spy.first();
-    return {v.at(0).toBool(), v.at(1).toBool(), v.at(2).toString(), v.at(3).toString()};
+    const DatabaseTransfer::Result &r = data->update.result();
+    return {finished.first().first().toBool(), !r.changed.isEmpty(), r.code,
+            log.isEmpty() ? r.message : log.first().first().toString()};
 }
+
+using PackFiles = tigerpack::Files;
+using tigerpack::build;
+
+PackFiles packFiles()
+{
+    return tigerpack::files(QStringLiteral(TIGERTAG_VECTORS "/expected"));
+}
+
+// Loads a package as app and display do
+struct PackLoad
+{
+    PackFiles saved;
+    QByteArray fails; // this step at the last file
+    QByteArray hash;  // empty: the right one
+    std::string lacks; // this file is not there
+    qsizetype piece = 1000;
+    osc::database::Loader::Next last;
+    bool changed = false;
+
+    void run(const QByteArray &raw, const std::string &have = {})
+    {
+        using namespace osc::database;
+        QByteArray name, content;
+        const auto works = [&](const char *step) { return fails != step || name != "index.tsv"; };
+        Loader::Store store;
+        store.begin = [&](const std::string &n) {
+            name = QByteArray::fromStdString(n);
+            content.clear();
+            return works("begin");
+        };
+        store.write = [&](std::string_view data) {
+            content.append(data.data(), qsizetype(data.size()));
+            return works("write");
+        };
+        store.commit = [&] {
+            if (works("commit"))
+                saved.append({name, content});
+            return works("commit");
+        };
+        store.exists = [&](const std::string &n) { return n != lacks; };
+        osc::tigerdb::Tables tables;
+        if (!have.empty())
+            osc::tigerdb::parseTables(packFiles().last().second.toStdString(), &tables);
+        const auto loader = makeLoader(Kind::TigerTag, corebridge::parseJsonObject, store, have, tables, Origin::Branch);
+        changed = false;
+        last = loader->start();
+        const QByteArray sum = hash.isEmpty() ? QCryptographicHash::hash(raw, QCryptographicHash::Sha256).toHex() : hash;
+        const QByteArray index = R"({"tigertag":{"file":"tigertag-0123.z","packed":500,"date":"2026-01-02T03:04:05Z","size":)"
+                                 + QByteArray::number(raw.size()) + R"(,"sha256":")" + sum + "\"}}";
+        loader->data(index.constData(), std::size_t(index.size()));
+        last = loader->fetched();
+        if (last.kind != Loader::Next::Kind::Fetch)
+            return;
+        bool more = true;
+        for (qsizetype at = 0; more && at < raw.size(); at += piece)
+            more = loader->data(raw.constData() + at, std::size_t(std::min(piece, raw.size() - at)));
+        last = loader->fetched();
+        changed = loader->changed();
+    }
+};
 
 } // namespace
 
@@ -100,8 +180,13 @@ private slots:
     void updateWithoutProducts();
     void updateNotSaved();
     void updateCancelled();
+    void updateClosed();
     void updateErrorPage();
     void updateContinuesShipped();
+    void packageLoads();
+    void packageRefused_data();
+    void packageRefused();
+    void packageNotSaved();
     void olderOwnData();
     void parseInvalid();
     void colorCounts();
@@ -177,10 +262,9 @@ void TestTigerTagDb::shippedData()
 void TestTigerTagDb::updateAll()
 {
     FakeSource source;
-    TigerTagDb data;
-    QVERIFY(!data.load());
-    data.setSource(source.url(), 5000);
-    QSignalSpy progress(&data, &TigerTagDb::progress);
+    OwnData data(source);
+    QVERIFY(!data->load());
+    QSignalSpy progress(&data.update, &DatabaseTransfer::progress);
     const Result r = updated(&data);
     QVERIFY2(r.ok && r.changed, qPrintable(r.message));
     QVERIFY(r.code.isEmpty());
@@ -197,7 +281,7 @@ void TestTigerTagDb::updateAll()
     // Now and after the next start
     TigerTagDb next;
     QVERIFY(next.load());
-    for (const TigerTagDb *d : {&data, &next}) {
+    for (TigerTagDb *d : {data.db(), &next}) {
         QCOMPARE(d->productCount(), 11);
         const auto p = d->product(1, 4294700419u);
         QVERIFY(p);
@@ -212,8 +296,7 @@ void TestTigerTagDb::updateAll()
 void TestTigerTagDb::updateChanged()
 {
     FakeSource source;
-    TigerTagDb data;
-    data.setSource(source.url(), 5000);
+    OwnData data(source);
     QVERIFY(updated(&data).ok);
     // Nothing new: one request
     source.requests.clear();
@@ -227,15 +310,15 @@ void TestTigerTagDb::updateChanged()
     QVERIFY2(r.ok && r.changed, qPrintable(r.message));
     QCOMPARE(source.requests.last(), u"brands/id_beta-2.json"_s);
     QCOMPARE(source.requests.size(), 6);
-    QCOMPARE(QString::fromStdString(data.products(2).first().name), u"Snow white"_s);
-    QCOMPARE(data.date(), u"2026-02-03"_s);
-    QCOMPARE(data.productCount(), 11);
+    QCOMPARE(QString::fromStdString(data->products(2).first().name), u"Snow white"_s);
+    QCOMPARE(data->date(), u"2026-02-03"_s);
+    QCOMPARE(data->productCount(), 11);
     // A missing file is loaded again
     QVERIFY(QFile::remove(own(u"1.tsv"_s)));
     source.requests.clear();
     QVERIFY(updated(&data).ok);
     QCOMPARE(source.requests.last(), u"brands/id_acme.json"_s);
-    QCOMPARE(data.products(1).size(), 10);
+    QCOMPARE(data->products(1).size(), 10);
 }
 
 void TestTigerTagDb::updateFails_data()
@@ -276,8 +359,7 @@ void TestTigerTagDb::updateFails()
     QFETCH(std::function<void(FakeSource *)>, change);
     QFETCH(QString, code);
     FakeSource source;
-    TigerTagDb data;
-    data.setSource(source.url(), 1000);
+    OwnData data(source, 1000);
     QVERIFY(updated(&data).ok);
     const QByteArray index = contents(own(u"index.tsv"_s)), acme = contents(own(u"1.tsv"_s));
     source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "Half", "Half a kilo");
@@ -288,24 +370,24 @@ void TestTigerTagDb::updateFails()
     QVERIFY(!r.ok && !r.changed);
     QCOMPARE(r.code, code);
     QVERIFY(!r.message.isEmpty());
-    QVERIFY(!data.isUpdating());
+    QVERIFY(!data.update.isRunning());
     // The second brand failed: the first one stays
     const bool part = QByteArray(QTest::currentDataTag()) == "brand shorter";
     QCOMPARE(contents(own(u"index.tsv"_s)) != index, part);
     QCOMPARE(contents(own(u"1.tsv"_s)) != acme, part);
-    QCOMPARE(data.date(), u"2026-01-02"_s);
-    QCOMPARE(data.products(1).size(), 10);
+    QCOMPARE(data->date(), u"2026-01-02"_s);
+    QCOMPARE(data->products(1).size(), 10);
     QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files).size(), 3);
     if (!part)
         return;
-    QCOMPARE(QString::fromStdString(data.products(1).at(2).name), u"Half a kilo"_s);
+    QCOMPARE(QString::fromStdString(data->products(1).at(2).name), u"Half a kilo"_s);
     // The next update loads only the rest
     source.files = files;
     source.requests.clear();
     QVERIFY(updated(&data).ok);
     QVERIFY(!source.requests.contains(u"brands/id_acme.json"_s));
     QCOMPARE(source.requests.last(), u"brands/id_beta-2.json"_s);
-    QCOMPARE(data.date(), u"2026-02-03"_s);
+    QCOMPARE(data->date(), u"2026-02-03"_s);
 }
 
 // One unusable row is no reason to stop
@@ -313,13 +395,12 @@ void TestTigerTagDb::updateSkipsRows()
 {
     FakeSource source;
     source.changeTable(u"id_brand.json"_s, "Acme  3D", " ");
-    TigerTagDb data;
-    data.setSource(source.url(), 5000);
+    OwnData data(source);
     const Result r = updated(&data);
     QVERIFY2(r.ok && r.changed, qPrintable(r.message));
-    QVERIFY(!data.tables().brand(1));
-    QVERIFY(data.tables().brand(2));
-    QCOMPARE(data.productCount(), 11);
+    QVERIFY(!data->tables().brand(1));
+    QVERIFY(data->tables().brand(2));
+    QCOMPARE(data->productCount(), 11);
 }
 
 // First data without one readable product
@@ -328,8 +409,7 @@ void TestTigerTagDb::updateWithoutProducts()
     FakeSource source;
     source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "RFID_Data", "RFID");
     source.change(u"2026-02-03T00:00:01Z"_s, u"id_beta-2.json"_s, "RFID_Data", "RFID");
-    TigerTagDb data;
-    data.setSource(source.url(), 5000);
+    OwnData data(source);
     const Result r = updated(&data);
     QVERIFY(!r.ok && !r.changed);
     QCOMPARE(r.code, u"bad_reply"_s);
@@ -343,8 +423,7 @@ void TestTigerTagDb::updateNotSaved()
     QFile file(own(u"file"_s));
     QVERIFY(file.open(QIODevice::WriteOnly));
     qputenv("OMNISPOOL_TIGERTAG_DIR", own(u"file"_s).toUtf8());
-    TigerTagDb data;
-    data.setSource(source.url(), 5000);
+    OwnData data(source);
     const Result r = updated(&data);
     QVERIFY(!r.ok);
     QCOMPARE(r.code, u"save_failed"_s);
@@ -355,16 +434,16 @@ void TestTigerTagDb::updateCancelled()
 {
     FakeSource source;
     source.silent = true;
-    TigerTagDb data;
-    data.setSource(source.url(), 60000);
-    QSignalSpy spy(&data, &TigerTagDb::updated);
-    data.update();
-    data.update(); // already running
+    OwnData data(source, 60000);
+    QSignalSpy spy(&data.update, &DatabaseTransfer::finished);
+    data.start();
+    data.start(); // already running
     QTRY_COMPARE(source.requests.size(), 1);
-    data.cancel();
-    QVERIFY(!data.isUpdating());
+    data.update.cancel();
+    QVERIFY(!data.update.isRunning());
+    QCOMPARE(data.update.result().code, u"cancelled"_s);
     QTest::qWait(50);
-    QVERIFY(spy.isEmpty());
+    QCOMPARE(spy.size(), 1);
     source.silent = false;
     QVERIFY(updated(&data).ok);
     // Between two brands: the first one stays
@@ -372,12 +451,12 @@ void TestTigerTagDb::updateCancelled()
     source.change(u"2026-02-03T00:00:01Z"_s, u"id_beta-2.json"_s, "2.85", "2.86");
     source.mute = u"brands/id_beta-2.json"_s;
     source.requests.clear();
-    data.update();
+    data.start();
     QTRY_VERIFY(source.requests.contains(source.mute));
-    data.cancel();
+    data.update.cancel();
     TigerTagDb next;
     QVERIFY(next.load());
-    for (const TigerTagDb *d : {&data, &next}) {
+    for (TigerTagDb *d : {data.db(), &next}) {
         QCOMPARE(d->date(), u"2026-01-02"_s);
         QCOMPARE(QString::fromStdString(d->products(1).at(2).name), u"Half a kilo"_s);
     }
@@ -385,7 +464,25 @@ void TestTigerTagDb::updateCancelled()
     source.requests.clear();
     QVERIFY(updated(&data).ok);
     QVERIFY(!source.requests.contains(u"brands/id_acme.json"_s));
-    QCOMPARE(data.date(), u"2026-02-03"_s);
+    QCOMPARE(data->date(), u"2026-02-03"_s);
+}
+
+// The program ends meanwhile: the first brand stays
+void TestTigerTagDb::updateClosed()
+{
+    FakeSource source;
+    source.mute = u"brands/id_beta-2.json"_s;
+    auto all = std::make_unique<Databases>();
+    auto update = std::make_unique<DatabaseUpdate>(all.get());
+    update->setSource(source.url(), 60000, DatabaseUpdate::Origin::Projects);
+    update->start({osc::database::Kind::TigerTag});
+    QTRY_VERIFY(source.requests.contains(source.mute));
+    all.reset(); // as the main window ends
+    update.reset();
+    TigerTagDb next;
+    QVERIFY(next.load());
+    QCOMPARE(next.productCount(), 10);
+    QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files), (QStringList{u"1.tsv"_s, u"index.tsv"_s}));
 }
 
 // Ends without waiting for the rest
@@ -393,8 +490,7 @@ void TestTigerTagDb::updateErrorPage()
 {
     FakeSource source;
     source.endless = true;
-    TigerTagDb data;
-    data.setSource(source.url(), 60000);
+    OwnData data(source, 60000);
     const Result r = updated(&data);
     QVERIFY(!r.ok);
     QCOMPARE(r.code, u"http"_s);
@@ -408,15 +504,14 @@ void TestTigerTagDb::updateContinuesShipped()
     source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "Half", "Half a kilo");
     source.change(u"2026-02-03T00:00:01Z"_s, u"id_beta-2.json"_s, "2.85", "2.86");
     source.mute = u"brands/id_beta-2.json"_s;
-    TigerTagDb data;
-    QVERIFY(data.load());
-    data.setSource(source.url(), 60000);
-    data.update();
+    OwnData data(source, 60000);
+    QVERIFY(data->load());
+    data.start();
     QTRY_VERIFY(source.requests.contains(source.mute));
-    data.cancel();
+    data.update.cancel();
     TigerTagDb next;
     QVERIFY(next.load());
-    for (const TigerTagDb *d : {&data, &next}) {
+    for (TigerTagDb *d : {data.db(), &next}) {
         QCOMPARE(d->date(), u"2026-01-02"_s);
         QCOMPARE(QString::fromStdString(d->products(1).at(2).name), u"Half a kilo"_s);
         QCOMPARE(d->products(2).size(), 1); // of the program
@@ -426,7 +521,121 @@ void TestTigerTagDb::updateContinuesShipped()
     QVERIFY(updated(&data).ok);
     QVERIFY(!source.requests.contains(u"brands/id_acme.json"_s));
     QCOMPARE(source.requests.last(), u"brands/id_beta-2.json"_s);
-    QCOMPARE(data.date(), u"2026-02-03"_s);
+    QCOMPARE(data->date(), u"2026-02-03"_s);
+}
+
+// Same files as one by one
+void TestTigerTagDb::packageLoads()
+{
+    using Kind = osc::database::Loader::Next::Kind;
+    const PackFiles files = packFiles();
+    const QByteArray raw = build(files);
+    for (const qsizetype piece : {qsizetype(1), qsizetype(29), raw.size()}) {
+        PackLoad load;
+        load.piece = piece;
+        load.run(raw, "2026-01-01");
+        QVERIFY2(load.last.kind == Kind::Finished, load.last.code.c_str());
+        QVERIFY(load.changed);
+        QCOMPARE(load.saved, files); // the index last
+        load.saved.clear();
+        load.run(raw, "2026-01-02T03:04:05Z");
+        QVERIFY(load.last.kind == Kind::Finished && !load.changed && load.saved.isEmpty());
+        load.lacks = "2.tsv"; // loaded again without newer data
+        load.run(raw, "2026-01-02T03:04:05Z");
+        QVERIFY(load.last.kind == Kind::Finished && load.changed);
+        QCOMPARE(load.saved, files);
+    }
+    // A brand without products
+    PackFiles empty = files;
+    empty[0].second.clear();
+    PackLoad load;
+    load.run(build(empty));
+    QVERIFY(load.last.kind == Kind::Finished);
+    QCOMPARE(load.saved, empty);
+    // Loading single files goes on from here
+    for (const auto &[name, content] : files) {
+        QFile f(own(QString::fromLatin1(name)));
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write(content) == content.size());
+    }
+    FakeSource source;
+    OwnData data(source);
+    QVERIFY(data->load());
+    const Result r = updated(&data);
+    QVERIFY(r.ok && !r.changed);
+    QCOMPARE(source.requests, QStringList{u"manifest.json"_s});
+}
+
+void TestTigerTagDb::packageRefused_data()
+{
+    QTest::addColumn<QByteArray>("raw");
+    QTest::addColumn<QByteArray>("hash");
+    QTest::addColumn<int>("saved"); // brands before the fault
+    const PackFiles files = packFiles();
+    const QByteArray good = build(files);
+    const auto named = [&](const char *name) {
+        PackFiles changed = files;
+        changed[1].first = name;
+        return build(changed);
+    };
+    const auto sized = [&](const char *size) {
+        return QByteArray(good).replace("\n2.tsv\t" + QByteArray::number(files[1].second.size()), QByteArray("\n2.tsv\t") + size);
+    };
+    QTest::newRow("other hash") << good << QByteArray(64, '0') << 2;
+    QTest::newRow("other format") << QByteArray(good).replace("OSTIGER1", "OSTIGER2") << QByteArray() << 0;
+    QTest::newRow("only the head") << good.first(28) << QByteArray() << 0;
+    QTest::newRow("half the head") << good.first(10) << QByteArray() << 0;
+    QTest::newRow("index cut off") << good.chopped(1) << QByteArray() << 2;
+    const auto indexed = [&](const char *old, const char *now) {
+        PackFiles changed = files;
+        changed[2].second.replace(old, now);
+        return build(changed);
+    };
+    QTest::newRow("index not readable") << indexed("file\t2\t", "file\t70000\t") << QByteArray() << 2;
+    QTest::newRow("index of another version") << indexed("tigertag\t", "tigertag\t9") << QByteArray() << 2;
+    QTest::newRow("index empty") << build({files[0], files[1], {"index.tsv", ""}}) << QByteArray() << 2;
+    QTest::newRow("index too large") << build({files[0], files[1], {"index.tsv", QByteArray(300000, 'x')}}) << QByteArray() << 2;
+    QTest::newRow("without index") << build(files.first(2)) << QByteArray() << 2;
+    QTest::newRow("data behind the index") << good + "3.tsv\t0\n" << QByteArray() << 2;
+    QTest::newRow("path as name") << named("../2.tsv") << QByteArray() << 1;
+    QTest::newRow("absolute path") << named("/2.tsv") << QByteArray() << 1;
+    QTest::newRow("letters as name") << named("b.tsv") << QByteArray() << 1;
+    QTest::newRow("other file") << named("2.txt") << QByteArray() << 1;
+    QTest::newRow("no name") << named("") << QByteArray() << 1;
+    QTest::newRow("long line") << named(QByteArray(200, '1').constData()) << QByteArray() << 1;
+    QTest::newRow("no size") << sized("") << QByteArray() << 1;
+    QTest::newRow("negative size") << sized("-1") << QByteArray() << 1;
+    QTest::newRow("size no number") << sized("12x") << QByteArray() << 1;
+    QTest::newRow("size too large") << sized("99999999") << QByteArray() << 1;
+    QTest::newRow("size far too large") << sized("99999999999999999999") << QByteArray() << 1;
+}
+
+// The old index stays: all is repeated
+void TestTigerTagDb::packageRefused()
+{
+    QFETCH(QByteArray, raw);
+    QFETCH(QByteArray, hash);
+    QFETCH(int, saved);
+    for (const qsizetype piece : {qsizetype(1), raw.size()}) {
+        PackLoad load;
+        load.hash = hash;
+        load.piece = piece;
+        load.run(raw);
+        QVERIFY(load.last.kind == osc::database::Loader::Next::Kind::Failed && !load.changed);
+        QCOMPARE(load.last.code, "bad_reply");
+        QCOMPARE(load.saved, packFiles().first(saved));
+    }
+}
+
+void TestTigerTagDb::packageNotSaved()
+{
+    for (const char *step : {"begin", "write", "commit"}) {
+        PackLoad load;
+        load.fails = step;
+        load.run(build(packFiles()));
+        QVERIFY(load.last.kind == osc::database::Loader::Next::Kind::Failed && !load.changed);
+        QCOMPARE(load.last.code, "save_failed");
+        QCOMPARE(load.saved, packFiles().first(2));
+    }
 }
 
 // A newer program wins over an old update
@@ -434,8 +643,7 @@ void TestTigerTagDb::olderOwnData()
 {
     FakeSource source;
     {
-        TigerTagDb data;
-        data.setSource(source.url(), 5000);
+        OwnData data(source);
         QVERIFY(updated(&data).ok);
     }
     QTemporaryDir shipped;
@@ -448,24 +656,23 @@ void TestTigerTagDb::olderOwnData()
     };
     copy("2026-01-02", "2026-01-01");
     qputenv("OMNISPOOL_TIGERTAG_DATA", shipped.path().toUtf8());
-    TigerTagDb data;
-    QVERIFY(data.load());
-    QCOMPARE(data.date(), u"2026-01-02"_s);
+    OwnData data(source);
+    QVERIFY(data->load());
+    QCOMPARE(data->date(), u"2026-01-02"_s);
     copy("2026-01-02", "2026-01-03");
     QFile stale(shipped.filePath(u"2.tsv"_s));
     QVERIFY(stale.open(QIODevice::WriteOnly));
     stale.write(contents(own(u"2.tsv"_s)).replace("White", "Newer"));
     stale.close();
-    QVERIFY(data.load());
-    QCOMPARE(data.date(), u"2026-01-03"_s);
-    QCOMPARE(QString::fromStdString(data.products(2).first().name), u"Newer"_s);
+    QVERIFY(data->load());
+    QCOMPARE(data->date(), u"2026-01-03"_s);
+    QCOMPARE(QString::fromStdString(data->products(2).first().name), u"Newer"_s);
     // The update builds on it, drops old files
-    data.setSource(source.url(), 5000);
     source.change(u"2026-02-03T00:00:00Z"_s, u"id_acme.json"_s, "Half", "Half a kilo");
     QVERIFY(updated(&data).changed);
     QVERIFY(!QFile::exists(own(u"2.tsv"_s)));
-    QCOMPARE(QString::fromStdString(data.products(2).first().name), u"Newer"_s);
-    QCOMPARE(QString::fromStdString(data.products(1).at(2).name), u"Half a kilo"_s);
+    QCOMPARE(QString::fromStdString(data->products(2).first().name), u"Newer"_s);
+    QCOMPARE(QString::fromStdString(data->products(1).at(2).name), u"Half a kilo"_s);
 }
 
 void TestTigerTagDb::parseInvalid()

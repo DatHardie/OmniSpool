@@ -1,0 +1,10 @@
+slug: two-b
+brand:
+  slug: acme
+name: Two
+type: PLA
+primary_color:
+  color_rgba: '#222222ff'
+properties:
+  min_print_temperature: 240
+  max_print_temperature: 230
