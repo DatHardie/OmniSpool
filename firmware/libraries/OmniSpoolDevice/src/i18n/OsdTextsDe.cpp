@@ -866,8 +866,6 @@ const Entry German[] = {
     {"TagResetFlow", "Tag %1 is on the reader instead of tag %2; nothing was reset.", "Auf dem Reader liegt Tag %1 statt Tag %2; nichts zur\303\274ckgesetzt."},
     {"TagResetFlow", "Tag reset.", "Tag zur\303\274ckgesetzt."},
     {"TagResetJob", "Nothing to reset.", "Nichts zur\303\274ckzusetzen."},
-    {"TigerDb", "The TigerTag data could not be saved.", "Die TigerTag-Daten konnten nicht gespeichert werden."},
-    {"TigerDb", "The TigerTag data on the internet is incomplete. Try again later.", "Die TigerTag-Daten im Internet sind unvollst\303\244ndig. Versuche es sp\303\244ter noch einmal."},
     {"TigerTagDb", "Download failed: %1", "Download fehlgeschlagen: %1"},
 #if OSC_FEATURE_READ_FLOWS
     {"TigerTagRead", "The tag holds no TigerTag data.", "Auf dem Tag sind keine TigerTag-Daten."},

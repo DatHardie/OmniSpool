@@ -5,22 +5,13 @@
 #include "OscTigerTag.h"
 
 #include <cstdint>
-#include <functional>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
 
-// TigerTag database of OmniSpool: tab-separated lines
-// One index, one file per brand
+// TigerTag database: tables, brands and products
 namespace osc::tigerdb {
-
-inline constexpr char IndexName[] = "index.tsv";
-// Date of an index that was never complete
-inline constexpr char PartialDate[] = "1970-01-01T00:00:00Z";
-// CC0-1.0, database/ of TigerTag-RFID-Guide
-inline constexpr char SourceUrl[] =
-    "https://raw.githubusercontent.com/TigerTag-Project/TigerTag-RFID-Guide/main/database/";
 
 struct Material
 {
@@ -56,9 +47,7 @@ struct BrandFile
 {
     std::uint16_t brand = 0;
     int products = 0;
-    std::uint32_t bytes = 0; // of the source file
-    std::string sha256;      // of the source file
-    std::string source;      // its name
+    std::string source; // name of the file
 };
 
 // Fields of a TigerTag+, names from the package
@@ -71,7 +60,7 @@ struct Product
     tiger::Data data; // without brand and timestamp
 };
 
-// The index: small tables, list of brand files
+// Small tables, list of brand files
 struct Tables
 {
     std::string date; // of the source, ISO 8601 UTC
@@ -95,18 +84,11 @@ struct Tables
 // Recommended temperatures and drying of the material
 void fillFromMaterial(tiger::Data *data, const Material &material);
 
+// As tab-separated lines, without the brand files
+std::string tablesText(const Tables &tables);
 // false: broken, *out is unusable
 bool parseTables(std::string_view text, Tables *out);
-// Every brand file of the index is there
-bool hasBrandFiles(const Tables &tables, const std::function<bool(const std::string &name)> &exists);
-std::string tablesText(const Tables &tables);
-bool parseProduct(std::string_view line, Product *out);
-std::string productLine(const Product &product); // with the line end
-// e.g. "19961.tsv"
-std::string fileName(std::uint16_t brand);
 
-// Text of an object member, else empty
-std::string memberText(const std::string &json, const std::string &key);
 // Digits only, at most max
 template <typename T>
 bool wholeFrom(std::string_view digits, T *out, std::uint32_t max = std::numeric_limits<T>::max())
@@ -124,8 +106,6 @@ bool wholeFrom(std::string_view digits, T *out, std::uint32_t max = std::numeric
     *out = T(n);
     return true;
 }
-// e.g. id_acme.json, without a folder
-bool isSourceName(std::string_view name);
 
 } // namespace osc::tigerdb
 

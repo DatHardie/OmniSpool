@@ -1,7 +1,5 @@
 #include "OscTree.h"
 
-#if OSC_DATA_PROJECTS
-
 #include <algorithm>
 #include <array>
 #include <utility>
@@ -676,4 +674,3 @@ bool Tree::parseYaml(std::string *text)
 }
 
 } // namespace osc
-#endif // OSC_DATA_PROJECTS

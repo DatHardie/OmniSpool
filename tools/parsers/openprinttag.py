@@ -13,7 +13,7 @@ TYPES = {"int", "number", "string", "enum", "enum_array", "timestamp", "color_rg
 
 def read_yaml(path):
     try:
-        import yaml  # the other parsers run without PyYAML
+        import yaml  # tst_sources runs without PyYAML
     except ImportError:
         raise ValueError("PyYAML is missing (pip install pyyaml)") from None
     try:

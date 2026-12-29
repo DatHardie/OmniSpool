@@ -2,29 +2,41 @@
 #define DATAFILES_H
 
 #include <OscDatabase.h>
+#include <OscOriginals.h>
 
 #include <QList>
 #include <QString>
 
+#include <cstddef>
+#include <memory>
 #include <string>
 
-// Databases of the program and their updates
-// TigerTag has a folder: TigerTagDb
+// Files of the original projects (OscOriginals.h)
+// One set of the program, one user's
 namespace datafiles {
 
-struct File
+using Kind = osc::database::Kind;
+
+struct Set
 {
-    QString path; // empty: not there
-    QString date; // full, empty: none in the file
+    QString folder;
+    QString date; // full, of the commit
 };
 
-// Program and update, the newer one first
-QList<File> files(osc::database::Kind kind);
-// Where an update goes; empty: no user folder
-QString updatePath(osc::database::Kind kind);
-// Of the original projects, for displays
+// Usable ones, the newer one first
+// As old: the user's, perhaps half an update
+QList<Set> sets(Kind kind);
+QString userFolder(); // empty: none
 // name: osc::originals::dataName(), indexName()
-QString originalPath(const std::string &name);
+QString path(const QString &folder, const std::string &name);
+// Opens each time: others may replace it
+bool readPart(const QString &folder, const std::string &name, std::size_t at, std::size_t size, osc::Bytes *out);
+// Keeps its files open: only for one operation
+// null: not usable
+std::unique_ptr<osc::originals::Reader> open(Kind kind, const QString &folder);
+// Program's is newer: the user's becomes a copy
+// false: not saved
+bool takeShipped(Kind kind);
 
 } // namespace datafiles
 

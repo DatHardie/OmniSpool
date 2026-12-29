@@ -86,23 +86,6 @@ int Dump::addDerivedKeys(const HmacSha256 &hmac)
     return filled;
 }
 
-#if OSC_DATA_PROJECTS
-void Dump::dropDerivedKeys(const HmacSha256 &hmac)
-{
-    Bytes bytes;
-    if (!isValid() || !fromHex(uid, &bytes))
-        return;
-    const std::vector<Bytes> keysA = deriveKeysA(bytes, hmac), keysB = deriveKeysB(bytes, hmac);
-    for (std::size_t sector = 0; sector < std::min(keysA.size(), keysB.size()); ++sector) {
-        const std::size_t at = (sector * 4 + 3) * BlockSize;
-        if (data.compare(at, 6, keysA[sector]) == 0)
-            data.replace(at, 6, 6, '\0');
-        if (data.compare(at + 10, 6, keysB[sector]) == 0)
-            data.replace(at + 10, 6, 6, '\0');
-    }
-}
-#endif // OSC_DATA_PROJECTS
-
 Dump Dump::fromHexBlocks(const std::string &uid, const std::vector<std::string> &blocks)
 {
     Dump dump;

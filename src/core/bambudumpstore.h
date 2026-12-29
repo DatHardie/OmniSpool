@@ -3,7 +3,7 @@
 
 #include "datafiles.h"
 
-#include <OscBambuPack.h>
+#include <OscBambu.h>
 
 #include <QByteArray>
 #include <QHash>
@@ -35,19 +35,18 @@ struct BambuDump
     static QList<QByteArray> deriveKeysA(const QByteArray &uid);
 };
 
-// Collection: one file (OscBambuPack.h)
+// Collection: a set of datafiles
 // Own scans: a folder with index.json
 class BambuDumpStore
 {
 public:
-    explicit BambuDumpStore(const QString &collection = collectionFile().path,
-                            const QString &scanDir = defaultScanDir());
+    // collection: its folder; empty: the usual ones
+    explicit BambuDumpStore(const QString &collection = {}, const QString &scanDir = defaultScanDir());
 
-    // The newer whole one of program and update
-    static datafiles::File collectionFile();
     static QString defaultScanDir();
     QString scanDir() const;
     bool load();
+    QString date() const { return m_collections.value(0).date.left(10); } // yyyy-MM-dd; empty: no collection
 
     QStringList materials() const;
     QStringList variants(const QString &material) const;
@@ -76,6 +75,7 @@ private:
         QString variant; // "name / color"
     };
     void addEntry(const QString &uid, const Entry &entry);
+    bool addCollection(const QString &folder); // false: not readable
     osc::bambu::Found findInCollection(const QString &uid, BambuDump *dump) const;
     bool registerScan(const BambuDump &dump);
     void addScans();
@@ -92,7 +92,8 @@ private:
     bool addScan(const BambuDump &dump, const QList<First> &firsts);
     bool writeScanIndex() const;
 
-    QString m_collection;
+    // First one in use; load() drops unreadable ones
+    QList<datafiles::Set> m_collections;
     QString m_scanDir;
     // Collection and own scans
     QMap<QString, QMap<QString, QStringList>> m_materials;

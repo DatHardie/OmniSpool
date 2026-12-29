@@ -1,11 +1,14 @@
 #include "devicetigertag.h"
 #include "fakedevice.h"
 #include "fakeoriginals.h"
+#include "realoriginals.h"
 
+#include <OscTigerSource.h>
 #include <OsdTiger.h>
 #include <OsdTigerTag.h>
 
 #include <QFile>
+#include <QTemporaryDir>
 #include <QtTest>
 
 using namespace Qt::StringLiterals;
@@ -27,12 +30,6 @@ private slots:
 
 namespace {
 
-QByteArray contents(const QString &path)
-{
-    QFile f(path);
-    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
-}
-
 constexpr osc::database::Kind Tiger = osc::database::Kind::TigerTag;
 
 // Made-up products of tests/tigertag
@@ -45,11 +42,13 @@ struct Source : FakeOriginals
 
 void TestDeviceTigerTag::tableIsCurrent()
 {
+    NEED_ORIGINALS();
     const QString file =
         QStringLiteral(OMNISPOOL_SOURCE_DIR) + u"/firmware/libraries/OmniSpoolDevice/src/data/OsdTigerTagData.cpp"_s;
-    const QByteArray index = contents(QStringLiteral(OMNISPOOL_SOURCE_DIR) + u"/data/tigertag/index.tsv"_s);
+    const auto files = datafiles::open(Tiger, realoriginals::folder());
+    QVERIFY(files);
     QString error;
-    const QByteArray table = devicetigertag::generate(index, &error);
+    const QByteArray table = devicetigertag::generate(*files, &error);
     QVERIFY2(error.isEmpty(), qPrintable(error));
     if (qEnvironmentVariableIntValue("OMNISPOOL_UPDATE_DEVICE_TIGERTAG") == 1) {
         QFile out(file);
@@ -63,19 +62,34 @@ void TestDeviceTigerTag::tableIsCurrent()
              "OsdTigerTagData.cpp is stale: cmake --build build --target update_device_tigertag");
     // The same names as the app
     osc::tigerdb::Tables app, device;
-    QVERIFY(osc::tigerdb::parseTables(index.toStdString(), &app));
+    QVERIFY(osc::tigerdb::readTables(*files, &app));
     QVERIFY(osc::tigerdb::parseTables(osd::tigertag::shippedNames(), &device));
-    QVERIFY(device.isValid() && device.files.empty());
-    app.files.clear();
+    QVERIFY(device.isValid());
     QCOMPARE(osc::tigerdb::tablesText(device), osc::tigerdb::tablesText(app));
 }
 
 void TestDeviceTigerTag::generatorRefuses()
 {
+    const QTemporaryDir dir;
+    Source web;
+    const auto generated = [&](QString *error) {
+        web.save(Tiger, dir.path());
+        return devicetigertag::generate(*datafiles::open(Tiger, dir.path()), error);
+    };
     QString error;
-    for (const char *index : {"", "x", "tigertag\t1\t2026-01-02T03:04:05Z\n"}) {
-        QVERIFY(devicetigertag::generate(index, &error).isEmpty());
-        QVERIFY(!error.isEmpty());
+    const QByteArray table = generated(&error);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QVERIFY(table.contains("material\\011"));
+    const QMap<QByteArray, QByteArray> good = web.git[Tiger].files;
+    for (const char *name : {"id_brand.json", "id_material.json", "id_aspect.json", "brands/index.json"}) {
+        for (const char *content : {" ", "x", "[]", "{}"}) {
+            web.git[Tiger].files = good;
+            web.git[Tiger].files["database/" + QByteArray(name)] = content;
+            QVERIFY2(generated(&error).isEmpty(), name);
+            QVERIFY(!error.isEmpty());
+        }
+        web.git[Tiger].files.remove("database/" + QByteArray(name));
+        QVERIFY2(generated(&error).isEmpty(), name);
     }
 }
 

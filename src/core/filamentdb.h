@@ -1,7 +1,7 @@
 #ifndef FILAMENTDB_H
 #define FILAMENTDB_H
 
-#include "datafiles.h"
+#include <OscDatabase.h>
 
 #include <QList>
 #include <QMap>
@@ -34,7 +34,7 @@ struct Manufacturer
 };
 
 // Filaments of OpenSpool or OpenPrintTag
-// File of the program or a newer update
+// From the newer set of datafiles
 class FilamentDb : public QObject
 {
     Q_OBJECT
@@ -43,10 +43,9 @@ public:
     explicit FilamentDb(osc::database::Kind kind = osc::database::Kind::OpenSpool, QObject *parent = nullptr);
 
     bool load();
-    const datafiles::File &file() const { return m_file; } // the loaded one
 
     const QList<Manufacturer> &manufacturers() const { return m_manufacturers; }
-    QString date() const { return m_file.date.left(10); } // yyyy-MM-dd
+    QString date() const { return m_date.left(10); } // yyyy-MM-dd
     int productCount() const;
     QList<ColorEntry> colorsFor(const QString &manufacturer, const QString &material) const;
     QStringList materialsOf(const QString &manufacturer) const;
@@ -58,10 +57,11 @@ signals:
 
 private:
     const Manufacturer *maker(const QString &name) const; // ignores case
-    static bool readFile(const QString &path, QList<Manufacturer> *out);
+    // Only makers with products; false: not readable
+    bool read(const QString &folder, QList<Manufacturer> *out) const;
 
     osc::database::Kind m_kind;
-    datafiles::File m_file;
+    QString m_date; // full
     QList<Manufacturer> m_manufacturers;
 };
 

@@ -1265,15 +1265,39 @@ osc::bambu::Dump packed(const QByteArray &uid, const char *type = "PLA Basic", c
 const std::string BambuIndex = osd::dataPath(osc::originals::indexName(osd::DataKind::Bambu)),
                   BambuData = osd::dataPath(osc::originals::dataName(osd::DataKind::Bambu));
 
+// Made up, long names as in the collection
 void fillCollection(FakeCard *card)
 {
     static const FakeOriginals::Files All = [] {
-        FakeOriginals::Files files;
-        QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps.bin"));
-        if (!file.open(QIODevice::ReadOnly))
-            qFatal("no collection");
+        const QMap<QByteArray, QByteArrayList> types{
+            {"ABS", {"ABS", "ABS-GF"}},
+            {"ASA", {"ASA", "ASA Aero", "ASA-CF"}},
+            {"PC", {"PC", "PC FR"}},
+            {"PETG", {"PETG Basic", "PETG CF", "PETG HF", "PETG Matte", "PETG Translucent"}},
+            {"PLA", {"PLA Aero", "PLA Basic", "PLA Basic Gradient", "PLA Galaxy", "PLA Matte", "PLA Metal",
+                     "PLA Silk Multi-Color", "PLA Silk+", "PLA Tough+", "PLA Translucent", "PLA-CF"}},
+            {"Support Material", {"PVA", "Support for ABS", "Support for PA-PET", "Support for PLA (New Version)",
+                                  "Support for PLA-PETG"}},
+            {"TPU", {"TPU 75A (2.85mm)", "TPU for AMS"}}};
         FakeOriginals web;
-        useShipped(&web, file.readAll());
+        web.git[osd::DataKind::Bambu].files.clear();
+        quint32 uid = 0x0A000000;
+        const auto add = [&](const QByteArray &folder) {
+            web.addDump(folder, packed(QByteArray::number(++uid, 16).rightJustified(8, '0').toUpper()));
+        };
+        for (auto it = types.begin(); it != types.end(); ++it) {
+            for (const QByteArray &type : it.value()) {
+                if (type != "PLA Basic")
+                    add(it.key() + '/' + type + "/Black");
+            }
+        }
+        for (const char *color : {"Bambu Green", "Beige", "Black", "Blue Grey", "Cocoa Brown", "Dark Gray", "Gold",
+                                  "Indigo Purple", "Jade White", "Mistletoe Green", "Orange", "Pumpkin Orange", "Red",
+                                  "Silver", "Sunflower Yellow", "Turquoise", "Yellow"}) {
+            for (int i = 0; i < 2; ++i) // another one for the next clone
+                add("PLA/PLA Basic/" + QByteArray(color));
+        }
+        FakeOriginals::Files files;
         web.put(osd::DataKind::Bambu, &files);
         return files;
     }();

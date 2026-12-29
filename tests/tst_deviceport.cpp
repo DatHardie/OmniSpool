@@ -2232,7 +2232,11 @@ void TestDevicePort::oneHandshake()
         waits();
         f.loaded(1, 1000);
         f.loaded(2, 1000);
-        const bool isFree = osd::handshake().try_lock();
+        bool isFree = false; // the abandoned request may take it briefly
+        for (int i = 0; i < 2000 && !isFree; ++i) {
+            isFree = osd::handshake().try_lock();
+            vTaskDelay(isFree ? 0 : 1);
+        }
         if (isFree)
             osd::handshake().unlock();
         return osu::Answer{isFree ? 200 : 500, {}, {}};

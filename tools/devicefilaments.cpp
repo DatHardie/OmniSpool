@@ -1,13 +1,8 @@
 #include "devicefilaments.h"
 
-#include "core/corebridge.h"
 #include "devicetexts.h"
 
-#include <OscDatabase.h>
 #include <OsdFilamentList.h>
-
-#include <QJsonDocument>
-#include <QJsonObject>
 
 using namespace Qt::StringLiterals;
 using namespace osd::filaments;
@@ -41,18 +36,39 @@ QByteArray row(const Values &v)
 
 } // namespace
 
-QByteArray generate(const QByteArray &json, QString *error)
+QByteArray generate(const osc::Files &files, QString *error)
+{
+    using osc::makers::List;
+    List list(osc::makers::Source::SpoolmanDb, files);
+    const auto isDone = [&list] {
+        List::Step step = list.step();
+        while (step == List::Step::More)
+            step = list.step();
+        return step == List::Step::Done;
+    };
+    std::vector<Brand> makers;
+    bool good = isDone();
+    for (size_t i = 0; good && i < list.names().size(); ++i) {
+        list.open(i);
+        good = isDone();
+        if (!list.maker().products.empty()) // as in the app
+            makers.push_back(list.maker());
+    }
+    if (!good) {
+        *error = u"SpoolmanDB is not readable"_s;
+        return {};
+    }
+    return generate(makers, files.date(), error);
+}
+
+QByteArray generate(const std::vector<Brand> &makers, const std::string &date, QString *error)
 {
     error->clear();
-    const std::string date =
-        osc::database::dateFrom(osc::database::Kind::OpenSpool, json.left(osc::database::HeadBytes).toStdString());
     Builder builder;
     std::string problem;
-    const bool good =
-        corebridge::Value(QJsonDocument::fromJson(json).object()).at("manufacturers").each([&](const corebridge::Value &v) {
-            Brand brand;
-            return readBrand(v, &brand) && builder.add(brand, &problem) && problem.empty();
-        });
+    bool good = true;
+    for (const Brand &maker : makers)
+        good = good && builder.add(maker, &problem) && problem.empty();
     const Table t = builder.table();
     if (!good || t.colorCount == 0 || date.empty()) {
         *error = !problem.empty() ? QString::fromStdString(problem)
@@ -60,9 +76,9 @@ QByteArray generate(const QByteArray &json, QString *error)
                                   : u"%1 colors do not fit the table"_s.arg(t.colorCount);
         return {};
     }
-    QByteArray makers, materials, colors, values;
+    QByteArray brands, materials, colors, values;
     for (int i = 0; i < t.makerCount; ++i)
-        makers += row(t.makers[i].name, t.makers[i].first, t.makers[i].count);
+        brands += row(t.makers[i].name, t.makers[i].first, t.makers[i].count);
     for (int i = 0; i < t.materialCount; ++i)
         materials += row(t.materials[i].name, t.materials[i].first, t.materials[i].count);
     for (int i = 0; i < t.colorCount; ++i) {
@@ -73,12 +89,12 @@ QByteArray generate(const QByteArray &json, QString *error)
     for (int i = 0; i < t.valueCount; ++i)
         values += row(t.values[i]);
     const auto count = [](int n) { return QByteArray::number(n); };
-    return "// Generated from filament_db.json by update_device_filaments, do not edit\n"
+    return "// Generated from the files of SpoolmanDB by update_device_filaments, do not edit\n"
            "// Data: SpoolmanDB, MIT License, Copyright (c) 2024 Donkie\n"
            "#include \"OsdFilaments.h\"\n\n"
            "namespace osd::filaments {\n\n"
            "namespace {\n\n"
-           "const Maker Makers[] = {\n" + makers + "};\n\n"
+           "const Maker Makers[] = {\n" + brands + "};\n\n"
            "const Material Materials[] = {\n" + materials + "};\n\n"
            "const Color Colors[] = {\n" + colors + "};\n\n"
            "const Values ValueSets[] = {\n" + values + "};\n\n"

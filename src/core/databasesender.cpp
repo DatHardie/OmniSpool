@@ -1,20 +1,19 @@
 #include "databasesender.h"
 
 #include "corebridge.h"
+#include "databaseupdate.h"
 #include "datafiles.h"
-#include "originalsupdate.h"
 #include "protocol.h"
 #include "readeraction.h"
 #include "readerconnection.h"
 
 #include <QCryptographicHash>
-#include <QDir>
-#include <QFile>
-#include <QFileInfo>
 
 #include <algorithm>
+#include <utility>
 
 using namespace Qt::StringLiterals;
+namespace originals = osc::originals;
 
 namespace {
 constexpr int MaxTries = 4;
@@ -28,11 +27,9 @@ constexpr qsizetype MaxBlock = 2048;
 DatabaseSender::DatabaseSender(ReaderConnection *connection, QObject *parent)
     : DatabaseTransfer(parent)
     , m_connection(connection)
-    , m_originals(new OriginalsUpdate(this))
+    , m_update(new DatabaseUpdate(this))
     , m_action(new ReaderAction(connection, u"databases"_s, this))
-    , m_lock(datafiles::originalPath("originals/lock"))
 {
-    m_lock.setStaleLockTime(0); // may take longer than 30 s
     connect(m_action, &ReaderAction::finished, this, [this](const QJsonObject &reply) {
         if (!isRunning())
             return;
@@ -53,8 +50,9 @@ DatabaseSender::DatabaseSender(ReaderConnection *connection, QObject *parent)
         fail(proto::str(osc::code::NoAnswer), ReaderConnection::lostText(), true);
         finish();
     });
-    connect(m_originals, &DatabaseTransfer::progress, this, &DatabaseTransfer::progress);
-    connect(m_originals, &DatabaseTransfer::finished, this, &DatabaseSender::onLoaded);
+    connect(m_update, &DatabaseTransfer::progress, this, &DatabaseTransfer::progress);
+    connect(m_update, &DatabaseTransfer::loaded, this, &DatabaseTransfer::loaded);
+    connect(m_update, &DatabaseTransfer::finished, this, &DatabaseSender::onLoaded);
 }
 
 bool DatabaseSender::isSupported(const ReaderInfo &info)
@@ -77,11 +75,6 @@ bool DatabaseSender::start(const QList<Kind> &kinds, QString *error)
         *error = notSupportedMessage();
         return false;
     }
-    QDir().mkpath(QFileInfo(m_lock.fileName()).absolutePath());
-    if (!m_lock.tryLock() && m_lock.error() == QLockFile::LockFailedError) {
-        *error = tr("Another OmniSpool program is sending databases. Try again later.");
-        return false;
-    }
     m_dates.clear();
     for (const Kind kind : kinds)
         m_dates.insert(kind, {});
@@ -99,12 +92,12 @@ bool DatabaseSender::start(const QList<Kind> &kinds, QString *error)
 void DatabaseSender::cancel()
 {
     m_cancelled = isRunning(); // with the next reply
-    m_originals->cancel();
+    m_update->cancel();
 }
 
 QString DatabaseSender::progressText() const
 {
-    return m_originals->isRunning() ? m_originals->progressText() : DatabaseTransfer::progressText();
+    return m_update->isRunning() ? m_update->progressText() : DatabaseTransfer::progressText();
 }
 
 void DatabaseSender::send(Step step)
@@ -161,18 +154,28 @@ void DatabaseSender::onLoaded()
 bool DatabaseSender::collect()
 {
     for (auto it = m_dates.cbegin(); it != m_dates.cend(); ++it) {
-        const OriginalsUpdate::Files files = OriginalsUpdate::files(it.key());
-        if (files.date <= it.value())
+        const QList<datafiles::Set> sets = datafiles::sets(it.key());
+        if (sets.isEmpty() || sets.first().date <= it.value())
             continue;
-        for (const OriginalsUpdate::File &from : files.files) {
-            QFile file(from.path);
-            const QByteArray data = file.open(QIODevice::ReadOnly) ? file.read(from.size) : QByteArray();
-            if (data.isEmpty() || data.size() != from.size)
+        const datafiles::Set &set = sets.first();
+        const auto read = [&set](const std::string &name, std::size_t at, std::size_t size, osc::Bytes *out) {
+            return datafiles::readPart(set.folder, name, at, size, out);
+        };
+        originals::Index index(it.key(), read);
+        if (!index.open())
+            return false;
+        const std::pair<std::string, std::size_t> files[] = {
+            {originals::dataName(it.key()), index.head().used},
+            {originals::indexName(it.key()), index.head().sumAt() + std::tuple_size<osc::Sha1::Sum>::value}};
+        for (const auto &[name, size] : files) {
+            osc::Bytes content;
+            if (!read(name, 0, size, &content))
                 return false;
+            const QByteArray data = corebridge::toQByteArray(content);
             // Qt puts the size before the stream
             const QByteArray packed = qCompress(data).sliced(4);
             const bool isFirst = m_files.isEmpty() || m_files.last().kind != it.key();
-            m_files.append({it.key(), files.date, from.name, data.size(),
+            m_files.append({it.key(), set.date, corebridge::fromStd(name), data.size(),
                             QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()), packed, !isFirst});
             m_all += packed.size();
         }
@@ -205,7 +208,9 @@ void DatabaseSender::onReply(const QJsonObject &reply)
         for (auto it = m_dates.begin(); it != m_dates.end(); ++it)
             it.value() = reply.value(QLatin1StringView(osc::database::name(it.key()))).toString();
         m_step = Step::Load;
-        return m_originals->start(m_dates);
+        if (QString error; !m_update->start(m_dates, &error))
+            stop(proto::str(SP_ERR_BUSY), error);
+        return;
     }
     if (m_step == Step::Start) {
         const int maxLine = reply.value(proto::str(SP_KEY_MAXLINE)).toInt();
@@ -244,7 +249,7 @@ void DatabaseSender::nextFile()
     if (!m_files.isEmpty())
         return send(Step::Start);
     // Without the newest ones: older ones may do
-    for (const WebUpdate::Failure &failure : m_originals->failures()) {
+    for (const DatabaseUpdate::Failure &failure : m_update->failures()) {
         const bool isSent = std::all_of(failure.kinds.begin(), failure.kinds.end(),
                                         [this](Kind kind) { return m_result.changed.contains(kind); });
         if (isSent)
@@ -308,8 +313,7 @@ void DatabaseSender::stop(const QString &code, const QString &message)
 void DatabaseSender::finish()
 {
     m_step = Step::Idle;
-    m_originals->cancel();
-    m_lock.unlock();
+    m_update->cancel();
     m_files.clear();
     m_connection->setLineLimit(0);
     m_connection->processes()->end(m_process);

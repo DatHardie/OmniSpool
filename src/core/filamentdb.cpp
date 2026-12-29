@@ -1,39 +1,10 @@
 #include "filamentdb.h"
 
+#include "corebridge.h"
+#include "datafiles.h"
 #include "openspool.h"
 
-#include <QFile>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
-
-using namespace Qt::StringLiterals;
-
-namespace {
-// Reads the extra fields of filament_db.json
-void readExtras(const QJsonObject &c, ColorEntry *entry)
-{
-    const QJsonArray temp = c.value(u"temp").toArray();
-    if (temp.size() == 2) {
-        entry->minTemp = temp.at(0).toInt();
-        entry->maxTemp = temp.at(1).toInt();
-    }
-    for (const QJsonValue &w : c.value(u"weights").toArray())
-        entry->weights << w.toInt();
-    for (const QJsonValue &d : c.value(u"diameters").toArray())
-        entry->diameters << d.toDouble();
-    entry->density = c.value(u"density").toDouble();
-    const QJsonArray bed = c.value(u"bed_temp").toArray();
-    if (bed.size() == 2) {
-        entry->minBed = bed.at(0).toInt();
-        entry->maxBed = bed.at(1).toInt();
-    }
-    const QJsonObject spools = c.value(u"spool_weights").toObject();
-    for (auto it = spools.begin(); it != spools.end(); ++it)
-        entry->spoolWeights.insert(it.key().toInt(), it.value().toDouble());
-}
-
-} // namespace
+#include <OscMakers.h>
 
 QString ColorEntry::rgb() const
 {
@@ -51,12 +22,12 @@ bool FilamentDb::load()
 {
     // A damaged one: the other
     bool found = false;
-    for (const datafiles::File &file : datafiles::files(m_kind)) {
+    for (const datafiles::Set &set : datafiles::sets(m_kind)) {
         QList<Manufacturer> makers;
-        if (!readFile(file.path, &makers))
+        if (!read(set.folder, &makers))
             continue;
         m_manufacturers = makers;
-        m_file = file;
+        m_date = set.date;
         found = true;
         break;
     }
@@ -64,25 +35,45 @@ bool FilamentDb::load()
     return found;
 }
 
-bool FilamentDb::readFile(const QString &path, QList<Manufacturer> *out)
+bool FilamentDb::read(const QString &folder, QList<Manufacturer> *out) const
 {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly))
+    using namespace osc::makers;
+    const auto files = datafiles::open(m_kind, folder);
+    if (!files)
         return false;
-    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
-    for (const QJsonValue &v : root.value(u"manufacturers").toArray()) {
-        const QJsonObject o = v.toObject();
+    List list(m_kind == osc::database::Kind::OpenSpool ? Source::SpoolmanDb : Source::OpenPrintTag, *files);
+    const auto isDone = [&list] {
+        List::Step step = list.step();
+        while (step == List::Step::More)
+            step = list.step();
+        return step == List::Step::Done;
+    };
+    if (!isDone())
+        return false;
+    for (std::size_t i = 0; i < list.names().size(); ++i) {
+        list.open(i);
+        if (!isDone())
+            return false;
+        const Maker &maker = list.maker();
+        if (maker.products.empty())
+            continue;
         Manufacturer m;
-        m.name = o.value(u"name").toString();
-        for (const QJsonValue &mv : o.value(u"materials").toArray())
-            m.materials << mv.toString();
-        for (const QJsonValue &cv : o.value(u"colors").toArray()) {
-            const QJsonObject c = cv.toObject();
+        m.name = corebridge::fromStd(maker.name);
+        m.materials = corebridge::toQStringList(maker.materials);
+        for (const Product &p : maker.products) {
             ColorEntry entry;
-            entry.name = c.value(u"name").toString();
-            entry.material = c.value(u"material").toString();
-            entry.hex = c.value(u"hex").toString();
-            readExtras(c, &entry);
+            entry.name = corebridge::fromStd(p.name);
+            entry.material = corebridge::fromStd(p.material);
+            entry.hex = corebridge::fromStd(p.hex);
+            entry.minTemp = p.minTemp;
+            entry.maxTemp = p.maxTemp;
+            entry.weights = QList<int>(p.weights.begin(), p.weights.end());
+            entry.diameters = QList<double>(p.diameters.begin(), p.diameters.end());
+            entry.density = p.density;
+            entry.minBed = p.minBed;
+            entry.maxBed = p.maxBed;
+            for (const auto &[weight, empty] : p.spools)
+                entry.spoolWeights.insert(weight, empty);
             m.colors.append(entry);
         }
         out->append(m);

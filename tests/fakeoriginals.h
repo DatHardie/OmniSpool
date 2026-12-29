@@ -6,18 +6,19 @@
 #include <OscBambu.h>
 #include <OscDatabase.h>
 #include <OscInflate.h>
+#include <OscOriginals.h>
 
+#include <QCryptographicHash>
 #include <QDateTime>
-#include <QJsonArray>
-#include <QJsonDocument>
-#include <QJsonObject>
+#include <QDir>
+#include <QFile>
 
 #include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
-// The projects, and their files on a card
+// The projects, with files on card or disk
 class FakeOriginals : public FakeProjects
 {
 public:
@@ -85,30 +86,79 @@ public:
         if (next.kind != Next::Kind::Finished)
             qFatal("not loaded: %s", next.message.render().c_str());
     }
+
+    // As app and CLI keep them, see datafiles
+    void save(Kind kind, const QString &folder)
+    {
+        Files files;
+        put(kind, &files, {});
+        for (const auto &[name, content] : files)
+            write(path(folder, name), QByteArray::fromStdString(content));
+    }
+    // Both files together; empty: not there
+    static QByteArray saved(Kind kind, const QString &folder)
+    {
+        return read(path(folder, osc::originals::dataName(kind))) + read(path(folder, osc::originals::indexName(kind)));
+    }
+    // As after a first load that broke off
+    static void makeIncomplete(Kind kind, const QString &folder)
+    {
+        const QString file = path(folder, osc::originals::indexName(kind));
+        const QByteArray old = read(file);
+        osc::originals::IndexHead head;
+        if (!osc::originals::parseIndexHead(old.toStdString(), &head))
+            qFatal("no index");
+        head.isComplete = false;
+        head.date = osc::originals::PartialDate;
+        const QByteArray text = QByteArray::fromStdString(head.text()) + old.sliced(head.Size).chopped(20);
+        write(file, text + QCryptographicHash::hash(text, QCryptographicHash::Sha1));
+    }
+    enum class Damage { Data, Index, Contents, Id }; // Id: data of another load
+    static void damage(Kind kind, const QString &folder, Damage what)
+    {
+        const bool isData = what == Damage::Data || what == Damage::Id;
+        const QString file = path(folder, isData ? osc::originals::dataName(kind) : osc::originals::indexName(kind));
+        QByteArray content = read(file);
+        if (what == Damage::Contents)
+            content.replace(osc::originals::IndexHead::Size, 100, QByteArray(100, '\xFF'));
+        else if (what == Damage::Id)
+            content[osc::originals::DataHead::IdSize] = '?'; // within the id
+        else
+            content.chop(1);
+        write(file, content);
+    }
+
+private:
+    static QString path(const QString &folder, const std::string &name)
+    {
+        return folder + QString::fromStdString(name.substr(name.rfind('/')));
+    }
+    static QByteArray read(const QString &path)
+    {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+    static void write(const QString &path, const QByteArray &content)
+    {
+        QFile file(path);
+        if (!QDir().mkpath(QFileInfo(path).path()) || !file.open(QIODevice::WriteOnly) || file.write(content) != content.size())
+            qFatal("not written: %s", qPrintable(path));
+    }
 };
 
-// The dumps of data/bambu_dumps.bin, by what it offers
-inline QJsonObject useShipped(FakeOriginals *web, const QByteArray &pack)
+// Dumps of a set; another UID's data: unreadable
+using FakeDumps = QMap<QByteArray, QList<osc::bambu::Dump>>; // by folder
+
+inline void saveDumps(const QString &folder, const FakeDumps &dumps, const QString &date = QStringLiteral("2026-01-02T03:04:05Z"))
 {
-    const std::string file = pack.toStdString();
-    osc::bambu::PackHead head;
-    if (!osc::bambu::parsePackHead(file, &head))
-        qFatal("no pack");
-    const QByteArray json = QByteArray::fromStdString(file.substr(head.indexAt(), head.indexSize));
-    const QJsonObject offered = QJsonDocument::fromJson(json).object().value(QStringLiteral("materials")).toObject();
-    std::map<std::string, osc::Bytes> all; // by UID
-    for (std::size_t at = head.indexAt() + head.indexSize; at < file.size(); at += 1024)
-        all[osc::toHex(file.substr(at, 4))] = file.substr(at, 1024);
-    web->git[osc::database::Kind::Bambu].files.clear();
-    for (auto m = offered.begin(); m != offered.end(); ++m) {
-        const QJsonObject types = m->toObject();
-        for (auto t = types.begin(); t != types.end(); ++t) {
-            const QByteArray folder = (m.key() + u'/' + QString(t.key()).replace(QStringLiteral(" / "), QStringLiteral("/"))).toUtf8();
-            for (const QJsonValue uid : t->toArray())
-                web->addDump(folder, {uid.toString().toStdString(), all.at(uid.toString().toStdString())});
-        }
+    FakeOriginals web;
+    web.git[osc::database::Kind::Bambu].files.clear();
+    for (auto it = dumps.begin(); it != dumps.end(); ++it) {
+        for (const osc::bambu::Dump &dump : it.value())
+            web.addDump(it.key(), dump);
     }
-    return offered;
+    web.setDate(osc::database::Kind::Bambu, date);
+    web.save(osc::database::Kind::Bambu, folder);
 }
 
 // The Bambu Lab dumps on a card

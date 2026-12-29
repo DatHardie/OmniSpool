@@ -1,4 +1,4 @@
-// Generated from tigertag/index.tsv by update_device_tigertag, do not edit
+// Generated from database/ of the TigerTag-RFID-Guide by update_device_tigertag, do not edit
 // Data: TigerTag-RFID-Guide (https://github.com/TigerTag-Project/TigerTag-RFID-Guide), CC0-1.0
 #include "OsdTigerTag.h"
 
@@ -7,7 +7,7 @@ namespace osd::tigertag {
 const char *shippedNames()
 {
     return
-    "tigertag\0111\0112026-12-23T22:31:43Z\n"
+    "tigertag\0111\0112026-12-23T22:31:45Z\n"
     "material\011425\011142\011ABS-CF\011ABS\011240\011280\01180\0118\01185\01190\n"
     "material\011735\011142\011ABS-AF\011ABS\011240\011290\01185\0118\01185\01190\n"
     "material\0111173\011142\011PA6-GF\011PA6\011260\011300\01185\01112\011100\011105\n"

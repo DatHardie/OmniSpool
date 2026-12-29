@@ -29,7 +29,7 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
 - **Bambu Lab**: read original tags and clone known ones onto magic tags
 - **Tag tools**: identify, analyse, reset and clone tags, magic tags included
 - **Filament data built in**, newer data from the web: 92 brands from SpoolmanDB, 16516 products of the OpenPrintTag
-  database, 33413 TigerTag products, 9561 Bambu Lab tag dumps
+  database, 33413 TigerTag products, 9599 Bambu Lab tag dumps
 - **Safe writing**: every tag is checked first; what cannot be written is left untouched
 - **Reader included**: firmware for 25 boards, flashed from the app; the two Arduino Uno R4 need a
   [build of their firmware](docs/building.md#boards-without-a-shipped-image) first
@@ -77,7 +77,7 @@ cmake -B build -DCMAKE_PREFIX_PATH=<Qt install path>
 cmake --build build
 ```
 
-CMake downloads everything else. Options: [Building](docs/building.md).
+The build downloads everything else, the databases included. Options: [Building](docs/building.md).
 
 ## Documentation
 

@@ -1,17 +1,19 @@
 #include "cli/cli.h"
 #include "core/bambudumpstore.h"
+#include "core/filamentdb.h"
 #include "core/firmwareflasher.h"
 #include "core/firmwareupdate.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
 #include "core/hardware.h"
+#include "core/tigertagdb.h"
 #include "loopbackdevice.h"
+#include "realoriginals.h"
 
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QProcess>
@@ -94,6 +96,7 @@ private slots:
     void bundledFirmwareForEsp32();
     void repositoryImages();
     void documentsNameTheVersions();
+    void readmeCountsTheData();
     void findEsptoolFromEnvironment();
     void flashSucceeds();
     void flashKeepsSettings();
@@ -171,7 +174,7 @@ void TestFirmwareFlasher::cleanup()
 {
     for (const char *name : {"OMNISPOOL_FIRMWARE_DIR", "OMNISPOOL_ESPTOOL", "FAKE_ESPTOOL_ARGS",
                              "FAKE_ESPTOOL_MODE", "OMNISPOOL_UF2_DRIVES", "OMNISPOOL_AVRDUDE",
-                             "OMNISPOOL_DFU_UTIL", "OMNISPOOL_BOSSAC"})
+                             "OMNISPOOL_DFU_UTIL", "OMNISPOOL_BOSSAC", "OMNISPOOL_SHIPPED_ORIGINALS_DIR"})
         qunsetenv(name);
     FirmwareFlasher::setPortSource({});
 }
@@ -1217,21 +1220,6 @@ void TestFirmwareFlasher::documentsNameTheVersions()
     QVERIFY(text(u"CHANGELOG.md"_s)
                 .contains(u"Reader firmware %1, protocol %2, command line level %3."_s.arg(firmware, protocol, level)));
     QVERIFY(text(u"README.md"_s).contains(u"firmware for %1 boards"_s.arg(boards)));
-    // The size of the data
-    const auto manufacturers = [&](const QString &name) {
-        return QJsonDocument::fromJson(text(u"data/"_s + name).toUtf8()).object().value(u"manufacturers"_s).toArray();
-    };
-    qsizetype printTag = 0;
-    for (const QJsonValue &m : manufacturers(u"openprinttag_db.json"_s))
-        printTag += m[u"colors"_s].toArray().size();
-    qsizetype products = 0;
-    for (const QString &name : QDir(root + u"/data/tigertag"_s).entryList({u"[0-9]*.tsv"_s}, QDir::Files))
-        products += text(u"data/tigertag/"_s + name).count(u'\n');
-    BambuDumpStore dumps(root + u"/data/bambu_dumps.bin"_s, QString());
-    QVERIFY(dumps.load());
-    QVERIFY(text(u"README.md"_s).simplified()
-                .contains(u"%1 brands from SpoolmanDB, %2 products of the OpenPrintTag database, %3 TigerTag products, %4 Bambu Lab tag dumps"_s
-                              .arg(manufacturers(u"filament_db.json"_s).size()).arg(printTag).arg(products).arg(dumps.totalDumps())));
     QVERIFY(text(u"docs/building.md"_s).contains(u"holds the firmware for %1 of the %2 boards"_s.arg(images).arg(boards)));
     // The oldest firmware the program works with
     const QString oldest = QString::number(ReaderInfo::MinFirmware);
@@ -1242,6 +1230,21 @@ void TestFirmwareFlasher::documentsNameTheVersions()
     const QRegularExpressionMatch own = display.match(text(u"firmware/OmniSpool/OmniSpool.ino"_s));
     QVERIFY(own.hasMatch());
     QVERIFY(text(u"CHANGELOG.md"_s).contains(u"LCDWIKI ES3C40P: firmware %1."_s.arg(own.captured(1))));
+}
+
+void TestFirmwareFlasher::readmeCountsTheData()
+{
+    NEED_ORIGINALS();
+    qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", realoriginals::folder().toUtf8());
+    FilamentDb brands, printTag(osc::database::Kind::OpenPrintTag);
+    TigerTagDb tigerTag;
+    BambuDumpStore dumps(realoriginals::folder(), QString());
+    QVERIFY(brands.load() && printTag.load() && tigerTag.load() && dumps.load());
+    QFile readme(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES "/../../README.md"));
+    QVERIFY(readme.open(QIODevice::ReadOnly));
+    const QString counts = u"%1 brands from SpoolmanDB, %2 products of the OpenPrintTag database, %3 TigerTag products, %4 Bambu Lab tag dumps"_s
+                               .arg(brands.manufacturers().size()).arg(printTag.productCount()).arg(tigerTag.productCount()).arg(dumps.totalDumps());
+    QVERIFY2(QString::fromUtf8(readme.readAll()).simplified().contains(counts), qPrintable(counts));
 }
 
 void TestFirmwareFlasher::findEsptoolFromEnvironment()

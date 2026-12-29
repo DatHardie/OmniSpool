@@ -15,9 +15,10 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
   - `OmniSpoolUpdate`: updates of ESP boards
   - `OmniSpoolDevice`: display boards, LVGL
 - `firmware/images/`: built firmware per board.
-- `data/`: filament databases, Bambu dumps, OpenPrintTag tables, TigerTag products.
-- `tools/`: the scripts that make this data. `tools/devicetexts.*`, `tools/devicefilaments.*`,
-  `tools/deviceopenprinttag.*` and `tools/devicetigertag.*` make the tables of the device screens.
+- `data/`: OpenPrintTag tables, and the commits of the databases, which the build loads.
+- `tools/`: loads the databases, moves their commits and makes the OpenPrintTag tables. `tools/devicetexts.*`,
+  `tools/devicefilaments.*`, `tools/deviceopenprinttag.*` and `tools/devicetigertag.*` make the tables of the device
+  screens.
 - `tests/`: test programs, models of reader chips and tags.
 - `translations/`: German translation.
 
@@ -139,10 +140,10 @@ A new test that needs no hardware is a required one. A new function that uses a 
 
 `tests/release_tests.py` (Python 3.12 or newer) runs the required tests and those with real readers, tags and
 servers, except what is left [by hand](#by-hand). Without options it clones the last commit into `build-release/`,
-builds and tests it there, builds the firmware of every board whose Arduino core is installed. On Linux, with `arduino-cli` and all
-cores in the versions of `cmake/firmware.cmake` it also compares this firmware with `firmware/images`, byte for byte
-(`images` in the summary): a difference means that the images are older than the sources. The rest it runs for what
-you name:
+builds and tests it there, builds the firmware of every board whose Arduino core is installed. It fails if the build
+has not loaded the databases of `data/sources.json`. On Linux, with `arduino-cli` and all cores in the versions of
+`cmake/firmware.cmake` it also compares this firmware with `firmware/images`, byte for byte (`images` in the summary): a
+difference means that the images are older than the sources. The rest it runs for what you name:
 
 ```bash
 python3 tests/release_tests.py --reader /dev/ttyUSB0=04A1B2C3D4E5F6 --reader /dev/ttyACM0=3A1C6DAE \
@@ -240,14 +241,10 @@ Environment variables, also honored by the programs:
 
 - `OMNISPOOL_NO_KEYCHAIN=1`: do not use the system keychain.
 - `OMNISPOOL_SETTINGS_DIR`: other folder for the settings, only `omnispool-cli`.
-- `OMNISPOOL_FILAMENT_DB`, `OMNISPOOL_OPENPRINTTAG_DB`, `OMNISPOOL_BAMBU_DUMPS`: other data files; updates overwrite them.
 - `OMNISPOOL_BAMBU_SCANS_DIR`: other folder of the own scans.
-- `OMNISPOOL_DATA_URL`: load the databases from this copy of the branch `data`.
-- `OMNISPOOL_PROJECTS_URL`: this server in place of those of the original projects, for the files a display gets;
-  without `OMNISPOOL_DATA_URL` also for the databases of the programs.
-- `OMNISPOOL_ORIGINALS_DIR`: other folder of the files a display gets.
-- `OMNISPOOL_TIGERTAG_DATA`: other folder of the shipped TigerTag data.
-- `OMNISPOOL_TIGERTAG_DIR`: other folder of its update.
+- `OMNISPOOL_PROJECTS_URL`: this server (address with `/` at the end) in place of those of the original projects, also while building.
+- `OMNISPOOL_ORIGINALS_DIR`: other folder of the loaded databases.
+- `OMNISPOOL_SHIPPED_ORIGINALS_DIR`: other folder of the shipped databases.
 - `OMNISPOOL_ESPTOOL`, `OMNISPOOL_AVRDUDE`, `OMNISPOOL_DFU_UTIL`, `OMNISPOOL_BOSSAC`: other flashing tools.
 - `OMNISPOOL_FIRMWARE_DIR`: other firmware folder.
 - `OMNISPOOL_UF2_DRIVES`: other boot loader drive.
@@ -260,9 +257,9 @@ Run `cmake --build build --target <target>`:
 |---|---|
 | Texts in the app | `update_translations` |
 | Texts of `OmniSpoolCore` or the device screens | `update_device_texts` |
-| `data/filament_db.json` | `update_device_filaments` |
+| Commit of `spoolmandb` in `data/sources.json` | `update_device_filaments` |
 | `data/openprinttag.json` | `update_device_openprinttag` |
-| `data/tigertag/` | `update_device_tigertag` |
+| Commit of `tigertag` in `data/sources.json` | `update_device_tigertag` |
 | User interface | `update_screenshots` |
 | Device screens | `update_device_screenshots` |
 | `FW_VERSION` | `update_firmware_images` |
@@ -272,67 +269,48 @@ Run `cmake --build build --target <target>`:
 - **Texts of `OmniSpoolCore` or the device screens**, or a feature around them: first the steps for the app, then
   `update_device_texts`.
 - **Stale tables**: `tst_devicetexts`, `tst_devicefilaments`, `tst_deviceopenprinttag` and `tst_devicetigertag` fail
-  until you run their target.
+  until you run their target. The tables of filaments and TigerTag need the loaded databases.
 - **`FW_VERSION`** needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and the Arduino cores of all shipped images.
 - **`FW_VERSION_<ID>`** needs `-DOMNISPOOL_BUILD_FIRMWARE=ON` and only that board's core.
 
 ## Filament data and Bambu dumps
 
-`data/` is generated from pinned commits of
+The databases are files of four projects, unchanged and not in this repository:
 [SpoolmanDB](https://github.com/Donkie/SpoolmanDB), the
-[Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library),
-[OpenPrintTag](https://github.com/prusa3d/OpenPrintTag), the
-[OpenPrintTag Material Database](https://github.com/OpenPrintTag/openprinttag-database) and
-[TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (`database/`), licenses in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); never edit
-it by hand, except the source list `data/sources.json`. Python 3.12
-or newer, with [PyYAML](https://pyyaml.org/) for the two OpenPrintTag sources and `tst_sources`. The
-OpenPrintTag tables are built into the program; rebuild after an update. After a new OpenPrintTag commit compare the
+[OpenPrintTag Material Database](https://github.com/OpenPrintTag/openprinttag-database),
+[TigerTag-RFID-Guide](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) (`database/`) and the
+[Bambu-Lab-RFID-Library](https://github.com/queengooborg/Bambu-Lab-RFID-Library), licenses in
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). `data/sources.json` names a commit of each; the build loads them
+into `build/data/originals` (`cmake/originals.cmake`, `tools/loadoriginals.cpp`).
+
+`data/openprinttag.json` holds the fields and lists of the [OpenPrintTag](https://github.com/prusa3d/OpenPrintTag)
+specification, made from a commit named there, too, and is built into the program. Never edit it by hand. Its script and
+`tst_sources` need Python 3.12 or newer with [PyYAML](https://pyyaml.org/). After a new OpenPrintTag commit compare the
 vectors in `tests/openprinttag/` with `tests/encode_decode` of the source by hand.
 
-`data/bambu_dumps.bin` holds all dumps: a head, the index as JSON and 1024 bytes per dump, sorted by UID
-(`OscBambuPack.h`). Keys that follow from the UID are 00 there; `Dump::addDerivedKeys()` puts them back.
-
-`data/tigertag/` has an `index.tsv` with the names, the date and the checksums of the source files, and one file per
-brand. `osc::tigerdb` reads them; its `Update` makes the same files from the source
-(`tst_tigertagdb` compares both ways with `tests/tigertag/`). It is used only with `OMNISPOOL_DATA_FROM_ORIGIN`, see
-[Downloads](#downloads).
-
 ```bash
-python tools/update_sources.py               # from the pinned commits
-python tools/update_sources.py --bump        # move to the newest commits first
-python tools/update_sources.py --only bambu  # one source only
-python tools/update_sources.py --source-dir spoolmandb=PATH  # local copy, labelled as such
-python tests/tst_sources.py                  # test the parsers
+python tools/update_sources.py --bump               # newest commits, new openprinttag.json
+python tools/update_sources.py --bump --only bambu  # one source only
+python tools/update_sources.py                      # openprinttag.json from its pinned commit
+python tools/update_sources.py --source-dir openprinttag=PATH  # local copy, labelled as such
+python tests/tst_sources.py                         # test the script and its parser
 ```
 
-### Downloads
+After new commits build, run the targets [above](#after-a-change) and correct the numbers in the README, which
+`tst_firmwareflasher` compares.
 
-App and `omnispool-cli` load the data from the branch `data` of this repository.
-`.github/workflows/data.yml` renews the branch every day: it takes the newest commits of the sources, runs
-`tools/update_sources.py` and `tools/pack_data.py`, and replaces the branch by one new commit if something changed.
-`data/` in `main` stays as pinned.
+### Database files
 
-- `index.json`: name, date, size and SHA-256 of each file. `osc::database::Update` reads it, checks and stores.
-- One file per database, a zlib stream; the files of `data/tigertag/` are packed into one. The files of the index
-  before stay for one round, because GitHub serves old copies for some minutes.
+App, command line and displays use the same files. `osc::originals::Update` loads newer ones, on the PC in
+`DatabaseUpdate`; `DatabaseSender` copies them to a display.
 
-The format of the index only grows: every released program reads it.
-
-Built with `OMNISPOOL_DATA_FROM_ORIGIN`, they load from the original projects and convert the data themselves. Both ways
-store the same files: `tst_databases` and `tst_sources` compare them with `tests/projects/expected`.
-
-### Files for displays
-
-A display uses the files of the original projects unchanged. It loads them over Wi-Fi, or the app loads and sends them
-(`OriginalsUpdate`, `DatabaseSender`), both with `osc::originals::Update`:
-
-- **OpenSpool, OpenPrintTag**: the first time the archive of the project, later the changed files with
+- **OpenSpool, OpenPrintTag**: without older files the archive of the project, else the changed files with
   [Git's protocol](https://git-scm.com/docs/gitprotocol-v2)
 - **Bambu Lab**: the `*-dump.bin` with Git's protocol
 - **TigerTag**: single files, stored as compressed as the server sends them
 
-Except in an archive, every file is checked against its Git id. Each database has two files, the same on card and PC
-(`OscOriginals.h`):
+Except in an archive, every file is checked against its Git id; the build uses no archive. Each database has two files,
+the same on card and PC (`OscOriginals.h`):
 
 - `<name>.data`: a head with a random id, then the contents one after another. An update only appends; when more than
   half of it is out of date, it starts a new file.
@@ -340,5 +318,5 @@ Except in an archive, every file is checked against its Git id. Each database ha
   file, and for Bambu Lab the UIDs. It is written last and ends with a SHA-1. After an interrupted load it is marked
   incomplete, and the next load goes on from there; only an archive starts again.
 
-`osc::originals::Reader` reads both as `osc::Files`. `osc::makers`, `osc::tigerdb` and `osc::bambu::DumpTree` make the
-lists of the screens from them.
+The PC has two sets, the shipped one and the user's; the newer one counts (`datafiles`). `osc::originals::Reader` reads
+both files as `osc::Files`. `osc::makers`, `osc::tigerdb` and `osc::bambu::DumpTree` make all lists from them.

@@ -35,10 +35,6 @@ struct Dump
     // Keys never read back: fill zeros
     // Returns the number of sectors filled
     int addDerivedKeys(const HmacSha256 &hmac);
-#if OSC_DATA_PROJECTS
-    // The other way: zeros for those
-    void dropDerivedKeys(const HmacSha256 &hmac);
-#endif
 
     // 64 blocks of 32 hex digits, else invalid
     static Dump fromHexBlocks(const std::string &uid, const std::vector<std::string> &blocks);

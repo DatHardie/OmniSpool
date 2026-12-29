@@ -3,17 +3,13 @@
     "repo": "Donkie/SpoolmanDB",
     "ref": "main",
     "commit": "cda62b99cfb0879a21124ab6219365f3e8677879",
-    "date": "2026-12-21T15:07:41Z",
-    "parser": "spoolmandb",
-    "output": "data/filament_db.json"
+    "date": "2026-12-21T15:07:41Z"
   },
   "bambu": {
     "repo": "queengooborg/Bambu-Lab-RFID-Library",
     "ref": "main",
     "commit": "d27781108dc077a0a47cf633babe89f0593a027c",
-    "date": "2026-12-04T14:42:53Z",
-    "parser": "bambu",
-    "output": "data/bambu_dumps.bin"
+    "date": "2026-12-04T14:42:53Z"
   },
   "openprinttag": {
     "repo": "prusa3d/OpenPrintTag",
@@ -30,19 +26,12 @@
     "repo": "OpenPrintTag/openprinttag-database",
     "ref": "main",
     "commit": "9e2abf82fb2cd4e344ac5d97d21c53768ba7f716",
-    "date": "2026-12-07T11:08:22Z",
-    "parser": "openprinttagdb",
-    "output": "data/openprinttag_db.json",
-    "extensions": [
-      ".yaml"
-    ]
+    "date": "2026-12-07T11:08:22Z"
   },
   "tigertag": {
     "repo": "TigerTag-Project/TigerTag-RFID-Guide",
     "ref": "main",
     "commit": "46b1c64100d477f491ac16d2a6973d32f2558ab0",
-    "date": "2026-12-23T22:31:45Z",
-    "parser": "tigertag",
-    "output": "data/tigertag"
+    "date": "2026-12-23T22:31:45Z"
   }
 }

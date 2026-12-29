@@ -31,7 +31,7 @@ DatabasesDialog::DatabasesDialog(Databases *databases, ReaderConnection *connect
     : QDialog(parent)
     , m_databases(databases)
     , m_connection(connection)
-    , m_update(new DatabaseUpdate(databases, this))
+    , m_update(new DatabaseUpdate(this))
     , m_sender(new DatabaseSender(connection, this))
 {
     setWindowTitle(tr("Databases"));
@@ -88,7 +88,9 @@ DatabasesDialog::DatabasesDialog(Databases *databases, ReaderConnection *connect
             transfer->cancel();
     });
     connect(m_load, &QPushButton::clicked, this, [this] {
-        m_update->start(allKinds());
+        QString error;
+        if (!m_update->start(allKinds(), &error))
+            say(error);
         updateControls();
     });
     connect(m_send, &QPushButton::clicked, this, [this] {
@@ -111,6 +113,7 @@ DatabasesDialog::DatabasesDialog(Databases *databases, ReaderConnection *connect
 void DatabasesDialog::watch(DatabaseTransfer *transfer)
 {
     connect(transfer, &DatabaseTransfer::logMessage, this, &DatabasesDialog::logMessage);
+    connect(transfer, &DatabaseTransfer::loaded, m_databases, qOverload<database::Kind>(&Databases::load));
     connect(transfer, &DatabaseTransfer::progress, this, [this, transfer](qint64 done, qint64 total) {
         m_bar->setRange(0, int(total)); // 0: unknown
         m_bar->setValue(int(done));
@@ -123,6 +126,7 @@ void DatabasesDialog::onFinished(const DatabaseTransfer *transfer)
 {
     const DatabaseTransfer::Result &r = transfer->result();
     const bool sent = transfer == m_sender;
+    m_databases->loadChanged();
     if (!r.code.isEmpty()) {
         say(r.message);
         if (!r.logged)

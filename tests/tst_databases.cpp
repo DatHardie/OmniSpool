@@ -1,27 +1,23 @@
-#include "bambupack.h"
 #include "core/bambudumpstore.h"
 #include "core/corebridge.h"
 #include "core/databases.h"
 #include "core/databasesender.h"
 #include "core/databaseupdate.h"
+#include "core/datafiles.h"
 #include "core/filamentdb.h"
 #include "core/openspool.h"
-#include "core/originalsupdate.h"
 #include "core/processtracker.h"
 #include "core/readerconnection.h"
 #include "core/tigertagdb.h"
 #include "fakearchive.h"
-#include "fakefiles.h"
 #include "fakefwreader.h"
-#include "fakeprojects.h"
-#include "tigerpack.h"
+#include "fakeoriginals.h"
 
-#include <QDirIterator>
+#include <QDir>
 #include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
-#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -45,18 +41,39 @@ void write(const QString &path, const QByteArray &data)
         qFatal("not written: %s", qPrintable(path));
 }
 
-// filament_db.json with one color
-QByteArray filaments(const QByteArray &date, const QByteArray &brand)
+// Files of a project; mark: a listed name
+FakeMaker::Files marked(Kind kind, const QByteArray &mark)
 {
-    return R"({"source":"Test","updated":")" + date + R"(","manufacturers":[{"name":")" + brand
-           + R"(","materials":["PLA"],"colors":[{"name":"Red","material":"PLA","hex":"FF0000"}]}]})";
+    if (kind == Kind::Bambu)
+        return {{"PLA/PLA Basic/" + mark + "/0A000001/x-dump.bin", QByteArray::fromHex("0A000001").leftJustified(1024, 'x')}};
+    if (kind != Kind::TigerTag)
+        return FakeMaker{mark, {{"Red"}}}.files(kind);
+    FakeMaker::Files files = FakeProjects::tigerTag();
+    files["database/id_brand.json"].replace("Brand 1\"", mark + '"');
+    return files;
 }
 
-QByteArray dumps(const QByteArray &date, const QString &uid)
+void save(Kind kind, const QString &folder, const QByteArray &mark, const char *date)
 {
-    QByteArray data(1024, '\0');
-    data.replace(2 * 16, 3, "PLA");
-    return bambupack::build({{u"PLA"_s, u"PLA Basic / Black"_s, uid, data}}, date);
+    FakeOriginals web;
+    web.git[kind].files = marked(kind, mark);
+    web.setDate(kind, QString::fromLatin1(date));
+    web.save(kind, folder);
+}
+
+// The mark an app shows; empty: nothing
+QString listed(Kind kind)
+{
+    if (kind == Kind::Bambu) {
+        BambuDumpStore store;
+        return store.load() ? store.variants(u"PLA"_s).value(0).section(u" / "_s, 1) : QString();
+    }
+    if (kind == Kind::TigerTag) {
+        TigerTagDb db;
+        return db.load() ? corebridge::fromStd(db.tables().brand(1)->name) : QString();
+    }
+    FilamentDb db(kind);
+    return db.load() ? db.manufacturers().first().name : QString();
 }
 
 // Letters that do not pack well
@@ -86,126 +103,45 @@ struct Link
     ReaderConnection connection;
 };
 
-// Files as a loader of OmniSpoolCore stores them
-struct Saved
+// Address on the server
+QString archiveOf(Kind kind)
 {
-    QMap<QString, QByteArray> files;
-    QString name;
-    QByteArray content;
-    QByteArray fails; // begin, write or commit
-    int writes = 0;
+    return QString::fromLatin1(FakeProjects::repository(kind)) + u"/tar.gz/refs/heads/main"_s;
+}
+QString gitOf(Kind kind)
+{
+    return QString::fromLatin1(FakeProjects::repository(kind)) + u"/git-upload-pack"_s;
+}
 
-    osc::database::Loader::Store store()
+// An update that runs to its end
+struct Updated
+{
+    DatabaseUpdate update;
+    QStringList log;
+    QList<Kind> loaded;
+    QString code, message;
+
+    explicit Updated(const FakeFiles &web, int timeoutMs = 5000)
     {
-        osc::database::Loader::Store s;
-        s.begin = [this](const std::string &n) {
-            name = QString::fromStdString(n);
-            content.clear();
-            return fails != "begin";
-        };
-        s.write = [this](std::string_view data) {
-            content.append(data.data(), qsizetype(data.size()));
-            ++writes;
-            return fails != "write";
-        };
-        s.commit = [this] {
-            if (fails != "commit")
-                files[name] = content;
-            return fails != "commit";
-        };
-        return s;
+        update.setServer(web.url(), timeoutMs);
+        QObject::connect(&update, &DatabaseTransfer::logMessage, &update, [this](const QString &text) { log << text; });
+        QObject::connect(&update, &DatabaseTransfer::loaded, &update, [this](Kind kind) { loaded << kind; });
     }
-};
-
-using Loader = osc::database::Loader;
-using Next = Loader::Next;
-
-const char *folderOf(Kind kind)
-{
-    return kind == Kind::OpenSpool ? "spoolmandb" : kind == Kind::OpenPrintTag ? "openprinttagdb" : "bambu";
-}
-
-QByteArray expectedOf(Kind kind)
-{
-    return contents(QStringLiteral(PROJECT_VECTORS "/expected/") + QLatin1StringView(osc::database::fileName(kind)));
-}
-
-FakeArchive archiveOf(Kind kind)
-{
-    return FakeArchive(QStringLiteral(PROJECT_VECTORS "/") + QLatin1StringView(folderOf(kind)));
-}
-
-std::unique_ptr<Loader> fromProject(Kind kind, Saved *saved, const char *have = "")
-{
-    return osc::database::makeLoader(kind, corebridge::parseJsonObject, saved->store(), have, {},
-                                     osc::database::Origin::Projects);
-}
-
-// Archive in pieces, all work; used: bytes taken
-Next loadAll(Loader *loader, const QByteArray &tar, qsizetype piece = 4096, qsizetype *used = nullptr)
-{
-    Next next = loader->start();
-    qsizetype at = 0;
-    for (bool more = true; more && at < tar.size(); at += piece)
-        more = loader->data(tar.constData() + at, size_t(std::min(piece, tar.size() - at)));
-    if (used)
-        *used = at;
-    std::size_t done = next.done;
-    const std::size_t total = next.total;
-    for (next = loader->fetched(); next.kind == Next::Kind::Work; next = loader->fetched()) {
-        // The bar goes on, not to its end
-        if (next.done < done || next.done >= next.total || next.total != total)
-            qFatal("the bar jumps");
-        done = next.done;
-    }
-    return next;
-}
-
-using Origin = osc::database::Origin;
-
-const char *archivePath(Kind kind)
-{
-    return kind == Kind::OpenSpool      ? "Donkie/SpoolmanDB/tar.gz/refs/heads/main"
-           : kind == Kind::OpenPrintTag ? "OpenPrintTag/openprinttag-database/tar.gz/refs/heads/main"
-                                        : "queengooborg/Bambu-Lab-RFID-Library/tar.gz/refs/heads/main";
-}
-
-// All databases on one server, of either origin
-class FakeOrigins : public FakeDataBranch
-{
-public:
-    // Each time later than before
-    explicit FakeOrigins(Origin from) : origin(from)
+    // false: with code and message
+    bool run(const QList<Kind> &kinds = All)
     {
-        add(Kind::OpenSpool, u"2026-12-08T01:02:03Z"_s);
-        add(Kind::OpenPrintTag, u"2026-12-08T01:02:03Z"_s);
-        add(Kind::Bambu, u"2026-12-08T01:02:03Z"_s);
-        if (origin == Origin::Branch) {
-            put(u"tigertag"_s, "2026-01-02T03:04:05Z", tigerpack::build(tigerpack::files(QStringLiteral(TIGERTAG_VECTORS "/expected"))));
-            return;
-        }
-        const QDir source(QStringLiteral(TIGERTAG_VECTORS "/source/database"));
-        for (QDirIterator it(source.path(), QDir::Files, QDirIterator::Subdirectories); it.hasNext();) {
-            const QString file = it.next();
-            files.insert(source.relativeFilePath(file), contents(file));
-        }
+        log.clear();
+        loaded.clear();
+        QSignalSpy finished(&update, &DatabaseTransfer::finished);
+        QString error;
+        if (!update.start(kinds, &error))
+            qFatal("not started: %s", qPrintable(error));
+        if (finished.isEmpty() && !finished.wait(15000))
+            qFatal("no end");
+        code = update.result().code;
+        message = update.result().message;
+        return finished.size() == 1 && finished.first().first().toBool() && !update.isRunning();
     }
-
-    // expected: the same file from both
-    void add(Kind kind, const QString &date)
-    {
-        expected[kind] = expectedOf(kind).replace("2026-01-02T03:04:05Z", date.toLatin1());
-        if (origin == Origin::Branch) {
-            put(QLatin1StringView(osc::database::name(kind)), date.toLatin1(), expected[kind]);
-        } else {
-            FakeArchive archive = archiveOf(kind);
-            archive.time = QDateTime::fromString(date, Qt::ISODate).toSecsSinceEpoch();
-            files[QLatin1StringView(archivePath(kind))] = FakeArchive::gzip(archive.tar());
-        }
-    }
-
-    const Origin origin;
-    QMap<Kind, QByteArray> expected;
 };
 
 // Values of a tree, for comparing
@@ -225,7 +161,7 @@ QByteArray shown(const osc::Tree::Value &v)
     case TreeKind::Bool:
         return text;
     case TreeKind::Number:
-        return v.number(&n) ? QByteArray::fromStdString(osc::pythonNumber(n)) : "?";
+        return v.number(&n) ? QByteArray::number(n, 'g', QLocale::FloatingPointShortest) : "?";
     case TreeKind::String:
         return '"' + text + '"';
     case TreeKind::List:
@@ -257,38 +193,36 @@ class TestDatabases : public QObject
 private slots:
     void initTestCase();
     void init();
-    void newerFileWins_data();
-    void newerFileWins();
+    void newerSetWins_data();
+    void newerSetWins();
+    void unusableSet_data();
+    void unusableSet();
+    void filamentValues_data();
     void filamentValues();
     void nothingThere();
-    void projectsAsTheTools_data();
-    void projectsAsTheTools();
-    void projectsUpToDate();
-    void projectsRefused_data();
-    void projectsRefused();
-    void projectsNotSaved();
-    void projectsGivenUp();
-    void projectsPaths();
     void archives();
     void trees_data();
     void trees();
     void numbers();
     void inflates();
-    void updatesAll_data();
     void updatesAll();
     void updateFails_data();
     void updateFails();
-    void updatesTigerBrands();
-    void projectFails_data();
-    void projectFails();
     void updateGoesOn();
     void updateNotSaved();
     void updateCancelled();
-    void projectCancelled();
-    void packedIndex();
+    void updateBreaksOff();
+    void updateClosed();
+    void updateFromShipped_data();
+    void updateFromShipped();
+    void oldIndexGoesFirst();
+    void updateOfUnusable_data();
+    void updateOfUnusable();
+    void updateForBuild();
     void progressTexts();
     void sendsNewest();
     void sendsWithoutWeb();
+    void sendsShipped();
     void sendNotSaved();
     void sendFails_data();
     void sendFails();
@@ -296,13 +230,13 @@ private slots:
     void sendRepeats();
     void sendUnplugged();
     void sendCancelled();
-    void sendByTwoPrograms();
+    void notByTwoPrograms();
     void sendRefused();
 
 private:
     QString path(const QString &name) const { return m_dir->filePath(name); }
-    // Old data of every type
-    void writeOld();
+    QString own() const { return path(u"originals"_s); }
+    QString shipped() const { return path(u"shipped"_s); }
     // The wanted files of a project, no others
     static void verifyOnCard(const FakeDataCard &card, Kind kind, const QMap<QByteArray, QByteArray> &files);
 
@@ -323,24 +257,9 @@ void TestDatabases::initTestCase()
 void TestDatabases::init()
 {
     m_dir = std::make_unique<QTemporaryDir>();
-    qputenv("OMNISPOOL_FILAMENT_DB", path(u"filament_db.json"_s).toUtf8());
-    qputenv("OMNISPOOL_OPENPRINTTAG_DB", path(u"openprinttag_db.json"_s).toUtf8());
-    qputenv("OMNISPOOL_BAMBU_DUMPS", path(u"bambu_dumps.bin"_s).toUtf8());
-    qputenv("OMNISPOOL_TIGERTAG_DIR", path(u"tigertag"_s).toUtf8());
-    qputenv("OMNISPOOL_TIGERTAG_DATA", path(u"none"_s).toUtf8());
-    qputenv("OMNISPOOL_ORIGINALS_DIR", path(u"originals"_s).toUtf8());
-    for (const char *url : {"OMNISPOOL_DATA_URL", "OMNISPOOL_PROJECTS_URL"}) // never the real sources
-        qputenv(url, "http://127.0.0.1:9/");
-}
-
-void TestDatabases::writeOld()
-{
-    write(path(u"filament_db.json"_s), filaments("2026-11-18", "Old"));
-    write(path(u"openprinttag_db.json"_s), filaments("2026-12-07T11:08:22Z", "Older"));
-    write(path(u"bambu_dumps.bin"_s), dumps("2026-12-04T14:42:53Z", u"0A000001"_s));
-    const QDir expected(QStringLiteral(TIGERTAG_VECTORS "/expected"));
-    for (const QString &name : expected.entryList(QDir::Files))
-        write(path(u"tigertag/"_s + name), contents(expected.filePath(name)));
+    qputenv("OMNISPOOL_ORIGINALS_DIR", own().toUtf8());
+    qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", shipped().toUtf8());
+    qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); // never the real sources
 }
 
 void TestDatabases::verifyOnCard(const FakeDataCard &card, Kind kind, const QMap<QByteArray, QByteArray> &files)
@@ -358,91 +277,126 @@ void TestDatabases::verifyOnCard(const FakeDataCard &card, Kind kind, const QMap
     QCOMPARE(found, wanted);
 }
 
-void TestDatabases::newerFileWins_data()
+void TestDatabases::newerSetWins_data()
 {
-    QTest::addColumn<QByteArray>("update"); // its date
-    QTest::addColumn<bool>("wins");
-    QTest::newRow("a second newer") << QByteArray("2026-12-07T11:08:23Z") << true;
-    QTest::newRow("the same") << QByteArray("2026-12-07T11:08:22Z") << false;
-    QTest::newRow("a second older") << QByteArray("2026-12-07T11:08:21Z") << false;
-    QTest::newRow("only a newer day") << QByteArray("2026-12-08") << true;
-    QTest::newRow("only the same day") << QByteArray("2026-12-07") << false;
-    QTest::newRow("no date") << QByteArray() << false;
-    QTest::newRow("not a date") << QByteArray("tomorrow") << false;
-}
-
-// Program data against an update
-void TestDatabases::newerFileWins()
-{
-    QFETCH(QByteArray, update);
-    QFETCH(bool, wins);
-    for (const char *name : {"OMNISPOOL_FILAMENT_DB", "OMNISPOOL_OPENPRINTTAG_DB"})
-        qputenv(name, QByteArray());
-    QStandardPaths::setTestModeEnabled(true);
-    const QString folder = QDir::currentPath();
-    const auto back = qScopeGuard([&folder] {
-        QStandardPaths::setTestModeEnabled(false);
-        QDir::setCurrent(folder);
-    });
-    QVERIFY(QDir::setCurrent(m_dir->path())); // its data/ is the program's
-    for (const Kind kind : {Kind::OpenSpool, Kind::OpenPrintTag}) {
-        const QString shipped = u"data/"_s + QLatin1StringView(osc::database::fileName(kind)), own = datafiles::updatePath(kind);
-        QVERIFY(!QFile::exists(QCoreApplication::applicationDirPath() + u'/' + shipped));
-        const auto clean = qScopeGuard([&own] { QFile::remove(own); });
-        write(shipped, filaments("2026-12-07T11:08:22Z", "Program"));
-        write(own, filaments(update, "Update"));
-        FilamentDb db(kind);
-        QSignalSpy loaded(&db, &FilamentDb::loaded);
-        QVERIFY(db.load());
-        QCOMPARE(loaded.size(), 1);
-        QCOMPARE(db.manufacturers().size(), 1);
-        QCOMPARE(db.manufacturers().first().name, wins ? u"Update"_s : u"Program"_s);
-        QCOMPARE(db.file().path, wins ? own : shipped);
-        QCOMPARE(db.date(), wins ? QString::fromLatin1(update).left(10) : u"2026-12-07"_s);
-        // Damaged: the other one
-        write(own, filaments("2099-01-01T00:00:00Z", "Update").chopped(3));
-        QVERIFY(db.load());
-        QCOMPARE(db.manufacturers().first().name, u"Program"_s);
-        write(shipped, "");
-        write(own, filaments("2026-01-01", "Update"));
-        QVERIFY(db.load());
-        QCOMPARE(db.date(), u"2026-01-01"_s);
-        // Both unusable: the loaded one stays
-        write(own, R"({"updated":"2026-12-09","manufacturers":[]})");
-        QVERIFY(!db.load());
-        QCOMPARE(db.manufacturers().first().name, u"Update"_s);
-        QVERIFY(!FilamentDb(kind).load());
+    QTest::addColumn<Kind>("kind");
+    QTest::addColumn<QByteArray>("date"); // of the user's; empty: none
+    QTest::addColumn<QString>("mark");
+    for (const Kind kind : All) {
+        const char *name = osc::database::name(kind);
+        QTest::addRow("%s a second newer", name) << kind << QByteArray("2026-12-07T11:08:23Z") << u"User"_s;
+        QTest::addRow("%s the same", name) << kind << QByteArray("2026-12-07T11:08:22Z") << u"User"_s;
+        QTest::addRow("%s a second older", name) << kind << QByteArray("2026-12-07T11:08:21Z") << u"Program"_s;
+        QTest::addRow("%s only the program's", name) << kind << QByteArray() << u"Program"_s;
     }
 }
 
+void TestDatabases::newerSetWins()
+{
+    QFETCH(Kind, kind);
+    QFETCH(QByteArray, date);
+    QFETCH(QString, mark);
+    save(kind, shipped(), "Program", "2026-12-07T11:08:22Z");
+    if (!date.isEmpty())
+        save(kind, own(), "User", date.constData());
+    QCOMPARE(datafiles::sets(kind).size(), date.isEmpty() ? 1 : 2);
+    QCOMPARE(listed(kind), mark);
+    Databases all;
+    QSignalSpy loaded(&all, &Databases::loaded);
+    all.load(kind);
+    QCOMPARE(loaded.size(), 1);
+    QCOMPARE(all.date(kind), u"2026-12-07"_s);
+    // Without the program's: the user's
+    QVERIFY(QDir(shipped()).removeRecursively());
+    QCOMPARE(listed(kind), date.isEmpty() ? QString() : u"User"_s);
+}
+
+void TestDatabases::unusableSet_data()
+{
+    QTest::addColumn<Kind>("kind");
+    QTest::addColumn<int>("damage"); // -1: incomplete
+    for (const Kind kind : All) {
+        const char *name = osc::database::name(kind);
+        QTest::addRow("%s incomplete", name) << kind << -1;
+        QTest::addRow("%s data cut off", name) << kind << int(FakeOriginals::Damage::Data);
+        QTest::addRow("%s index cut off", name) << kind << int(FakeOriginals::Damage::Index);
+        QTest::addRow("%s index damaged", name) << kind << int(FakeOriginals::Damage::Contents);
+        QTest::addRow("%s data of another load", name) << kind << int(FakeOriginals::Damage::Id);
+    }
+}
+
+// Newer, but the other one is used
+void TestDatabases::unusableSet()
+{
+    QFETCH(Kind, kind);
+    QFETCH(int, damage);
+    const auto spoil = [&](const QString &folder) {
+        damage < 0 ? FakeOriginals::makeIncomplete(kind, folder) : FakeOriginals::damage(kind, folder, FakeOriginals::Damage(damage));
+    };
+    save(kind, shipped(), "Program", "2026-12-07T11:08:22Z");
+    save(kind, own(), "User", "2026-12-08T11:08:22Z");
+    QCOMPARE(listed(kind), u"User"_s);
+    spoil(own());
+    QCOMPARE(listed(kind), u"Program"_s);
+    Databases all;
+    all.load(kind);
+    QCOMPARE(all.date(kind), u"2026-12-07"_s);
+    save(kind, own(), "User", "2026-12-06T11:08:22Z");
+    spoil(shipped());
+    QCOMPARE(listed(kind), u"User"_s);
+    spoil(own());
+    QCOMPARE(listed(kind), QString());
+}
+
+void TestDatabases::filamentValues_data()
+{
+    QTest::addColumn<Kind>("kind");
+    QTest::newRow("OpenSpool") << Kind::OpenSpool;
+    QTest::newRow("OpenPrintTag") << Kind::OpenPrintTag;
+}
+
+// The same from both formats
 void TestDatabases::filamentValues()
 {
-    write(path(u"filament_db.json"_s), R"({"updated":"2026-12-07T11:08:22Z","manufacturers":[{"name":"Acme",
-        "materials":["PLA+MATTE","PLA+GLOSS","asa"],"colors":[
-        {"name":"Red","material":"asa","hex":"FF0000","temp":[200,220],"bed_temp":[55,65],"density":1.24,
-         "weights":[250,1000],"diameters":[1.75,2.85],"spool_weights":{"250":90,"1000":168.7}},
-        {"name":"Plain","material":"asa","hex":""},
-        {"name":"Clear","material":"asa","hex":"FEFEFFCC","temp":[200]}]}]})");
-    FilamentDb db;
+    QFETCH(Kind, kind);
+    const FakeMaker acme{"Acme \xC3\xA9 's",
+                         {{"Red", "asa", "FF0000", {200, 220}, {55, 65}, 1.24, {{250, 90}, {1000, 168.7}}, {1.75, 2.85}},
+                          {"Plain", "asa", ""},
+                          {"Clear", "asa", "FEFEFFCC", {200, 200}},
+                          {"Gloss", "PLA+GLOSS", "010203", {}, {}, 0, {{1000, 0}}},
+                          {"Matte", "PLA+MATTE", "010203", {}, {}, 0, {{250, 0}, {1000, 0}}}}};
+    FakeOriginals web;
+    web.git[kind].files = acme.files(kind);
+    web.git[kind].files.insert(FakeMaker{"Zeta", {{"Blue"}}}.files(kind));
+    // Nothing to choose from: not listed
+    web.git[kind].files.insert(FakeMaker{"Nothing", {}}.files(kind));
+    web.save(kind, own());
+    FilamentDb db(kind);
     QVERIFY(db.load());
-    QCOMPARE(db.productCount(), 3);
-    const ColorEntry *red = db.find(u"acme"_s, u"ASA"_s, u"Red"_s);
+    QCOMPARE(db.productCount(), 6);
+    QCOMPARE(db.manufacturers().size(), 2);
+    const QString maker = u"Acme \u00e9 's"_s;
+    QCOMPARE(db.manufacturers().first().name, maker);
+    const ColorEntry *red = db.find(maker.toUpper(), u"ASA"_s, u"Red"_s);
     QVERIFY(red);
     QCOMPARE(red->minTemp, 200);
     QCOMPARE(red->maxTemp, 220);
     QCOMPARE(red->minBed, 55);
     QCOMPARE(red->maxBed, 65);
     QCOMPARE(red->density, 1.24);
+    QCOMPARE(red->rgb(), u"FF0000"_s);
     QCOMPARE(red->weights, (QList<int>{250, 1000}));
     QCOMPARE(red->diameters, (QList<double>{1.75, 2.85}));
     QCOMPARE(red->spoolWeights, (QMap<int, double>{{250, 90}, {1000, 168.7}}));
-    const ColorEntry *plain = db.find(u"Acme"_s, u"asa"_s, u"Plain"_s);
+    const ColorEntry *plain = db.find(maker, u"asa"_s, u"Plain"_s);
     QVERIFY(plain && plain->rgb().isEmpty() && plain->minTemp == 0 && plain->density == 0 && plain->weights.isEmpty());
-    const ColorEntry *clear = db.find(u"Acme"_s, u"asa"_s, u"Clear"_s);
-    QVERIFY(clear && clear->rgb().isEmpty() && clear->minTemp == 0);
-    // Order of the file: the usual material first
-    QCOMPARE(db.materialsOf(u"Acme"_s), (QStringList{u"PLA+MATTE"_s, u"PLA+GLOSS"_s, u"asa"_s}));
-    QCOMPARE(openspool::materialForType(u"PLA"_s, db.materialsOf(u"Acme"_s)), u"PLA+MATTE"_s);
+    const ColorEntry *clear = db.find(maker, u"asa"_s, u"Clear"_s);
+    QVERIFY(clear && clear->rgb().isEmpty() && clear->minTemp == 200 && clear->maxTemp == 200);
+    QCOMPARE(clear->hex, u"FEFEFFCC"_s);
+    QVERIFY(!db.find(maker, u"asa"_s, u"Blue"_s));
+    // The usual material first
+    QCOMPARE(db.materialsOf(maker), (QStringList{u"asa"_s, u"PLA+MATTE"_s, u"PLA+GLOSS"_s}));
+    QCOMPARE(openspool::materialForType(u"PLA"_s, db.materialsOf(maker)), u"PLA+MATTE"_s);
 }
 
 void TestDatabases::nothingThere()
@@ -453,199 +407,21 @@ void TestDatabases::nothingThere()
     QCOMPARE(loaded.size(), 4);
     for (const Kind kind : All) {
         QVERIFY(all.date(kind).isEmpty());
-        QVERIFY(all.file(kind).path.isEmpty());
+        QVERIFY(datafiles::sets(kind).isEmpty());
+        QCOMPARE(listed(kind), QString());
     }
     QCOMPARE(Databases::titles(All), u"OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
-    writeOld();
+    QVERIFY(!QDir(own()).exists()); // looking makes no folder
+    save(Kind::OpenSpool, own(), "Old", "2026-11-18T00:00:00Z");
+    save(Kind::OpenPrintTag, own(), "Older", "2026-12-07T11:08:22Z");
+    save(Kind::TigerTag, own(), "Tiger", "2026-01-02T03:04:05Z");
+    save(Kind::Bambu, own(), "Black", "2026-12-04T14:42:53Z");
     all.load();
     QCOMPARE(all.date(Kind::OpenSpool), u"2026-11-18"_s);
     QCOMPARE(all.date(Kind::OpenPrintTag), u"2026-12-07"_s);
     QCOMPARE(all.date(Kind::TigerTag), u"2026-01-02"_s);
     QCOMPARE(all.date(Kind::Bambu), u"2026-12-04"_s);
     QCOMPARE(all.openPrintTag()->manufacturers().first().name, u"Older"_s);
-}
-
-void TestDatabases::projectsAsTheTools_data()
-{
-    QTest::addColumn<int>("kind");
-    QTest::addColumn<int>("piece");
-    for (const Kind kind : {Kind::OpenSpool, Kind::OpenPrintTag, Kind::Bambu}) {
-        for (const int piece : {1, 511, 512, 1000000})
-            QTest::addRow("%s in %d", osc::database::name(kind), piece) << int(kind) << piece;
-    }
-}
-
-// expected/ comes from tools/parsers
-void TestDatabases::projectsAsTheTools()
-{
-    QFETCH(int, kind);
-    QFETCH(int, piece);
-    const auto of = Kind(kind);
-    for (const char *have : {"", "2025-12-31", "2026-01-02T03:04:04Z"}) {
-        Saved saved;
-        const auto loader = fromProject(of, &saved, have);
-        const Next first = loader->start();
-        QCOMPARE(first.kind, Next::Kind::Fetch);
-        QVERIFY(first.packed == Next::Packed::Gzip && first.bytes > 0 && first.total > first.bytes);
-        QVERIFY(QByteArray::fromStdString(first.url).startsWith("https://codeload.github.com/"));
-        QCOMPARE(first.total - first.work, first.bytes);
-        QCOMPARE(first.doneAt(5), 5U);
-        QCOMPARE(first.doneAt(first.bytes * 2), first.bytes); // larger by now
-        const Next last = loadAll(loader.get(), archiveOf(of).tar(), piece);
-        QVERIFY2(last.kind == Next::Kind::Finished, last.code.c_str());
-        QCOMPARE(last.done, last.total);
-        QVERIFY(loader->changed());
-        QCOMPARE(loader->date(), "2026-01-02T03:04:05Z");
-        QCOMPARE(saved.files.keys(), QStringList{QLatin1StringView(osc::database::fileName(of))});
-        QCOMPARE(saved.files.first(), expectedOf(of));
-        QCOMPARE(osc::database::dateFrom(of, saved.files.first().first(512).toStdString()), loader->date());
-        QCOMPARE(loader->fetched().kind, Next::Kind::Failed); // over
-    }
-}
-
-// The first entry tells the date
-void TestDatabases::projectsUpToDate()
-{
-    for (const Kind kind : {Kind::OpenSpool, Kind::OpenPrintTag, Kind::Bambu}) {
-        for (const char *have : {"2026-01-02T03:04:05Z", "2026-02-01T00:00:00Z"}) {
-            Saved saved;
-            const auto loader = fromProject(kind, &saved, have);
-            qsizetype used = 0;
-            QCOMPARE(loadAll(loader.get(), archiveOf(kind).tar(), 512, &used).kind, Next::Kind::Finished);
-            QCOMPARE(used, 3 * 512); // commit, first folder
-            QVERIFY(!loader->changed());
-            QCOMPARE(loader->date(), have);
-            QVERIFY(saved.name.isEmpty());
-        }
-    }
-}
-
-void TestDatabases::projectsRefused_data()
-{
-    using Change = std::function<void(FakeArchive *)>;
-    QTest::addColumn<int>("kind");
-    QTest::addColumn<Change>("change");
-    QTest::addColumn<int>("cut"); // of the end
-    QTest::addColumn<int>("flip"); // this byte
-    const auto file = [](const char *name, const QByteArray &content) {
-        return Change([=](FakeArchive *a) { a->files[name] = content; });
-    };
-    const auto without = [](const char *start) {
-        return Change([=](FakeArchive *a) { a->files.removeIf([=](auto it) { return it.key().startsWith(start); }); });
-    };
-    const Change same = [](FakeArchive *) {};
-    const int spool = int(Kind::OpenSpool), print = int(Kind::OpenPrintTag), bambu = int(Kind::Bambu);
-    for (const int kind : {spool, print, bambu}) {
-        const char *name = osc::database::name(Kind(kind));
-        QTest::addRow("%s without its end", name) << kind << same << 1024 << -1;
-        QTest::addRow("%s half", name) << kind << same << 5000 << -1;
-        QTest::addRow("%s damaged name", name) << kind << same << 0 << 1540;
-        QTest::addRow("%s damaged first entry", name) << kind << same << 0 << 1030;
-        QTest::addRow("%s nothing usable", name) << kind << Change([](FakeArchive *a) { a->files = {{"README.md", "x"}}; }) << 0 << -1;
-        if (kind != bambu) // takes any folders
-            QTest::addRow("%s other folders", name) << kind << Change([](FakeArchive *a) { a->folder = "a/b/"; }) << 0 << -1;
-    }
-    QTest::newRow("maker no JSON") << spool << file("filaments/b.json", "{") << 0 << -1;
-    QTest::newRow("maker a list") << spool << file("filaments/b.json", "[]") << 0 << -1;
-    QTest::newRow("maker without filaments") << spool << file("filaments/b.json", R"({"manufacturer":"B"})") << 0 << -1;
-    QTest::newRow("filaments no list") << spool << file("filaments/b.json", R"({"filaments":{}})") << 0 << -1;
-    QTest::newRow("maker a number") << spool << file("filaments/b.json", R"({"filaments":[],"manufacturer":5})") << 0 << -1;
-    QTest::newRow("material a number") << spool << file("filaments/b.json", R"({"filaments":[{"material":5}]})") << 0 << -1;
-    QTest::newRow("colors no list") << spool << file("filaments/b.json", R"({"filaments":[{"colors":null}]})") << 0 << -1;
-    QTest::newRow("no UTF-8") << spool << file("filaments/b.json", "{\"filaments\":[],\"a\":\"\xFF\"}") << 0 << -1;
-    QTest::newRow("too large") << spool << file("filaments/b.json", QByteArray(1100000, ' ')) << 0 << -1;
-    QTest::newRow("too many values") << spool << file("filaments/b.json", "{\"filaments\":[],\"a\":[" + QByteArray("0,").repeated(60000) + "0]}") << 0 << -1;
-    QTest::newRow("too many lines") << print << file("data/brands/b.yaml", QByteArray("- a\n").repeated(60000)) << 0 << -1;
-    QTest::newRow("no YAML") << print << file("data/materials/acme/b.yaml", "[: broken") << 0 << -1;
-    QTest::newRow("no YAML in a brand") << print << file("data/brands/b.yaml", "a: b: c\n") << 0 << -1;
-    QTest::newRow("no brands") << print << without("data/brands/") << 0 << -1;
-    QTest::newRow("no materials") << print << without("data/materials/") << 0 << -1;
-    QTest::newRow("no readable dump") << bambu << without("PLA") << 0 << -1;
-}
-
-void TestDatabases::projectsRefused()
-{
-    QFETCH(int, kind);
-    QFETCH(std::function<void(FakeArchive *)>, change);
-    QFETCH(int, cut);
-    QFETCH(int, flip);
-    FakeArchive archive = archiveOf(Kind(kind));
-    change(&archive);
-    QByteArray tar = archive.tar().chopped(cut);
-    if (flip >= 0)
-        tar[flip] = char(tar[flip] ^ 1);
-    Saved saved;
-    const auto loader = fromProject(Kind(kind), &saved, "2025-01-01");
-    const Next next = loadAll(loader.get(), tar);
-    QCOMPARE(next.kind, Next::Kind::Failed);
-    QCOMPARE(next.code, "bad_reply");
-    QVERIFY(!next.message.isEmpty() && !loader->changed());
-    QVERIFY(saved.files.isEmpty() && saved.name.isEmpty()); // not even begun
-}
-
-void TestDatabases::projectsNotSaved()
-{
-    for (const Kind kind : {Kind::OpenSpool, Kind::OpenPrintTag, Kind::Bambu}) {
-        for (const char *step : {"begin", "write", "commit"}) {
-            Saved saved;
-            saved.fails = step;
-            const auto loader = fromProject(kind, &saved);
-            const Next next = loadAll(loader.get(), archiveOf(kind).tar());
-            QCOMPARE(next.kind, Next::Kind::Failed);
-            QCOMPARE(next.code, "save_failed");
-            QVERIFY(!loader->changed() && saved.files.isEmpty());
-            // And once more, from the start
-            saved.fails.clear();
-            QCOMPARE(loadAll(loader.get(), archiveOf(kind).tar()).kind, Next::Kind::Finished);
-            QCOMPARE(saved.files.first(), expectedOf(kind));
-        }
-    }
-}
-
-// Between any two steps
-void TestDatabases::projectsGivenUp()
-{
-    FakeArchive archive = archiveOf(Kind::Bambu);
-    // Enough for several pieces
-    const QByteArray dump = archive.files.value("PLA/PLA Basic/Black/hf-mf-00000002-dump.json");
-    for (int i = 0; i < 100; ++i) {
-        const QByteArray uid = QByteArray::number(0x10000000 + i, 16).toUpper();
-        archive.files["PLA/A/B/" + uid + "-dump.json"] = QByteArray(dump).replace("00000002", uid);
-    }
-    const QByteArray tar = archive.tar();
-    Saved saved;
-    int steps = 0;
-    for (int stop = 0; stop <= steps; ++stop) {
-        const auto loader = fromProject(Kind::Bambu, &saved);
-        loader->start();
-        QVERIFY(loader->data(tar.constData(), size_t(tar.size())));
-        Next next = loader->fetched();
-        for (steps = 0; next.kind == Next::Kind::Work && steps < stop; ++steps)
-            next = loader->fetched();
-        if (next.kind == Next::Kind::Work) {
-            ++steps;
-            loader->keep();
-            QVERIFY(saved.files.isEmpty());
-        }
-    }
-    QVERIFY(steps >= 4);
-    QCOMPARE(saved.files.size(), 1);
-    // Few large writes
-    saved.writes = 0;
-    QCOMPARE(loadAll(fromProject(Kind::Bambu, &saved).get(), tar).kind, Next::Kind::Finished);
-    QVERIFY(saved.writes <= saved.files.first().size() / 32768 + 2);
-}
-
-// Names that Windows cannot check out
-void TestDatabases::projectsPaths()
-{
-    FakeArchive archive = archiveOf(Kind::Bambu);
-    const QByteArray dump = archive.files.take("PLA-CF/PLA-CF/Green/hf-mf-FF000006-dump.json");
-    archive.files["PLA-CF/PLA-CF/Gr\xC3\xBCn \"\xF0\x9F\x98\x80\"/" + QByteArray(120, 'x') + "/a-dump.json"] = dump;
-    Saved saved;
-    QCOMPARE(loadAll(fromProject(Kind::Bambu, &saved).get(), archive.tar()).kind, Next::Kind::Finished);
-    // As Python's json.dumps
-    QVERIFY(saved.files.first().contains(R"("PLA-CF":{"PLA-CF / Gr\u00fcn \"\ud83d\ude00\"":["FF000006"]}}})"));
 }
 
 void TestDatabases::archives()
@@ -757,7 +533,6 @@ void TestDatabases::trees()
     QVERIFY(!osc::Tree().root()["a"]["b"].first());
 }
 
-// As Python writes them
 void TestDatabases::numbers()
 {
     for (const char *text : {"0", "1", "-1", "1.24", "168.7", "0.05", "0.001", "0.0001", "1.234567", "0.1234567", "1000000", "123456789.5",
@@ -765,11 +540,10 @@ void TestDatabases::numbers()
         double n = 0;
         QVERIFY2(osc::numberFrom(text, &n), text);
         QCOMPARE(n, QByteArray(text).toDouble());
-        QCOMPARE(osc::pythonNumber(n), text);
     }
     double n = 0;
-    QVERIFY(osc::numberFrom("2.50", &n) && osc::pythonNumber(n) == "2.5");
-    QVERIFY(osc::numberFrom("1000.0", &n) && osc::pythonNumber(n) == "1000");
+    QVERIFY(osc::numberFrom("2.50", &n) && n == 2.5);
+    QVERIFY(osc::numberFrom("1000.0", &n) && n == 1000);
     QVERIFY(osc::numberFrom("0.30000000000000004", &n) && n == 0.1 + 0.2);
     for (const char *bad : {"", "-", ".", "1.2.3", "x", "1x"})
         QVERIFY2(!osc::numberFrom(bad, &n), bad);
@@ -780,7 +554,7 @@ void TestDatabases::inflates()
     QByteArray noise(100000, '\0');
     for (char &c : noise)
         c = char(QRandomGenerator::global()->bounded(256));
-    const QByteArray tar = archiveOf(Kind::OpenPrintTag).tar();
+    const QByteArray tar = FakeArchive(QStringLiteral(PROJECT_VECTORS "/openprinttagdb")).tar();
     for (const QByteArray &data : {QByteArray("x"), tar, noise, noise + tar + noise + tar}) {
         const QByteArray packed = FakeArchive::gzip(data), zlib = qCompress(data).sliced(4);
         for (const qsizetype piece : {qsizetype(1), qsizetype(1000), packed.size()}) {
@@ -806,25 +580,21 @@ void TestDatabases::inflates()
     }
 }
 
-void TestDatabases::updatesAll_data()
-{
-    QTest::addColumn<Origin>("origin");
-    QTest::newRow("branch data") << Origin::Branch;
-    QTest::newRow("original projects") << Origin::Projects;
-}
-
-// The same files and texts from both
+// Only what is newer, and what it changes
 void TestDatabases::updatesAll()
 {
-    QFETCH(Origin, origin);
-    writeOld();
-    FakeOrigins web(origin);
-    web.add(Kind::OpenPrintTag, u"2026-12-07T11:08:22Z"_s); // the same date
-    web.add(Kind::Bambu, u"2026-12-04T14:42:54Z"_s);
+    FakeOriginals web;
+    for (const Kind kind : All)
+        web.save(kind, own());
+    web.git[Kind::OpenSpool].files.insert(FakeMaker{"3D", {{"Blue"}}}.files(Kind::OpenSpool));
+    web.setDate(Kind::OpenSpool, u"2026-12-08T01:02:03Z"_s);
+    web.addDump("0A000003");
+    web.setDate(Kind::Bambu, u"2026-12-04T14:42:54Z"_s);
     Databases all;
     all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 5000, origin);
+    DatabaseUpdate update;
+    update.setServer(web.url(), 5000);
+    connect(&update, &DatabaseTransfer::loaded, &all, qOverload<Kind>(&Databases::load));
     QSignalSpy finished(&update, &DatabaseTransfer::finished), log(&update, &DatabaseTransfer::logMessage),
         loaded(&all, &Databases::loaded);
     qint64 done = 0, total = 0;
@@ -835,350 +605,410 @@ void TestDatabases::updatesAll()
         total = t;
         texts << update.progressText();
     });
-    update.start(All);
+    QString error;
+    QVERIFY(update.start(All, &error));
     QVERIFY(update.isRunning());
-    update.start(All); // not twice
+    QVERIFY(update.start(All, &error)); // not twice
     QVERIFY(finished.wait(10000));
+    QCOMPARE(finished.size(), 1);
     QVERIFY2(finished.first().first().toBool(), qPrintable(update.result().message));
     QVERIFY(!update.isRunning());
     QCOMPARE(update.result().changed, (QList<Kind>{Kind::OpenSpool, Kind::Bambu}));
     QCOMPARE(loaded.size(), 2);
-    QCOMPARE(contents(path(u"filament_db.json"_s)), web.expected[Kind::OpenSpool]);
-    QCOMPARE(contents(path(u"bambu_dumps.bin"_s)), web.expected[Kind::Bambu]);
-    QCOMPARE(all.openSpool()->manufacturers().first().name, u"ACME"_s);
-    QCOMPARE(all.openPrintTag()->manufacturers().first().name, u"Older"_s); // not fetched
+    QCOMPARE(all.openSpool()->manufacturers().first().name, u"3D"_s);
+    QCOMPARE(all.date(Kind::OpenSpool), u"2026-12-08"_s);
     QCOMPARE(all.date(Kind::Bambu), u"2026-12-04"_s);
-    QCOMPARE(BambuDumpStore().readDump(u"0A000003"_s).uid, u"0A000003"_s);
-    const bool branch = origin == Origin::Branch;
-    const QString index = u"index.json"_s;
-    QCOMPARE(web.requests, branch ? (QStringList{index, u"openspool-0a1b.z"_s, index, index, index, u"bambu-0a1b.z"_s})
-                                  : (QStringList{QLatin1StringView(archivePath(Kind::OpenSpool)), QLatin1StringView(archivePath(Kind::OpenPrintTag)),
-                                                 u"manifest.json"_s, QLatin1StringView(archivePath(Kind::Bambu))}));
+    QVERIFY(BambuDumpStore().readDump(u"0A000003"_s).isValid());
     QCOMPARE(log.size(), 4);
     QCOMPARE(log.at(0).first().toString(), u"OpenSpool data updated, as of 2026-12-08."_s);
-    QCOMPARE(log.at(1).first().toString(), u"The OpenPrintTag data is up to date, as of 2026-12-07."_s);
-    QVERIFY(log.at(2).first().toString().startsWith(u"The TigerTag data is up to date"_s));
-    QVERIFY(texts.contains(u"OpenSpool ..."_s) && texts.contains(u"TigerTag ..."_s));
-    QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files).size(), 3); // no leftovers
+    QCOMPARE(log.at(1).first().toString(), u"The OpenPrintTag data is up to date, as of 2026-01-02."_s);
+    QCOMPARE(log.at(2).first().toString(), u"The TigerTag data is up to date, as of 2026-01-02."_s);
+    QCOMPARE(log.at(3).first().toString(), u"Bambu Lab data updated, as of 2026-12-04."_s);
+    QVERIFY(texts.contains(u"Loading OpenSpool ..."_s) && texts.contains(u"Loading TigerTag ..."_s));
+    QCOMPARE(QDir(own()).entryList(QDir::Files).size(), 8); // no leftovers, no lock
+    QCOMPARE(web.git[Kind::Bambu].asked.size(), 3); // two of them for save()
 
     // Nothing left to do
-    finished.clear();
+    Updated again(web);
     web.requests.clear();
-    update.start(All);
-    QVERIFY(finished.wait(10000));
-    QVERIFY(finished.first().first().toBool() && update.result().changed.isEmpty());
-    QCOMPARE(web.requests.size(), 4);
-    QVERIFY(!branch || web.requests == QStringList(4, index));
-    // TigerTag alone, from nothing
-    QVERIFY(QDir(path(u"tigertag"_s)).removeRecursively());
-    all.load();
-    finished.clear();
+    QVERIFY(again.run());
+    QVERIFY(again.update.result().changed.isEmpty() && again.loaded.isEmpty());
+    QCOMPARE(web.requests, (QStringList{gitOf(Kind::OpenSpool), gitOf(Kind::OpenPrintTag), gitOf(Kind::TigerTag), gitOf(Kind::Bambu)}));
+    // From nothing: archives where they are small
+    QVERIFY(QDir(own()).removeRecursively());
+    web.requests.clear();
     done = total = 0;
-    update.start({Kind::TigerTag});
-    QVERIFY(finished.wait(10000));
-    QCOMPARE(update.result().changed, QList<Kind>{Kind::TigerTag});
-    QVERIFY(total > 0 && done == total);
-    QCOMPARE(all.date(Kind::TigerTag), u"2026-01-02"_s);
-    QCOMPARE(tigerpack::files(path(u"tigertag"_s)), tigerpack::files(QStringLiteral(TIGERTAG_VECTORS "/expected")));
-    QCOMPARE(QDir(path(u"tigertag"_s)).entryList(QDir::Files).size(), 3);
+    QVERIFY(again.run());
+    QCOMPARE(again.loaded, All);
+    QCOMPARE(web.requests.first(2), (QStringList{archiveOf(Kind::OpenSpool), archiveOf(Kind::OpenPrintTag)}));
+    for (const Kind kind : All)
+        QVERIFY(!listed(kind).isEmpty());
+    QCOMPARE(TigerTagDb().products(2).size(), 0); // not loaded
+    all.load();
+    QCOMPARE(all.tigerTag()->productCount(), 20);
+    QCOMPARE(corebridge::fromStd(all.tigerTag()->products(2).first().name), u"Color 2"_s);
 }
 
 void TestDatabases::updateFails_data()
 {
-    using Change = std::function<void(FakeDataBranch *)>;
+    using Change = std::function<void(FakeOriginals *)>;
+    QTest::addColumn<bool>("isFirst"); // an archive, else from git
     QTest::addColumn<Change>("change");
     QTest::addColumn<QString>("code");
-    const QString file = u"bambu-0a1b.z"_s;
-    const auto field = [](const char *key, const QJsonValue &value) {
-        return Change([=](FakeDataBranch *w) { w->change(u"bambu"_s, QString::fromLatin1(key), value); });
+    for (const bool isFirst : {true, false}) {
+        const char *name = isFirst ? "first" : "newer";
+        const QString file = isFirst ? archiveOf(Kind::OpenSpool) : gitOf(Kind::OpenSpool);
+        const auto answer = [=](const QByteArray &content) { return Change([=](FakeOriginals *w) { w->files[file] = content; }); };
+        QTest::addRow("%s: status 500", name) << isFirst << Change([](FakeOriginals *w) { w->status = 500; }) << u"http"_s;
+        QTest::addRow("%s: status 429", name) << isFirst << Change([](FakeOriginals *w) { w->status = 429; }) << u"http"_s;
+        QTest::addRow("%s: error page without end", name) << isFirst << Change([](FakeOriginals *w) { w->endless = true; }) << u"http"_s;
+        QTest::addRow("%s: not there", name) << isFirst << Change([](FakeOriginals *w) { w->made = {}; }) << u"http"_s;
+        QTest::addRow("%s: no server", name) << isFirst << Change([](FakeOriginals *w) { w->close(); }) << u"network"_s;
+        QTest::addRow("%s: silent", name) << isFirst << Change([](FakeOriginals *w) { w->silent = true; }) << u"timeout"_s;
+        QTest::addRow("%s: breaks off", name) << isFirst << Change([=](FakeOriginals *w) { w->cut = file; }) << u"network"_s;
+        QTest::addRow("%s: empty", name) << isFirst << answer("") << u"bad_reply"_s;
+        QTest::addRow("%s: a page", name) << isFirst << answer("<html>Try again</html>") << u"bad_reply"_s;
+    }
+    const auto archive = [](const std::function<void(QByteArray *)> &to) {
+        return Change([=](FakeOriginals *w) {
+            QByteArray content = FakeArchive::gzip(w->git[Kind::OpenSpool].archive());
+            to(&content);
+            w->files[archiveOf(Kind::OpenSpool)] = content;
+        });
     };
-    QTest::newRow("status 500") << Change([](FakeDataBranch *w) { w->status = 500; }) << u"http"_s;
-    QTest::newRow("status 429") << Change([](FakeDataBranch *w) { w->status = 429; }) << u"http"_s;
-    QTest::newRow("error page without end") << Change([](FakeDataBranch *w) { w->endless = true; }) << u"http"_s;
-    QTest::newRow("no index") << Change([](FakeDataBranch *w) { w->files.remove(u"index.json"_s); }) << u"http"_s;
-    QTest::newRow("no file") << Change([=](FakeDataBranch *w) { w->files.remove(file); }) << u"http"_s;
-    QTest::newRow("no server") << Change([](FakeDataBranch *w) { w->close(); }) << u"network"_s;
-    QTest::newRow("silent") << Change([](FakeDataBranch *w) { w->silent = true; }) << u"timeout"_s;
-    QTest::newRow("silent file") << Change([=](FakeDataBranch *w) { w->mute = file; }) << u"timeout"_s;
-    QTest::newRow("breaks off") << Change([=](FakeDataBranch *w) { w->cut = file; }) << u"network"_s;
-    QTest::newRow("index no JSON") << Change([](FakeDataBranch *w) { w->files[u"index.json"_s] = "<html>"; }) << u"bad_reply"_s;
-    QTest::newRow("index too long") << Change([](FakeDataBranch *w) { w->files[u"index.json"_s] += QByteArray(100000, ' '); }) << u"bad_reply"_s;
-    QTest::newRow("not listed") << Change([](FakeDataBranch *w) { w->files[u"index.json"_s].replace("bambu\"", "other\""); }) << u"bad_reply"_s;
-    QTest::newRow("path as name") << field("file", u"../bambu.z"_s) << u"bad_reply"_s;
-    QTest::newRow("other hash") << field("sha256", QString(64, u'0')) << u"bad_reply"_s;
-    QTest::newRow("other size") << field("size", 1234) << u"bad_reply"_s;
-    QTest::newRow("packed too small") << field("packed", 10) << u"bad_reply"_s;
-    QTest::newRow("too large") << field("size", 1000000000) << u"bad_reply"_s;
-    QTest::newRow("no zlib") << Change([=](FakeDataBranch *w) { w->files[file].fill('x'); }) << u"bad_reply"_s;
-    QTest::newRow("damaged zlib") << Change([=](FakeDataBranch *w) {
-        QByteArray &data = w->files[file];
-        data[data.size() / 2] = char(data[data.size() / 2] ^ 0x55);
+    QTest::newRow("first: cut off") << true << archive([](QByteArray *d) { d->truncate(d->size() / 2); }) << u"bad_reply"_s;
+    QTest::newRow("first: damaged") << true << archive([](QByteArray *d) {
+        d->replace(d->size() / 2, 100, QByteArray(100, '\xFF'));
     }) << u"bad_reply"_s;
-    QTest::newRow("empty file") << Change([=](FakeDataBranch *w) { w->files[file].clear(); }) << u"bad_reply"_s;
-    QTest::newRow("longer file") << Change([=](FakeDataBranch *w) { w->files[file] += QByteArray(5000, 'x'); }) << u"bad_reply"_s;
+    QTest::newRow("first: no archive in it") << true << archive([](QByteArray *d) {
+        *d = FakeArchive::gzip(QByteArray(5000, 'x'));
+    }) << u"bad_reply"_s;
+    QTest::newRow("first: other project") << true << archive([](QByteArray *d) {
+        *d = FakeArchive::gzip(FakeArchive(QStringLiteral(PROJECT_VECTORS "/openprinttagdb")).tar());
+    }) << u"bad_reply"_s;
 }
 
-// The old file stays
+// The old files stay
 void TestDatabases::updateFails()
 {
-    QFETCH(std::function<void(FakeDataBranch *)>, change);
+    constexpr Kind kind = Kind::OpenSpool;
+    QFETCH(bool, isFirst);
+    QFETCH(std::function<void(FakeOriginals *)>, change);
     QFETCH(QString, code);
-    writeOld();
-    const QByteArray old = contents(path(u"bambu_dumps.bin"_s));
-    FakeDataBranch web;
-    web.put(u"bambu"_s, "2026-12-05T00:00:00Z", dumps("2026-12-05T00:00:00Z", u"0A000002"_s));
+    FakeOriginals web;
+    if (!isFirst)
+        web.save(kind, own());
+    const QByteArray old = FakeOriginals::saved(kind, own());
+    web.git[kind].files.insert(FakeMaker{"New", {{"Blue"}}}.files(kind));
+    web.git[kind].time += 24 * 3600;
     change(&web);
-    Databases all;
-    all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 500);
-    QSignalSpy finished(&update, &DatabaseTransfer::finished);
-    update.start({Kind::Bambu});
-    QVERIFY(finished.wait(10000));
-    QCOMPARE(finished.size(), 1);
-    QVERIFY(!finished.first().first().toBool());
-    QCOMPARE(update.result().code, code);
-    QVERIFY(!update.result().message.isEmpty());
-    QVERIFY(update.result().changed.isEmpty());
-    QCOMPARE(contents(path(u"bambu_dumps.bin"_s)), old);
-    QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files).size(), 3);
-    QCOMPARE(all.date(Kind::Bambu), u"2026-12-04"_s);
-}
-
-// Unchanged brands stay in the program's folder
-void TestDatabases::updatesTigerBrands()
-{
-    qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
-    tigerpack::Files files = tigerpack::files(QStringLiteral(TIGERTAG_VECTORS "/expected"));
-    FakeDataBranch web;
-    Databases all;
-    all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 5000);
-    QSignalSpy finished(&update, &DatabaseTransfer::finished);
-    const auto names = [this] { return QDir(path(u"tigertag"_s)).entryList(QDir::Files); };
-    const auto load = [&](const QByteArray &date) {
-        files[2].second.replace(files[2].second.indexOf("2026-"), 20, date);
-        web.put(u"tigertag"_s, date, tigerpack::build(files, date));
-        finished.clear();
-        update.start({Kind::TigerTag});
-        return finished.wait(10000) && finished.first().first().toBool() && update.result().changed.contains(Kind::TigerTag);
-    };
-    files[1].second.replace("White", "Snow white");
-    QVERIFY(load("2026-02-03T00:00:00Z"));
-    QCOMPARE(names(), (QStringList{u"2.tsv"_s, u"index.tsv"_s}));
-    QCOMPARE(QString::fromStdString(all.tigerTag()->products(2).first().name), u"Snow white"_s);
-    QCOMPARE(all.tigerTag()->products(1).size(), 10);
-    // As in the program again: the own counts
-    files[1].second.replace("Snow white", "White");
-    QVERIFY(load("2026-02-04T00:00:00Z"));
-    QCOMPARE(names(), (QStringList{u"2.tsv"_s, u"index.tsv"_s}));
-    QCOMPARE(QString::fromStdString(all.tigerTag()->products(2).first().name), u"White"_s);
-    QCOMPARE(all.date(Kind::TigerTag), u"2026-02-04"_s);
-    // A lost file comes back without newer data
-    files[1].second.replace("White", "Snow white");
-    QVERIFY(load("2026-02-05T00:00:00Z"));
-    QVERIFY(QFile::remove(path(u"tigertag/2.tsv"_s)));
-    qputenv("OMNISPOOL_TIGERTAG_DATA", "/none");
-    QVERIFY(load("2026-02-05T00:00:00Z"));
-    QCOMPARE(names(), (QStringList{u"1.tsv"_s, u"2.tsv"_s, u"index.tsv"_s}));
-}
-
-void TestDatabases::projectFails_data()
-{
-    using Change = std::function<void(FakeOrigins *)>;
-    QTest::addColumn<Change>("change");
-    QTest::addColumn<QString>("code");
-    const QString file = QLatin1StringView(archivePath(Kind::Bambu));
-    const auto content = [=](const std::function<void(QByteArray *)> &to) {
-        return Change([=](FakeOrigins *w) { to(&w->files[file]); });
-    };
-    QTest::newRow("status 500") << Change([](FakeOrigins *w) { w->status = 500; }) << u"http"_s;
-    QTest::newRow("no archive") << Change([=](FakeOrigins *w) { w->files.remove(file); }) << u"http"_s;
-    QTest::newRow("no server") << Change([](FakeOrigins *w) { w->close(); }) << u"network"_s;
-    QTest::newRow("silent") << Change([](FakeOrigins *w) { w->silent = true; }) << u"timeout"_s;
-    QTest::newRow("breaks off") << Change([=](FakeOrigins *w) { w->cut = file; }) << u"network"_s;
-    QTest::newRow("empty") << content([](QByteArray *d) { d->clear(); }) << u"bad_reply"_s;
-    QTest::newRow("a page") << content([](QByteArray *d) { *d = "<html>Try again</html>"; }) << u"bad_reply"_s;
-    QTest::newRow("cut off") << content([](QByteArray *d) { d->truncate(d->size() / 2); }) << u"bad_reply"_s;
-    QTest::newRow("damaged") << content([](QByteArray *d) {
-        for (qsizetype i = d->size() / 2; i < d->size() / 2 + 100; ++i)
-            (*d)[i] = char(0xFF);
-    }) << u"bad_reply"_s;
-    QTest::newRow("no archive in it") << content([](QByteArray *d) { *d = FakeArchive::gzip(QByteArray(5000, 'x')); }) << u"bad_reply"_s;
-    QTest::newRow("other project") << content([](QByteArray *d) { *d = FakeArchive::gzip(archiveOf(Kind::OpenSpool).tar()); }) << u"bad_reply"_s;
-}
-
-// The old file stays
-void TestDatabases::projectFails()
-{
-    QFETCH(std::function<void(FakeOrigins *)>, change);
-    QFETCH(QString, code);
-    writeOld();
-    // Older than any archive here
-    write(path(u"bambu_dumps.bin"_s), dumps("2025-12-04T14:42:53Z", u"0A000001"_s));
-    const QByteArray old = contents(path(u"bambu_dumps.bin"_s));
-    FakeOrigins web(Origin::Projects);
-    change(&web);
-    Databases all;
-    all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 500, Origin::Projects);
-    QSignalSpy finished(&update, &DatabaseTransfer::finished);
-    update.start({Kind::Bambu});
-    QVERIFY(finished.wait(10000));
-    QCOMPARE(finished.size(), 1);
-    QCOMPARE(update.result().code, code);
-    QVERIFY(!update.result().message.isEmpty() && update.result().changed.isEmpty());
-    QCOMPARE(contents(path(u"bambu_dumps.bin"_s)), old);
-    QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files).size(), 3);
+    Updated one(web, 500);
+    QVERIFY(!one.run({kind}));
+    QCOMPARE(one.code, code);
+    QVERIFY(!one.message.isEmpty());
+    QVERIFY(one.update.result().changed.isEmpty() && one.loaded.isEmpty() && one.log.isEmpty());
+    QCOMPARE(FakeOriginals::saved(kind, own()), old);
+    QCOMPARE(QDir(own()).entryList(QDir::Files).size(), isFirst ? 0 : 2);
+    QCOMPARE(listed(kind), isFirst ? QString() : u"Acme"_s);
 }
 
 void TestDatabases::updateGoesOn()
 {
-    FakeDataBranch web;
-    web.put(u"openspool"_s, "2026-12-08T01:02:03Z", filaments("2026-12-08T01:02:03Z", "New"));
-    web.put(u"openprinttag"_s, "2026-12-08T01:02:03Z", filaments("2026-12-08T01:02:03Z", "Newer"));
-    web.change(u"openspool"_s, u"sha256"_s, QString(64, u'0'));
-    Databases all;
-    all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 5000);
-    QSignalSpy finished(&update, &DatabaseTransfer::finished);
+    FakeOriginals web;
+    web.files[archiveOf(Kind::OpenSpool)] = "damaged";
+    Updated one(web);
     // One is damaged: the next one still comes
-    update.start({Kind::OpenSpool, Kind::OpenPrintTag});
-    QVERIFY(finished.wait(10000));
-    QCOMPARE(update.result().code, u"bad_reply"_s);
-    QVERIFY(update.result().message.startsWith(u"OpenSpool: "_s));
-    QCOMPARE(update.result().changed, QList<Kind>{Kind::OpenPrintTag});
+    QVERIFY(!one.run({Kind::OpenSpool, Kind::OpenPrintTag}));
+    QCOMPARE(one.code, u"bad_reply"_s);
+    QVERIFY(one.message.startsWith(u"OpenSpool: "_s));
+    QCOMPARE(one.update.result().changed, QList<Kind>{Kind::OpenPrintTag});
+    QCOMPARE(one.update.failures().size(), 1);
     // No connection: not asked four times
     web.close();
-    finished.clear();
-    QSignalSpy log(&update, &DatabaseTransfer::logMessage);
-    update.start(All);
-    QVERIFY(finished.wait(10000));
-    QCOMPARE(update.result().code, u"network"_s);
-    QVERIFY(update.result().message.startsWith(u"OpenSpool: "_s) && log.isEmpty());
+    QVERIFY(!one.run());
+    QCOMPARE(one.code, u"network"_s);
+    QVERIFY(one.message.startsWith(u"OpenSpool: "_s) && one.log.isEmpty());
+    QCOMPARE(one.update.failures().size(), 1);
+    QCOMPARE(one.update.failures().first().kinds, All);
 }
 
 void TestDatabases::updateNotSaved()
 {
-    FakeDataBranch web;
-    web.put(u"openspool"_s, "2026-12-08T01:02:03Z", filaments("2026-12-08T01:02:03Z", "New"));
+    FakeOriginals web;
     // A file where the folder should be
     write(path(u"file"_s), "x");
-    qputenv("OMNISPOOL_FILAMENT_DB", path(u"file/filament_db.json"_s).toUtf8());
-    Databases all;
-    all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 5000);
-    QSignalSpy finished(&update, &DatabaseTransfer::finished);
-    update.start({Kind::OpenSpool});
-    QVERIFY(finished.wait(10000));
-    QCOMPARE(update.result().code, u"save_failed"_s);
-    QCOMPARE(web.requests, QStringList{u"index.json"_s});
+    qputenv("OMNISPOOL_ORIGINALS_DIR", path(u"file/originals"_s).toUtf8());
+    Updated one(web);
+    QVERIFY(!one.run({Kind::OpenSpool}));
+    QCOMPARE(one.code, u"save_failed"_s);
+    // The program's set cannot be copied
+    save(Kind::OpenSpool, shipped(), "Program", "2026-01-01T00:00:00Z");
+    web.requests.clear();
+    QVERIFY(!one.run({Kind::OpenSpool}));
+    QCOMPARE(one.code, u"save_failed"_s);
+    QVERIFY(!one.message.isEmpty() && web.requests.isEmpty());
+    QCOMPARE(listed(Kind::OpenSpool), u"Program"_s);
+    // A folder that cannot be written
+    qputenv("OMNISPOOL_ORIGINALS_DIR", own().toUtf8());
+    QVERIFY(QDir().mkpath(own()));
+    const auto back = qScopeGuard([this] { QFile::setPermissions(own(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner); });
+    QVERIFY(QFile::setPermissions(own(), QFile::ReadOwner | QFile::ExeOwner));
+    if (QFile probe(own() + u"/probe"_s); probe.open(QIODevice::WriteOnly))
+        QSKIP("This user, or system, writes into every folder");
+    QVERIFY(!one.run({Kind::OpenSpool}));
+    QCOMPARE(one.code, u"save_failed"_s);
+    QCOMPARE(listed(Kind::OpenSpool), u"Program"_s);
 }
 
 void TestDatabases::updateCancelled()
 {
-    writeOld();
-    FakeDataBranch web;
-    web.put(u"openspool"_s, "2026-12-08T01:02:03Z", filaments("2026-12-08T01:02:03Z", "New"));
-    web.put(u"bambu"_s, "2026-12-08T01:02:03Z", dumps("2026-12-08T01:02:03Z", u"0A000002"_s));
-    web.mute = u"bambu-0a1b.z"_s;
-    Databases all;
-    all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 60000);
+    FakeOriginals web;
+    web.save(Kind::Bambu, own());
+    const QByteArray old = FakeOriginals::saved(Kind::Bambu, own());
+    web.addDump("0A000003");
+    web.git[Kind::Bambu].time += 24 * 3600;
+    web.mute = gitOf(Kind::Bambu);
+    DatabaseUpdate update;
+    update.setServer(web.url(), 60000);
     QSignalSpy finished(&update, &DatabaseTransfer::finished);
+    QString error;
     update.cancel(); // nothing runs
     QVERIFY(finished.isEmpty());
-    // In the file, after a whole one
-    update.start({Kind::OpenSpool, Kind::Bambu, Kind::OpenPrintTag});
+    // While it asks, after a whole one
+    QVERIFY(update.start({Kind::OpenSpool, Kind::Bambu}, &error));
     QTRY_VERIFY(web.requests.contains(web.mute));
     update.cancel();
     QCOMPARE(finished.size(), 1);
-    QVERIFY(!finished.first().first().toBool());
+    QVERIFY(!finished.first().first().toBool() && !update.isRunning());
     QCOMPARE(update.result().code, u"cancelled"_s);
     QCOMPARE(update.result().changed, QList<Kind>{Kind::OpenSpool});
-    QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files).size(), 3);
-    // In the TigerTag package
-    web.mute = u"tigertag-0a1b.z"_s;
-    web.put(u"tigertag"_s, "2026-12-08T01:02:03Z", "never sent");
-    update.start({Kind::TigerTag});
-    QTRY_VERIFY(web.requests.contains(web.mute));
-    update.cancel();
-    QVERIFY(!update.isRunning());
-    QCOMPARE(all.date(Kind::TigerTag), u"2026-01-02"_s);
-    QCOMPARE(finished.size(), 2);
-    QTest::qWait(50);
-    QCOMPARE(finished.size(), 2);
-    // And once more
+    QCOMPARE(FakeOriginals::saved(Kind::Bambu, own()), old);
+    QCOMPARE(QDir(own()).entryList(QDir::Files).size(), 4);
+    QTest::qWait(50); // nothing goes on
+    QCOMPARE(finished.size(), 1);
     web.mute.clear();
-    update.start({Kind::Bambu});
-    QVERIFY(finished.wait(10000));
-    QVERIFY(finished.last().first().toBool());
-}
-
-// While it loads and in the work after
-void TestDatabases::projectCancelled()
-{
-    writeOld();
-    const QByteArray old = contents(path(u"bambu_dumps.bin"_s));
-    FakeOrigins web(Origin::Projects);
-    web.mute = QLatin1StringView(archivePath(Kind::Bambu));
-    Databases all;
-    all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 60000, Origin::Projects);
-    QSignalSpy finished(&update, &DatabaseTransfer::finished);
-    update.start({Kind::OpenSpool, Kind::Bambu});
-    QTRY_VERIFY(web.requests.contains(web.mute));
-    update.cancel();
-    QCOMPARE(update.result().code, u"cancelled"_s);
-    QCOMPARE(update.result().changed, QList<Kind>{Kind::OpenSpool});
-    web.mute.clear();
+    // Between any two steps
+    const QString data = own() + u"/bambu.data"_s, index = own() + u"/bambu.index"_s;
+    const QByteArray oldData = contents(data), oldIndex = contents(index);
     int steps = 0;
     for (int stopAt = 1; stopAt < 100; ++stopAt) {
+        write(data, oldData);
+        write(index, oldIndex);
         finished.clear();
         steps = 0;
-        // The bar passes the archive: work
-        const auto watch = connect(&update, &DatabaseTransfer::progress, &update, [&](qint64 done, qint64 total) {
-            if (done >= 28512738 && done < total && ++steps == stopAt)
+        const auto watch = connect(&update, &DatabaseTransfer::progress, &update, [&](qint64, qint64 total) {
+            if (total > 0 && ++steps == stopAt)
                 QMetaObject::invokeMethod(&update, &DatabaseUpdate::cancel, Qt::QueuedConnection);
         });
-        update.start({Kind::Bambu});
+        QVERIFY(update.start({Kind::Bambu}, &error));
         QVERIFY(finished.wait(10000));
         disconnect(watch);
-        QTest::qWait(1); // nothing goes on
+        QTest::qWait(1);
         QCOMPARE(finished.size(), 1);
-        QCOMPARE(QDir(m_dir->path()).entryList(QDir::Files).size(), 3);
-        if (steps < stopAt)
+        QCOMPARE(listed(Kind::Bambu), u"Black"_s);
+        if (update.result().code.isEmpty())
             break;
         QCOMPARE(update.result().code, u"cancelled"_s);
-        QCOMPARE(contents(path(u"bambu_dumps.bin"_s)), old);
     }
-    QVERIFY(steps >= 2);
-    QVERIFY(finished.first().first().toBool());
-    QCOMPARE(contents(path(u"bambu_dumps.bin"_s)), web.expected[Kind::Bambu]);
+    QVERIFY(steps >= 1);
+    QVERIFY(BambuDumpStore().readDump(u"0A000003"_s).isValid());
+    QCOMPARE(QDir(own()).entryList(QDir::Files).size(), 4);
 }
 
-// GitHub sends the index compressed
-void TestDatabases::packedIndex()
+// What came stays, the rest comes later
+void TestDatabases::updateBreaksOff()
 {
-    FakeDataBranch web;
-    web.put(u"openspool"_s, "2026-12-08T01:02:03Z", filaments("2026-12-08T01:02:03Z", "New"));
-    web.files[u"index.json"_s] = qCompress(web.files[u"index.json"_s]).sliced(4);
-    web.headers[u"index.json"_s] = "Content-Encoding: deflate\r\n";
-    Databases all;
-    all.load();
-    DatabaseUpdate update(&all);
-    update.setSource(web.url(), 5000);
-    QSignalSpy finished(&update, &DatabaseTransfer::finished);
-    update.start({Kind::OpenSpool});
-    QVERIFY(finished.wait(10000));
-    QVERIFY2(finished.first().first().toBool(), qPrintable(update.result().message));
-    QCOMPARE(all.date(Kind::OpenSpool), u"2026-12-08"_s);
+    FakeOriginals web;
+    FakeGit &tiger = web.git[Kind::TigerTag];
+    web.save(Kind::TigerTag, own());
+    TigerTagDb db;
+    QVERIFY(db.load());
+    const auto name = [&db](quint16 brand) { return corebridge::fromStd(db.products(brand).value(0).name); };
+    for (const char *id : {"3", "12"})
+        tiger.files["database/brands/id_" + QByteArray(id) + ".json"].replace("Color", "Colour");
+    tiger.time += 24 * 3600;
+    const QString last = QString::fromLatin1(FakeProjects::repository(Kind::TigerTag) + '/' + tiger.commit()) + u"/database/brands/id_3.json"_s;
+    web.files[last] = "damaged";
+    Updated one(web);
+    QVERIFY(!one.run({Kind::TigerTag}));
+    QCOMPARE(one.code, u"bad_reply"_s);
+    QVERIFY(one.loaded.isEmpty());
+    // Old date, all readable; before and after loading
+    for (int i = 0; i < 2; ++i) {
+        QCOMPARE(db.date(), u"2026-01-02"_s);
+        QCOMPARE(name(3), u"Color 3"_s);
+        QCOMPARE(name(12), u"Colour 12"_s);
+        QCOMPARE(db.productCount(), 20);
+        QVERIFY(db.load());
+    }
+    web.files.remove(last);
+    web.requests.clear();
+    QVERIFY(one.run({Kind::TigerTag}));
+    const QStringList asked = web.asked(Kind::TigerTag);
+    QCOMPARE(asked.last().section(u'/', 1), u"database/brands/id_3.json"_s);
+    QVERIFY(asked.filter(u"id_12"_s).isEmpty());
+    QVERIFY(db.load());
+    QCOMPARE(db.date(), u"2026-01-03"_s);
+    QCOMPARE(name(3), u"Colour 3"_s);
+}
+
+// The program ends meanwhile
+void TestDatabases::updateClosed()
+{
+    FakeOriginals web;
+    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::TigerTag) + '/' + web.git[Kind::TigerTag].commit())
+               + u"/database/brands/index.json"_s; // the last one
+    auto update = std::make_unique<DatabaseUpdate>();
+    update->setServer(web.url(), 60000);
+    QString error;
+    QVERIFY(update->start({Kind::TigerTag}, &error));
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    QTest::qWait(200); // the others are there
+    update.reset();
+    QVERIFY(datafiles::sets(Kind::TigerTag).isEmpty()); // not whole
+    QCOMPARE(QDir(own()).entryList(QDir::Files), (QStringList{u"tigertag.data"_s, u"tigertag.index"_s})); // no lock
+    web.mute.clear();
+    web.requests.clear();
+    Updated one(web);
+    QVERIFY(one.run({Kind::TigerTag}));
+    QCOMPARE(web.requests.filter(u"database/"_s).size(), 1);
+    QCOMPARE(listed(Kind::TigerTag), u"Brand 1"_s);
+}
+
+void TestDatabases::updateFromShipped_data()
+{
+    using Change = std::function<void(FakeOriginals *)>;
+    QTest::addColumn<Change>("change"); // since the program's set
+    QTest::addColumn<int>("contents");  // to load
+    QTest::addColumn<bool>("isOlder");  // a set of the user is there
+    for (const bool isOlder : {false, true}) {
+        const char *name = isOlder ? "over an older one" : "first";
+        QTest::addRow("%s: a new dump", name) << Change([](FakeOriginals *w) { w->addDump("0A000003"); }) << 1 << isOlder;
+        QTest::addRow("%s: only a deletion", name) << Change([](FakeOriginals *w) {
+            w->git[Kind::Bambu].files.removeIf([](auto it) { return it.key().contains("0A000002"); });
+        }) << 0 << isOlder;
+        QTest::addRow("%s: nothing", name) << Change() << 0 << isOlder;
+    }
+}
+
+// A copy of the program's set goes on
+void TestDatabases::updateFromShipped()
+{
+    QFETCH(std::function<void(FakeOriginals *)>, change);
+    QFETCH(int, contents);
+    QFETCH(bool, isOlder);
+    if (isOlder)
+        save(Kind::Bambu, own(), "Older", "2026-01-01T00:00:00Z");
+    FakeOriginals web;
+    FakeGit &bambu = web.git[Kind::Bambu];
+    web.save(Kind::Bambu, shipped());
+    const QByteArray before = FakeOriginals::saved(Kind::Bambu, shipped());
+    if (change) {
+        change(&web);
+        bambu.time += 24 * 3600;
+    }
+    bambu.asked.clear();
+    Updated one(web);
+    QVERIFY2(one.run({Kind::Bambu}), qPrintable(one.message));
+    QCOMPARE(bambu.asked.size(), contents);
+    QCOMPARE(one.loaded.size(), change ? 1 : 0);
+    QCOMPARE(FakeOriginals::saved(Kind::Bambu, shipped()), before);
+    QCOMPARE(datafiles::sets(Kind::Bambu).first().folder, own());
+    QCOMPARE(datafiles::sets(Kind::Bambu).first().date, change ? u"2026-01-03T03:04:05Z"_s : u"2026-01-02T03:04:05Z"_s);
+    // Without the program's: whole
+    QVERIFY(QDir(shipped()).removeRecursively());
+    BambuDumpStore store;
+    QVERIFY(store.load());
+    QCOMPARE(store.totalDumps(), bambu.files.size());
+    for (const QString &uid : store.uids(u"PLA"_s, u"PLA Basic / Black"_s))
+        QVERIFY(store.readDump(uid).isValid());
+}
+
+// Else it may fit the new data
+void TestDatabases::oldIndexGoesFirst()
+{
+    const QString data = own() + u"/openspool.data"_s, index = own() + u"/openspool.index"_s;
+    save(Kind::OpenSpool, shipped(), "Program", "2026-12-07T11:08:22Z");
+    save(Kind::OpenSpool, own(), "User", "2026-12-06T11:08:22Z");
+    // A folder: the data cannot be saved
+    QVERIFY(QFile::remove(data) && QDir().mkpath(data));
+    QVERIFY(!datafiles::takeShipped(Kind::OpenSpool));
+    QVERIFY(!QFile::exists(index));
+    QCOMPARE(listed(Kind::OpenSpool), u"Program"_s);
+    QVERIFY(QDir().rmdir(data));
+    QVERIFY(datafiles::takeShipped(Kind::OpenSpool));
+    QCOMPARE(FakeOriginals::saved(Kind::OpenSpool, own()), FakeOriginals::saved(Kind::OpenSpool, shipped()));
+    // Newer already, or as old: stays
+    for (const char *date : {"2026-12-07T11:08:22Z", "2026-12-08T11:08:22Z"}) {
+        save(Kind::OpenSpool, own(), "User", date);
+        const QByteArray before = FakeOriginals::saved(Kind::OpenSpool, own());
+        QVERIFY(datafiles::takeShipped(Kind::OpenSpool));
+        QCOMPARE(FakeOriginals::saved(Kind::OpenSpool, own()), before);
+    }
+    // Nothing to take
+    QVERIFY(QDir(own()).removeRecursively() && QDir(shipped()).removeRecursively());
+    QVERIFY(datafiles::takeShipped(Kind::OpenSpool));
+    QVERIFY(!QDir(own()).exists());
+}
+
+void TestDatabases::updateOfUnusable_data()
+{
+    unusableSet_data();
+}
+
+// Damaged, or half of a first load
+void TestDatabases::updateOfUnusable()
+{
+    QFETCH(Kind, kind);
+    QFETCH(int, damage);
+    FakeOriginals web;
+    web.save(kind, own());
+    if (damage < 0)
+        FakeOriginals::makeIncomplete(kind, own());
+    else
+        FakeOriginals::damage(kind, own(), FakeOriginals::Damage(damage));
+    QCOMPARE(listed(kind), QString());
+    Updated one(web);
+    QVERIFY2(one.run({kind}), qPrintable(one.message));
+    QCOMPARE(one.loaded, QList<Kind>{kind});
+    QVERIFY(!listed(kind).isEmpty());
+    QCOMPARE(datafiles::sets(kind).first().date, u"2026-01-02T03:04:05Z"_s);
+}
+
+// Another folder, given commits
+void TestDatabases::updateForBuild()
+{
+    FakeOriginals web;
+    QMap<Kind, QString> commits;
+    for (const Kind kind : All) {
+        commits.insert(kind, QString::fromLatin1(web.git[kind].commit()));
+        web.git[kind].time += 24 * 3600; // newer ones do not count
+    }
+    save(Kind::OpenSpool, own(), "User", "2026-12-07T11:08:22Z");
+    save(Kind::OpenSpool, shipped(), "Program", "2026-12-08T11:08:22Z");
+    const QByteArray before = FakeOriginals::saved(Kind::OpenSpool, own());
+    const QString target = path(u"build/data/originals"_s);
+    Updated one(web);
+    one.update.setTarget(target, commits);
+    QVERIFY2(one.run(), qPrintable(one.message));
+    QCOMPARE(one.loaded, All);
+    QVERIFY(web.requests.filter(u"tar.gz"_s).isEmpty());
+    QCOMPARE(QDir(target).entryList(QDir::Files).size(), 8);
+    QCOMPARE(FakeOriginals::saved(Kind::OpenSpool, own()), before);
+    // Once more: nothing to ask
+    web.requests.clear();
+    QVERIFY(one.run());
+    QVERIFY(one.loaded.isEmpty() && web.requests.isEmpty());
+    qputenv("OMNISPOOL_ORIGINALS_DIR", target.toUtf8());
+    for (const Kind kind : All) {
+        QCOMPARE(datafiles::sets(kind).last().date, u"2026-01-02T03:04:05Z"_s);
+        QVERIFY(!listed(kind).isEmpty());
+    }
+    // No such commit
+    commits[Kind::OpenSpool] = QString(40, u'a');
+    one.update.setTarget(path(u"other"_s), commits);
+    QVERIFY(!one.run({Kind::OpenSpool}));
+    QCOMPARE(one.code, u"bad_reply"_s);
 }
 
 void TestDatabases::progressTexts()
@@ -1188,11 +1018,6 @@ void TestDatabases::progressTexts()
     QCOMPARE(t.progressText(), u"Preparing ..."_s);
     t.setProgress(1200000, 5000000);
     QCOMPARE(t.progressText(), u"1.2 of 5.0 MB"_s);
-    // Megabytes only of the download
-    t.setProgress(1200000, 5000000, 1000000);
-    QCOMPARE(t.progressText(), u"1.2 of 4.0 MB"_s);
-    t.setProgress(4500000, 5000000, 1000000);
-    QCOMPARE(t.progressText(), u"4.0 of 4.0 MB"_s);
     t.beginPart(u"Bambu Lab"_s);
     QCOMPARE(t.progressText(), u"Bambu Lab ..."_s);
     t.setProgress(0, 3100000);
@@ -1219,6 +1044,9 @@ void TestDatabases::sendsNewest()
     QVERIFY(DatabaseSender::isSupported(connection.readerInfo()));
     DatabaseSender sender(&connection);
     QSignalSpy finished(&sender, &DatabaseTransfer::finished), log(&sender, &DatabaseTransfer::logMessage);
+    Databases all;
+    QSignalSpy loaded(&all, &Databases::loaded);
+    connect(&sender, &DatabaseTransfer::loaded, &all, qOverload<Kind>(&Databases::load));
     QStringList texts;
     qint64 done = 0, total = 0;
     connect(&sender, &DatabaseTransfer::progress, &sender, [&](qint64 d, qint64 t) {
@@ -1229,6 +1057,7 @@ void TestDatabases::sendsNewest()
     });
     const auto send = [&] {
         finished.clear();
+        loaded.clear();
         card.saved.clear();
         texts.clear();
         web.requests.clear();
@@ -1254,9 +1083,13 @@ void TestDatabases::sendsNewest()
     QVERIFY(total > 0 && done == total);
     QVERIFY(link.reader.longest <= card.maxLine);
     QVERIFY(log.isEmpty() && !connection.processes()->isActive());
+    // This computer shows them, too
+    QCOMPARE(loaded.size(), 4);
+    QCOMPARE(all.openSpool()->manufacturers().first().name, u"Acme"_s);
+    QCOMPARE(all.date(Kind::Bambu), u"2026-01-02"_s);
     // All there now: one small request each
     QVERIFY2(send(), qPrintable(sender.result().message));
-    QVERIFY(sender.result().changed.isEmpty() && card.saved.isEmpty());
+    QVERIFY(sender.result().changed.isEmpty() && card.saved.isEmpty() && loaded.isEmpty());
     QCOMPARE(web.requests.size(), 4);
     QCOMPARE(sender.date(Kind::Bambu), u"2026-01-02"_s);
     // Only the new dump, behind a crash's rest
@@ -1308,7 +1141,7 @@ void TestDatabases::sendsWithoutWeb()
     QCOMPARE(sender.result().changed, (QList<Kind>{Kind::OpenSpool, Kind::OpenPrintTag}));
     QCOMPARE(card.saved.size(), 4);
     QVERIFY(sender.date(Kind::TigerTag).isEmpty() && sender.date(Kind::Bambu).isEmpty());
-    QVERIFY(OriginalsUpdate::files(Kind::TigerTag).date.isEmpty()); // not all there
+    QVERIFY(datafiles::sets(Kind::TigerTag).isEmpty()); // not all there
     // Goes on with those that are missing
     web.files.remove(brand);
     web.git[Kind::Bambu].files = dumps;
@@ -1357,6 +1190,45 @@ void TestDatabases::sendsWithoutWeb()
     QVERIFY(send());
     QCOMPARE(sender.result().code, u"network"_s);
     QCOMPARE(sender.result().changed, (QList<Kind>{Kind::OpenSpool, Kind::OpenPrintTag, Kind::TigerTag}));
+}
+
+// Those of the program, too
+void TestDatabases::sendsShipped()
+{
+    FakeOriginals web;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    web.save(Kind::OpenSpool, shipped());
+    web.save(Kind::Bambu, shipped());
+    const QMap<QByteArray, QByteArray> before = web.git[Kind::Bambu].files;
+    web.addDump("0A000003");
+    web.git[Kind::Bambu].time += 24 * 3600;
+    web.git[Kind::Bambu].asked.clear();
+    FakeDataCard card;
+    Link link(&card);
+    DatabaseSender sender(&link.connection);
+    QSignalSpy finished(&sender, &DatabaseTransfer::finished);
+    QString error;
+    QVERIFY(sender.start({Kind::OpenSpool, Kind::Bambu}, &error));
+    QVERIFY(finished.wait(10000));
+    QVERIFY2(sender.result().code.isEmpty(), qPrintable(sender.result().message));
+    QCOMPARE(sender.result().changed, (QList<Kind>{Kind::OpenSpool, Kind::Bambu}));
+    QCOMPARE(web.git[Kind::Bambu].asked.size(), 1);
+    verifyOnCard(card, Kind::OpenSpool, web.git[Kind::OpenSpool].files);
+    verifyOnCard(card, Kind::Bambu, web.git[Kind::Bambu].files);
+    // No connection, no folder to save in
+    web.close();
+    QVERIFY(QDir(own()).removeRecursively());
+    write(path(u"file"_s), "x");
+    for (const QString &folder : {own(), path(u"file/originals"_s)}) {
+        qputenv("OMNISPOOL_ORIGINALS_DIR", folder.toUtf8());
+        card.files.clear();
+        finished.clear();
+        QVERIFY(sender.start({Kind::Bambu}, &error));
+        QVERIFY(finished.wait(10000));
+        QVERIFY2(sender.result().code.isEmpty(), qPrintable(sender.result().message));
+        QCOMPARE(sender.result().changed, QList<Kind>{Kind::Bambu});
+        verifyOnCard(card, Kind::Bambu, before);
+    }
 }
 
 // A file where the folder should be
@@ -1526,7 +1398,7 @@ void TestDatabases::sendCancelled()
     QCOMPARE(card.starts + card.stops, 0);
     QVERIFY(web.requests.isEmpty());
     // While it loads
-    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::OpenPrintTag)) + u"/tar.gz/refs/heads/main"_s;
+    web.mute = archiveOf(Kind::OpenPrintTag);
     finished.clear();
     QVERIFY(sender.start(All, &error));
     QTRY_VERIFY(web.requests.contains(web.mute));
@@ -1564,27 +1436,56 @@ void TestDatabases::sendCancelled()
 }
 
 // They would write into the same files
-void TestDatabases::sendByTwoPrograms()
+void TestDatabases::notByTwoPrograms()
 {
     FakeProjects web;
     qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
-    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::Bambu)) + u"/git-upload-pack"_s;
+    web.mute = gitOf(Kind::Bambu);
     FakeDataCard card, otherCard;
     Link link(&card), otherLink(&otherCard);
     DatabaseSender sender(&link.connection), other(&otherLink.connection);
-    QSignalSpy finished(&other, &DatabaseTransfer::finished);
+    DatabaseUpdate update, second;
+    QSignalSpy finished(&other, &DatabaseTransfer::finished), updated(&update, &DatabaseTransfer::finished);
+    const QString message = u"Another OmniSpool program is loading or sending databases. Try again later."_s;
+    const auto refused = [&] {
+        finished.clear();
+        QString error;
+        return other.start(All, &error) && finished.wait(10000) && other.result().code == u"busy"_s
+               && other.result().message == message && otherCard.starts == 0 && !other.isRunning()
+               && !otherLink.connection.processes()->isActive();
+    };
+    // While one sends
     QString error;
     QVERIFY(sender.start({Kind::Bambu}, &error));
     QTRY_VERIFY(web.requests.contains(web.mute));
-    QVERIFY(!other.start(All, &error));
-    QCOMPARE(error, u"Another OmniSpool program is sending databases. Try again later."_s);
-    QVERIFY(!other.isRunning() && !otherLink.connection.processes()->isActive());
+    QVERIFY(!update.start(All, &error));
+    QCOMPARE(error, message);
+    QVERIFY(!update.isRunning() && updated.isEmpty());
+    QVERIFY(refused());
     sender.cancel();
+    // While one loads
+    web.requests.clear();
+    QVERIFY(update.start({Kind::Bambu}, &error));
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    error.clear();
+    QVERIFY(!second.start(All, &error));
+    QCOMPARE(error, message);
+    QVERIFY(refused());
+    // Another folder is free
+    second.setTarget(path(u"build"_s), {});
+    QVERIFY(second.start({Kind::OpenSpool}, &error));
+    second.cancel();
+    update.cancel();
+    // Free again, also after its end
     web.mute.clear();
+    finished.clear();
     QVERIFY(other.start(All, &error));
     QVERIFY(finished.wait(10000));
     QVERIFY2(finished.first().first().toBool(), qPrintable(other.result().message));
-    QVERIFY(sender.start(All, &error)); // free again
+    updated.clear();
+    QVERIFY(update.start(All, &error));
+    QVERIFY(updated.wait(10000));
+    QVERIFY(second.start({Kind::OpenSpool}, &error));
 }
 
 void TestDatabases::sendRefused()

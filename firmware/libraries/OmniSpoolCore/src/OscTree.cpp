@@ -1,10 +1,7 @@
 #include "OscTree.h"
-
-#if OSC_DATA_PROJECTS
 #include "OscStrings.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 
 namespace osc {
@@ -114,30 +111,6 @@ bool numberFrom(std::string_view text, double *out)
     const double value = double(digits) / Powers[decimals];
     *out = negative ? -value : value;
     return true;
-}
-
-std::string pythonNumber(double value)
-{
-    constexpr double Exact = 9007199254740992.0; // 2^53
-    std::string sign = value < 0 ? "-" : "";
-    const double plain = std::fabs(value);
-    // The fewest decimals that give the same number
-    double power = 1;
-    for (std::size_t decimals = 0; decimals <= 6 && plain * power < Exact; ++decimals, power *= 10) {
-        const auto whole = std::uint64_t(plain * power + 0.5);
-        if (double(whole) / power != plain)
-            continue;
-        std::string text = std::to_string(whole);
-        if (decimals == 0)
-            return whole ? sign + text : text;
-        if (text.size() <= decimals)
-            text.insert(0, decimals + 1 - text.size(), '0');
-        // Python changes to 1e-05 there
-        if (plain < 1e-4)
-            break;
-        return sign + text.insert(text.size() - decimals, 1, '.');
-    }
-    return exactNumberText(value);
 }
 
 namespace {
@@ -330,4 +303,3 @@ bool Tree::parseJson(std::string *text)
 }
 
 } // namespace osc
-#endif // OSC_DATA_PROJECTS

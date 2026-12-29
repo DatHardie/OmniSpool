@@ -192,12 +192,15 @@ struct Web
     bool steady = false;         // the bar never goes back
     std::function<void(QByteArray *)> spoil; // each answer to a fetch
     std::string have;
-    char id = 'a'; // of a new data file
+    std::string pin; // the only commit to load
+    char id = 'a';   // of a new data file
 
     explicit Web(Kind k) : kind(k) { project.files = ::project(k); }
 
     QByteArray answer(const Next &next)
     {
+        if (!pin.empty() && (next.packed == Next::Packed::Gzip || next.body.find("ls-refs") != std::string::npos))
+            qFatal("not for a pinned commit");
         const QByteArray url = bytes(next.url), repository = url.sliced(url.indexOf('/', 8)).split('/').mid(1, 2).join('/');
         if (!next.body.empty()) {
             if (url != "https://github.com/" + repository + "/git-upload-pack")
@@ -212,10 +215,11 @@ struct Web
                 qFatal("wrong address %s", url.constData());
             return project.archive();
         }
-        const QByteArray start = "https://raw.githubusercontent.com/" + repository + '/' + project.commit() + '/';
+        const QByteArray commit = pin.empty() ? project.commit() : bytes(pin).toLower();
+        const QByteArray start = "https://raw.githubusercontent.com/" + repository + '/' + commit + '/';
         if (!next.asSent || !url.startsWith(start))
             qFatal("wrong address %s", url.constData());
-        QByteArray file = project.files.value(QByteArray::fromPercentEncoding(url.sliced(start.size())));
+        QByteArray file = project.versions.value(commit).value(QByteArray::fromPercentEncoding(url.sliced(start.size())));
         if (packed) {
             const qsizetype size = file.size();
             file = FakeArchive::gzip(file);
@@ -230,7 +234,7 @@ struct Web
     {
         Run run;
         const std::unique_ptr<Loader> loader = database::makeOriginalsLoader(kind, card->store(), std::make_unique<osc::Inflate>(),
-                                                                            have, std::string(16, id));
+                                                                            have, std::string(16, id), pin);
         Next next = loader->start();
         std::size_t done = 0, total = 0;
         while (next.kind == Next::Kind::Fetch || next.kind == Next::Kind::Work) {
@@ -317,6 +321,17 @@ Found found(const Card &card, Kind kind)
         QCOMPARE(is.files, wanted((web).kind, (web).project.files));                                                              \
     } while (false)
 
+// The commit in the index, too
+#define COMPARE_PINNED(card, web)                                                                                                 \
+    do {                                                                                                                         \
+        const Found is = found(card, (web).kind);                                                                                 \
+        QVERIFY(is.isOpen && is.isComplete && is.isGood);                                                                         \
+        QCOMPARE(is.files, wanted((web).kind, (web).project.versions.value(bytes((web).pin))));                                   \
+        originals::IndexHead head;                                                                                               \
+        QVERIFY(originals::parseIndexHead((card).index((web).kind).toStdString(), &head));                                        \
+        QCOMPARE(git::toHex(head.commit), (web).pin);                                                                             \
+    } while (false)
+
 class TestOriginals : public QObject
 {
     Q_OBJECT
@@ -355,6 +370,18 @@ private slots:
     void hostileSizes();
     void notSaved_data() { kinds(); }
     void notSaved();
+    void pinned_data() { kinds(); }
+    void pinned();
+    void pinnedMoves_data() { kinds(); }
+    void pinnedMoves();
+    void pinnedOtherFiles_data() { kinds(); }
+    void pinnedOtherFiles();
+    void pinnedInterrupted_data() { kinds(); }
+    void pinnedInterrupted();
+    void pinnedRefused_data() { kinds(); }
+    void pinnedRefused();
+    void pinnedDamaged_data() { kinds(); }
+    void pinnedDamaged();
     void fetchesAhead();
     void requestsAhead();
     void largeRequests();
@@ -602,6 +629,10 @@ void TestOriginals::names()
         QVERIFY(database::isDataFile(originals::dataName(kind)) && database::isDataFile(originals::indexName(kind)));
         QCOMPARE(bytes(originals::dataName(kind)), QByteArray("originals/") + database::name(kind) + ".data");
     }
+    QCOMPARE(originals::repository(Kind::OpenSpool), "Donkie/SpoolmanDB");
+    QCOMPARE(originals::repository(Kind::OpenPrintTag), "OpenPrintTag/openprinttag-database");
+    QCOMPARE(originals::repository(Kind::TigerTag), "TigerTag-Project/TigerTag-RFID-Guide");
+    QCOMPARE(originals::repository(Kind::Bambu), "queengooborg/Bambu-Lab-RFID-Library");
     QVERIFY(originals::isBefore("a/b", "a b") && !originals::isBefore("a b", "a/b"));
     QVERIFY(originals::isBefore("a", "a/b") && !originals::isBefore("a", "a"));
 }
@@ -1070,6 +1101,249 @@ void TestOriginals::notSaved()
     }
 }
 
+// ---- Only a certain commit
+
+void TestOriginals::pinned()
+{
+    QFETCH(Kind, kind);
+    Web web(kind);
+    web.steady = true;
+    web.pin = web.project.commit().toStdString();
+    // The branch went on; no date counts
+    for (const QByteArray &path : wanted(kind, web.project.files).keys())
+        web.project.files[path].replace(8, 3, "new");
+    web.project.time += 3600;
+    web.have = "2026-02-01T00:00:00Z";
+    Card card;
+    Run run = web.run(&card);
+    QCOMPARE(run.last.kind, Next::Kind::Finished);
+    QCOMPARE(run.last.done, run.last.total);
+    QVERIFY(run.changed);
+    QCOMPARE(run.date, std::string("2026-01-02T03:04:05Z"));
+    QCOMPARE(run.singles, kind == Kind::TigerTag ? 8 : 0);
+    COMPARE_PINNED(card, web);
+    // Again: no request
+    const auto before = card.files;
+    card.written = 0;
+    run = web.run(&card);
+    QCOMPARE(run.last.kind, Next::Kind::Finished);
+    QVERIFY(!run.changed && run.requests == 0 && card.written == 0);
+    QCOMPARE(run.date, std::string("2026-01-02T03:04:05Z"));
+    QCOMPARE(card.files, before);
+    // A damaged index: all again
+    card.index(kind)[originals::IndexHead::Size + 9] ^= 1;
+    web.id = 'b';
+    QCOMPARE(web.run(&card).last.kind, Next::Kind::Finished);
+    COMPARE_PINNED(card, web);
+    // Without it the newest one, as an update
+    Web newest = web;
+    newest.pin.clear();
+    newest.have.clear();
+    Card updated = card;
+    QCOMPARE(newest.run(&updated).last.kind, Next::Kind::Finished);
+    COMPARE_ALL(updated, newest);
+    // Moved there: all replaced, a new data file
+    web.pin = web.project.commit().toStdString();
+    web.id = 'c';
+    QCOMPARE(web.run(&card).last.kind, Next::Kind::Finished);
+    COMPARE_PINNED(card, web);
+    QVERIFY(card.data(kind).startsWith(bytes(originals::DataHead::text(std::string(16, 'c')))));
+}
+
+void TestOriginals::pinnedMoves()
+{
+    QFETCH(Kind, kind);
+    Web web(kind);
+    for (int i = 0; kind == Kind::OpenSpool && i < 4; ++i) // enough stay
+        web.project.files.insert("filaments/more" + QByteArray::number(i) + ".json", QByteArray::number(i).repeated(900));
+    const std::string older = web.project.commit().toStdString();
+    const QList<QByteArray> paths = wanted(kind, web.project.files).keys();
+    const QByteArray old = web.project.files.value(paths[0]);
+    web.project.files[paths[0]].replace(8, 3, "new");
+    web.project.files.remove(paths[1]);
+    const QByteArray fresh = web.project.files.value(paths[0]);
+    web.project.time += 3600;
+    const std::string newer = web.project.commit().toStdString();
+    Card card;
+    for (const std::string &pin : {older, newer, older}) {
+        const bool isFirst = card.files.isEmpty();
+        web.pin = pin;
+        web.project.asked.clear();
+        Run run = web.run(&card);
+        QCOMPARE(run.last.kind, Next::Kind::Finished);
+        QVERIFY(run.changed);
+        QCOMPARE(run.date, std::string(pin == older ? "2026-01-02T03:04:05Z" : "2026-01-02T04:04:05Z"));
+        COMPARE_PINNED(card, web);
+        QCOMPARE(found(card, kind).date, run.date);
+        // Only what the other one lacks
+        const QByteArray lacks = FakeGit::idOf(FakeGit::Blob, pin == older ? old : fresh);
+        if (!isFirst && kind == Kind::TigerTag)
+            QCOMPARE(run.singles, pin == older ? 2 : 1);
+        else if (!isFirst)
+            QVERIFY(web.project.asked.contains(lacks) && web.project.asked.size() <= 2);
+        run = web.run(&card);
+        QVERIFY(run.last.kind == Next::Kind::Finished && !run.changed && run.requests == 0);
+    }
+}
+
+// Nothing of the database changed: only the index
+void TestOriginals::pinnedOtherFiles()
+{
+    QFETCH(Kind, kind);
+    Web web(kind);
+    const std::string older = web.project.commit().toStdString();
+    web.project.files["README.md"] = "New";
+    web.project.time += 3600;
+    const std::string newer = web.project.commit().toStdString();
+    Card card;
+    web.pin = older;
+    web.run(&card);
+    const QByteArray data = card.data(kind);
+    for (const std::string &pin : {newer, older}) {
+        const Card before = card;
+        web.pin = pin;
+        web.project.asked.clear();
+        Run run = web.run(&card);
+        QCOMPARE(run.last.kind, Next::Kind::Finished);
+        QCOMPARE(run.date, std::string(pin == older ? "2026-01-02T03:04:05Z" : "2026-01-02T04:04:05Z"));
+        QVERIFY(web.project.asked.isEmpty() && run.singles == 0);
+        COMPARE_PINNED(card, web);
+        QCOMPARE(found(card, kind).date, run.date);
+        QCOMPARE(card.data(kind), data);
+        run = web.run(&card);
+        QVERIFY(run.last.kind == Next::Kind::Finished && !run.changed && run.requests == 0);
+        // Index not written: the old one stays
+        Card full = before;
+        full.failAt = 1;
+        QCOMPARE(web.run(&full).last.code, std::string("save_failed"));
+        QCOMPARE(full.files, before.files);
+    }
+}
+
+void TestOriginals::pinnedInterrupted()
+{
+    QFETCH(Kind, kind);
+    Web web(kind);
+    const std::string older = web.project.commit().toStdString();
+    const Contents files = wanted(kind, web.project.files);
+    web.project.files[files.firstKey()].replace(8, 3, "new");
+    web.project.time += 3600;
+    const std::string newer = web.project.commit().toStdString();
+    web.pin = older;
+    Card whole;
+    const qsizetype all = web.run(&whole).got;
+    int parts = 0;
+    for (const std::string &then : {older, newer}) {
+        for (qsizetype cut = 0; cut < all; cut += all / 60 + 1) {
+            web.pin = older;
+            web.piece = 40;
+            web.cutAfter = cut;
+            Card card;
+            QCOMPARE(web.run(&card).last.code, std::string("cut"));
+            const Found part = found(card, kind);
+            if (part.isOpen) {
+                ++parts;
+                QVERIFY(!part.isComplete && part.isGood && !part.files.isEmpty());
+                QCOMPARE(part.date, std::string("1970-01-01T00:00:00Z"));
+                for (auto it = part.files.begin(); it != part.files.end(); ++it)
+                    QCOMPARE(it.value(), files.value(it.key()));
+            }
+            const QByteArray data = card.data(kind);
+            web.pin = then;
+            web.cutAfter = -1;
+            web.project.asked.clear();
+            Run run = web.run(&card);
+            QCOMPARE(run.last.kind, Next::Kind::Finished);
+            QCOMPARE(run.date, std::string(then == older ? "2026-01-02T03:04:05Z" : "2026-01-02T04:04:05Z"));
+            COMPARE_PINNED(card, web);
+            if (then == older) { // nothing twice
+                QVERIFY(card.data(kind).startsWith(data));
+                for (const QByteArray &content : std::as_const(part.files))
+                    QVERIFY(!web.project.asked.contains(FakeGit::idOf(FakeGit::Blob, content)));
+            }
+            run = web.run(&card);
+            QVERIFY(run.last.kind == Next::Kind::Finished && !run.changed && run.requests == 0);
+        }
+    }
+    QVERIFY2(parts > 10, QByteArray::number(parts));
+}
+
+void TestOriginals::pinnedRefused()
+{
+    QFETCH(Kind, kind);
+    Web web(kind);
+    Card old;
+    web.run(&old);
+    const std::string good = web.project.commit().toStdString();
+    for (const Card &before : {Card(), old}) {
+        for (const std::string &pin : {std::string("main"), std::string(" "), good.substr(1), good + "0", good + "00", good.substr(1) + "g",
+                                       good.substr(1) + " ", std::string(40, '-'), good.substr(0, 20)}) {
+            web.pin = pin;
+            Card card = before;
+            const Run run = web.run(&card);
+            QCOMPARE(run.last.code, std::string("bad_reply"));
+            QVERIFY(!run.last.message.isEmpty() && run.requests == 0 && !run.changed);
+            QCOMPARE(card.files, before.files);
+        }
+        // One the server does not know
+        web.pin = std::string(40, '1');
+        Card card = before;
+        const Run run = web.run(&card);
+        QCOMPARE(run.last.code, std::string("bad_reply"));
+        QCOMPARE(run.requests, 1);
+        QCOMPARE(card.files, before.files);
+    }
+}
+
+// Each content is checked, without the archive, too
+void TestOriginals::pinnedDamaged()
+{
+    QFETCH(Kind, kind);
+    Web web(kind);
+    web.pin = web.project.commit().toStdString();
+    const Contents files = wanted(kind, web.project.files);
+    const QByteArray content = files.last();
+    web.project.wrong = FakeGit::idOf(FakeGit::Blob, content);
+    if (kind == Kind::TigerTag) {
+        web.packed = false;
+        web.spoil = [&content](QByteArray *answer) {
+            if (*answer == content)
+                answer->replace(0, 1, "?");
+        };
+    }
+    Card card;
+    QCOMPARE(web.run(&card).last.code, std::string("bad_reply"));
+    const Found part = found(card, kind);
+    QVERIFY(part.isOpen && !part.isComplete && part.isGood);
+    QVERIFY(!part.files.isEmpty() && !part.files.contains(files.lastKey()));
+    for (auto it = part.files.begin(); it != part.files.end(); ++it)
+        QCOMPARE(it.value(), files.value(it.key()));
+    web.project.wrong.clear();
+    web.spoil = nullptr;
+    QCOMPARE(web.run(&card).last.kind, Next::Kind::Finished);
+    COMPARE_PINNED(card, web);
+    // Any byte of any answer
+    for (int number = 1; number < 4; ++number) {
+        for (int way = 0; way < 40; ++way) {
+            Web now = web;
+            int count = 0;
+            now.spoil = [&](QByteArray *answer) {
+                if (++count == number && !answer->isEmpty())
+                    (*answer)[answer->size() * way / 40] ^= char(1 << way % 8);
+            };
+            Card damaged;
+            const Run run = now.run(&damaged);
+            QVERIFY(run.last.kind == Next::Kind::Finished || run.last.code == "bad_reply");
+            const Found is = found(damaged, kind);
+            for (auto it = is.files.begin(); it != is.files.end(); ++it)
+                QCOMPARE(it.value(), files.value(it.key()));
+            now.spoil = nullptr;
+            QCOMPARE(now.run(&damaged).last.kind, Next::Kind::Finished);
+            COMPARE_PINNED(damaged, now);
+        }
+    }
+}
+
 // ---- Details
 
 // The caller may load several at once
@@ -1212,6 +1486,10 @@ void TestOriginals::bambuUids()
     for (const char *uid : {"F1020304", "A1020304", "0B020304", "0C020304"})
         QCOMPARE(contentOf(uid), ::dump(uid));
     QCOMPARE(contentOf("01020304"), ::dump("01020304", 'x')); // of Red
+    dump = {};
+    QCOMPARE(reader.find("a1020304", &dump), osc::bambu::Found::Dump);
+    QCOMPARE(bytes(dump.data), ::dump("A1020304"));
+    QCOMPARE(dump.uid, std::string("A1020304"));
     for (const char *uid : {"00000001", "0D020304", "FFFFFFFF", "00000000", "", "0102", "0102030405060708", "nonsense"})
         QCOMPARE(reader.find(uid, &dump), osc::bambu::Found::None);
     // The first one gone: the other one counts

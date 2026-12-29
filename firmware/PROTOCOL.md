@@ -815,7 +815,7 @@ Only boards that keep databases on a microSD card list `dataget` and `datasave` 
 - `dataget` tells the date of each database, on the card or built in, empty if there is none.
 - `datasave` sends one file. Each database has two, `name` is `originals/<key of dataget>.data` or
   `originals/<key of dataget>.index`. `.data` holds the files of the original project, `.index` where each of them is
-  ([format](../docs/development.md#files-for-displays)). Send `.index` right after its `.data`: until then the device
+  ([format](../docs/development.md#database-files)). Send `.index` right after its `.data`: until then the device
   cannot use that database.
 - The first request has `size` (bytes) and `sha256` (64 hex) of the file, and `packed`, the size of its zlib
   stream (RFC 1950). `maxline` of the reply holds until this file ends.

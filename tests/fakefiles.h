@@ -2,9 +2,6 @@
 #define FAKEFILES_H
 
 #include <QByteArray>
-#include <QCryptographicHash>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QMap>
 #include <QStringList>
 #include <QTcpServer>
@@ -71,33 +68,6 @@ private:
                  + (name == cut ? body.left(body.size() / 2) : body));
         s->disconnectFromHost();
     }
-};
-
-// Branch "data": index.json and packed files
-class FakeDataBranch : public FakeFiles
-{
-public:
-    void put(const QString &name, const QByteArray &date, const QByteArray &data)
-    {
-        const QString file = name + QStringLiteral("-0a1b.z");
-        files[file] = qCompress(data).sliced(4);
-        change(name, QStringLiteral("file"), file);
-        change(name, QStringLiteral("date"), QString::fromLatin1(date));
-        change(name, QStringLiteral("packed"), files[file].size());
-        change(name, QStringLiteral("size"), data.size());
-        change(name, QStringLiteral("sha256"),
-               QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex()));
-    }
-    void change(const QString &name, const QString &key, const QJsonValue &value)
-    {
-        QJsonObject entry = m_entries[name].toObject();
-        entry[key] = value;
-        m_entries[name] = entry;
-        files[QStringLiteral("index.json")] = QJsonDocument(m_entries).toJson();
-    }
-
-private:
-    QJsonObject m_entries;
 };
 
 #endif // FAKEFILES_H

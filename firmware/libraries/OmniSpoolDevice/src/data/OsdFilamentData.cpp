@@ -1,4 +1,4 @@
-// Generated from filament_db.json by update_device_filaments, do not edit
+// Generated from the files of SpoolmanDB by update_device_filaments, do not edit
 // Data: SpoolmanDB, MIT License, Copyright (c) 2024 Donkie
 #include "OsdFilaments.h"
 

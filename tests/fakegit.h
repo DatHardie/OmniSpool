@@ -25,15 +25,19 @@ public:
     bool treeDeltas = false;  // the last one, if several
     bool reversed = false;    // order of the objects
     QByteArray lost;          // an id it never sends
+    QByteArray wrong;         // an id it sends with other content
     QByteArrayList asked;     // ids of blobs, since the last clear()
     int requests = 0, trees = 0; // trees: sent
     static inline int level = -1; // of zlib; 0: stored blocks
+    QMap<QByteArray, QMap<QByteArray, QByteArray>> versions; // files by commit
 
     // Hex; stores all objects
     QByteArray commit()
     {
         const QByteArray who = "Someone <someone@example.org> " + QByteArray::number(time) + " +0100";
-        return keep(Commit, "tree " + tree({}) + "\nauthor Other <other@example.org> 1 +0000\ncommitter " + who + "\n\nMade up\n");
+        const QByteArray id = keep(Commit, "tree " + tree({}) + "\nauthor Other <other@example.org> 1 +0000\ncommitter " + who + "\n\nMade up\n");
+        versions.insert(id, files);
+        return id;
     }
 
     // To a POST; empty: not understood
@@ -197,7 +201,9 @@ private:
             std::reverse(ids.begin(), ids.end());
         QByteArray out = packHead(quint32(ids.size()));
         for (qsizetype i = 0; i < ids.size(); ++i) {
-            const Object object = m_objects.value(ids[i]);
+            Object object = m_objects.value(ids[i]);
+            if (ids[i] == wrong)
+                object.content.replace(0, 1, "?");
             trees += object.type == Tree;
             const QByteArray before = i > 0 ? ids[i - 1] : QByteArray();
             const bool same = i > 0 && m_objects.value(before).type == object.type;

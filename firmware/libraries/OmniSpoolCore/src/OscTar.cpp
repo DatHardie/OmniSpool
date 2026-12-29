@@ -1,6 +1,5 @@
 #include "OscTar.h"
 
-#if OSC_DATA_PROJECTS
 #include <algorithm>
 #include <cstdio>
 
@@ -155,4 +154,3 @@ std::string utcText(std::int64_t seconds)
 }
 
 } // namespace osc
-#endif // OSC_DATA_PROJECTS

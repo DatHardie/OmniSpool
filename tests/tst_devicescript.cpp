@@ -310,7 +310,7 @@ void TestDeviceScript::commands_data()
     row("!net drop", "!net dropped");
     row("!web state", "!net state=0 action=0 .*stored=0 .*");
     row("!web cancel", "!net state=0 .*");
-    row("!data state", "!net ok=1 state=0 kind=openspool loaded=0 size=0 left=- changed=0 busy=0 ms=0/0/0/0 clearing=0 cleared=0/0/0 stack=.*");
+    row("!data state", "!net ok=1 state=0 kind=openspool loaded=0 size=0 left=- changed=0 busy=0 ms=0/0/0/0 clearing=0 cleared=0/0 stack=.*");
     row("!data dates", "!net openspool=\\d{4}-.+\\* openprinttag= tigertag= bambu=");
     row("!data start bambu", "!net ok=1 state=4 .*text=.+"); // no network
     row("!data start nothing", "!net ok=0 .*");
@@ -390,7 +390,6 @@ void TestDeviceScript::card()
 void TestDeviceScript::dataFiles()
 {
     using osd::DataKind;
-    // The files now, and what earlier versions left
     FakeOriginals web;
     FakeOriginals::Files files;
     web.git[DataKind::OpenSpool].files = {
@@ -408,11 +407,8 @@ void TestDeviceScript::dataFiles()
             }
         }
     }
-    const QStringList old = {u"filament_db.json"_s, u"filament_db.json.new"_s, u"openprinttag_db.json"_s,
-                             u"openprinttag_db.json.old"_s, u"bambu_dumps.bin"_s, u"tigertag/index.tsv"_s, u"tigertag/1.tsv"_s,
-                             u"bambu_dumps/index.json"_s, u"bambu_dumps/3A1C6DAE.json"_s, u"bambu_dumps/3B1C6DAE.json"_s};
     const QStringList own = {u"bambu_scans/3A1C6DAE.json"_s, u"device-key.txt"_s, u"ca.pem"_s, u"tag-passwords.json"_s,
-                             u"filament_db.json.mine"_s, u"bambu_dumps.zip"_s, u"originals/openspool.data.mine"_s};
+                             u"originals/openspool.data.mine"_s};
     const QDir dir(g_card->path() + u"/OmniSpool"_s);
     const auto write = [&](const QStringList &names) {
         for (const QString &name : names) {
@@ -423,8 +419,7 @@ void TestDeviceScript::dataFiles()
             QVERIFY(f.open(QIODevice::WriteOnly) && f.write(content) == content.size());
         }
     };
-    write(old + own);
-    // The old ones are not used
+    write(own);
     QCOMPARE(script("!data dates"), QByteArray("!net openspool=") + osd::filaments::shippedDate() + "* openprinttag= tigertag= bambu=");
     write(data);
     QCOMPARE(script("!data dates"), "!net openspool=2099-01-02T03:04:05Z openprinttag=2099-01-02T03:04:05Z "
@@ -440,8 +435,8 @@ void TestDeviceScript::dataFiles()
     QCOMPARE(value(script("!data clear"), "ok"), "1"_ba);
     QVERIFY(until([] { return value(script("!data state"), "clearing") == "0"; }));
     const QByteArray cleared = script("!data state");
-    QVERIFY2(value(cleared, "cleared").startsWith(QByteArray::number(data.size() + old.size()) + "/0/"), cleared.constData());
-    for (const QString &name : data + old)
+    QVERIFY2(value(cleared, "cleared").startsWith(QByteArray::number(data.size()) + '/'), cleared.constData());
+    for (const QString &name : data)
         QVERIFY2(!QFile::exists(dir.filePath(name)), qPrintable(name));
     // The app sends nothing older than built in
     osd::DataDate dates[osd::DataKinds];

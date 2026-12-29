@@ -1,15 +1,12 @@
 #ifndef OSC_TREE_H
 #define OSC_TREE_H
 
-#include "OscFeatures.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#if OSC_DATA_PROJECTS
 namespace osc {
 
 // Small JSON or YAML file, read as Python
@@ -103,10 +100,7 @@ bool isText(const std::string &text);
 std::size_t putUtf8(char32_t c, char *out);
 // Decimal text of JSON or YAML, exact
 bool numberFrom(std::string_view text, double *out);
-// As Python's json writes it
-std::string pythonNumber(double value);
 
 } // namespace osc
-#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_TREE_H

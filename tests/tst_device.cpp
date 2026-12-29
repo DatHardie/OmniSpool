@@ -1,6 +1,7 @@
 #include "fakedevice.h"
 #include "fakeoriginals.h"
 #include "fakewifi.h"
+#include "realoriginals.h"
 
 #include <OsdArbiter.h>
 #include <OsdFilament.h>
@@ -3720,29 +3721,31 @@ osd::Collection::State readAll(osd::Collection *collection)
 // The device offers what the app offers
 void TestDevice::collectionShipped()
 {
-    QFile file(QStringLiteral(OMNISPOOL_SOURCE_DATA "/bambu_dumps.bin"));
-    QVERIFY(file.open(QIODevice::ReadOnly));
-    FakeOriginals web;
-    const QJsonObject expected = useShipped(&web, file.readAll());
-    QVERIFY(!expected.isEmpty());
+    NEED_ORIGINALS();
+    BambuDumpStore app(realoriginals::folder(), QString());
+    QVERIFY(app.load());
     FakeCard card;
-    web.put(Bambu, &card.files);
+    for (const std::string &name : {osc::originals::dataName(Bambu), osc::originals::indexName(Bambu)}) {
+        QFile file(datafiles::path(realoriginals::folder(), name));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        card.files[osd::dataPath(name)] = corebridge::toBytes(file.readAll());
+    }
     const std::unique_ptr<osd::Collection> collection = card.dumps()->collection();
     QCOMPARE(readAll(collection.get()), osd::Collection::State::Read);
     const osd::Collection::Tree &tree = collection->tree();
-    const auto sorted = [](const QJsonValue &uids) {
-        QStringList out = uids.toVariant().toStringList();
-        out.sort();
-        return out;
+    const auto sorted = [](QStringList list) {
+        list.sort();
+        return list;
     };
     const QJsonObject offered = materialsOf(tree);
-    QCOMPARE(offered.keys(), expected.keys());
-    for (auto m = expected.begin(); m != expected.end(); ++m) {
-        const QJsonObject types = offered.value(m.key()).toObject(), wanted = m->toObject();
-        QCOMPARE(types.keys(), wanted.keys());
-        for (auto t = wanted.begin(); t != wanted.end(); ++t)
-            QCOMPARE(sorted(types.value(t.key())), sorted(t.value()));
+    QCOMPARE(offered.keys(), sorted(app.materials()));
+    for (auto m = offered.begin(); m != offered.end(); ++m) {
+        const QJsonObject types = m->toObject();
+        QCOMPARE(types.keys(), sorted(app.variants(m.key())));
+        for (auto t = types.begin(); t != types.end(); ++t)
+            QCOMPARE(sorted(t->toVariant().toStringList()), sorted(app.uids(m.key(), t.key())));
     }
+    QVERIFY(tree.count() > 9000);
     // Every dump is there, with few reads
     osc::bambu::Dump dump;
     for (std::uint32_t i = 0; i < tree.count(); i += 97) {

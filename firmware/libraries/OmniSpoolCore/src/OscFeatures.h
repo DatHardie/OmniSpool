@@ -50,21 +50,6 @@
 #ifndef OSC_FEATURE_INFLATE
 #define OSC_FEATURE_INFLATE OSC_FEATURE_DEFAULT
 #endif
-// Files of the original projects, unchanged
-#ifndef OSC_DATA_PROJECTS
-#define OSC_DATA_PROJECTS 1
-#endif
-// The app's own databases, from both origins
-#ifndef OSC_FEATURE_ALL_DATA_ORIGINS
-#define OSC_FEATURE_ALL_DATA_ORIGINS OSC_FEATURE_DEFAULT
-#endif
-#define OSC_DATA_BRANCH OSC_FEATURE_ALL_DATA_ORIGINS
-
-// Where those come from
-// 0: branch "data"; 1: the original projects
-#ifndef OSC_DATA_FROM_ORIGIN
-#define OSC_DATA_FROM_ORIGIN 0
-#endif
 
 // The tag clone uses parts of both
 #if OSC_FEATURE_TAG_CLONE && !(OSC_FEATURE_TAG_REPORT && OSC_FEATURE_BLOCK_WRITE)

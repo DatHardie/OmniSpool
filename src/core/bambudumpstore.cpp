@@ -3,6 +3,7 @@
 #include "corebridge.h"
 
 #include <OscBambuFlow.h>
+#include <OscBambuTree.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -15,6 +16,7 @@
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
+using osc::database::Kind;
 
 namespace {
 
@@ -44,7 +46,6 @@ bool writeJson(const QString &path, const QJsonObject &object)
 
 constexpr QLatin1StringView Between(" / "); // name and color
 
-// Key as in tools/parsers/bambu.py
 QString variantKey(const QString &name, const QString &color)
 {
     return (name.isEmpty() ? u"(unknown)"_s : name) + Between + color;
@@ -65,33 +66,6 @@ void addToIndex(QJsonObject &index, const QString &uid, const QString &material,
     meta[uid] = QJsonObject{{u"material"_s, material}, {u"name"_s, name}, {u"color"_s, color}, {u"source"_s, u"scan"_s}};
     index[u"materials"] = materials;
     index[u"meta"] = meta;
-}
-
-// Part of the collection
-osc::bambu::ReadAt reader(QFile *file)
-{
-    return [file](std::size_t at, std::size_t size, osc::Bytes *out) {
-        if (!file->seek(qint64(at)))
-            return false;
-        *out = corebridge::toBytes(file->read(qint64(size)));
-        return out->size() == size;
-    };
-}
-
-// false: not one, or cut off
-// Each time: another program may have replaced it
-bool openPack(QFile *file, osc::bambu::PackHead *head)
-{
-    return file->open(QIODevice::ReadOnly)
-           && osc::bambu::parsePackHead(file->read(osc::bambu::PackHead::Size).toStdString(), head)
-           && file->size() == qint64(head->dumpAt(head->count));
-}
-
-bool isPack(const QString &path)
-{
-    QFile file(path);
-    osc::bambu::PackHead head;
-    return openPack(&file, &head);
 }
 
 } // namespace
@@ -181,17 +155,10 @@ BambuDump BambuDump::fromJsonBlocks(const QString &uid, const QJsonArray &blocks
 BambuDumpStore::BambuDumpStore(const QString &collection, const QString &scanDir)
     : m_scanDir(scanDir)
 {
-    if (isPack(collection))
-        m_collection = collection;
-}
-
-datafiles::File BambuDumpStore::collectionFile()
-{
-    for (const datafiles::File &file : datafiles::files(osc::database::Kind::Bambu)) {
-        if (isPack(file.path))
-            return file;
-    }
-    return {};
+    if (collection.isEmpty())
+        m_collections = datafiles::sets(Kind::Bambu);
+    else if (const auto files = datafiles::open(Kind::Bambu, collection))
+        m_collections.append({collection, corebridge::fromStd(files->date())});
 }
 
 // User data: builds and updates leave it alone
@@ -214,26 +181,41 @@ bool BambuDumpStore::load()
 {
     m_materials.clear();
     m_entries.clear();
-    QFile file(m_collection);
-    osc::bambu::PackHead head;
-    osc::Bytes index;
-    if (!m_collection.isEmpty() && openPack(&file, &head))
-        reader(&file)(osc::bambu::PackHead::indexAt(), head.indexSize, &index);
-    const QJsonObject materials =
-        QJsonDocument::fromJson(corebridge::toQByteArray(index)).object().value(u"materials").toObject();
-    for (auto m = materials.begin(); m != materials.end(); ++m) {
-        const QJsonObject variants = m.value().toObject();
-        for (auto v = variants.begin(); v != variants.end(); ++v) {
-            for (const QJsonValue &uid : v.value().toArray())
-                addEntry(uid.toString(), {m.key(), v.key()});
-        }
-    }
+    while (!m_collections.isEmpty() && !addCollection(m_collections.first().folder))
+        m_collections.removeFirst();
     const bool found = !m_entries.isEmpty();
     m_scanIndex = m_scanDir.isEmpty() ? QJsonObject()
                                       : readJsonObject(QDir(m_scanDir).filePath(u"index.json"_s));
     addScans();
     adoptLooseScans();
     return found;
+}
+
+bool BambuDumpStore::addCollection(const QString &folder)
+{
+    using osc::bambu::DumpTree;
+    const auto files = datafiles::open(Kind::Bambu, folder);
+    if (!files)
+        return false;
+    DumpTree tree(*files);
+    DumpTree::Step step = tree.step();
+    while (step == DumpTree::Step::More)
+        step = tree.step();
+    if (step == DumpTree::Step::Failed)
+        return false;
+    for (const DumpTree::Node &material : tree.materials()) {
+        for (std::uint32_t t = material.first; t < material.first + material.count; ++t) {
+            const DumpTree::Node &type = tree.types()[t];
+            for (std::uint32_t c = type.first; c < type.first + type.count; ++c) {
+                const DumpTree::Node &color = tree.colors()[c];
+                const Entry entry{QString::fromUtf8(tree.name(material)),
+                                  variantKey(QString::fromUtf8(tree.name(type)), QString::fromUtf8(tree.name(color)))};
+                for (std::uint32_t u = color.first; u < color.first + color.count; ++u)
+                    addEntry(corebridge::fromStd(tree.uid(u)), entry);
+            }
+        }
+    }
+    return true;
 }
 
 // Each UID once
@@ -302,14 +284,12 @@ int BambuDumpStore::totalDumps() const
 osc::bambu::Found BambuDumpStore::findInCollection(const QString &uid, BambuDump *dump) const
 {
     using osc::bambu::Found;
-    if (m_collection.isEmpty())
+    if (m_collections.isEmpty())
         return Found::None;
-    QFile file(m_collection);
-    osc::bambu::PackHead head;
-    if (!openPack(&file, &head))
-        return Found::Kept;
+    // Each time: another program may have replaced it
+    const auto files = datafiles::open(Kind::Bambu, m_collections.first().folder);
     osc::bambu::Dump here;
-    const Found found = osc::bambu::findInPack(head, reader(&file), corebridge::toStd(uid), &here);
+    const Found found = files ? files->find(corebridge::toStd(uid), &here) : Found::Kept;
     if (found == Found::Dump)
         *dump = {corebridge::fromStd(here.uid), corebridge::toQByteArray(here.data)};
     return found;

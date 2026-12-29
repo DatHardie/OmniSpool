@@ -2,7 +2,6 @@
 #define OSC_DATALOADER_H
 
 #include "OscBytes.h"
-#include "OscFeatures.h"
 #include "OscText.h"
 
 #include <algorithm>
@@ -27,12 +26,10 @@ public:
     // Files of the database, by name
     struct Store
     {
-        std::function<bool(const std::string &name)> exists; // only for TigerTag
         // New content; the old file stays until commit()
         std::function<bool(const std::string &name)> begin;
         std::function<bool(std::string_view data)> write;
         std::function<bool()> commit;
-        // Only for the originals:
         // Writes on from there; commit() ends it
         std::function<bool(const std::string &name, std::size_t at)> extend;
         // Part of a stored file; false: not there
@@ -44,7 +41,7 @@ public:
         // Fetch: GET, data(), then fetched()
         // Work: only fetched(), again and again
         enum class Kind { Fetch, Work, Finished, Failed };
-        enum class Packed { None, Zlib, Gzip }; // data() gets it unpacked
+        enum class Packed { None, Gzip }; // data() gets it unpacked
         Kind kind = Kind::Failed;
         std::string url;
         std::string body; // not empty: POST with GitHeaders
@@ -53,7 +50,6 @@ public:
         std::size_t bytes = 0; // as sent, maybe estimated; 0: unknown
         // The bar in bytes; total 0: unknown
         std::size_t done = 0, total = 0;
-        std::size_t work = 0; // part of total after the download
         std::string code; // "bad_reply", "save_failed", "no_memory" or the caller's
         Text message;
 

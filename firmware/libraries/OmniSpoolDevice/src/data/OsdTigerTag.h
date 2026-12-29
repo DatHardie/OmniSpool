@@ -4,8 +4,7 @@
 // Names of the TigerTag database, kept in flash
 namespace osd::tigertag {
 
-// Materials, finishes and brands as in index.tsv
-// Generated from data/tigertag/index.tsv
+// Materials, finishes, brands for osc::tigerdb::parseTables()
 const char *shippedNames();
 
 } // namespace osd::tigertag

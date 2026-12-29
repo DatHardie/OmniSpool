@@ -1,11 +1,28 @@
 #include "databases.h"
 
 #include "bambudumpstore.h"
-#include "corebridge.h"
+#include "datafiles.h"
 #include "filamentdb.h"
 #include "tigertagdb.h"
 
 using namespace Qt::StringLiterals;
+
+namespace {
+
+QString newest(Databases::Kind kind)
+{
+    return datafiles::sets(kind).value(0).date;
+}
+
+// The tab has its own list
+QString collectionDate()
+{
+    BambuDumpStore dumps({}, {}); // without own scans
+    dumps.load();
+    return dumps.date();
+}
+
+} // namespace
 
 Databases::Databases(QObject *parent)
     : QObject(parent)
@@ -24,8 +41,17 @@ void Databases::load()
         load(kind);
 }
 
+void Databases::loadChanged()
+{
+    for (const Kind kind : osc::database::Kinds) {
+        if (newest(kind) != m_newest.value(kind))
+            load(kind);
+    }
+}
+
 void Databases::load(Kind kind)
 {
+    m_newest[kind] = newest(kind);
     switch (kind) {
     case Kind::OpenSpool:
         m_openSpool->load();
@@ -37,28 +63,25 @@ void Databases::load(Kind kind)
         m_tigerTag->load();
         break;
     case Kind::Bambu:
-        m_bambu = BambuDumpStore::collectionFile();
+        m_bambuDate = collectionDate();
         emit loaded(kind);
         break;
     }
 }
 
-datafiles::File Databases::file(Kind kind) const
+QString Databases::date(Kind kind) const
 {
     switch (kind) {
     case Kind::OpenSpool:
-        return m_openSpool->file();
+        return m_openSpool->date();
     case Kind::OpenPrintTag:
-        return m_openPrintTag->file();
+        return m_openPrintTag->date();
     case Kind::TigerTag:
-        if (!m_tigerTag->tables().isValid())
-            return {};
-        return {m_tigerTag->filePath(QLatin1StringView(osc::tigerdb::IndexName)),
-                corebridge::fromStd(m_tigerTag->tables().date)};
+        return m_tigerTag->date();
     case Kind::Bambu:
         break;
     }
-    return m_bambu;
+    return m_bambuDate;
 }
 
 QString Databases::titles(const QList<Kind> &kinds)

@@ -2,10 +2,10 @@
 #define OSC_ORIGINALSUPDATE_H
 
 #include "OscDataLoader.h"
-#include "OscDataProjects.h"
 #include "OscGit.h"
 #include "OscOriginals.h"
 #include "OscTar.h"
+#include "OscTextStore.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -17,12 +17,14 @@
 #include <string_view>
 #include <vector>
 
-#if OSC_DATA_PROJECTS
 namespace osc::originals {
 
-// Servers, besides database::ProjectsUrl for archives
+// Servers of the projects
+inline constexpr char ArchivesUrl[] = "https://codeload.github.com/";
 inline constexpr char GitUrl[] = "https://github.com/";
 inline constexpr char FilesUrl[] = "https://raw.githubusercontent.com/";
+
+const char *repository(Kind kind); // "owner/name"
 
 struct Source;
 
@@ -32,7 +34,8 @@ class Update : public database::Loader
 public:
     // have: date of a built-in list, maybe empty
     // id: 16 random bytes for a new file
-    Update(Kind kind, Store store, std::unique_ptr<Unpacker> unpacker, std::string have, Bytes id);
+    // commit: 40 hex digits; empty: the newest one
+    Update(Kind kind, Store store, std::unique_ptr<Unpacker> unpacker, std::string have, Bytes id, std::string commit);
 
     Next start() override;
     bool data(const char *data, std::size_t size) override;
@@ -85,6 +88,7 @@ private:
     // From git
     Next askGit(State state, const std::vector<std::string_view> &ids, git::Without without, std::size_t bytes);
     Next again(); // from the start, without the old files
+    Next compareCommit(); // m_commit is known
     Next trees();
     bool takeObject(git::Answer::Object *object);
     void keepTree(std::string_view content);
@@ -118,6 +122,8 @@ private:
     const Source &m_source;
     Store m_store;
     std::unique_ptr<Unpacker> m_unpacker;
+    const std::string m_pinned; // the commit to load, or empty
+    const std::size_t m_archive; // its bytes; 0: only git
     const std::string m_have;
     const Bytes m_newId;
     State m_state = State::Idle;
@@ -155,11 +161,9 @@ private:
 
     bool m_open = false;    // the data file
     bool m_canKeep = false; // the new contents are of use
-    Bytes m_id;             // of the data file
     std::uint32_t m_used = 0, m_start = 0;
 };
 
 } // namespace osc::originals
-#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_ORIGINALSUPDATE_H

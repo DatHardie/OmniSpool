@@ -24,6 +24,10 @@ avrdude, dfu-util and bossac, and two optional libraries if they are not install
 download fails, it builds without that part and says so. Where no flashing tool exists for your
 platform (e.g. avrdude on macOS ARM), OmniSpool uses the one in `PATH`.
 
+The first build also loads the [databases](development.md#filament-data-and-bambu-dumps) from their projects and checks
+every file. Without internet it warns: OmniSpool then has no brands, products and dumps, the tests that need them are
+skipped, and the next build tries again.
+
 The optional libraries:
 
 - [QtKeychain](https://github.com/frankosterfeld/qtkeychain): without it, passwords are kept only until OmniSpool
@@ -46,9 +50,8 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
   OmniSpool then uses `esptool` (version 5 or newer), `avrdude`, `dfu-util` and `bossac` from `PATH`.
 - `OMNISPOOL_BUILD_FIRMWARE` (default `OFF`): `ON` builds the reader firmware instead of using the shipped images. The
   LCDWIKI ES3C40P needs LVGL and Noto Sans, too.
-- `OMNISPOOL_DATA_FROM_ORIGIN` (default `OFF`): app and `omnispool-cli` built with `ON` load their newer
-  databases straight from the original projects instead of the [branch `data`](development.md#downloads) of this
-  repository. Displays always use the original projects.
+- `OMNISPOOL_FETCH_DATA` (default `ON`): `OFF` loads no databases; those in `build/data/originals` stay in use. When
+  cross compiling, copy that folder from a native build.
 
 ## Reader firmware
 

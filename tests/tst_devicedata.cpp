@@ -74,6 +74,8 @@ private slots:
     void inboxDamaged();
     void inboxCardFaults();
     void inboxAndDownload();
+    void inboxOldIndex_data() { kinds(); }
+    void inboxOldIndex();
 
 private:
     static void kinds()
@@ -257,26 +259,22 @@ void TestDeviceData::lists_data()
     QTest::newRow("OpenPrintTag") << DataKind::OpenPrintTag << u"/openprinttagdb"_s;
 }
 
-// As the list of the app, compared
+// Compared with the reference file
 void TestDeviceData::lists()
 {
     QFETCH(DataKind, kind);
     QFETCH(QString, folder);
     const DataKind list = kind;
-    const QByteArray file = contents(QStringLiteral(PROJECT_VECTORS "/expected/") + QLatin1StringView(osc::database::fileName(kind)));
+    const QByteArray file = contents(QStringLiteral(PROJECT_VECTORS "/expected") + folder + u".json"_s);
     FakeOriginals web;
     web.use(kind, QStringLiteral(PROJECT_VECTORS) + folder);
     web.setDate(kind, QString::fromLatin1(Newer));
-    // Not looked for in another brand's folder
-    auto &files = web.git[kind].files;
-    if (const QByteArray other = files.take("data/material-packages/acme-x/red-2kg.yaml"); !other.isEmpty())
-        files.insert("data/material-packages/nobody/red-2kg.yaml", other);
     FakeCard card;
     web.put(kind, &card.files);
     osd::Lists lists(card.originals());
     QVERIFY(readAll(&lists, kind) > 0);
 
-    const QJsonArray makers = QJsonDocument::fromJson(file).object().value(u"manufacturers"_s).toArray();
+    const QJsonArray makers = QJsonDocument::fromJson(file).array();
     QVERIFY(!makers.isEmpty());
     QCOMPARE(int(lists.table(list).makerCount), int(makers.size()));
     int seen = 0;
@@ -781,7 +779,7 @@ void TestDeviceData::loadUpdateBreaksOff()
         for (const char *fault : {"lost", "full", "broken", "pulled out"}) {
             const std::string is = fault;
             card.files = card1;
-            card.room = is == "full" ? card1.at(dataFile(kind)).size() + 100 : SIZE_MAX;
+            card.room = is == "full" ? card1.at(dataFile(kind)).size() + 10 : SIZE_MAX;
             card.fault = is == "broken" ? Written::Failed : Written::Ok;
             web.failing = is == "lost" ? url : "";
             web.error = osc::onlineText(osc::Online::Lost);
@@ -1304,11 +1302,9 @@ void TestDeviceData::inboxRefuses_data()
     QTest::addColumn<qint64>("packed");
     QTest::addColumn<QString>("hash");
     const QString hash(64, u'a');
-    // The old names, too
     for (const char *name : {"", "device-key.txt", "ca.pem", "openspool.data", "originals/", "originals/../ca.pem", "originals/x.data",
                              "../originals/openspool.data", "/OmniSpool/originals/openspool.data", "Originals/openspool.data",
-                             "originals/openspool.data.old", "originals/openspool.data/", "filament_db.json", "bambu_dumps.bin",
-                             "tigertag/index.tsv", "bambu_scans/3A1C6DAE.json"})
+                             "originals/openspool.data.old", "originals/openspool.data/", "bambu_scans/3A1C6DAE.json"})
         QTest::newRow(name) << QString::fromLatin1(name) << qint64(3) << qint64(4) << hash;
     const QString good = QString::fromLatin1(DataName);
     QTest::newRow("no size") << good << qint64(0) << qint64(4) << hash;
@@ -1414,6 +1410,50 @@ void TestDeviceData::inboxAndDownload()
     claim.free();
     QVERIFY(!inbox.begin(DataName, 3, 4, sha256("new")).code);
     QVERIFY(!claim.take());
+}
+
+// Same id, other contents: no old index
+void TestDeviceData::inboxOldIndex()
+{
+    QFETCH(DataKind, kind);
+    FakeOriginals web;
+    FakeCard card;
+    web.put(kind, &card.files);
+    const auto before = card.files;
+    QVERIFY(!osd::dataState(card.storage(), kind).date.empty());
+    osc::Bytes other = before.at(dataFile(kind));
+    std::fill(other.begin() + originals::DataHead::Size, other.end(), 'x');
+    osd::Storage storage = card.storage();
+    std::vector<std::map<std::string, osc::Bytes>> powerLost; // the card then
+    storage.commit = [&, commit = storage.commit] {
+        powerLost.push_back(card.files);
+        const Written written = commit();
+        powerLost.push_back(card.files);
+        return written;
+    };
+    osd::DataClaim claim;
+    DataInbox inbox(storage, newUnpacker, &claim);
+    for (const bool fits : {false, true}) {
+        card.files = before;
+        card.room = fits ? SIZE_MAX : other.size() - 1;
+        powerLost.clear();
+        const char *const code = send(&inbox, originals::dataName(kind), other);
+        QCOMPARE(code ? code : "", fits ? "" : SP_ERR_WRITE_FAILED);
+        QCOMPARE(powerLost.size(), 2U);
+        QCOMPARE(card.files.at(dataFile(kind)), fits ? other : before.at(dataFile(kind)));
+        for (const auto &files : powerLost) {
+            FakeCard now;
+            now.files = files;
+            QCOMPARE(now.files.count(indexFile(kind)), std::size_t(0));
+            QVERIFY(osd::dataState(now.storage(), kind).date.empty());
+        }
+    }
+    // Damaged on the way: the old set stays
+    card.files = before;
+    const std::string packed = pack(other);
+    QVERIFY(!inbox.begin(originals::dataName(kind), other.size(), packed.size(), sha256("wrong")).code);
+    QCOMPARE(inbox.add(0, packed.data(), packed.size()).code, SP_ERR_VERIFY_FAILED);
+    QCOMPARE(card.files, before);
 }
 
 QTEST_GUILESS_MAIN(TestDeviceData)

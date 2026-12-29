@@ -7,6 +7,7 @@
 #include "loopbackdevice.h"
 #include "mainwindow.h"
 #include "qtcore.h"
+#include "realoriginals.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openprinttagtab.h"
 #include "ui/processstatus.h"
@@ -89,16 +90,12 @@ void TestScreenshots::initTestCase()
     // No update notice in the pictures
     qputenv("OMNISPOOL_FIRMWARE_DIR",
             QDir::toNativeSeparators(m_settingsDir.filePath(u"no-firmware"_s)).toUtf8());
-    // No own scans in the pictures
+    // No own scans or databases in the pictures
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR",
             QDir::toNativeSeparators(m_settingsDir.filePath(u"no-scans"_s)).toUtf8());
-    if (!QFile::exists(QCoreApplication::applicationDirPath() + u"/data/filament_db.json"_s)) {
-        const char *missing = "data/ is missing next to the test (build the omnispool_data_copy target)";
-        // Asked for pictures: none is a failure
-        if (qEnvironmentVariableIntValue("OMNISPOOL_UPDATE_SCREENSHOTS") == 1)
-            QFAIL(missing);
-        QSKIP(missing);
-    }
+    qputenv("OMNISPOOL_ORIGINALS_DIR",
+            QDir::toNativeSeparators(m_settingsDir.filePath(u"no-originals"_s)).toUtf8());
+    NEED_ORIGINALS(); // the program's own, next to it
 }
 
 void TestScreenshots::init()

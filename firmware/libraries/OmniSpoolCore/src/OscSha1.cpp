@@ -1,6 +1,5 @@
 #include "OscSha1.h"
 
-#if OSC_DATA_PROJECTS
 #include <algorithm>
 #include <cstddef>
 
@@ -89,4 +88,3 @@ Sha1::Sum Sha1::result()
 }
 
 } // namespace osc
-#endif // OSC_DATA_PROJECTS

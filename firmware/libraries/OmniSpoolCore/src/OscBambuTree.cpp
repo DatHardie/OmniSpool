@@ -1,6 +1,4 @@
 #include "OscBambuTree.h"
-
-#if OSC_DATA_PROJECTS
 #include "OscBambu.h"
 
 #include <algorithm>
@@ -119,4 +117,3 @@ std::string DumpTree::uid(std::size_t index) const
 }
 
 } // namespace osc::bambu
-#endif // OSC_DATA_PROJECTS

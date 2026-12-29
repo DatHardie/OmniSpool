@@ -1,11 +1,11 @@
+#include "core/filamentdb.h"
 #include "core/ndef.h"
 #include "core/ntag.h"
 #include "core/openspool.h"
 #include "core/tagprotection.h"
 #include "qtcore.h"
+#include "realoriginals.h"
 
-#include <QFile>
-#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
@@ -391,6 +391,7 @@ void TestOpenSpool::materialForType()
 
 void TestOpenSpool::typesOfBundledMaterials()
 {
+    NEED_ORIGINALS();
     // Reviewed; a new SpoolmanDB name fails here
     const QHash<QString, QString> expected{
         {u"ABS"_s, u"ABS"_s}, {u"ABS+"_s, u"ABS"_s}, {u"ABS+GF20"_s, u"ABS-GF"_s},
@@ -424,13 +425,12 @@ void TestOpenSpool::typesOfBundledMaterials()
         {u"PETG-CF08"_s, u"PETG-CF"_s}, {u"PLA-GF12"_s, u"PLA"_s}, {u"POM"_s, {}},
         {u"PPS-CF10"_s, u"PPS-CF"_s}, {u"TPU-72D"_s, u"TPU"_s}, {u"TPU-75D"_s, u"TPU"_s},
         {u"TPU-80A"_s, u"TPU"_s}};
-    QFile f(QStringLiteral(OMNISPOOL_SOURCE_DATA) + u"/filament_db.json"_s);
-    QVERIFY(f.open(QIODevice::ReadOnly));
+    qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", realoriginals::folder().toUtf8());
+    FilamentDb db;
+    QVERIFY(db.load());
     QSet<QString> materials;
-    for (const QJsonValue &m : QJsonDocument::fromJson(f.readAll())[u"manufacturers"_s].toArray()) {
-        for (const QJsonValue &name : m[u"materials"_s].toArray())
-            materials.insert(name.toString());
-    }
+    for (const Manufacturer &m : db.manufacturers())
+        materials.unite(QSet<QString>(m.materials.begin(), m.materials.end()));
     QVERIFY(materials.size() > 50);
     QStringList unknown;
     for (const QString &material : std::as_const(materials)) {

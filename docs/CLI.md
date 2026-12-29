@@ -279,15 +279,14 @@ Names: `openspool`, `openprinttag`, `tigertag`, `bambu`.
 - **`database status`**: `databases`
   - `databases`: `name`, `date` (of the data, `null`: not there), `products` (not `bambu`)
 - **`database update <name>`**: `name`, `date`, `products` (not `bambu`), `changed`
-  - Loads newer data from the web, from the branch `data` of this project
-    ([other source](building.md#options)). On an error the old data stays.
+  - Loads what is newer from the original projects. On an error the old data stays.
   - `changed`: `false` if it was up to date
 - **`database update all`**: `databases`, each as above
   - After an error it goes on with the next one, but not without a connection; the first error is reported.
 - **`database send <name|all>`**: `databases`
-  - Loads the newest files of the original projects, independent of `database update`, and copies what is newer
-    than on the microSD card to a display board.
-  - What it cannot load it sends as loaded before; it reports the error only if that is not newer than on the card.
+  - Loads newer data first, unless the display has it already, and copies what is newer than on the microSD card to a
+    display board.
+  - What it cannot load it sends as it is here; it reports the error only if that is not newer than on the card.
   - Ctrl+C stops it; whole databases stay.
   - `databases`: `name`, `date` (of the data on the display), `sent` (`false`: the display had it already)
 
@@ -678,7 +677,8 @@ The same situation has the same code in every command.
 - `no_reader`: no reader chip answers
 - `no_answer`
 - `unexpected_reply`
-- `busy`: the reader is in use; `database send` also: another OmniSpool program sends databases
+- `busy`: the reader is in use; `database update` and `database send`: another OmniSpool program loads or sends
+  databases
 
 ## Questions
 

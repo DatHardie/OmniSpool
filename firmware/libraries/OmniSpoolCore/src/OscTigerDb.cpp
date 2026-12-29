@@ -1,8 +1,6 @@
 #include "OscTigerDb.h"
-#include "OscStrings.h"
 
 #include <algorithm>
-#include <limits>
 
 namespace osc::tigerdb {
 namespace {
@@ -14,8 +12,6 @@ class Fields
 public:
     explicit Fields(std::string_view line)
     {
-        if (!line.empty() && line.back() == '\r') // checked out on Windows
-            line.remove_suffix(1);
         for (;;) {
             const std::size_t tab = line.find('\t');
             m_fields.push_back(line.substr(0, tab));
@@ -24,23 +20,11 @@ public:
             line.remove_prefix(tab + 1);
         }
     }
-    std::size_t count() const { return m_fields.size(); }
     std::string text(std::size_t i) const { return i < m_fields.size() ? std::string(m_fields[i]) : std::string(); }
     template <typename T>
-    bool number(std::size_t i, T *out, std::uint32_t max = std::numeric_limits<T>::max()) const
+    bool number(std::size_t i, T *out) const
     {
-        return i < m_fields.size() && wholeFrom(m_fields[i], out, max);
-    }
-    // RRGGBB, empty: black
-    bool color(std::size_t i, tiger::Rgb *out) const
-    {
-        Bytes b;
-        if (i < m_fields.size() && m_fields[i].empty())
-            return true;
-        if (!fromHex(text(i), &b) || b.size() != out->size())
-            return false;
-        std::copy(b.begin(), b.end(), out->begin());
-        return true;
+        return i < m_fields.size() && wholeFrom(m_fields[i], out);
     }
 
 private:
@@ -61,11 +45,6 @@ std::string num(T value)
     return std::to_string(value);
 }
 
-std::string colorText(const tiger::Rgb &c)
-{
-    return toHex(Bytes(c.begin(), c.end()));
-}
-
 template <typename T, typename Id>
 const T *find(const std::vector<T> &list, Id id)
 {
@@ -74,54 +53,6 @@ const T *find(const std::vector<T> &list, Id id)
 }
 
 } // namespace
-
-bool isSourceName(std::string_view name)
-{
-    return name.size() > 5 && name.size() <= 64 && name.compare(name.size() - 5, 5, ".json") == 0
-           && std::all_of(name.begin(), name.end() - 5, [](char c) {
-                  return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
-              });
-}
-
-std::string memberText(const std::string &json, const std::string &key)
-{
-    int depth = 0;
-    bool quoted = false, escaped = false, found = false;
-    std::size_t begin = 0; // of the string or the member
-    for (std::size_t i = 0; i < json.size(); ++i) {
-        const char c = json[i];
-        if (quoted) {
-            if (escaped)
-                escaped = false;
-            else if (c == '\\')
-                escaped = true;
-            else if (c == '"') {
-                quoted = false;
-                if (depth == 1 && json.compare(begin, i - begin, key) == 0) {
-                    const std::size_t next = json.find_first_not_of(" \t\r\n", i + 1);
-                    if (next == std::string::npos || json[next] != ':')
-                        continue; // a value
-                    const std::size_t value = json.find_first_not_of(" \t\r\n", next + 1);
-                    if (value == std::string::npos || json[value] != '{')
-                        return {};
-                    found = true;
-                    begin = i = value;
-                    ++depth;
-                }
-            }
-        } else if (c == '"') {
-            quoted = true;
-            if (!found)
-                begin = i + 1;
-        } else if (c == '{' || c == '[') {
-            ++depth;
-        } else if (c == '}' || c == ']') {
-            if (--depth == 1 && found)
-                return json.substr(begin, i - begin + 1);
-        }
-    }
-    return {};
-}
 
 void fillFromMaterial(tiger::Data *data, const Material &material)
 {
@@ -166,11 +97,6 @@ int Tables::colorCount(const tiger::Data &d) const
 }
 #endif // OSC_FEATURE_PC_EXTRAS
 
-std::string fileName(std::uint16_t brand)
-{
-    return num(brand) + ".tsv";
-}
-
 std::string tablesText(const Tables &t)
 {
     std::string out = line({"tigertag", num(Version), t.date});
@@ -181,8 +107,6 @@ std::string tablesText(const Tables &t)
         out += line({"aspect", num(a.id), num(a.colors), a.name});
     for (const Brand &b : t.brands)
         out += line({"brand", num(b.id), num(int(b.filament)), b.name});
-    for (const BrandFile &f : t.files)
-        out += line({"file", num(f.brand), num(f.products), num(f.bytes), f.sha256, f.source});
     return out;
 }
 
@@ -222,53 +146,9 @@ bool parseTables(std::string_view text, Tables *out)
             b.filament = filament != 0;
             b.name = f.text(3);
             out->brands.push_back(std::move(b));
-        } else if (kind == "file") {
-            BrandFile b;
-            if (!f.number(1, &b.brand) || !f.number(2, &b.products) || !f.number(3, &b.bytes)
-                || f.text(4).size() != 64 || !isSourceName(f.text(5)))
-                return false;
-            b.sha256 = f.text(4);
-            b.source = f.text(5);
-            out->files.push_back(std::move(b));
         }
-        // Other lines: from a newer version
     }
     return out->isValid();
-}
-
-bool hasBrandFiles(const Tables &tables, const std::function<bool(const std::string &name)> &exists)
-{
-    return std::all_of(tables.files.begin(), tables.files.end(),
-                       [&exists](const BrandFile &f) { return exists(fileName(f.brand)); });
-}
-
-std::string productLine(const Product &p)
-{
-    const tiger::Data &d = p.data;
-    const auto extra = [](const tiger::Rgb &c) { return c == tiger::Rgb{} ? std::string() : colorText(c); };
-    return line({num(p.id), p.series, p.name, p.sku, num(d.material), num(d.aspect1), num(d.aspect2), num(d.diameter),
-                 num(d.measure), num(d.nozzleMin), num(d.nozzleMax), num(d.dryTemp), num(d.dryTime), num(d.bedMin),
-                 num(d.bedMax), colorText(d.color), num(d.alpha), extra(d.color2), extra(d.color3)});
-}
-
-bool parseProduct(std::string_view text, Product *p)
-{
-    *p = {};
-    const Fields f(text);
-    tiger::Data &d = p->data;
-    p->series = f.text(1);
-    p->name = f.text(2);
-    p->sku = f.text(3);
-    d.kind = tiger::Kind::Plus;
-    const bool ok = f.count() >= 19 && f.number(0, &p->id) && f.number(4, &d.material) && f.number(5, &d.aspect1)
-                    && f.number(6, &d.aspect2) && f.number(7, &d.diameter) && f.number(8, &d.measure, 0xFFFFFF)
-                    && f.number(9, &d.nozzleMin) && f.number(10, &d.nozzleMax) && f.number(11, &d.dryTemp)
-                    && f.number(12, &d.dryTime) && f.number(13, &d.bedMin) && f.number(14, &d.bedMax)
-                    && f.color(15, &d.color) && f.number(16, &d.alpha) && f.color(17, &d.color2)
-                    && f.color(18, &d.color3);
-    d.product = p->id;
-    d.available = d.measure;
-    return ok && p->id != 0 && p->id != tiger::NoProduct;
 }
 
 } // namespace osc::tigerdb

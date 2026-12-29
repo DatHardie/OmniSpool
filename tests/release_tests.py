@@ -1,11 +1,13 @@
 """Everything to run before a release: docs/development.md#before-a-release."""
 import argparse
+import hashlib
 import json
 import os
 import random
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,10 +19,9 @@ sys.dont_write_bytecode = True
 from release_round import Cli, Failed, Round, writes  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "tools" / "parsers"))
-from bambu import read_pack  # noqa: E402
-
-DUMPS = ROOT / "data" / "bambu_dumps.bin"
+# Databases beside the program, their names in data/sources.json
+DATABASES = {"openspool": "spoolmandb", "openprinttag": "openprinttagdb", "tigertag": "tigertag", "bambu": "bambu"}
+INDEX_HEAD = struct.Struct("<8s16s20s20s7I")  # IndexHead in OscOriginals.h
 EXE = ".exe" if os.name == "nt" else ""
 MARK = ".release-tests"  # only a folder with it is replaced
 NOTE = "OmniSpool release test"
@@ -66,6 +67,41 @@ def build(options):
     missing = re.findall(r"^  (OmniSpool: .*)", text, re.M) + re.findall(r"^-- (OmniSpool: no .*)", text, re.M)
     result("build", "ok", f"commit {head[:7]}" + (f"; {'; '.join(missing)}" if missing else ""))
     return True
+
+
+def read_database(folder, kind):
+    """Commit of a complete database, and its dumps by UID (Bambu Lab only)."""
+    index, data = ((folder / f"{kind}.{end}").read_bytes() for end in ("index", "data"))
+    magic, data_id, _, commit, complete, used, _, folders, _, files, uids = INDEX_HEAD.unpack_from(index)
+    table = INDEX_HEAD.size + folders + files
+    end = table + 8 * uids
+    fits = magic == b"OSINDEX1" and data[:24] == b"OSFILES1" + data_id and len(data) >= used
+    if not (fits and complete and index[end:end + 20] == hashlib.sha1(index[:end]).digest()):
+        raise ValueError("damaged or not complete")
+    dumps = {}
+    for uid, at in struct.iter_unpack("<II", index[table:end]):
+        dumps.setdefault(f"{uid:08X}", data[at:at + 1024])  # twice: the first counts
+    return commit.hex(), dumps
+
+
+def databases(folder):
+    """The build has loaded what data/sources.json names. Returns the dumps, or None."""
+    sources = json.loads((ROOT / "data" / "sources.json").read_text(encoding="utf-8"))
+    wrong = []
+    for kind, source in DATABASES.items():
+        try:
+            commit, dumps = read_database(folder / "data" / "originals", kind)
+            if commit != sources[source]["commit"]:
+                wrong.append(f"{kind} (another commit)")
+        except FileNotFoundError:
+            wrong.append(f"{kind} (missing)")
+        except (OSError, ValueError, struct.error) as error:
+            wrong.append(f"{kind} ({error})")
+    if wrong:
+        result("databases", "FAILED", f"{', '.join(wrong)}; build again with internet access")
+        return None
+    result("databases", "ok")
+    return dumps  # of the last one
 
 
 def plain_env():
@@ -250,10 +286,8 @@ def ask(text):
 def own_cli(folder, scratch):
     """omnispool-cli with firmware, data and tools of this build, whatever the shell names."""
     cli = Cli(folder / f"omnispool-cli{EXE}", scratch, plain_env())
-    data = folder / "data"
-    cli.env.update(OMNISPOOL_FIRMWARE_DIR=str(folder / "firmware"), OMNISPOOL_BAMBU_DUMPS=str(data / "bambu_dumps.bin"),
-                   OMNISPOOL_FILAMENT_DB=str(data / "filament_db.json"),
-                   OMNISPOOL_OPENPRINTTAG_DB=str(data / "openprinttag_db.json"), OMNISPOOL_TIGERTAG_DATA=str(data / "tigertag"))
+    cli.env.update(OMNISPOOL_FIRMWARE_DIR=str(folder / "firmware"),
+                   OMNISPOOL_SHIPPED_ORIGINALS_DIR=str(folder / "data" / "originals"))
     return cli
 
 
@@ -263,9 +297,9 @@ def can_be_cloned(dump):
                for b6, b7, b8 in (dump[at:at + 3] for at in range(3 * 16 + 6, len(dump), 4 * 16)))
 
 
-def readers(options, cli, folder, scratch):
+def readers(options, cli, folder, scratch, dumps):
     """One round per --reader, one after the other. Returns the tags still on their readers."""
-    dumps = [uid for uid, dump in read_pack(DUMPS)[2].items() if can_be_cloned(dump)]
+    dumps = [uid for uid, dump in dumps.items() if can_be_cloned(dump)]
     random.shuffle(dumps)
     good, flashed = {}, set()
     for port, uid in options.reader:
@@ -375,6 +409,7 @@ def main():
     if options.build:
         result("build", "not run", f"used {folder}")
     if options.build or build(options):
+        dumps = databases(folder)
         if "tests" in options.skip:
             result("tests", "not run", "skipped")
         else:
@@ -386,13 +421,18 @@ def main():
             firmware(options)
         with tempfile.TemporaryDirectory(dir=OUT) as scratch:
             cli = own_cli(folder, Path(scratch))
-            good = readers(options, cli, folder, Path(scratch))
+            good = []
+            if dumps:
+                good = readers(options, cli, folder, Path(scratch), dumps)
+            else:
+                for port, uid in options.reader:
+                    result(f"{port} with {uid}", "not run", "no databases")
             for url in options.spoolman:
                 spoolman(cli, url, good[0] if good else None)
         if options.keychain:
             keychain(folder)
     else:
-        for name in ("tests", "firmware", "images", *(f"{p} with {u}" for p, u in options.reader),
+        for name in ("databases", "tests", "firmware", "images", *(f"{p} with {u}" for p, u in options.reader),
                      *(f"Spoolman {url}" for url in options.spoolman), *(["keychain"] if options.keychain else [])):
             result(name, "not run", "no build")
     for name, given in (("readers", options.reader), ("settings", options.settings), ("endurance", options.endurance),

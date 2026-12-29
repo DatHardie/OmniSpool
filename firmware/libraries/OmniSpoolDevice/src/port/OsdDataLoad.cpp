@@ -241,7 +241,7 @@ public:
         if (next.packed != Next::Packed::None) {
             if (!m_unpacker)
                 m_unpacker = newUnpacker();
-            m_unpacker->start(next.packed == Next::Packed::Zlib ? osc::Unpacker::Format::Zlib : osc::Unpacker::Format::Gzip, take);
+            m_unpacker->start(osc::Unpacker::Format::Gzip, take);
         }
         osc::Text error;
         while (!m_stop()) {

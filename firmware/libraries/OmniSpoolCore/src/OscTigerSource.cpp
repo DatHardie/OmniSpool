@@ -1,7 +1,5 @@
 #include "OscTigerSource.h"
 
-#if OSC_DATA_PROJECTS
-
 #include <algorithm>
 #include <array>
 #include <cstring>
@@ -11,7 +9,6 @@
 #include <utility>
 #include <vector>
 
-// By the rules of tools/parsers/tigertag.py
 namespace osc::tigerdb {
 namespace {
 
@@ -107,12 +104,19 @@ bool brandFrom(const Value &row, Brand *b)
     return take(row, "id", &b->id) && !b->name.empty();
 }
 
+// e.g. id_acme.json, without a folder
+bool isSourceName(std::string_view name)
+{
+    return name.size() > 5 && name.size() <= 64 && name.compare(name.size() - 5, 5, ".json") == 0
+           && std::all_of(name.begin(), name.end() - 5, [](char c) {
+                  return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+              });
+}
+
 bool fileFrom(const Value &row, BrandFile *f)
 {
-    f->sha256 = std::string(row["sha256"].text());
     f->source = std::string(row["file"].text());
-    return take(row, "id_brand", &f->brand) && take(row, "entries", &f->products) && take(row, "bytes", &f->bytes)
-           && f->sha256.size() == 64 && isSourceName(f->source);
+    return take(row, "id_brand", &f->brand) && take(row, "entries", &f->products) && isSourceName(f->source);
 }
 
 // all: not one may be unusable
@@ -130,8 +134,7 @@ bool rowsFrom(const Value &list, From from, Id id, bool all, std::vector<T> *out
     return list.isList() && !out->empty();
 }
 
-} // namespace
-
+// Below database/
 const char *sourceName(Source source)
 {
     switch (source) {
@@ -147,6 +150,8 @@ const char *sourceName(Source source)
     return "id_brand.json";
 }
 
+// Rows by id; false: nothing usable
+// Leaves out unusable rows, but no brand file
 bool addRows(Source source, const Value &root, Tables *out)
 {
     const auto id = [](const auto &row) { return row.id; };
@@ -164,8 +169,6 @@ bool addRows(Source source, const Value &root, Tables *out)
 }
 
 // ---- Products
-
-namespace {
 
 constexpr std::size_t MaxElement = 16 * 1024; // 2 KB in 2026
 
@@ -461,17 +464,15 @@ bool ProductReader::readProduct()
     Product &p = m_product;
     tiger::Data &d = p.data;
     std::string measure;
-    const bool hasType = number(Type, &d.type);
-    const bool good = hasType && d.type == tiger::TypeFilament && number(Id, &p.id) && p.id != 0 && p.id != tiger::NoProduct
+    const bool good = number(Type, &d.type) && d.type == tiger::TypeFilament
+                      && number(Id, &p.id) && p.id != 0 && p.id != tiger::NoProduct
                       && number(MaterialId, &d.material) && number(Aspect1, &d.aspect1) && number(Aspect2, &d.aspect2)
                       && number(Data1, &d.diameter) && number(Data2, &d.nozzleMin) && number(Data3, &d.nozzleMax)
                       && number(Data4, &d.dryTemp) && number(Data5, &d.dryTime) && number(Data6, &d.bedMin)
                       && number(Data7, &d.bedMax) && number(ColorA, &d.alpha) && color(ColorR, ColorG, ColorB, &d.color)
                       && text(Series, &p.series) && text(Name, &p.name) && text(Sku, &p.sku) && text(Measure, &measure);
-    if (!good) {
-        m_unreadable = m_unreadable || !hasType || d.type == tiger::TypeFilament;
+    if (!good)
         return false;
-    }
     color(ColorR2, ColorG2, ColorB2, &d.color2);
     color(ColorR3, ColorG3, ColorB3, &d.color3);
     d.kind = tiger::Kind::Plus;
@@ -518,4 +519,3 @@ bool eachProduct(const Files &files, const BrandFile &file, const ProductReader:
 }
 
 } // namespace osc::tigerdb
-#endif // OSC_DATA_PROJECTS

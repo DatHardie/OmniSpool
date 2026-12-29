@@ -229,22 +229,22 @@ Schreiben und versiegeln?</translation>
         <translation>Unerwartete Bambu-Antwort (Blockdaten).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="218"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="201"/>
         <source>This tag is already saved.</source>
         <translation>Dieses Tag ist schon gespeichert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="220"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="203"/>
         <source>Warning: the tag differs from the saved data of tag %1; the saved file is kept.</source>
         <translation>Warnung: Das Tag weicht von den gespeicherten Daten zu Tag %1 ab; die gespeicherte Datei bleibt unverändert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="223"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="206"/>
         <source>The stored file for tag %1 cannot be read or belongs to another tag. It stays; the tag was not saved.</source>
         <translation>Die gespeicherte Datei zu Tag %1 ist nicht lesbar oder gehört zu einem anderen Tag. Sie bleibt; das Tag wurde nicht gespeichert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="231"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="214"/>
         <source>The tag could not be saved in %1.</source>
         <translation>Das Tag konnte nicht in %1 gespeichert werden.</translation>
     </message>
@@ -282,17 +282,17 @@ Schreiben und versiegeln?</translation>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
     <message>
-        <location filename="../src/core/bambudumpstore.cpp" line="351"/>
+        <location filename="../src/core/bambudumpstore.cpp" line="331"/>
         <source>No dump available for this material and filament/color.</source>
         <translation>Für dieses Material und diese Sorte/Farbe gibt es keinen Dump.</translation>
     </message>
     <message>
-        <location filename="../src/core/bambudumpstore.cpp" line="370"/>
+        <location filename="../src/core/bambudumpstore.cpp" line="350"/>
         <source>Bambu dump could not be loaded: %1</source>
         <translation>Bambu-Dump konnte nicht geladen werden: %1</translation>
     </message>
     <message>
-        <location filename="../src/core/bambudumpstore.cpp" line="372"/>
+        <location filename="../src/core/bambudumpstore.cpp" line="352"/>
         <source>Randomly chosen dump: UID %1 (%2 / %3, %4 of %5)</source>
         <translation>Zufällig gewählter Dump: UID %1 (%2 / %3, %4 von %5)</translation>
     </message>
@@ -579,29 +579,29 @@ Schreiben und versiegeln?</translation>
         <translation>Unbekannte Datenbank: %1. Möglich: %2.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2158"/>
+        <location filename="../src/cli/cli.cpp" line="2159"/>
         <source>Loading %1 ...</source>
         <translation>Lade %1 ...</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2205"/>
+        <location filename="../src/cli/cli.cpp" line="2207"/>
         <source>The display is up to date.</source>
         <extracomment>%1 = tag types, e.g. OpenSpool, Bambu Lab</extracomment>
         <translation>Das Display ist aktuell.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2205"/>
+        <location filename="../src/cli/cli.cpp" line="2207"/>
         <source>Sent: %1</source>
         <translation>Gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2914"/>
+        <location filename="../src/cli/cli.cpp" line="2916"/>
         <source>Unknown board: %1. Possible: %2</source>
         <extracomment>%2 = board IDs, e.g. esp8266_d1mini</extracomment>
         <translation>Unbekanntes Board: %1. Möglich: %2</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3233"/>
+        <location filename="../src/cli/cli.cpp" line="3235"/>
         <source>JSON command</source>
         <translation>JSON-Befehl</translation>
     </message>
@@ -632,7 +632,7 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1014"/>
-        <location filename="../src/cli/cli.cpp" line="2989"/>
+        <location filename="../src/cli/cli.cpp" line="2991"/>
         <source>This command needs --port; &quot;ports&quot; lists the serial ports.</source>
         <translation>Dieser Befehl braucht --port; „ports“ listet die seriellen Ports.</translation>
     </message>
@@ -753,86 +753,86 @@ Schreiben und versiegeln?</translation>
         <translation>--data: unbekannter Schlüssel %1 (erwartet: data, unknown_fields, remove).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2252"/>
+        <location filename="../src/cli/cli.cpp" line="2254"/>
         <source>Now swap the tags: take the source away and place the target (waiting up to %1 s) ...</source>
         <translation>Jetzt die Tags wechseln: Quelle wegnehmen und Ziel auflegen (wartet bis zu %1 s) ...</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2267"/>
+        <location filename="../src/cli/cli.cpp" line="2269"/>
         <source>Wait for the target</source>
         <translation>Auf das Ziel warten</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2298"/>
+        <location filename="../src/cli/cli.cpp" line="2300"/>
         <source>No target tag was placed; nothing written.</source>
         <translation>Es wurde kein Ziel-Tag aufgelegt; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2299"/>
+        <location filename="../src/cli/cli.cpp" line="2301"/>
         <source>The source tag is still on the reader; nothing written.</source>
         <translation>Das Quell-Tag liegt noch auf dem Reader; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2329"/>
+        <location filename="../src/cli/cli.cpp" line="2331"/>
         <source>Reading the source tag ...</source>
         <translation>Lese das Quell-Tag ...</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2443"/>
+        <location filename="../src/cli/cli.cpp" line="2445"/>
         <source>Spoolman password</source>
         <translation>Spoolman-Passwort</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2447"/>
+        <location filename="../src/cli/cli.cpp" line="2449"/>
         <source>Use --spoolman-password-stdin.</source>
         <translation>Mit --spoolman-password-stdin angeben.</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="2141"/>
-        <location filename="../src/cli/cli.cpp" line="2461"/>
-        <location filename="../src/cli/cli.cpp" line="2613"/>
+        <location filename="../src/cli/cli.cpp" line="2463"/>
+        <location filename="../src/cli/cli.cpp" line="2615"/>
         <source>No answer within the time limit.</source>
         <translation>Keine Antwort innerhalb der Zeitgrenze.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2683"/>
+        <location filename="../src/cli/cli.cpp" line="2685"/>
         <source>The address has firmware v%1.</source>
         <translation>Unter der Adresse liegt Firmware v%1.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2684"/>
+        <location filename="../src/cli/cli.cpp" line="2686"/>
         <source>There is firmware at the address. It tells no version.</source>
         <translation>Unter der Adresse liegt eine Firmware ohne Versionsangabe.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2855"/>
+        <location filename="../src/cli/cli.cpp" line="2857"/>
         <source>--url needs an address.</source>
         <translation>--url braucht eine Adresse.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2921"/>
+        <location filename="../src/cli/cli.cpp" line="2923"/>
         <source>Several boards fit (%1); give --board.</source>
         <translation>Mehrere Boards passen (%1); bitte --board angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2922"/>
+        <location filename="../src/cli/cli.cpp" line="2924"/>
         <source>The reader does not report its microcontroller; give --board.</source>
         <translation>Der Reader meldet seinen Mikrocontroller nicht; bitte --board angeben.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2933"/>
+        <location filename="../src/cli/cli.cpp" line="2935"/>
         <source>firmware flash needs --board, or --port of a reader that reports its microcontroller.</source>
         <translation>firmware flash braucht --board oder --port eines Readers, der seinen Mikrocontroller meldet.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3058"/>
+        <location filename="../src/cli/cli.cpp" line="3060"/>
         <source>Expected on stdin: 12 hex digits (PWD and PACK), or 8 with PACK 0000; or use --generate.</source>
         <translation>Auf stdin erwartet: 12 Hex-Ziffern (PWD und PACK) oder 8 mit PACK 0000; oder --generate verwenden.</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1581"/>
-        <location filename="../src/cli/cli.cpp" line="3088"/>
-        <location filename="../src/cli/cli.cpp" line="3194"/>
+        <location filename="../src/cli/cli.cpp" line="3090"/>
+        <location filename="../src/cli/cli.cpp" line="3196"/>
         <source>Unknown password: %1</source>
         <translation>Unbekanntes Passwort: %1</translation>
     </message>
@@ -916,24 +916,24 @@ Schreiben und versiegeln?</translation>
         <translation>Warnung: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2229"/>
+        <location filename="../src/cli/cli.cpp" line="2231"/>
         <source>Analysing tag before the reset ...</source>
         <translation>Analysiere das Tag vor dem Zurücksetzen ...</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2371"/>
+        <location filename="../src/cli/cli.cpp" line="2373"/>
         <source>Unknown dump: %1</source>
         <translation>Unbekannter Dump: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2381"/>
+        <location filename="../src/cli/cli.cpp" line="2383"/>
         <source>bambu clone needs --dump, or --material and --variant.</source>
         <translation>bambu clone braucht --dump oder --material und --variant.</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="936"/>
-        <location filename="../src/cli/cli.cpp" line="2309"/>
-        <location filename="../src/cli/cli.cpp" line="2368"/>
+        <location filename="../src/cli/cli.cpp" line="2311"/>
+        <location filename="../src/cli/cli.cpp" line="2370"/>
         <source>Invalid UID: %1</source>
         <translation>Ungültige UID: %1</translation>
     </message>
@@ -964,7 +964,7 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1056"/>
-        <location filename="../src/cli/cli.cpp" line="2776"/>
+        <location filename="../src/cli/cli.cpp" line="2778"/>
         <source>No reader found in the network.</source>
         <translation>Kein Reader im Netz gefunden.</translation>
     </message>
@@ -1001,7 +1001,7 @@ Schreiben und versiegeln?</translation>
     </message>
     <message>
         <location filename="../src/cli/cli.cpp" line="1572"/>
-        <location filename="../src/cli/cli.cpp" line="3055"/>
+        <location filename="../src/cli/cli.cpp" line="3057"/>
         <source>Tag password (12 or 8 hex digits)</source>
         <translation>Passwort des Tags (12 oder 8 Hex-Ziffern)</translation>
     </message>
@@ -1032,174 +1032,174 @@ Schreiben und versiegeln?</translation>
         <translation>%1: %2 Produkte, Stand %3</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2316"/>
+        <location filename="../src/cli/cli.cpp" line="2318"/>
         <source>Clone tag</source>
         <translation>Tag klonen</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2422"/>
+        <location filename="../src/cli/cli.cpp" line="2424"/>
         <source>Read tag UID</source>
         <translation>Tag-UID lesen</translation>
     </message>
     <message>
         <location filename="../src/ui/spoolmantab.cpp" line="389"/>
-        <location filename="../src/cli/cli.cpp" line="2432"/>
+        <location filename="../src/cli/cli.cpp" line="2434"/>
         <source>Tag UID read: %1</source>
         <translation>Tag-UID gelesen: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2479"/>
+        <location filename="../src/cli/cli.cpp" line="2481"/>
         <source>%1 needs --spool.</source>
         <translation>%1 braucht --spool.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2486"/>
+        <location filename="../src/cli/cli.cpp" line="2488"/>
         <source>Invalid spool ID: %1</source>
         <translation>Ungültige Spulen-ID: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2529"/>
+        <location filename="../src/cli/cli.cpp" line="2531"/>
         <source>No spools.</source>
         <translation>Keine Spulen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2554"/>
-        <location filename="../src/cli/cli.cpp" line="2582"/>
+        <location filename="../src/cli/cli.cpp" line="2556"/>
+        <location filename="../src/cli/cli.cpp" line="2584"/>
         <source>No spool with ID %1.</source>
         <translation>Keine Spule mit der ID %1.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2693"/>
+        <location filename="../src/cli/cli.cpp" line="2695"/>
         <source>The reader runs v%1, this program ships v%2: no update needed.</source>
         <translation>Der Reader hat v%1, dieses Programm liefert v%2 mit: kein Update nötig.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2706"/>
-        <location filename="../src/cli/cli.cpp" line="2788"/>
+        <location filename="../src/cli/cli.cpp" line="2708"/>
+        <location filename="../src/cli/cli.cpp" line="2790"/>
         <source>This works only over USB.</source>
         <translation>Das geht nur über USB.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2725"/>
+        <location filename="../src/cli/cli.cpp" line="2727"/>
         <source>The reader is busy.</source>
         <translation>Der Reader ist beschäftigt.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2746"/>
+        <location filename="../src/cli/cli.cpp" line="2748"/>
         <source>The reader has no Wi-Fi network.</source>
         <translation>Der Reader hat kein WLAN.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2747"/>
+        <location filename="../src/cli/cli.cpp" line="2749"/>
         <source>Wi-Fi network of the reader: %1</source>
         <translation>WLAN des Readers: %1</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2750"/>
+        <location filename="../src/cli/cli.cpp" line="2752"/>
         <source>In the network it is %1 (%2).</source>
         <extracomment>%1 = name, %2 = address</extracomment>
         <translation>Im Netz heißt er %1 (%2).</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2752"/>
+        <location filename="../src/cli/cli.cpp" line="2754"/>
         <source>Programs in the network need its access password.</source>
         <translation>Programme im Netz brauchen sein Zugriffspasswort.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2784"/>
+        <location filename="../src/cli/cli.cpp" line="2786"/>
         <source>wifi protect needs --reader-password-stdin.</source>
         <translation>wifi protect braucht --reader-password-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2802"/>
+        <location filename="../src/cli/cli.cpp" line="2804"/>
         <source>Programs in the network need the access password now.</source>
         <translation>Programme im Netz brauchen jetzt das Zugriffspasswort.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2814"/>
+        <location filename="../src/cli/cli.cpp" line="2816"/>
         <source>Every program in the network can use the reader now.</source>
         <translation>Jedes Programm im Netz kann den Reader jetzt benutzen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2822"/>
+        <location filename="../src/cli/cli.cpp" line="2824"/>
         <source>wifi join needs --ssid.</source>
         <translation>wifi join braucht --ssid.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2823"/>
+        <location filename="../src/cli/cli.cpp" line="2825"/>
         <source>Wi-Fi password</source>
         <translation>WLAN-Passwort</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2835"/>
+        <location filename="../src/cli/cli.cpp" line="2837"/>
         <source>Joined %1 as %2. The reader keeps the network and its password.</source>
         <extracomment>%1 = network, %2 = address</extracomment>
         <translation>Mit %1 verbunden, Adresse %2. Der Reader behält das Netz und sein Passwort.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2846"/>
+        <location filename="../src/cli/cli.cpp" line="2848"/>
         <source>The reader has no Wi-Fi network any more.</source>
         <translation>Der Reader hat kein WLAN mehr.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2951"/>
+        <location filename="../src/cli/cli.cpp" line="2953"/>
         <source>OmniSpool cannot flash the %1.</source>
         <translation>OmniSpool kann den %1 nicht flashen.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2956"/>
-        <location filename="../src/cli/cli.cpp" line="3156"/>
+        <location filename="../src/cli/cli.cpp" line="2958"/>
+        <location filename="../src/cli/cli.cpp" line="3158"/>
         <source>Cannot read %1</source>
         <translation>%1 kann nicht gelesen werden</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3043"/>
+        <location filename="../src/cli/cli.cpp" line="3045"/>
         <source>No saved passwords.</source>
         <translation>Keine gespeicherten Passwörter.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3065"/>
+        <location filename="../src/cli/cli.cpp" line="3067"/>
         <source>No system password store available; the password cannot be saved.</source>
         <translation>Kein System-Passwortspeicher verfügbar; das Passwort kann nicht gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3079"/>
+        <location filename="../src/cli/cli.cpp" line="3081"/>
         <source>Password &quot;%1&quot; saved in the system password store.</source>
         <translation>Passwort „%1“ im Passwortspeicher des Systems gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3107"/>
+        <location filename="../src/cli/cli.cpp" line="3109"/>
         <source>Password &quot;%1&quot; deleted.</source>
         <translation>Passwort „%1“ gelöscht.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3118"/>
+        <location filename="../src/cli/cli.cpp" line="3120"/>
         <source>%1 already exists.</source>
         <translation>%1 gibt es schon.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3121"/>
+        <location filename="../src/cli/cli.cpp" line="3123"/>
         <source>passwords export needs --passphrase-stdin.</source>
         <translation>passwords export braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3129"/>
-        <location filename="../src/cli/cli.cpp" line="3160"/>
+        <location filename="../src/cli/cli.cpp" line="3131"/>
+        <location filename="../src/cli/cli.cpp" line="3162"/>
         <source>Export password</source>
         <translation>Export-Passwort</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3159"/>
+        <location filename="../src/cli/cli.cpp" line="3161"/>
         <source>passwords import needs --passphrase-stdin.</source>
         <translation>passwords import braucht --passphrase-stdin.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3187"/>
+        <location filename="../src/cli/cli.cpp" line="3189"/>
         <source>passwords send needs --password or --all.</source>
         <translation>passwords send braucht --password oder --all.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="3221"/>
+        <location filename="../src/cli/cli.cpp" line="3223"/>
         <source>The password store did not answer.</source>
         <translation>Der Passwortspeicher hat nicht geantwortet.</translation>
     </message>
@@ -1219,7 +1219,7 @@ Schreiben und versiegeln?</translation>
         <translation>%1 unverändert an den Reader senden? Rohbefehle umgehen jede Prüfung von OmniSpool und können Tags ändern oder sperren.</translation>
     </message>
     <message>
-        <location filename="../src/cli/cli.cpp" line="2691"/>
+        <location filename="../src/cli/cli.cpp" line="2693"/>
         <source>The reader does not report its firmware version; this program ships v%1.</source>
         <translation>Der Reader meldet seine Firmware-Version nicht; dieses Programm liefert v%1 mit.</translation>
     </message>
@@ -1247,27 +1247,28 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>Database</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="106"/>
+        <location filename="../src/core/databaseupdate.cpp" line="162"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="65"/>
         <source>The data could not be saved.</source>
         <translation>Die Daten konnten nicht gespeichert werden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="108"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="67"/>
         <source>The data on the internet is incomplete. Try again later.</source>
         <translation>Die Daten im Internet sind unvollständig. Später erneut versuchen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="255"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="81"/>
         <source>too many downloads, try again later</source>
         <translation>zu viele Downloads, später noch einmal versuchen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="281"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="107"/>
         <source>about %1 s left</source>
         <translation>noch etwa %1 s</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="282"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscDatabase.cpp" line="108"/>
         <source>about %1 min left</source>
         <translation>noch etwa %1 min</translation>
     </message>
@@ -1294,43 +1295,38 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>DatabaseSender</name>
     <message>
-        <location filename="../src/core/databasesender.cpp" line="67"/>
+        <location filename="../src/core/databasesender.cpp" line="65"/>
         <source>Connect a display with current firmware first.</source>
         <translation>Zuerst ein Display mit aktueller Firmware verbinden.</translation>
     </message>
     <message>
-        <location filename="../src/core/databasesender.cpp" line="82"/>
-        <source>Another OmniSpool program is sending databases. Try again later.</source>
-        <translation>Ein anderes OmniSpool-Programm sendet gerade Datenbanken. Später erneut versuchen.</translation>
-    </message>
-    <message>
-        <location filename="../src/core/databasesender.cpp" line="93"/>
-        <location filename="../src/core/databasesender.cpp" line="138"/>
+        <location filename="../src/core/databasesender.cpp" line="86"/>
+        <location filename="../src/core/databasesender.cpp" line="131"/>
         <source>Send databases</source>
         <translation>Datenbanken senden</translation>
     </message>
     <message>
-        <location filename="../src/core/databasesender.cpp" line="153"/>
+        <location filename="../src/core/databasesender.cpp" line="146"/>
         <source>Sending</source>
         <translation>Sende</translation>
     </message>
     <message>
-        <location filename="../src/core/databasesender.cpp" line="157"/>
+        <location filename="../src/core/databasesender.cpp" line="150"/>
         <source>The data on this computer could not be read.</source>
         <translation>Die Daten auf diesem Computer konnten nicht gelesen werden.</translation>
     </message>
     <message>
-        <location filename="../src/core/databasesender.cpp" line="269"/>
+        <location filename="../src/core/databasesender.cpp" line="274"/>
         <source>The display has no usable microSD card.</source>
         <translation>Das Display hat keine nutzbare microSD-Karte.</translation>
     </message>
     <message>
-        <location filename="../src/core/databasesender.cpp" line="271"/>
+        <location filename="../src/core/databasesender.cpp" line="276"/>
         <source>The microSD card of the display is full or cannot be written.</source>
         <translation>Die microSD-Karte des Displays ist voll oder nicht beschreibbar.</translation>
     </message>
     <message>
-        <location filename="../src/core/databasesender.cpp" line="273"/>
+        <location filename="../src/core/databasesender.cpp" line="278"/>
         <source>The data arrived damaged. Try again.</source>
         <translation>Die Daten kamen beschädigt an. Erneut versuchen.</translation>
     </message>
@@ -1338,18 +1334,18 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>DatabaseTransfer</name>
     <message>
-        <location filename="../src/core/databasetransfer.cpp" line="20"/>
+        <location filename="../src/core/databasetransfer.cpp" line="18"/>
         <source>Preparing ...</source>
         <translation>Vorbereiten ...</translation>
     </message>
     <message>
-        <location filename="../src/core/databasetransfer.cpp" line="25"/>
+        <location filename="../src/core/databasetransfer.cpp" line="22"/>
         <source>%1 of %2 MB</source>
         <extracomment>%1 = moved, %2 = all, in megabytes</extracomment>
         <translation>%1 von %2 MB</translation>
     </message>
     <message>
-        <location filename="../src/core/databasetransfer.cpp" line="73"/>
+        <location filename="../src/core/databasetransfer.cpp" line="69"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
@@ -1357,13 +1353,24 @@ Schreiben und versiegeln?</translation>
 <context>
     <name>DatabaseUpdate</name>
     <message>
-        <location filename="../src/core/databaseupdate.cpp" line="84"/>
+        <location filename="../src/core/databaseupdate.cpp" line="116"/>
+        <source>Another OmniSpool program is loading or sending databases. Try again later.</source>
+        <translation>Ein anderes OmniSpool-Programm lädt oder sendet gerade Datenbanken. Später erneut versuchen.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/databaseupdate.cpp" line="158"/>
+        <source>Loading %1</source>
+        <extracomment>%1 = tag type</extracomment>
+        <translation>Lade %1</translation>
+    </message>
+    <message>
+        <location filename="../src/core/databaseupdate.cpp" line="188"/>
         <source>%1 data updated, as of %2.</source>
         <extracomment>%1 = tag type, %2 = date</extracomment>
         <translation>Daten für %1 aktualisiert, Stand %2.</translation>
     </message>
     <message>
-        <location filename="../src/core/databaseupdate.cpp" line="84"/>
+        <location filename="../src/core/databaseupdate.cpp" line="188"/>
         <source>The %1 data is up to date, as of %2.</source>
         <translation>Die Daten für %1 sind aktuell, Stand %2.</translation>
     </message>
@@ -1391,34 +1398,34 @@ Schreiben und versiegeln?</translation>
         <translation>Abbrechen</translation>
     </message>
     <message>
-        <location filename="../src/ui/databasesdialog.cpp" line="131"/>
+        <location filename="../src/ui/databasesdialog.cpp" line="135"/>
         <source>The display is up to date.</source>
         <translation>Das Display ist aktuell.</translation>
     </message>
     <message>
-        <location filename="../src/ui/databasesdialog.cpp" line="131"/>
+        <location filename="../src/ui/databasesdialog.cpp" line="135"/>
         <source>Everything is up to date.</source>
         <translation>Alles ist aktuell.</translation>
     </message>
     <message>
-        <location filename="../src/ui/databasesdialog.cpp" line="134"/>
+        <location filename="../src/ui/databasesdialog.cpp" line="138"/>
         <source>Sent: %1</source>
         <extracomment>%1 = tag types, e.g. OpenSpool, Bambu Lab</extracomment>
         <translation>Gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/databasesdialog.cpp" line="134"/>
+        <location filename="../src/ui/databasesdialog.cpp" line="138"/>
         <source>New: %1</source>
         <translation>Neu: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/databasesdialog.cpp" line="159"/>
+        <location filename="../src/ui/databasesdialog.cpp" line="163"/>
         <source>Not loaded.</source>
         <extracomment>%1 = date</extracomment>
         <translation>Nicht geladen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/databasesdialog.cpp" line="159"/>
+        <location filename="../src/ui/databasesdialog.cpp" line="163"/>
         <source>As of %1</source>
         <translation>Stand %1</translation>
     </message>
@@ -4185,15 +4192,6 @@ Trotzdem schließen?</translation>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTag.cpp" line="745"/>
         <source>Used</source>
         <translation>Verbraucht</translation>
-    </message>
-</context>
-<context>
-    <name>OriginalsUpdate</name>
-    <message>
-        <location filename="../src/core/originalsupdate.cpp" line="76"/>
-        <source>Loading %1</source>
-        <extracomment>%1 = tag type</extracomment>
-        <translation>Lade %1</translation>
     </message>
 </context>
 <context>
@@ -7901,20 +7899,6 @@ Die UID bleibt.</translation>
     </message>
 </context>
 <context>
-    <name>TigerDb</name>
-    <message>
-        <location filename="../src/core/databaseupdate.cpp" line="70"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTigerDbUpdate.cpp" line="50"/>
-        <source>The TigerTag data could not be saved.</source>
-        <translation>Die TigerTag-Daten konnten nicht gespeichert werden.</translation>
-    </message>
-    <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscTigerDbUpdate.cpp" line="51"/>
-        <source>The TigerTag data on the internet is incomplete. Try again later.</source>
-        <translation>Die TigerTag-Daten im Internet sind unvollständig. Versuche es später noch einmal.</translation>
-    </message>
-</context>
-<context>
     <name>TigerTag</name>
     <message>
         <location filename="../src/core/tigertag.cpp" line="210"/>
@@ -7937,17 +7921,6 @@ Die UID bleibt.</translation>
 </context>
 <context>
     <name>TigerTagDb</name>
-    <message>
-        <location filename="../src/core/tigertagdb.cpp" line="133"/>
-        <source>TigerTag data updated: %1 products, as of %2.</source>
-        <extracomment>%1 = number of products, %2 = date</extracomment>
-        <translation>TigerTag-Daten aktualisiert: %1 Produkte, Stand %2.</translation>
-    </message>
-    <message>
-        <location filename="../src/core/tigertagdb.cpp" line="134"/>
-        <source>The TigerTag data is up to date: %1 products, as of %2.</source>
-        <translation>Die TigerTag-Daten sind aktuell: %1 Produkte, Stand %2.</translation>
-    </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdDatabases.cpp" line="61"/>
         <source>Download failed: %1</source>

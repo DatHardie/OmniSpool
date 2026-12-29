@@ -1,6 +1,4 @@
 #include "OscGit.h"
-
-#if OSC_DATA_PROJECTS
 #include "OscTar.h"
 
 #include <algorithm>
@@ -343,4 +341,3 @@ bool Answer::ended()
 }
 
 } // namespace osc::git
-#endif // OSC_DATA_PROJECTS

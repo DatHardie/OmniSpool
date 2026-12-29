@@ -313,7 +313,7 @@ private slots:
         }
         QTest::newRow("size 0") << u"size"_s << QJsonValue(0) << invalid;
         for (const char *name : {"device-key.txt", "originals/../device-key.txt", "originals/openspool.old", "originals/other.data",
-                                 "openspool.data", "filament_db.json", "tigertag/7.tsv", "bambu_scans/3A1C6DAE.json"})
+                                 "openspool.data", "bambu_scans/3A1C6DAE.json"})
             QTest::newRow(name) << u"name"_s << QJsonValue(QString::fromLatin1(name)) << invalid;
         QTest::newRow("name a number") << u"name"_s << QJsonValue(7) << invalid;
         QTest::newRow("short hash") << u"sha256"_s << QJsonValue(u"aabb"_s) << invalid;

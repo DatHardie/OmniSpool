@@ -1,9 +1,11 @@
 #ifndef DATABASES_H
 #define DATABASES_H
 
-#include "datafiles.h"
+#include <OscDatabase.h>
 
+#include <QMap>
 #include <QObject>
+#include <QString>
 
 class FilamentDb;
 class TigerTagDb;
@@ -20,12 +22,11 @@ public:
 
     void load();
     void load(Kind kind); // again, after an update
+    void loadChanged(); // those another program replaced
     FilamentDb *openSpool() const { return m_openSpool; }
     FilamentDb *openPrintTag() const { return m_openPrintTag; }
     TigerTagDb *tigerTag() const { return m_tigerTag; }
-    // The one in use; no path: not there
-    datafiles::File file(Kind kind) const;
-    QString date(Kind kind) const { return file(kind).date.left(10); } // yyyy-MM-dd
+    QString date(Kind kind) const; // yyyy-MM-dd; empty: not there
     // Tag types, e.g. "OpenSpool, TigerTag"
     static QString titles(const QList<Kind> &kinds);
 
@@ -36,7 +37,8 @@ private:
     FilamentDb *m_openSpool;
     FilamentDb *m_openPrintTag;
     TigerTagDb *m_tigerTag;
-    datafiles::File m_bambu; // BambuDumpStore reads it
+    QString m_bambuDate; // BambuDumpStore reads its files
+    QMap<Kind, QString> m_newest; // full dates of the files
 };
 
 #endif // DATABASES_H

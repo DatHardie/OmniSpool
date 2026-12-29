@@ -3,6 +3,7 @@
 #include <OscStrings.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace osd::filaments {

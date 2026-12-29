@@ -19,16 +19,13 @@
 #include "core/readerconnection.h"
 #include "core/readersearch.h"
 #include "core/spoolmanclient.h"
-#include "bambupack.h"
 #include "certifiedtiger.h"
 #include "fakeclassic.h"
-#include "fakefiles.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
-#include "fakeprojects.h"
+#include "fakeoriginals.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
-#include "tigerpack.h"
 #include "core/tagreport.h"
 #include "core/tigertagdb.h"
 #include "mainwindow.h"
@@ -69,6 +66,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
@@ -131,9 +129,41 @@ public:
     QList<std::function<void()>> waiting;
 };
 
+// The databases dialog, opened as a user does
+struct DatabasesWindow
+{
+    DatabasesWindow(MainWindow *window, const QString &button)
+    {
+        window->show();
+        window->findChild<QPushButton *>(button)->click();
+        dialog = window->findChild<QDialog *>(u"databasesDialog"_s);
+        load = dialog->findChild<QPushButton *>(u"databasesLoad"_s);
+        send = dialog->findChild<QPushButton *>(u"databasesSend"_s);
+        cancel = dialog->findChild<QPushButton *>(u"databasesCancel"_s);
+        bar = dialog->findChild<QProgressBar *>(u"databasesBar"_s);
+        status = dialog->findChild<QLabel *>(u"databasesStatus"_s);
+    }
+    // OpenSpool, OpenPrintTag, TigerTag, Bambu Lab
+    QStringList dates() const
+    {
+        QStringList out;
+        for (const osc::database::Kind kind : osc::database::Kinds)
+            out << dialog->findChild<QLabel *>(u"databaseDate_"_s + QLatin1StringView(osc::database::name(kind)))->text();
+        return out;
+    }
+
+    QPointer<QDialog> dialog;
+    QPushButton *load, *send, *cancel;
+    QProgressBar *bar;
+    QLabel *status;
+};
+
 class TestMainWindow : public QObject
 {
     Q_OBJECT
+
+    using Kind = osc::database::Kind;
+    static constexpr char Black[] = "PLA/PLA Basic/Black"; // folder of the usual dumps
 
 private slots:
     void initTestCase();
@@ -234,6 +264,10 @@ private slots:
     void productWithoutColorCode();
     void databasesDialogOpens();
     void databasesDialogLoads();
+    void databasesDialogBreaksOff();
+    void databasesDialogLocked();
+    void databasesLoadedElsewhere();
+    void databasesMissing();
     void databasesDialogSends();
     void colorCodeWithTransparency();
     void bambuErrorsPointToReset();
@@ -412,6 +446,19 @@ private:
             out += QByteArray::fromHex(block.toString().toLatin1());
         return out;
     }
+    static osc::bambu::Dump dumpOf(const QString &uid, const QByteArray &data)
+    {
+        return {uid.toStdString(), data.toStdString()};
+    }
+    static FakeDumps usualDumps();
+    // The projects as the program's databases have them
+    static void fillProjects(FakeOriginals *web);
+    static void changeProjects(FakeOriginals *web);
+    // Entries only the changed ones have
+    QStringList changedLists() const;
+    // In all tabs with a list; the texts
+    QStringList fillForms();
+    QStringList formTexts() const;
     QString logText() const { return child<QPlainTextEdit>(u"log"_s)->toPlainText(); }
     // Link targets in the log, in order
     QStringList logLinks() const;
@@ -515,10 +562,10 @@ private:
     QString m_cardUid; // last answerSelect()
     QTemporaryDir m_settingsDir;
     QTemporaryDir m_dataDir;
-    QString m_packPath;
-    QList<bambupack::Dump> m_dumps; // of the collection
+    // Databases of the program, the user, made once
+    QString m_shippedDir, m_ownDir, m_madeDir;
+    FakeDumps m_dumps; // of the program
     QString m_scanDir;
-    QString m_dbPath;
     MainWindow *m_window = nullptr;
     LoopbackDevice *m_device = nullptr;
 };
@@ -596,18 +643,18 @@ void TestMainWindow::initTestCase()
     QCoreApplication::setApplicationVersion(u"0.0.1"_s);
     // Temporary data keeps the real collection untouched
     QVERIFY(m_dataDir.isValid());
-    m_packPath = m_dataDir.filePath(u"bambu_dumps.bin"_s);
     m_scanDir = m_dataDir.filePath(u"scans/bambu_dumps"_s);
-    m_dbPath = m_dataDir.filePath(u"filament_db.json"_s);
-    qputenv("OMNISPOOL_BAMBU_DUMPS", QDir::toNativeSeparators(m_packPath).toUtf8());
+    m_ownDir = m_dataDir.filePath(u"originals"_s);
+    m_shippedDir = m_dataDir.filePath(u"shipped"_s);
+    m_madeDir = m_dataDir.filePath(u"made"_s);
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_scanDir).toUtf8());
-    qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
-    qputenv("OMNISPOOL_OPENPRINTTAG_DB", QDir::toNativeSeparators(m_dataDir.filePath(u"openprinttag_db.json"_s)).toUtf8());
-    qputenv("OMNISPOOL_TIGERTAG_DATA", TIGERTAG_VECTORS "/expected");
-    qputenv("OMNISPOOL_TIGERTAG_DIR", QDir::toNativeSeparators(m_dataDir.filePath(u"tigertag"_s)).toUtf8());
-    for (const char *url : {"OMNISPOOL_DATA_URL", "OMNISPOOL_PROJECTS_URL"}) // never the real sources
-        qputenv(url, "http://127.0.0.1:9/");
-    qputenv("OMNISPOOL_ORIGINALS_DIR", QDir::toNativeSeparators(m_dataDir.filePath(u"originals"_s)).toUtf8());
+    qputenv("OMNISPOOL_ORIGINALS_DIR", QDir::toNativeSeparators(m_ownDir).toUtf8());
+    qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", QDir::toNativeSeparators(m_shippedDir).toUtf8());
+    qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); // never the real sources
+    FakeOriginals web;
+    fillProjects(&web);
+    for (const Kind kind : osc::database::Kinds)
+        web.save(kind, m_madeDir);
     qputenv("OMNISPOOL_NO_KEYCHAIN", "1"); // never the real keychain
     ReaderSearch::setResponder(QHostAddress::LocalHost, 9); // nor the real network
 }
@@ -618,32 +665,45 @@ void TestMainWindow::init()
     // No shipped firmware unless a test adds it
     qputenv("OMNISPOOL_FIRMWARE_DIR",
             QDir::toNativeSeparators(m_dataDir.filePath(u"no-firmware"_s)).toUtf8());
-    QDir(m_scanDir).removeRecursively();
-    m_dumps.clear();
-    for (const QString &uid : {u"0A0B0C0D"_s, u"1A2B3C4D"_s})
-        m_dumps << bambupack::Dump{u"PLA"_s, u"PLA Basic / Black"_s, uid, bytesOf(storedBlocks("PLA", uid))};
-    QVERIFY(bambupack::write(m_packPath, m_dumps));
-
-    QFile db(m_dbPath);
-    QVERIFY(db.open(QIODevice::WriteOnly));
-    db.write(R"({"source":"Test","updated":"2026-12-03","manufacturers":[{"name":"Acme",)"
-             R"("materials":["PLA+","PETG","PEEK"],"colors":[)"
-             R"({"name":"Basic Black","material":"PLA+","hex":"000000","temp":[200,220],)"
-             R"("weights":[1000],"diameters":[1.75],"density":1.24,"bed_temp":[55,65],)"
-             R"("spool_weights":{"1000":230}},)"
-             R"({"name":"Basic White","material":"PLA+","hex":"FFFFFF","temp":[210,210],)"
-             R"("weights":[250,1000],"diameters":[1.75,2.85],"spool_weights":{"250":90,"1000":219.2}},)"
-             R"({"name":"Plain Red","material":"PETG","hex":"FF0000"},)"
-             R"({"name":"Hot","material":"PEEK","hex":"AA5500","temp":[370,410]},)"
-             R"({"name":"Clear","material":"PEEK","hex":"00FFFFFF"},)"
-             R"({"name":"Nameless","material":"PEEK","hex":""}]}]})");
-    db.close();
-    const QString print = m_dataDir.filePath(u"openprinttag_db.json"_s);
-    QFile::remove(print);
-    QVERIFY(QFile::copy(m_dbPath, print));
+    for (const QString &folder : {m_scanDir, m_ownDir, m_shippedDir})
+        QDir(folder).removeRecursively();
+    QVERIFY(QDir().mkpath(m_shippedDir));
+    const QStringList made = QDir(m_madeDir).entryList(QDir::Files);
+    QCOMPARE(made.size(), 8);
+    for (const QString &name : made)
+        QVERIFY(QFile::copy(QDir(m_madeDir).filePath(name), QDir(m_shippedDir).filePath(name)));
+    m_dumps = usualDumps();
 
     m_window = new MainWindow;
     m_device = new LoopbackDevice(m_window);
+}
+
+FakeDumps TestMainWindow::usualDumps()
+{
+    FakeDumps dumps;
+    for (const QString &uid : {u"0A0B0C0D"_s, u"1A2B3C4D"_s})
+        dumps[Black] << dumpOf(uid, bytesOf(storedBlocks("PLA", uid)));
+    return dumps;
+}
+
+void TestMainWindow::fillProjects(FakeOriginals *web)
+{
+    const FakeMaker acme{"Acme",
+                         {{"Basic Black", "PLA+", "000000", {200, 220}, {55, 65}, 1.24, {{1000, 230}}, {1.75}},
+                          {"Basic White", "PLA+", "FFFFFF", {210, 210}, {}, 0, {{250, 90}, {1000, 219.2}}, {1.75, 2.85}},
+                          {"Plain Red", "PETG", "FF0000"},
+                          {"Hot", "PEEK", "AA5500", {370, 410}},
+                          {"Clear", "PEEK", "FFFFFF00"},
+                          {"Nameless", "PEEK", ""}}};
+    for (const Kind kind : {Kind::OpenSpool, Kind::OpenPrintTag}) {
+        web->git[kind].files = acme.files(kind);
+        web->setDate(kind, u"2026-12-03T00:00:00Z"_s);
+    }
+    web->use(Kind::TigerTag, QStringLiteral(TIGERTAG_VECTORS "/source"));
+    web->git[Kind::Bambu].files.clear();
+    const FakeDumps dumps = usualDumps();
+    for (const osc::bambu::Dump &dump : dumps[Black])
+        web->addDump(Black, dump);
 }
 
 void TestMainWindow::cleanup()
@@ -795,8 +855,8 @@ void TestMainWindow::writeHexDumps()
 {
     m_dumps.clear();
     for (const QString &uid : {u"0A0B0C0D"_s, u"1A2B3C4D"_s})
-        m_dumps << bambupack::Dump{u"PLA"_s, u"PLA Basic / Black"_s, uid, hexDump(uid)};
-    QVERIFY(bambupack::write(m_packPath, m_dumps));
+        m_dumps[Black] << dumpOf(uid, hexDump(uid));
+    saveDumps(m_shippedDir, m_dumps);
     delete m_window;
     m_window = new MainWindow;
     m_device = new LoopbackDevice(m_window);
@@ -3995,7 +4055,7 @@ void TestMainWindow::bambuReadSplit()
     for (const QByteArray &l : lines.mid(1))
         QVERIFY2(l.contains(R"("cmd":"mfcread")") && l.size() <= 300, l.constData());
     QVERIFY(logText().contains(u"Tag saved:"_s));
-    const BambuDump dump = BambuDumpStore(m_packPath).readDump(u"C0FFEE01"_s);
+    const BambuDump dump = BambuDumpStore().readDump(u"C0FFEE01"_s);
     QVERIFY(dump.isValid());
     for (int b = 0; b < 64; ++b) {
         const QByteArray want = tag.block(b);
@@ -6646,10 +6706,7 @@ void TestMainWindow::bambuReadSavesDump()
 {
     connectLoopback();
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    const auto collection = [this] {
-        QFile in(m_packPath);
-        return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
-    };
+    const auto collection = [this] { return FakeOriginals::saved(Kind::Bambu, m_shippedDir); };
     const QByteArray before = collection();
     answerBambuRead(u"C0FFEE01"_s, blocks("PETG", "PETG HF"));
     // Own scans: own folder, collection untouched
@@ -6657,9 +6714,10 @@ void TestMainWindow::bambuReadSavesDump()
     QVERIFY(QFile::exists(QDir(m_scanDir).filePath(u"index.json"_s)));
     QVERIFY(!before.isEmpty());
     QCOMPARE(collection(), before);
+    QVERIFY(!QDir(m_ownDir).exists());
     // Saved with the derived key A
     const QByteArray keyA = BambuDump::deriveKeysA(QByteArray::fromHex("C0FFEE01")).at(0);
-    QCOMPARE(BambuDumpStore(m_packPath).readDump(u"C0FFEE01"_s).data.mid(3 * 16, 6), keyA);
+    QCOMPARE(BambuDumpStore().readDump(u"C0FFEE01"_s).data.mid(3 * 16, 6), keyA);
     QFile saved(QDir(m_scanDir).filePath(u"C0FFEE01.json"_s));
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QCOMPARE(QJsonDocument::fromJson(saved.readAll()).object().value(u"blocks"_s).toArray().at(3)
@@ -6677,13 +6735,10 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QJsonArray stored = blocks("PLA", "PLA Basic");
     stored[0] = u"0E8976BB"_s + stored.at(0).toString().mid(8);
     stored[3] = u"000000000000878787690A0B0C0D0E0F"_s;
-    m_dumps << bambupack::Dump{u"PLA"_s, u"PLA Basic / Black"_s, u"0E8976BB"_s, bytesOf(stored)};
-    QVERIFY(bambupack::write(m_packPath, m_dumps));
+    m_dumps[Black] << dumpOf(u"0E8976BB"_s, bytesOf(stored));
+    saveDumps(m_shippedDir, m_dumps);
     m_window->findChild<BambuTab *>()->reloadStore();
-    const auto fileBytes = [this] {
-        QFile in(m_packPath);
-        return in.open(QIODevice::ReadOnly) ? in.readAll() : QByteArray();
-    };
+    const auto fileBytes = [this] { return FakeOriginals::saved(Kind::Bambu, m_shippedDir); };
     const QByteArray before = fileBytes();
     connectLoopback();
     feedReader();
@@ -6713,8 +6768,8 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QVERIFY(child<QLabel>(u"bambuDumpInfo"_s)->text().contains(u"PETG HF"_s));
 
     // Own scan broken: replaced
-    m_dumps.removeLast();
-    QVERIFY(bambupack::write(m_packPath, m_dumps));
+    m_dumps[Black].removeLast();
+    saveDumps(m_shippedDir, m_dumps);
     m_window->findChild<BambuTab *>()->reloadStore();
     QVERIFY(QDir().mkpath(m_scanDir));
     QFile f(QDir(m_scanDir).filePath(u"0E8976BB.json"_s));
@@ -6723,7 +6778,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerBambuRead(u"0E8976BB"_s, scan);
     QVERIFY(logText().contains(u"Tag saved:"_s));
-    QVERIFY(BambuDumpStore(m_packPath).readDump(u"0E8976BB"_s).isValid());
+    QVERIFY(BambuDumpStore().readDump(u"0E8976BB"_s).isValid());
 
     // Own scan of another tag: unused, not replaced
     QFile foreign(QDir(m_scanDir).filePath(u"0E8976BB.json"_s));
@@ -6738,7 +6793,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     QVERIFY(!logText().contains(u"Tag saved:"_s));
     QVERIFY(foreign.open(QIODevice::ReadOnly));
     QCOMPARE(foreign.readAll(), other);
-    QVERIFY(!BambuDumpStore(m_packPath).readDump(u"0E8976BB"_s).isValid());
+    QVERIFY(!BambuDumpStore().readDump(u"0E8976BB"_s).isValid());
 }
 
 // Bambu clone of UID C0FFEE01, dump optional
@@ -6758,8 +6813,8 @@ void TestMainWindow::makeBambuTag(FakeClassic &tag, bool saveDump)
     QByteArray data;
     for (int b = 0; b < 64; ++b)
         data += tag.block(b);
-    m_dumps << bambupack::Dump{u"PLA"_s, u"PLA Basic / Black"_s, u"C0FFEE01"_s, data};
-    QVERIFY(bambupack::write(m_packPath, m_dumps));
+    m_dumps[Black] << dumpOf(u"C0FFEE01"_s, data);
+    saveDumps(m_shippedDir, m_dumps);
     m_window->findChild<BambuTab *>()->reloadStore();
 }
 
@@ -7481,7 +7536,7 @@ void TestMainWindow::colorCodeWithTransparency()
     QCOMPARE(hex->text(), u"AA5500"_s);
 
     // Read from a tag: stays; 8 digits valid
-    for (const QString &code : {u"00FFFFFF"_s, u"AA5500"_s}) {
+    for (const QString &code : {u"FFFFFF00"_s, u"AA5500"_s}) {
         tab->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Clear"_s},
                         {u"primary_color"_s, QString(u'#' + code.toLower())}}, {});
         tab->findChild<QComboBox *>(u"optDbMaterial"_s)->setCurrentText(u"PEEK"_s);
@@ -7698,9 +7753,9 @@ void TestMainWindow::bambuCloneUsesSavedPassword()
 void TestMainWindow::bambuVariantShowsColor()
 {
     // Translucent entry and one without a readable dump
-    m_dumps << bambupack::Dump{u"PLA"_s, u"PLA Basic / Clear"_s, u"0A000003"_s, bytesOf(blocks("PLA", "PLA Basic", "FFFFFF80"))}
-            << bambupack::Dump{u"PLA"_s, u"PLA Basic / Gray"_s, u"0A000004"_s, {}};
-    QVERIFY(bambupack::write(m_packPath, m_dumps));
+    m_dumps["PLA/PLA Basic/Clear"] << dumpOf(u"0A000003"_s, bytesOf(blocks("PLA", "PLA Basic", "FFFFFF80", u"0A000003"_s)));
+    m_dumps["PLA/PLA Basic/Gray"] << dumpOf(u"0A000004"_s, bytesOf(blocks("PLA", "PLA Basic", "808080FF", u"0A000005"_s)));
+    saveDumps(m_shippedDir, m_dumps);
     delete m_window;
     m_window = new MainWindow;
     m_device = new LoopbackDevice(m_window);
@@ -7745,27 +7800,34 @@ void TestMainWindow::bambuDumpInfoShowsColor()
 
 void TestMainWindow::dataPathOverrides()
 {
-    const auto restore = qScopeGuard([this] {
-        qputenv("OMNISPOOL_BAMBU_DUMPS", QDir::toNativeSeparators(m_packPath).toUtf8());
-        qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QDir::toNativeSeparators(m_scanDir).toUtf8());
-        qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(m_dbPath).toUtf8());
+    const QByteArray scans = qgetenv("OMNISPOOL_BAMBU_SCANS_DIR"), own = qgetenv("OMNISPOOL_ORIGINALS_DIR"),
+                     shipped = qgetenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR");
+    const auto restore = qScopeGuard([&] {
+        qputenv("OMNISPOOL_BAMBU_SCANS_DIR", scans);
+        qputenv("OMNISPOOL_ORIGINALS_DIR", own);
+        qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", shipped);
     });
     // Set: the test locations are used
-    QCOMPARE(BambuDumpStore::collectionFile().path, QDir::toNativeSeparators(m_packPath));
+    QCOMPARE(datafiles::userFolder(), QDir::toNativeSeparators(m_ownDir));
+    QCOMPARE(datafiles::path(datafiles::userFolder(), "originals/bambu.data"), QString::fromUtf8(own) + u"/bambu.data"_s);
+    QCOMPARE(datafiles::sets(Kind::OpenSpool).value(0).folder, QDir::toNativeSeparators(m_shippedDir));
     QCOMPARE(BambuDumpStore::defaultScanDir(), QDir::toNativeSeparators(m_scanDir));
     FilamentDb db;
     QVERIFY(db.load());
     QCOMPARE(db.manufacturers().first().name, u"Acme"_s);
-    // Missing override file: no working directory fallback
+    // Missing override folder: no working directory fallback
     QTemporaryDir cwd;
     QVERIFY(cwd.isValid());
-    QVERIFY(QDir(cwd.path()).mkpath(u"data"_s));
-    QVERIFY(QFile::copy(m_dbPath, cwd.filePath(u"data/filament_db.json"_s)));
+    QVERIFY(QDir(cwd.path()).mkpath(u"data/originals"_s));
+    for (const QString &name : {u"openspool.data"_s, u"openspool.index"_s})
+        QVERIFY(QFile::copy(QDir(m_shippedDir).filePath(name), cwd.filePath(u"data/originals/"_s + name)));
     const QString oldCwd = QDir::currentPath();
     QVERIFY(QDir::setCurrent(cwd.path()));
     const auto back = qScopeGuard([oldCwd] { QDir::setCurrent(oldCwd); });
-    const QString missing = m_dataDir.filePath(u"missing.json"_s);
-    qputenv("OMNISPOOL_FILAMENT_DB", QDir::toNativeSeparators(missing).toUtf8());
+    qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", QDir::toNativeSeparators(m_dataDir.filePath(u"missing"_s)).toUtf8());
+    QVERIFY(!FilamentDb().load());
+    // Empty value: beside the program, here none
+    qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", QByteArray());
     QVERIFY(!FilamentDb().load());
     // Empty value: user data folder, not the program's
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QByteArray());
@@ -7773,15 +7835,8 @@ void TestMainWindow::dataPathOverrides()
     QVERIFY(!userData.isEmpty());
     QCOMPARE(BambuDumpStore::defaultScanDir(), userData + u"/bambu_dumps"_s);
     QVERIFY(!BambuDumpStore::defaultScanDir().startsWith(QCoreApplication::applicationDirPath()));
-    for (const char *name : {"OMNISPOOL_BAMBU_DUMPS", "OMNISPOOL_FILAMENT_DB"})
-        qputenv(name, QByteArray());
-    QCOMPARE(datafiles::updatePath(osc::database::Kind::Bambu), userData + u"/bambu_dumps.bin"_s);
-    QCOMPARE(datafiles::updatePath(osc::database::Kind::OpenSpool), userData + u"/filament_db.json"_s);
-    const QByteArray originals = qgetenv("OMNISPOOL_ORIGINALS_DIR");
     qputenv("OMNISPOOL_ORIGINALS_DIR", QByteArray());
-    QCOMPARE(datafiles::originalPath("originals/bambu.data"), userData + u"/originals/bambu.data"_s);
-    qputenv("OMNISPOOL_ORIGINALS_DIR", originals);
-    QCOMPARE(datafiles::originalPath("originals/bambu.data"), QString::fromUtf8(originals) + u"/bambu.data"_s);
+    QCOMPARE(datafiles::path(datafiles::userFolder(), "originals/bambu.data"), userData + u"/originals/bambu.data"_s);
 }
 
 void TestMainWindow::savedPasswordOfReadTag()
@@ -8749,30 +8804,39 @@ void TestMainWindow::tigerTagTabUpdate()
     QVERIFY(db->load());
     QCOMPARE(color->text(), u"12"_s);
     QVERIFY(state->text().contains(u"6 hex digits"_s));
-    // Stopped halfway: the lists show what came
+    // Stopped or failed: the lists stay
+    FakeOriginals web;
+    fillProjects(&web);
+    web.git[Kind::TigerTag].files["database/id_brand.json"].replace("Acme  3D", "Acme Two");
+    web.setDate(Kind::TigerTag, u"2026-12-09T00:00:00Z"_s);
+    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::TigerTag)) + u"/git-upload-pack"_s;
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
     auto *brand = tab->findChild<QComboBox *>(u"tigerBrand"_s);
-    QDir own(m_dataDir.filePath(u"tigertag"_s));
-    const auto store = [&own](const char *name) {
-        QFile from(QStringLiteral(TIGERTAG_VECTORS "/expected/index.tsv")), to(own.filePath(u"index.tsv"_s));
-        QVERIFY(QDir().mkpath(own.path()) && from.open(QIODevice::ReadOnly) && to.open(QIODevice::WriteOnly));
-        to.write(from.readAll().replace("Acme 3D", name));
+    const auto isOld = [&] {
+        return brand->findText(u"Acme 3D"_s) >= 0 && brand->findText(u"Acme Two"_s) < 0
+               && info->text() == u"Filament database as of 2026-01-02"_s && color->text() == u"12"_s;
     };
-    store("Acme One");
-    QVERIFY(db->load());
-    store("Acme Two");
-    DatabaseUpdate update(m_window->findChild<Databases *>());
-    update.start({osc::database::Kind::TigerTag});
-    update.cancel();
-    QVERIFY(brand->findText(u"Acme Two"_s) >= 0);
-    store("Acme Three");
-    QSignalSpy updated(&update, &DatabaseTransfer::finished);
-    update.start({osc::database::Kind::TigerTag}); // port 9: nobody answers
-    QTRY_COMPARE(updated.size(), 1);
-    QVERIFY(!updated.first().first().toBool());
-    QVERIFY(brand->findText(u"Acme Three"_s) >= 0);
+    DatabasesWindow shown(m_window, u"tigerDatabases"_s);
+    shown.load->click();
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    shown.cancel->click();
+    QVERIFY(shown.load->isEnabled() && isOld());
+    web.mute.clear();
+    web.status = 500;
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status->text(), u"OpenSpool: Download failed: HTTP 500"_s);
+    QVERIFY(isOld());
+    // Whole: they follow, what is typed stays
+    web.status = 200;
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status->text(), u"New: TigerTag"_s);
+    QVERIFY(brand->findText(u"Acme Two"_s) >= 0 && brand->findText(u"Acme 3D"_s) < 0);
     QCOMPARE(color->text(), u"12"_s);
-    QCOMPARE(info->text(), u"Filament database as of 2026-01-02"_s);
-    QVERIFY(own.removeRecursively());
+    QCOMPARE(material->currentText(), u"PLA"_s);
+    QCOMPARE(info->text(), u"Filament database as of 2026-12-09"_s);
 }
 
 // The user enters it
@@ -8853,79 +8917,279 @@ void TestMainWindow::databasesDialogOpens()
     QVERIFY(!dialog->findChild<QPushButton *>(u"databasesSend"_s)->isEnabled());
     dialog->reject();
     // Missing ones
-    QVERIFY(QFile::remove(m_packPath));
-    m_window->findChild<Databases *>()->load(osc::database::Kind::Bambu);
+    QVERIFY(QFile::remove(QDir(m_shippedDir).filePath(u"bambu.index"_s)));
+    m_window->findChild<Databases *>()->load(Kind::Bambu);
     QCOMPARE(child<QLabel>(u"bambuDbInfo"_s)->text(), u"Filament database not loaded."_s);
     QCOMPARE(child<QComboBox>(u"bambuMaterial"_s)->count(), 1); // only the empty one
 }
 
+// Newer than here, all four
+void TestMainWindow::changeProjects(FakeOriginals *web)
+{
+    fillProjects(web);
+    web->git[Kind::OpenSpool].files.insert(FakeMaker{"Spool", {{"Red"}}}.files(Kind::OpenSpool));
+    web->git[Kind::OpenPrintTag].files.insert(FakeMaker{"Print", {{"Red"}}}.files(Kind::OpenPrintTag));
+    web->git[Kind::TigerTag].files["database/id_brand.json"].replace("Beta", "Gamma");
+    web->addDump("PETG/PETG HF/Red", dumpOf(u"0A000005"_s, bytesOf(blocks("PETG", "PETG HF", "FF0000FF", u"0A000005"_s))));
+    for (const Kind kind : osc::database::Kinds)
+        web->setDate(kind, u"2026-12-09T00:00:00Z"_s);
+}
+
+QStringList TestMainWindow::changedLists() const
+{
+    QStringList names;
+    for (const auto &[list, entry] : {std::pair{u"brandCombo"_s, u"Spool"_s}, std::pair{u"optBrand"_s, u"Print"_s},
+                                      std::pair{u"tigerBrand"_s, u"Gamma"_s}, std::pair{u"bambuMaterial"_s, u"PETG"_s}}) {
+        if (child<QComboBox>(list)->findText(entry) >= 0)
+            names << entry;
+    }
+    return names;
+}
+
+QStringList TestMainWindow::fillForms()
+{
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    child<QComboBox>(u"materialCombo"_s)->setEditText(u"PLA+"_s);
+    child<QComboBox>(u"colorCombo"_s)->setEditText(u"Mud"_s);
+    child<QLineEdit>(u"colorHex"_s)->setText(u"112233"_s);
+    child<QComboBox>(u"optBrand"_s)->setEditText(u"Own"_s);
+    child<QComboBox>(u"optName"_s)->setEditText(u"Sky"_s);
+    child<QSpinBox>(u"tigerWeight"_s)->setValue(500);
+    child<QLineEdit>(u"tigerColor1"_s)->setText(u"12"_s); // half typed
+    return formTexts();
+}
+
+QStringList TestMainWindow::formTexts() const
+{
+    QStringList texts;
+    for (const QString &name : {u"brandCombo"_s, u"materialCombo"_s, u"colorCombo"_s, u"optBrand"_s, u"optName"_s, u"bambuMaterial"_s,
+                                u"bambuVariant"_s, u"tigerProduct"_s, u"tigerMaterial"_s, u"tigerBrand"_s})
+        texts << child<QComboBox>(name)->currentText();
+    return texts << child<QLineEdit>(u"colorHex"_s)->text() << child<QLineEdit>(u"tigerColor1"_s)->text()
+                 << child<QSpinBox>(u"tigerWeight"_s)->text();
+}
+
 void TestMainWindow::databasesDialogLoads()
 {
-    FakeDataBranch web;
-    const auto filaments = [](const char *brand) {
-        return QByteArray(R"({"updated":"2026-12-09T00:00:00Z","manufacturers":[{"name":")") + brand
-               + R"(","materials":["PLA"],"colors":[{"name":"Red","material":"PLA","hex":"FF0000"}]}]})";
-    };
-    web.put(u"openspool"_s, "2026-12-09T00:00:00Z", filaments("Spool"));
-    web.put(u"openprinttag"_s, "2026-12-09T00:00:00Z", filaments("Print"));
-    m_dumps << bambupack::Dump{u"PETG"_s, u"PETG HF / Red"_s, u"0A000005"_s, bytesOf(blocks("PETG", "PETG HF", "FF0000FF"))};
-    web.put(u"bambu"_s, "2026-12-09T00:00:00Z", bambupack::build(m_dumps, "2026-12-09T00:00:00Z"));
-    web.put(u"tigertag"_s, "2026-12-09T00:00:00Z", "damaged");
-    web.mute = u"tigertag-0a1b.z"_s; // says nothing at first
-    qputenv("OMNISPOOL_DATA_URL", web.url().toUtf8());
-    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_DATA_URL", "http://127.0.0.1:9/"); });
+    FakeOriginals web;
+    changeProjects(&web);
+    const QString tiger = QString::fromLatin1(FakeProjects::repository(Kind::TigerTag)) + u"/git-upload-pack"_s;
+    web.mute = tiger; // says nothing at first
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
     // The chosen variant stays chosen
     auto *variant = child<QComboBox>(u"bambuVariant"_s);
     child<QComboBox>(u"bambuMaterial"_s)->setCurrentText(u"PLA"_s);
     variant->setCurrentIndex(variant->findText(u"PLA Basic / Black"_s));
-    m_window->show();
-    child<QPushButton>(u"filamentDatabases"_s)->click();
-    QPointer<QDialog> dialog = m_window->findChild<QDialog *>(u"databasesDialog"_s);
-    auto *load = dialog->findChild<QPushButton *>(u"databasesLoad"_s);
-    auto *cancel = dialog->findChild<QPushButton *>(u"databasesCancel"_s);
-    auto *bar = dialog->findChild<QProgressBar *>(u"databasesBar"_s);
-    auto *status = dialog->findChild<QLabel *>(u"databasesStatus"_s);
+    auto *material = child<QComboBox>(u"tigerMaterial"_s);
+    material->setCurrentIndex(material->findText(u"PLA"_s));
+    const QStringList forms = fillForms();
+    QVERIFY(changedLists().isEmpty());
+    DatabasesWindow shown(m_window, u"filamentDatabases"_s);
+    auto &[dialog, load, send, cancel, bar, status] = shown;
+    const QString old = u"As of 2026-01-02"_s, changed = u"As of 2026-12-09"_s;
+    QCOMPARE(shown.dates(), (QStringList{u"As of 2026-12-03"_s, u"As of 2026-12-03"_s, old, old}));
     const QSize size = dialog->size();
     load->click();
     QVERIFY(!load->isEnabled() && !cancel->isHidden() && !bar->isHidden());
     QTRY_VERIFY(web.requests.contains(web.mute));
-    QVERIFY2(status->text().startsWith(u"TigerTag: 0"_s) && status->text().endsWith(u" MB"_s), qPrintable(status->text()));
+    QCOMPARE(status->text(), u"Loading TigerTag ..."_s);
     // Closing stops it; what came stays
     dialog->reject();
     QVERIFY(dialog && dialog->isVisible());
     QCOMPARE(status->text(), u"Cancelled."_s);
     QVERIFY(load->isEnabled() && cancel->isHidden() && bar->isHidden());
-    QCOMPARE(dialog->findChild<QLabel *>(u"databaseDate_openspool"_s)->text(), u"As of 2026-12-09"_s);
+    QCOMPARE(shown.dates(), (QStringList{changed, changed, old, old}));
     QCOMPARE(dialog->size(), size);
-    QVERIFY(child<QComboBox>(u"brandCombo"_s)->findText(u"Spool"_s) >= 0);
+    QCOMPARE(changedLists(), (QStringList{u"Spool"_s, u"Print"_s}));
+    QVERIFY(child<QComboBox>(u"optBrand"_s)->findText(u"Spool"_s) < 0);
     QCOMPARE(child<QLabel>(u"filamentDbInfo"_s)->text(), u"Filament database as of 2026-12-09"_s);
-    QVERIFY(child<QComboBox>(u"optBrand"_s)->findText(u"Print"_s) >= 0 && child<QComboBox>(u"optBrand"_s)->findText(u"Spool"_s) < 0);
-    QVERIFY(child<QComboBox>(u"bambuMaterial"_s)->findText(u"PETG"_s) < 0);
+    QCOMPARE(formTexts(), forms);
     // The rest; TigerTag is not there
-    web.files.remove(web.mute);
     web.mute.clear();
+    const auto all = web.made;
+    web.made = [&](const QString &name, const QByteArray &body) { return name == tiger ? QByteArray() : all(name, body); };
     load->click();
     QTRY_VERIFY(load->isEnabled());
-    QVERIFY2(status->text().startsWith(u"TigerTag: Download failed: "_s), qPrintable(status->text()));
+    QCOMPARE(status->text(), u"TigerTag: Download failed: HTTP 404"_s);
     QVERIFY(logText().contains(u"TigerTag: Download failed: "_s));
-    QVERIFY(child<QComboBox>(u"bambuMaterial"_s)->findText(u"PETG"_s) >= 0);
+    QCOMPARE(shown.dates(), (QStringList{changed, changed, old, changed}));
+    QCOMPARE(changedLists(), (QStringList{u"Spool"_s, u"Print"_s, u"PETG"_s}));
     QCOMPARE(variant->currentText(), u"PLA Basic / Black"_s);
     QCOMPARE(child<QLabel>(u"bambuDbInfo"_s)->text(), u"Filament database as of 2026-12-09"_s);
+    QCOMPARE(child<QLabel>(u"tigerDbInfo"_s)->text(), u"Filament database as of 2026-01-02"_s);
+    QCOMPARE(formTexts(), forms);
     // Everything there
-    web.put(u"tigertag"_s, "2026-01-02T03:04:05Z", tigerpack::build(tigerpack::files(QStringLiteral(TIGERTAG_VECTORS "/expected"))));
+    web.made = all;
+    load->click();
+    QTRY_VERIFY(load->isEnabled());
+    QCOMPARE(status->text(), u"New: TigerTag"_s);
+    QCOMPARE(shown.dates(), QStringList(4, changed));
+    QCOMPARE(changedLists().size(), 4);
+    QCOMPARE(formTexts(), forms);
     load->click();
     QTRY_VERIFY(load->isEnabled());
     QCOMPARE(status->text(), u"Everything is up to date."_s);
     dialog->reject();
     QTRY_VERIFY(!dialog);
+    // The next start has them, too
+    for (const Kind kind : osc::database::Kinds)
+        QCOMPARE(datafiles::sets(kind).value(0).folder, QDir::toNativeSeparators(m_ownDir));
+}
+
+// One file is damaged: the old lists stay
+void TestMainWindow::databasesDialogBreaksOff()
+{
+    FakeOriginals web;
+    changeProjects(&web);
+    FakeGit &tiger = web.git[Kind::TigerTag];
+    tiger.files["database/id_material.json"].replace("\"PLA+\"", "\"PLA Pro\""); // after the brands
+    web.files[QString::fromLatin1(FakeProjects::repository(Kind::TigerTag) + '/' + tiger.commit()) + u"/database/id_material.json"_s] = "damaged";
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    // Old ones in use
+    const auto verifyOld = [this] {
+        auto *brand = child<QComboBox>(u"tigerBrand"_s);
+        brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
+        QCOMPARE(child<QComboBox>(u"tigerProduct"_s)->count(), 11); // with own values
+        QVERIFY(child<QComboBox>(u"tigerMaterial"_s)->findText(u"PLA+"_s) >= 0);
+        QCOMPARE(child<QLabel>(u"tigerDbInfo"_s)->text(), u"Filament database as of 2026-01-02"_s);
+    };
+    DatabasesWindow shown(m_window, u"tigerDatabases"_s);
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status->text(), u"TigerTag: The data on the internet is incomplete. Try again later."_s);
+    QCOMPARE(changedLists(), (QStringList{u"Spool"_s, u"Print"_s, u"PETG"_s}));
+    verifyOld();
+    // After a restart, too
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+    verifyOld();
+    // Later the rest
+    web.files.clear();
+    DatabasesWindow again(m_window, u"tigerDatabases"_s);
+    again.load->click();
+    QTRY_VERIFY(again.load->isEnabled());
+    QCOMPARE(again.status->text(), u"New: TigerTag"_s);
+    QCOMPARE(changedLists().size(), 4);
+    QVERIFY(child<QComboBox>(u"tigerMaterial"_s)->findText(u"PLA Pro"_s) >= 0);
+}
+
+// The command line is at it
+void TestMainWindow::databasesDialogLocked()
+{
+    FakeOriginals web;
+    changeProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    FakeDataCard card;
+    FakeFwReader reader;
+    reader.card = &card;
+    ReaderDevice device(&reader);
+    m_window->connection()->attachDevice(&device);
+    device.feed(QJsonDocument(reader.identity("ready")).toJson(QJsonDocument::Compact) + '\n');
+    QVERIFY(QDir().mkpath(m_ownDir));
+    QLockFile other(QDir(m_ownDir).filePath(u"lock"_s));
+    QVERIFY(other.tryLock());
+    DatabasesWindow shown(m_window, u"filamentDatabases"_s);
+    const QStringList before = shown.dates();
+    QTRY_VERIFY(shown.send->isEnabled());
+    for (QPushButton *button : {shown.load, shown.send}) {
+        shown.status->clear();
+        button->click();
+        QTRY_VERIFY(button->isEnabled());
+        QCOMPARE(shown.status->text(), u"Another OmniSpool program is loading or sending databases. Try again later."_s);
+        QVERIFY(shown.bar->isHidden() && shown.cancel->isHidden());
+        QCOMPARE(shown.dates(), before);
+    }
+    QVERIFY(web.requests.isEmpty() && card.starts == 0 && changedLists().isEmpty());
+    other.unlock();
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status->text(), u"New: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
+    QCOMPARE(changedLists().size(), 4);
+}
+
+// By omnispool-cli, while the window is open
+void TestMainWindow::databasesLoadedElsewhere()
+{
+    FakeOriginals web;
+    changeProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    DatabasesWindow shown(m_window, u"filamentDatabases"_s);
+    const QStringList before = shown.dates();
+    DatabaseUpdate other;
+    QSignalSpy finished(&other, &DatabaseTransfer::finished);
+    QString error;
+    const QList<osc::database::Kind> kinds(std::begin(osc::database::Kinds), std::end(osc::database::Kinds));
+    QVERIFY(other.start(kinds, &error) && finished.wait(10000));
+    QCOMPARE(other.result().changed.size(), 4);
+    QCOMPARE(shown.dates(), before);
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status->text(), u"Everything is up to date."_s);
+    QCOMPARE(changedLists().size(), 4);
+    QVERIFY(shown.dates() != before);
+}
+
+// Built without internet, nothing loaded yet
+void TestMainWindow::databasesMissing()
+{
+    QVERIFY(QDir(m_shippedDir).removeRecursively());
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+    const QStringList infos{u"filamentDbInfo"_s, u"optDbInfo"_s, u"tigerDbInfo"_s, u"bambuDbInfo"_s};
+    for (const QString &info : infos)
+        QCOMPARE(child<QLabel>(info)->text(), u"Filament database not loaded."_s);
+    for (const QString &list : {u"brandCombo"_s, u"optBrand"_s, u"tigerMaterial"_s})
+        QCOMPARE(child<QComboBox>(list)->count(), 0);
+    QCOMPARE(child<QComboBox>(u"bambuMaterial"_s)->count(), 1); // only the empty one
+    // Own values do without it
+    connectReader();
+    QStringList forms = fillForms();
+    child<QSpinBox>(u"minTemp"_s)->setValue(200);
+    child<QSpinBox>(u"maxTemp"_s)->setValue(220);
+    child<QComboBox>(u"typeCombo"_s)->setEditText(u"PLA"_s);
+    QVERIFY(child<QPushButton>(u"openSpoolWrite"_s)->isEnabled());
+    child<QPushButton>(u"tigerWrite"_s)->click();
+    child<QPushButton>(u"bambuClone"_s)->click();
+    QVERIFY(m_device->takeWritten().isEmpty());
+
+    FakeOriginals web;
+    fillProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    DatabasesWindow shown(m_window, u"optDatabases"_s);
+    QCOMPARE(shown.dates(), QStringList(4, u"Not loaded."_s));
+    // No connection: still nothing
+    web.status = 500;
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status->text(), u"OpenSpool: Download failed: HTTP 500"_s);
+    QCOMPARE(shown.dates(), QStringList(4, u"Not loaded."_s));
+    web.status = 200;
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status->text(), u"New: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
+    QCOMPARE(shown.dates(), (QStringList{u"As of 2026-12-03"_s, u"As of 2026-12-03"_s, u"As of 2026-01-02"_s, u"As of 2026-01-02"_s}));
+    for (const QString &list : {u"brandCombo"_s, u"optBrand"_s})
+        QCOMPARE(child<QComboBox>(list)->count(), 1);
+    // Only the preset brand of TigerTag is new
+    QVERIFY(forms.at(9).isEmpty());
+    forms[9] = u"Generic"_s;
+    QCOMPARE(formTexts(), forms);
 }
 
 void TestMainWindow::databasesDialogSends()
 {
-    FakeProjects web;
+    FakeOriginals web;
+    changeProjects(&web);
     qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
     const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
-    web.mute = QString::fromLatin1(FakeProjects::repository(osc::database::Kind::TigerTag)) + u"/git-upload-pack"_s; // at first
+    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::TigerTag)) + u"/git-upload-pack"_s; // at first
     FakeDataCard card;
     FakeFwReader reader;
     reader.card = &card;
@@ -8933,15 +9197,14 @@ void TestMainWindow::databasesDialogSends()
     ReaderConnection *connection = m_window->connection();
     connection->attachDevice(&device);
     device.feed(QJsonDocument(reader.identity("ready")).toJson(QJsonDocument::Compact) + '\n');
-    m_window->show();
-    child<QPushButton>(u"bambuDatabases"_s)->click();
-    auto *dialog = m_window->findChild<QDialog *>(u"databasesDialog"_s);
-    auto *send = dialog->findChild<QPushButton *>(u"databasesSend"_s);
-    auto *status = dialog->findChild<QLabel *>(u"databasesStatus"_s);
+    const QStringList forms = fillForms();
+    DatabasesWindow shown(m_window, u"bambuDatabases"_s);
+    auto &[dialog, load, send, cancel, bar, status] = shown;
+    const QString old = u"As of 2026-01-02"_s, changed = u"As of 2026-12-09"_s;
     QTRY_VERIFY(send->isEnabled());
     QVERIFY(send->toolTip().isEmpty());
     send->click();
-    QVERIFY(!send->isEnabled() && !dialog->findChild<QPushButton *>(u"databasesLoad"_s)->isEnabled());
+    QVERIFY(!send->isEnabled() && !load->isEnabled());
     // Closing stops it while it loads, too
     QTRY_VERIFY(web.requests.contains(web.mute));
     QCOMPARE(status->text(), u"Loading TigerTag ..."_s);
@@ -8949,14 +9212,23 @@ void TestMainWindow::databasesDialogSends()
     QVERIFY(dialog->isVisible() && send->isEnabled());
     QCOMPARE(status->text(), u"Cancelled."_s);
     QVERIFY(card.saved.isEmpty());
+    QCOMPARE(shown.dates(), (QStringList{changed, changed, old, old}));
     web.mute.clear();
     send->click();
     QTRY_VERIFY(send->isEnabled());
     QCOMPARE(status->text(), u"Sent: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
     QCOMPARE(card.saved.size(), 8);
     QCOMPARE(card.saved.last(), u"originals/bambu.index"_s);
-    // The app's own databases stay as they are
-    QCOMPARE(dialog->findChild<QLabel *>(u"databaseDate_openspool"_s)->text(), u"As of 2026-12-03"_s);
+    // The app's own databases are the same
+    for (const Kind kind : osc::database::Kinds) {
+        QCOMPARE(card.dateOf(kind), "2026-12-09T00:00:00Z");
+        QCOMPARE(card.files.value(QString::fromStdString(osc::originals::dataName(kind)))
+                     + card.files.value(QString::fromStdString(osc::originals::indexName(kind))),
+                 FakeOriginals::saved(kind, m_ownDir));
+    }
+    QCOMPARE(shown.dates(), QStringList(4, changed));
+    QCOMPARE(changedLists().size(), 4);
+    QCOMPARE(formTexts(), forms);
     // Long lines stay out of the log
     for (const QString &line : logText().split(u'\n'))
         QVERIFY2(line.size() < 1000, qPrintable(line.left(200)));
@@ -8964,15 +9236,14 @@ void TestMainWindow::databasesDialogSends()
     QTRY_VERIFY(send->isEnabled());
     QCOMPARE(status->text(), u"The display is up to date."_s);
     // The index still follows: the click shows
-    auto *cancel = dialog->findChild<QPushButton *>(u"databasesCancel"_s);
     bool isTaken = false;
     card.files.clear();
     card.saved.clear();
-    const auto once = connect(dialog->findChild<QProgressBar *>(u"databasesBar"_s), &QProgressBar::valueChanged, dialog, [&] {
+    const auto once = connect(bar, &QProgressBar::valueChanged, dialog, [&] {
         if (card.saved.size() != 1 || isTaken)
             return;
-        cancel->click();
-        isTaken = cancel->isVisible() && !cancel->isEnabled();
+        shown.cancel->click();
+        isTaken = shown.cancel->isVisible() && !shown.cancel->isEnabled();
     });
     send->click();
     QVERIFY(cancel->isEnabled());

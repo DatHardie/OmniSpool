@@ -1,7 +1,6 @@
 #ifndef OSC_BAMBUTREE_H
 #define OSC_BAMBUTREE_H
 
-#include "OscFeatures.h"
 #include "OscFiles.h"
 
 #include <cstddef>
@@ -10,7 +9,6 @@
 #include <string_view>
 #include <vector>
 
-#if OSC_DATA_PROJECTS
 namespace osc::bambu {
 
 // Material, type and color of the collected dumps
@@ -58,6 +56,5 @@ private:
 };
 
 } // namespace osc::bambu
-#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_BAMBUTREE_H

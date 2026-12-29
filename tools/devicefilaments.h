@@ -1,14 +1,20 @@
 #ifndef DEVICEFILAMENTS_H
 #define DEVICEFILAMENTS_H
 
+#include <OscMakers.h>
+
 #include <QByteArray>
 #include <QString>
 
-// Filament table of the display boards from data/filament_db.json
+#include <string>
+#include <vector>
+
+// Filament table of the display boards from SpoolmanDB
 namespace devicefilaments {
 
 // C++ source of the table, empty on error
-QByteArray generate(const QByteArray &json, QString *error);
+QByteArray generate(const osc::Files &files, QString *error);
+QByteArray generate(const std::vector<osc::makers::Maker> &makers, const std::string &date, QString *error);
 
 } // namespace devicefilaments
 

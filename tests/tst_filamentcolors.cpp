@@ -1,8 +1,8 @@
 #include "core/filamentcheck.h"
 #include "core/filamentcolors.h"
+#include "fakeoriginals.h"
 
 #include <QCoreApplication>
-#include <QFile>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QTest>
@@ -107,17 +107,15 @@ void TestFilamentColors::ownColorRemoved()
 
 void TestFilamentColors::fill(FilamentDb *db)
 {
+    constexpr osc::database::Kind Kind = osc::database::Kind::OpenSpool;
     QTemporaryDir dir;
-    QFile f(dir.filePath(u"db.json"_s));
-    QVERIFY(f.open(QIODevice::WriteOnly));
-    f.write(R"({"manufacturers":[{"name":"Acme","materials":["PLA","PETG"],"colors":[
-        {"material":"PLA","name":"Red","hex":"FF0000"},
-        {"material":"PLA","name":"Clear","hex":"00FFFFFF"},
-        {"material":"PETG","name":"Red","hex":"00FF00"}]}]})");
-    f.close();
-    qputenv("OMNISPOOL_FILAMENT_DB", f.fileName().toUtf8());
+    FakeOriginals web;
+    web.git[Kind].files = FakeMaker{"Acme", {{"Red", "PLA", "FF0000"}, {"Clear", "PLA", "00FFFFFF"}, {"Red", "PETG", "00FF00"}}}.files(Kind);
+    web.save(Kind, dir.path());
+    const QByteArray before = qgetenv("OMNISPOOL_ORIGINALS_DIR");
+    qputenv("OMNISPOOL_ORIGINALS_DIR", dir.path().toUtf8());
     QVERIFY(db->load());
-    qunsetenv("OMNISPOOL_FILAMENT_DB");
+    qputenv("OMNISPOOL_ORIGINALS_DIR", before);
 }
 
 void TestFilamentColors::lookup()

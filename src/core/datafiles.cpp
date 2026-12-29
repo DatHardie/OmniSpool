@@ -3,81 +3,96 @@
 #include "corebridge.h"
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QSaveFile>
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <map>
 
 using namespace Qt::StringLiterals;
+namespace originals = osc::originals;
 
 namespace datafiles {
 namespace {
 
-using osc::database::Kind;
-
-// Tests: this file instead of both
-QString otherFile(Kind kind)
+QString shippedFolder()
 {
-    switch (kind) {
-    case Kind::OpenSpool:
-        return qEnvironmentVariable("OMNISPOOL_FILAMENT_DB");
-    case Kind::OpenPrintTag:
-        return qEnvironmentVariable("OMNISPOOL_OPENPRINTTAG_DB");
-    case Kind::Bambu:
-        return qEnvironmentVariable("OMNISPOOL_BAMBU_DUMPS");
-    case Kind::TigerTag:
-        break;
-    }
-    return {};
+    const QString other = qEnvironmentVariable("OMNISPOOL_SHIPPED_ORIGINALS_DIR"); // tests
+    return other.isEmpty() ? QCoreApplication::applicationDirPath() + u"/data/originals"_s : other;
 }
 
-QString shippedPath(Kind kind)
+bool readFrom(QFile *file, std::size_t at, std::size_t size, osc::Bytes *out)
 {
-    const QString name = u"data/"_s + QLatin1StringView(osc::database::fileName(kind));
-    const QString beside = QCoreApplication::applicationDirPath() + u'/' + name;
-    return QFile::exists(beside) ? beside : name; // started from the source folder
-}
-
-// Empty: no user folder
-QString userPath(const QString &name)
-{
-    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return base.isEmpty() ? QString() : base + u'/' + name;
+    if ((!file->isOpen() && !file->open(QIODevice::ReadOnly)) || !file->seek(qint64(at)))
+        return false;
+    out->resize(size);
+    return file->read(out->data(), qint64(size)) == qint64(size);
 }
 
 } // namespace
 
-QString updatePath(Kind kind)
+QString userFolder()
 {
-    if (const QString other = otherFile(kind); !other.isEmpty())
+    if (const QString other = qEnvironmentVariable("OMNISPOOL_ORIGINALS_DIR"); !other.isEmpty()) // tests
         return other;
-    return userPath(QLatin1StringView(osc::database::fileName(kind)));
+    const QString base = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return base.isEmpty() ? QString() : base + u"/originals"_s;
 }
 
-QString originalPath(const std::string &name)
+QString path(const QString &folder, const std::string &name)
 {
-    const QString file = corebridge::fromStd(name);
-    // Tests: this folder instead
-    if (const QString other = qEnvironmentVariable("OMNISPOOL_ORIGINALS_DIR"); !other.isEmpty())
-        return other + file.sliced(file.lastIndexOf(u'/'));
-    return userPath(file);
+    return folder.isEmpty() ? QString() : folder + corebridge::fromStd(name.substr(name.rfind('/')));
 }
 
-QList<File> files(Kind kind)
+bool readPart(const QString &folder, const std::string &name, std::size_t at, std::size_t size, osc::Bytes *out)
 {
-    QStringList paths{otherFile(kind)};
-    if (paths.first().isEmpty())
-        paths = {shippedPath(kind), updatePath(kind)};
-    QList<File> found;
-    for (const QString &path : std::as_const(paths)) {
-        QFile file(path);
-        if (path.isEmpty() || !file.open(QIODevice::ReadOnly))
-            continue;
-        const std::string head = file.read(osc::database::HeadBytes).toStdString();
-        found.append({path, corebridge::fromStd(osc::database::dateFrom(kind, head))});
+    QFile file(path(folder, name));
+    return readFrom(&file, at, size, out);
+}
+
+std::unique_ptr<originals::Reader> open(Kind kind, const QString &folder)
+{
+    const auto files = std::make_shared<std::map<std::string, QFile>>();
+    const auto read = [folder, files](const std::string &name, std::size_t at, std::size_t size, osc::Bytes *out) {
+        return readFrom(&files->try_emplace(name, path(folder, name)).first->second, at, size, out);
+    };
+    auto reader = std::make_unique<originals::Reader>(kind, read, [] { return std::make_unique<osc::Inflate>(); });
+    return reader->open() && reader->date() != originals::PartialDate ? std::move(reader) : nullptr;
+}
+
+QList<Set> sets(Kind kind)
+{
+    QList<Set> found;
+    for (const QString &folder : {userFolder(), shippedFolder()}) {
+        if (const auto files = open(kind, folder))
+            found.append({folder, corebridge::fromStd(files->date())});
     }
-    std::stable_sort(found.begin(), found.end(), [](const File &a, const File &b) { return a.date > b.date; });
+    std::stable_sort(found.begin(), found.end(), [](const Set &a, const Set &b) { return a.date > b.date; });
     return found;
+}
+
+bool takeShipped(Kind kind)
+{
+    const QList<Set> all = sets(kind);
+    const QString to = userFolder();
+    if (all.isEmpty() || all.first().folder == to)
+        return true;
+    // The old index may fit the new data
+    const std::string index = originals::indexName(kind);
+    if (to.isEmpty() || !QDir().mkpath(to) || (QFile::exists(path(to, index)) && !QFile::remove(path(to, index))))
+        return false;
+    for (const std::string &name : {originals::dataName(kind), index}) {
+        QFile from(path(all.first().folder, name));
+        QSaveFile file(path(to, name));
+        if (!from.open(QIODevice::ReadOnly) || !file.open(QIODevice::WriteOnly))
+            return false;
+        const QByteArray content = from.readAll();
+        if (file.write(content) != content.size() || !file.commit())
+            return false;
+    }
+    return true;
 }
 
 } // namespace datafiles

@@ -97,12 +97,12 @@ DataInbox::Answer DataInbox::add(std::size_t offset, const char *data, std::size
         return {};
     if (m_left != 0 || m_hash.result() != m_expected)
         return end(SP_ERR_VERIFY_FAILED, Damaged);
+    // First: the old index would find wrong contents
+    if (const DataKind kind = kindOf(m_name); m_name == osc::originals::dataName(kind))
+        m_storage.remove(dataPath(osc::originals::indexName(kind)));
     const Storage::Written written = m_storage.commit();
     if (written != Storage::Written::Ok)
         return notWritten(written);
-    // The old index would find wrong contents
-    if (const DataKind kind = kindOf(m_name); m_name == osc::originals::dataName(kind))
-        m_storage.remove(dataPath(osc::originals::indexName(kind)));
     {
         const std::lock_guard<std::mutex> lock(m_lock);
         ++m_progress.saved;

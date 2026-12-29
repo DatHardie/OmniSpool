@@ -2154,11 +2154,13 @@ Outcome Runner::databaseUpdate()
         return failed;
     Databases all;
     all.load();
-    DatabaseUpdate update(&all);
+    DatabaseUpdate update;
+    QObject::connect(&update, &DatabaseTransfer::loaded, &all, qOverload<Databases::Kind>(&Databases::load));
     log(tr("Loading %1 ...").arg(Databases::titles(kinds)));
     Outcome o = runTransfer(update, [&]() -> Outcome {
-        update.start(kinds);
-        return {};
+        QString error;
+        const QString busy = proto::str(SP_ERR_BUSY);
+        return update.start(kinds, &error) ? Outcome() : failure(exitFor(busy), busy, error);
     });
     if (!o.code.isEmpty())
         return o;

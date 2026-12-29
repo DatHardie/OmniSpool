@@ -48,7 +48,7 @@ struct Table
     uint16_t makerCount, materialCount, colorCount, valueCount;
 };
 
-// In flash, from data/filament_db.json
+// In flash, from SpoolmanDB
 const Table &shipped();
 const char *shippedDate(); // of its source
 

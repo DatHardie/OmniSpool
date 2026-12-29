@@ -1,8 +1,6 @@
 #ifndef OSC_TAR_H
 #define OSC_TAR_H
 
-#include "OscFeatures.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -10,7 +8,6 @@
 #include <string_view>
 #include <utility>
 
-#if OSC_DATA_PROJECTS
 namespace osc {
 
 // Reads git archive's tar (ustar, pax) in pieces
@@ -58,6 +55,5 @@ private:
 std::string utcText(std::int64_t seconds);
 
 } // namespace osc
-#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_TAR_H

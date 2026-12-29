@@ -4,7 +4,10 @@ if(WIN32 AND CMAKE_VERSION VERSION_LESS 3.22)
 endif()
 find_package(Qt6 REQUIRED COMPONENTS Test)
 
-set(_test_env "QT_QPA_PLATFORM=offscreen")
+# Never the user's keychain, scans or databases
+set(_test_env "QT_QPA_PLATFORM=offscreen" "OMNISPOOL_NO_KEYCHAIN=1"
+    "OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans"
+    "OMNISPOOL_ORIGINALS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-originals")
 # windeployqt leaves out the offscreen plugin
 if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
     list(APPEND _test_env
@@ -25,14 +28,20 @@ function(omnispool_add_test name)
         OMNISPOOL_QM_DIR="${PROJECT_BINARY_DIR}"
     )
     add_test(NAME ${name} COMMAND ${name})
-    # Never the user's keychain, scans or TigerTag data
-    set_tests_properties(${name} PROPERTIES ENVIRONMENT
-        "${_test_env};OMNISPOOL_NO_KEYCHAIN=1;OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans;OMNISPOOL_TIGERTAG_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-tigertag")
+    set_tests_properties(${name} PROPERTIES ENVIRONMENT "${_test_env}")
     if(WIN32)
         # windeployqt leaves out Qt6Test.dll
         set_tests_properties(${name} PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
     endif()
+endfunction()
+
+# Reads the databases the build loaded
+function(omnispool_use_originals name)
+    target_sources(${name} PRIVATE realoriginals.h)
+    target_compile_definitions(${name} PRIVATE OMNISPOOL_ORIGINALS="${OMNISPOOL_ORIGINALS}"
+        OMNISPOOL_SOURCES_JSON="${PROJECT_SOURCE_DIR}/data/sources.json")
+    add_dependencies(${name} omnispool_originals)
 endfunction()
 
 set(_osr ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolReaders/src)
@@ -68,15 +77,15 @@ target_sources(tst_device PRIVATE fakedevice.h fakeoriginals.h fakewifi.h fakenf
     ${_osds}/../data/OsdTigerTagData.cpp
     ${_osds}/../data/OsdOpenPrintTag.cpp ${_osds}/../data/OsdOpenPrintTagData.cpp)
 target_include_directories(tst_device PRIVATE ${_osr} ${_osds})
-target_compile_definitions(tst_device PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
+omnispool_use_originals(tst_device)
 # Data of the tag types on its card
 omnispool_add_test(tst_devicedata)
 target_sources(tst_devicedata PRIVATE fakearchive.h fakedata.h fakedevice.h fakefiles.h fakegit.h fakeoriginals.h fakeprojects.h ${_osds}/OsdDatabases.cpp ${_osds}/OsdDataInbox.cpp
     ${_osds}/OsdDumps.cpp ${_osds}/OsdLists.cpp ${_osds}/OsdTiger.cpp
     ${_osds}/../data/OsdFilaments.cpp ${_osds}/../data/OsdFilamentData.cpp ${_osds}/../data/OsdFilamentList.cpp)
 target_include_directories(tst_devicedata PRIVATE ${_osr} ${_osds})
-target_compile_definitions(tst_devicedata PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
-    PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects" TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+target_compile_definitions(tst_devicedata PRIVATE PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects"
+    TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_devicewifi)
 target_sources(tst_devicewifi PRIVATE fakedevice.h fakewifi.h ${_osds}/OsdSecrets.cpp ${_osds}/OsdWifi.cpp)
 target_include_directories(tst_devicewifi PRIVATE ${_osr} ${_osds})
@@ -99,31 +108,36 @@ target_include_directories(tst_devicespoolman PRIVATE ${_osr} ${_osds})
 omnispool_add_test(tst_readerconnection)
 omnispool_add_test(tst_readerinfo)
 omnispool_add_test(tst_bambudumpstore)
-target_sources(tst_bambudumpstore PRIVATE bambupack.h)
-# Key derivation checked against the shipped dumps
-target_compile_definitions(tst_bambudumpstore PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
+target_sources(tst_bambudumpstore PRIVATE fakearchive.h fakefiles.h fakegit.h fakeoriginals.h fakeprojects.h)
+# Key derivation checked against the loaded dumps
+omnispool_use_originals(tst_bambudumpstore)
 omnispool_add_test(tst_openspool)
-# Type mapping of all shipped materials
-target_compile_definitions(tst_openspool PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data")
+# Type mapping of all materials of SpoolmanDB
+omnispool_use_originals(tst_openspool)
 omnispool_add_test(tst_filamentcolors)
+target_sources(tst_filamentcolors PRIVATE fakearchive.h fakefiles.h fakegit.h fakeoriginals.h fakeprojects.h)
 omnispool_add_test(tst_tigertagdb)
-target_compile_definitions(tst_tigertagdb PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
-    TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+target_sources(tst_tigertagdb PRIVATE fakearchive.h fakefiles.h fakegit.h fakeoriginals.h fakeprojects.h)
+target_compile_definitions(tst_tigertagdb PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+omnispool_use_originals(tst_tigertagdb)
 omnispool_add_test(tst_databases)
-target_sources(tst_databases PRIVATE bambupack.h fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakeprojects.h tigerpack.h)
-target_compile_definitions(tst_databases PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag"
-    PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects")
+target_sources(tst_databases PRIVATE fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakeoriginals.h fakeprojects.h)
+target_compile_definitions(tst_databases PRIVATE PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects")
 omnispool_add_test(tst_originals)
 target_sources(tst_originals PRIVATE fakearchive.h fakegit.h)
 omnispool_add_test(tst_originalsuse)
 target_sources(tst_originalsuse PRIVATE fakearchive.h)
 target_compile_definitions(tst_originalsuse PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag"
     PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects")
-# As a display image
-add_library(omnispool_projects_check OBJECT ${OMNISPOOL_CORELIB_SOURCES})
-target_compile_definitions(omnispool_projects_check PRIVATE OSC_FEATURE_DEFAULT=0)
-target_include_directories(omnispool_projects_check PRIVATE $<TARGET_PROPERTY:omnispool_corelib,INCLUDE_DIRECTORIES>)
-add_dependencies(tst_databases omnispool_projects_check)
+if(TARGET omnispool_load_originals)
+    # The build's step that loads the databases
+    omnispool_add_test(tst_loadoriginals)
+    target_sources(tst_loadoriginals PRIVATE fakearchive.h fakefiles.h fakegit.h fakeoriginals.h fakeprojects.h)
+    target_compile_definitions(tst_loadoriginals PRIVATE LOADER="$<TARGET_FILE:omnispool_load_originals>"
+        LOAD_SCRIPT="${PROJECT_SOURCE_DIR}/cmake/load_originals.cmake" CMAKE_PROGRAM="${CMAKE_COMMAND}"
+        QT_BIN="$<TARGET_FILE_DIR:Qt6::Core>")
+    add_dependencies(tst_loadoriginals omnispool_load_originals)
+endif()
 omnispool_add_test(tst_passwordstore)
 target_sources(tst_passwordstore PRIVATE fakeserial.h)
 omnispool_add_test(tst_keychain)
@@ -131,6 +145,7 @@ omnispool_add_test(tst_spoolman)
 target_sources(tst_spoolman PRIVATE fakeserial.h fakespoolman.h)
 omnispool_add_test(tst_mfc)
 omnispool_add_test(tst_tagreset)
+target_sources(tst_tagreset PRIVATE fakearchive.h fakefiles.h fakegit.h fakeoriginals.h fakeprojects.h)
 omnispool_add_test(tst_tagidentity)
 omnispool_add_test(tst_hardware)
 target_compile_definitions(tst_hardware PRIVATE OMNISPOOL_FIRMWARE_INO="${PROJECT_SOURCE_DIR}/firmware/OmniSpool/OmniSpool.ino")
@@ -171,8 +186,10 @@ target_compile_definitions(tst_firmwareflasher PRIVATE
     OMNISPOOL_FIRMWARE_INO="${PROJECT_SOURCE_DIR}/firmware/OmniSpool/OmniSpool.ino"
     OMNISPOOL_FIRMWARE_CMAKE="${PROJECT_SOURCE_DIR}/cmake/firmware.cmake"
     OMNISPOOL_FIRMWARE_IMAGES="${PROJECT_SOURCE_DIR}/firmware/images")
+omnispool_use_originals(tst_firmwareflasher) # numbers in the README
 # Firmware reader drivers against chip models
-target_sources(tst_mainwindow PRIVATE fakefwreader.h fakenetreader.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
+target_sources(tst_mainwindow PRIVATE fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakenetreader.h fakenfcv.h
+    fakeoriginals.h fakeprojects.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_mainwindow PRIVATE ${_osr})
 target_compile_definitions(tst_mainwindow PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_readers)
@@ -248,7 +265,7 @@ else()
     message(STATUS "OmniSpool: no tst_sketchnet and tst_sketchdisplay with MSVC")
 endif()
 
-# Data parsers of tools/update_sources.py
+# Tool for data/openprinttag.json, its parser
 # An older one may come first in PATH
 find_package(Python3 3.12 COMPONENTS Interpreter)
 set(_python_ok ${Python3_Interpreter_FOUND})
@@ -280,9 +297,7 @@ target_include_directories(fake_reader PRIVATE ${_osr})
 if(_python_ok)
     add_test(NAME tst_release COMMAND Python3::Interpreter ${CMAKE_CURRENT_SOURCE_DIR}/tst_release.py
              $<TARGET_FILE:omnispool-cli> $<TARGET_FILE:fake_reader> $<TARGET_FILE:tst_hardware>)
-    # Data of the sources, not the copies
-    set_tests_properties(tst_release PROPERTIES ENVIRONMENT
-        "${_test_env};OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans;OMNISPOOL_TIGERTAG_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-tigertag;OMNISPOOL_FIRMWARE_DIR=${PROJECT_SOURCE_DIR}/firmware/images;OMNISPOOL_BAMBU_DUMPS=${PROJECT_SOURCE_DIR}/data/bambu_dumps.bin;OMNISPOOL_TIGERTAG_DATA=${PROJECT_SOURCE_DIR}/data/tigertag")
+    set_tests_properties(tst_release PROPERTIES ENVIRONMENT "${_test_env}")
     if(WIN32)
         set_tests_properties(tst_release PROPERTIES ENVIRONMENT_MODIFICATION
             "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Test>")
@@ -298,8 +313,8 @@ endforeach()
 omnispool_add_test(tst_translations)
 omnispool_add_test(tst_dialogasker)
 omnispool_add_test(tst_cli)
-target_sources(tst_cli PRIVATE certifiedtiger.h fakefwreader.h fakenetreader.h fakespoolman.h fakenfcv.h fakereaderv.h ${_osr}/OsrReader.cpp
-    ${_osr}/OsrI15.cpp)
+target_sources(tst_cli PRIVATE certifiedtiger.h fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakenetreader.h
+    fakenfcv.h fakeoriginals.h fakeprojects.h fakereaderv.h fakespoolman.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_cli PRIVATE ${_osr})
 target_link_libraries(tst_cli PRIVATE omnispool_cli)
 target_compile_definitions(tst_cli PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
@@ -311,8 +326,9 @@ add_dependencies(tst_translations release_translations)
 add_dependencies(tst_mainwindow release_translations)
 target_compile_definitions(tst_translations PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
-# README screenshots: needs data/ next to the program
+# README screenshots: needs the databases next to it
 omnispool_add_test(tst_screenshots)
+omnispool_use_originals(tst_screenshots)
 set_target_properties(tst_screenshots PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 add_dependencies(tst_screenshots omnispool_data_copy release_translations)
 add_custom_target(update_screenshots
@@ -339,15 +355,17 @@ add_custom_target(update_device_texts
     VERBATIM
 )
 
-# Display boards: filament table from data/filament_db.json
+# Display boards: filament table from SpoolmanDB
 set(_osdd ${PROJECT_SOURCE_DIR}/firmware/libraries/OmniSpoolDevice/src/data)
 omnispool_add_test(tst_devicefilaments)
 target_sources(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools/devicefilaments.cpp
     ${PROJECT_SOURCE_DIR}/tools/devicefilaments.h ${PROJECT_SOURCE_DIR}/tools/devicetexts.cpp
     ${PROJECT_SOURCE_DIR}/tools/devicetexts.h ${_osdd}/OsdFilaments.cpp ${_osdd}/OsdFilaments.h
-    ${_osdd}/OsdFilamentData.cpp ${_osdd}/OsdFilamentList.cpp ${_osdd}/OsdFilamentList.h)
+    ${_osdd}/OsdFilamentData.cpp ${_osdd}/OsdFilamentList.cpp ${_osdd}/OsdFilamentList.h
+    fakearchive.h fakefiles.h fakegit.h fakeoriginals.h fakeprojects.h)
 target_include_directories(tst_devicefilaments PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osdd})
 target_compile_definitions(tst_devicefilaments PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+omnispool_use_originals(tst_devicefilaments)
 add_custom_target(update_device_filaments
     COMMAND ${_run} OMNISPOOL_UPDATE_DEVICE_FILAMENTS=1
             $<TARGET_FILE:tst_devicefilaments> tableIsCurrent
@@ -372,7 +390,7 @@ add_custom_target(update_device_openprinttag
     VERBATIM
 )
 
-# TigerTag names of the display boards from data/tigertag/index.tsv
+# TigerTag names of the display boards
 omnispool_add_test(tst_devicetigertag)
 target_sources(tst_devicetigertag PRIVATE fakedevice.h fakeoriginals.h ${PROJECT_SOURCE_DIR}/tools/devicetigertag.cpp
     ${PROJECT_SOURCE_DIR}/tools/devicetigertag.h ${PROJECT_SOURCE_DIR}/tools/devicetexts.cpp
@@ -381,6 +399,7 @@ target_sources(tst_devicetigertag PRIVATE fakedevice.h fakeoriginals.h ${PROJECT
 target_include_directories(tst_devicetigertag PRIVATE ${PROJECT_SOURCE_DIR}/tools ${_osr} ${_osds} ${_osdd})
 target_compile_definitions(tst_devicetigertag PRIVATE OMNISPOOL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+omnispool_use_originals(tst_devicetigertag)
 add_custom_target(update_device_tigertag
     COMMAND ${_run} OMNISPOOL_UPDATE_DEVICE_TIGERTAG=1
             $<TARGET_FILE:tst_devicetigertag> tableIsCurrent
@@ -413,8 +432,7 @@ if(_fw_lvgl AND _fw_font)
         ${_osdu}/OsdWidgets.cpp
         ${_osd}/OsdTexts.cpp ${_osd}/OsdTextsDe.cpp)
     target_include_directories(tst_deviceui PRIVATE ${_osr} ${_osds} ${_osdu} ${_osd} ${_osdd})
-    target_compile_definitions(tst_deviceui PRIVATE OMNISPOOL_SOURCE_DATA="${PROJECT_SOURCE_DIR}/data"
-        TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
+    target_compile_definitions(tst_deviceui PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
     target_link_libraries(tst_deviceui PRIVATE omnispool_lvgl)
     # As the display image: without the PC features
     get_target_property(_ui_sources tst_deviceui SOURCES)

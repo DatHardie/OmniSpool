@@ -5,10 +5,9 @@
 
 #include <QByteArray>
 #include <QJsonObject>
-#include <QLockFile>
 #include <QMap>
 
-class OriginalsUpdate;
+class DatabaseUpdate;
 class ReaderAction;
 class ReaderConnection;
 class ReaderInfo;
@@ -60,9 +59,8 @@ private:
     void finish();
 
     ReaderConnection *m_connection;
-    OriginalsUpdate *m_originals;
+    DatabaseUpdate *m_update;
     ReaderAction *m_action;
-    QLockFile m_lock; // app or CLI, else they mix files
     int m_process = 0;
     int m_timeoutMs = 0; // 0: as the step needs
     Step m_step = Step::Idle;

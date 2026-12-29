@@ -1,6 +1,5 @@
 #include "OscOriginals.h"
 
-#if OSC_DATA_PROJECTS
 #include <algorithm>
 
 namespace osc::originals {
@@ -461,4 +460,3 @@ bambu::Found Reader::find(const std::string &uid, bambu::Dump *dump) const
 }
 
 } // namespace osc::originals
-#endif // OSC_DATA_PROJECTS

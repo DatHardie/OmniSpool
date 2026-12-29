@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
-"""Loads the external data sources, converts them into data/.
+"""Moves the fixed commits in data/sources.json, makes data/openprinttag.json.
 
-data/sources.json names each source with a fixed commit.
-Its archive is loaded (only .json files,
-or the endings in "extensions"),
-then converted by tools/parsers/<parser>.py.
-The parsers "openprinttag" and "openprinttagdb" need PyYAML.
+The build loads the databases themselves.
+Here only a source with a "parser" is loaded:
+the files with the endings in "extensions",
+converted by tools/parsers/<parser>.py, which needs PyYAML.
 
 Call from the project folder:
-  python tools/update_sources.py                 all sources, fixed commits
+  python tools/update_sources.py                 data/openprinttag.json again
   python tools/update_sources.py --bump          newest commits first
-  python tools/update_sources.py --only bambu    only one source
-  python tools/update_sources.py --source-dir bambu=PATH   use a local copy
+  python tools/update_sources.py --bump --only bambu       only one source
+  python tools/update_sources.py --source-dir openprinttag=PATH   use a local copy
 
 GITHUB_TOKEN (optional) raises the API limit for --bump.
 """
@@ -55,7 +54,7 @@ def fetch(name, src):
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
     url = f"https://codeload.github.com/{src['repo']}/tar.gz/{src['commit']}"
-    extensions = tuple(src.get("extensions", [".json"]))
+    extensions = tuple(src["extensions"])
     print(f"[{name}] loading {url}")
     with http_get(url) as r, tarfile.open(fileobj=r, mode="r|gz") as tar:
         for member in tar:
@@ -78,31 +77,15 @@ def load_parser(name):
     return module
 
 
-def remove(path):
-    if path.is_dir():
-        shutil.rmtree(path)
-    else:
-        path.unlink(missing_ok=True)
-
-
 def convert(src, src_dir, source):
-    """The old data stays until the new data is complete."""
+    """The old file stays until the new one is complete."""
     out = ROOT / src["output"]
-    part, old = (out.with_name(out.name + end) for end in (".tmp", ".old"))
-    if old.exists() and not out.exists():  # stopped between the two renames
-        os.replace(old, out)
-    remove(part)
+    part = out.with_name(out.name + ".tmp")
     try:
-        if out.exists():  # parsers compare with it
-            (shutil.copytree if out.is_dir() else shutil.copyfile)(out, part)
         stats = load_parser(src["parser"]).parse(src_dir, part, source)
-        remove(old)
-        if out.is_dir():  # only a file is replaced at once
-            os.replace(out, old)
         os.replace(part, out)
-        remove(old)
     finally:
-        remove(part)
+        part.unlink(missing_ok=True)
     return stats
 
 
@@ -124,6 +107,8 @@ def main(argv=None):
     unknown = [n for n in names + list(local) if n not in sources]
     if unknown:
         ap.error(f"unknown source: {', '.join(unknown)}")
+    if loaded := [n for n in local if "parser" not in sources[n]]:
+        ap.error(f"loaded by the build: {', '.join(loaded)}")
 
     for name in names:
         src = sources[name]
@@ -135,12 +120,13 @@ def main(argv=None):
         # It names the cache folder
         if name not in local and not re.fullmatch(r"[0-9a-f]{40}", str(src.get("commit"))):
             ap.error(f"{name}: commit is no SHA-1 in data/sources.json")
-        src_dir = Path(local[name]) if name in local else fetch(name, src)
-        # Local copy: commit unknown, date of now
-        now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        used = src | {"commit": "", "date": now} if name in local else src
-        stats = convert(src, src_dir, used)
-        print(f"[{name}] {used['commit'][:7] or 'local'}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
+        if "parser" in src:
+            src_dir = Path(local[name]) if name in local else fetch(name, src)
+            # Local copy: commit unknown, date of now
+            now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+            used = src | {"commit": "", "date": now} if name in local else src
+            stats = convert(src, src_dir, used)
+            print(f"[{name}] {used['commit'][:7] or 'local'}: " + ", ".join(f"{k} {v}" for k, v in stats.items()))
         if args.bump:  # after each source, to match data/
             part = SOURCES.with_name(SOURCES.name + ".tmp")
             part.write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")

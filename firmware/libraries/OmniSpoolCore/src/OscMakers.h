@@ -1,7 +1,6 @@
 #ifndef OSC_MAKERS_H
 #define OSC_MAKERS_H
 
-#include "OscFeatures.h"
 #include "OscFiles.h"
 
 #include <cstddef>
@@ -12,13 +11,11 @@
 #include <utility>
 #include <vector>
 
-#if OSC_DATA_PROJECTS
 namespace osc::database {
 class FilamentConverter;
 }
 
 // Makers of SpoolmanDB or of the OpenPrintTag database
-// Equal to "manufacturers" of the converted file
 // OpenPrintTag: packages in their brand's folder
 namespace osc::makers {
 
@@ -100,6 +97,5 @@ private:
 };
 
 } // namespace osc::makers
-#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_MAKERS_H

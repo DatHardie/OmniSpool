@@ -301,40 +301,22 @@ void timeLoads()
     ran = runs;
 }
 
-// Places of earlier versions
-constexpr const char *OldFiles[] = {"filament_db.json", "openprinttag_db.json", "bambu_dumps.bin"};
-constexpr const char *OldFolders[] = {"tigertag", "bambu_dumps"};
-std::atomic<unsigned> g_cleared{0}, g_clearFailed{0}, g_clearMs{0};
+std::atomic<unsigned> g_cleared{0}, g_clearMs{0};
 std::atomic<bool> g_clearing{false}, g_clearEnded{false};
 
 // Exactly the data places, never own scans
 // Own task: slow, FAT searches for each
 void runClearing(void *)
 {
-    {
-        const ListMemory memory;
-        const long long start = now();
-        std::vector<std::string> files(std::begin(OldFiles), std::end(OldFiles));
-        for (const DataKind kind : osc::database::Kinds) {
-            files.push_back(osc::originals::indexName(kind)); // first: never without data
-            files.push_back(osc::originals::dataName(kind));
-        }
-        for (const std::string &file : files) {
+    const long long start = now();
+    for (const DataKind kind : osc::database::Kinds) {
+        // The index first: never without data
+        for (const std::string &file : {osc::originals::indexName(kind), osc::originals::dataName(kind)}) {
             for (const char *end : {"", ".old", ".new"})
                 g_cleared += g_storage.remove(dataPath(file) + end);
         }
-        for (const char *folder : OldFolders) {
-            // All at once: the first are found fastest
-            std::vector<std::string> names;
-            g_storage.list(dataPath(folder), 20000, &names);
-            for (const std::string &name : names) {
-                ++(g_storage.remove(dataPath(folder) + '/' + name) ? g_cleared : g_clearFailed);
-                g_clearMs = static_cast<unsigned>(now() - start);
-                vTaskDelay(1); // the idle task is watched
-            }
-        }
-        g_clearMs = static_cast<unsigned>(now() - start);
     }
+    g_clearMs = static_cast<unsigned>(now() - start);
     g_clearEnded = true;
     vTaskDelete(nullptr);
 }
@@ -343,7 +325,7 @@ bool startClearing()
 {
     if (g_storage.state() != Storage::State::Ready || !g_dataClaim.take())
         return false;
-    g_cleared = g_clearFailed = g_clearMs = 0;
+    g_cleared = g_clearMs = 0;
     g_clearing = xTaskCreatePinnedToCore(runClearing, "clear", 6144, nullptr, 1, nullptr, 0) == pdPASS;
     if (!g_clearing)
         g_dataClaim.free();
@@ -417,11 +399,11 @@ void scriptData(const char *what, char *answer, std::size_t size)
         text += f.error.render() + ' ';
     }
     snprintf(answer, size,
-             "ok=%d state=%d kind=%s loaded=%u size=%u left=%.20s changed=%d busy=%d ms=%u/%u/%u/%u clearing=%d cleared=%u/%u/%u "
+             "ok=%d state=%d kind=%s loaded=%u size=%u left=%.20s changed=%d busy=%d ms=%u/%u/%u/%u clearing=%d cleared=%u/%u "
              "stack=%u ramlow=%u psram=%u text=%.80s",
              ok, static_cast<int>(v.state), osc::database::name(v.progress.kind), static_cast<unsigned>(v.progress.done),
              static_cast<unsigned>(v.progress.total), v.left.isEmpty() ? "-" : v.left.render().c_str(), v.changed, g_databases->busy(),
-             g_loadMs[0], g_loadMs[1], g_loadMs[2], g_loadMs[3], g_clearing.load(), g_cleared.load(), g_clearFailed.load(), g_clearMs.load(),
+             g_loadMs[0], g_loadMs[1], g_loadMs[2], g_loadMs[3], g_clearing.load(), g_cleared.load(), g_clearMs.load(),
              dataStackLeft(),
              static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
              static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), text.c_str());

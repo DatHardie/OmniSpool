@@ -1,7 +1,6 @@
 #ifndef OSC_GIT_H
 #define OSC_GIT_H
 
-#include "OscFeatures.h"
 #include "OscInflate.h"
 #include "OscSha1.h"
 
@@ -13,7 +12,6 @@
 #include <string_view>
 #include <vector>
 
-#if OSC_DATA_PROJECTS
 // Single objects of a repository over HTTP
 // gitprotocol-v2, gitprotocol-pack, gitformat-pack of git-scm.com
 namespace osc::git {
@@ -101,6 +99,5 @@ private:
 };
 
 } // namespace osc::git
-#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_GIT_H

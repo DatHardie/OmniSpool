@@ -1,13 +1,10 @@
 #ifndef OSC_SHA1_H
 #define OSC_SHA1_H
 
-#include "OscFeatures.h"
-
 #include <array>
 #include <cstdint>
 #include <string_view>
 
-#if OSC_DATA_PROJECTS
 namespace osc {
 
 // SHA-1 (FIPS 180-4) in pieces, for git's ids
@@ -28,6 +25,5 @@ private:
 };
 
 } // namespace osc
-#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_SHA1_H

@@ -4,7 +4,6 @@
 #include "OscBambu.h"
 #include "OscBytes.h"
 #include "OscDatabase.h"
-#include "OscFeatures.h"
 #include "OscFiles.h"
 #include "OscInflate.h"
 #include "OscSha1.h"
@@ -18,7 +17,6 @@
 #include <utility>
 #include <vector>
 
-#if OSC_DATA_PROJECTS
 // Files of the original projects, byte for byte
 // Two per kind, on card and PC
 // Data: head, then contents one after another
@@ -179,6 +177,5 @@ private:
 };
 
 } // namespace osc::originals
-#endif // OSC_DATA_PROJECTS
 
 #endif // OSC_ORIGINALS_H

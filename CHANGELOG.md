@@ -38,6 +38,6 @@ What we have tried on real hardware: [test status](docs/test-status.md).
 **Programs**
 - App for Windows, Linux and macOS, in English and German
 - `omnispool-cli` with JSON output for scripts and other programs ([CLI.md](docs/CLI.md))
-- Filament data built in: SpoolmanDB, the OpenPrintTag database, the TigerTag products and Bambu Lab tag dumps.
-  The app loads newer data from the web. The LCDWIKI ES3C40P uses the files of the original projects unchanged: it
-  loads them itself, later only what changed, or gets them from the app
+- Filament data built in: SpoolmanDB, the OpenPrintTag database, the TigerTag products and Bambu Lab tag dumps, as
+  files of the original projects. App and LCDWIKI ES3C40P load newer ones from there, later only what changed; the
+  display also gets them from the app

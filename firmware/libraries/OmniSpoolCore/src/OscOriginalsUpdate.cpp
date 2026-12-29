@@ -1,6 +1,5 @@
 #include "OscOriginalsUpdate.h"
 
-#if OSC_DATA_PROJECTS
 #include <algorithm>
 #include <numeric>
 #include <type_traits>
@@ -174,9 +173,16 @@ bool isBeforeInTree(const git::TreeEntry &a, const git::TreeEntry &b)
 
 } // namespace
 
-Update::Update(Kind kind, Store store, std::unique_ptr<Unpacker> unpacker, std::string have, Bytes id)
+const char *repository(Kind kind)
+{
+    return sourceOf(kind).repository;
+}
+
+// Pinned: no archive, its files are not checked
+Update::Update(Kind kind, Store store, std::unique_ptr<Unpacker> unpacker, std::string have, Bytes id, std::string commit)
     : m_kind(kind), m_source(sourceOf(kind)), m_store(std::move(store)), m_unpacker(std::move(unpacker)),
-      m_have(std::move(have)), m_newId(std::move(id))
+      m_pinned(std::move(commit)), m_archive(m_pinned.empty() ? m_source.archive : 0),
+      m_have(m_pinned.empty() ? std::move(have) : std::string()), m_newId(std::move(id))
 {
 }
 
@@ -262,7 +268,14 @@ Update::Next Update::start()
     m_old = std::make_unique<Index>(m_kind, m_store.read);
     if (!m_old->open())
         m_old.reset();
-    if (!m_old && m_source.archive)
+    if (!m_pinned.empty()) {
+        Bytes id;
+        if (m_pinned.size() != 2 * IdSize || !fromHex(m_pinned, &id))
+            return fail("bad_reply");
+        std::copy(id.begin(), id.end(), m_commit.begin());
+        return compareCommit();
+    }
+    if (!m_old && m_archive)
         return archive();
     Next next = askGit(State::Main, {}, git::Without::Nothing, 0);
     next.body = git::mainRequest();
@@ -313,15 +326,7 @@ Update::Next Update::fetched()
     case State::Main:
         if (m_tooMuch || !git::mainFrom(m_text, &m_commit))
             return fail("bad_reply");
-        if (m_old && m_old->head().isComplete && m_old->head().commit == viewOf(m_commit)) {
-            if (m_old->loadFolders() && m_old->all([](const Index::Folder &, const Index::File &) {})) {
-                m_date = std::max(m_old->head().date, m_have);
-                return finished(false);
-            }
-            m_old.reset(); // damaged
-            return again();
-        }
-        return trees();
+        return compareCommit();
     case State::Trees:
         return afterTrees();
     case State::Compare:
@@ -358,7 +363,7 @@ Update::Next Update::archive()
         [this](const TarReader::Entry &entry, std::string *content) { return take(entry, content); });
     m_date.clear();
     m_total = m_source.archive;
-    Next next = fetch(State::Archive, std::string(database::ProjectsUrl) + m_source.repository + "/tar.gz/refs/heads/main",
+    Next next = fetch(State::Archive, std::string(ArchivesUrl) + m_source.repository + "/tar.gz/refs/heads/main",
                       m_source.archive);
     next.packed = Next::Packed::Gzip;
     return next;
@@ -457,7 +462,20 @@ Update::Next Update::askGit(State state, const std::vector<std::string_view> &id
 Update::Next Update::again()
 {
     clear();
-    return m_source.archive ? archive() : trees();
+    return m_archive ? archive() : trees();
+}
+
+Update::Next Update::compareCommit()
+{
+    if (m_old && m_old->head().isComplete && m_old->head().commit == viewOf(m_commit)) {
+        if (m_old->loadFolders() && m_old->all([](const Index::Folder &, const Index::File &) {})) {
+            m_date = std::max(m_old->head().date, m_have);
+            return finished(false);
+        }
+        m_old.reset(); // damaged
+        return again();
+    }
+    return trees();
 }
 
 Update::Next Update::trees()
@@ -488,7 +506,7 @@ bool Update::takeObject(git::Answer::Object *object)
             m_head = {};
     } else if (object->type == git::Type::Tree) {
         keepTree(object->content);
-        m_tooMuch = m_texts.bytes() > (m_source.archive ? MaxNewText : MaxText) || m_trees.size() > MaxCount;
+        m_tooMuch = m_texts.bytes() > (m_archive ? MaxNewText : MaxText) || m_trees.size() > MaxCount;
     }
     return !m_tooMuch; // a tree as delta: asked for again
 }
@@ -513,7 +531,7 @@ void Update::keepTree(std::string_view content)
 
 Update::Next Update::afterTrees()
 {
-    if (m_tooMuch && m_source.archive && !m_fresh) { // most folders are new
+    if (m_tooMuch && m_archive && !m_fresh) { // most folders are new
         m_fresh = true;
         return again();
     }
@@ -754,7 +772,8 @@ Update::Next Update::compare()
     m_left = missing(MaxCount).size();
     if (useOld) {
         // Only other files of the project changed
-        if (same == m_files.size() && total == m_old->head().files && m_old->head().isComplete) {
+        // A pinned commit still goes into the index
+        if (m_pinned.empty() && same == m_files.size() && total == m_old->head().files && m_old->head().isComplete) {
             m_date = m_old->head().date;
             return finished(false);
         }
@@ -765,7 +784,7 @@ Update::Next Update::compare()
             used += file.second;
         m_start = m_used = m_old->head().used;
         // Mostly replaced files, or the archive is smaller
-        if (used < m_used / 2 || (m_source.archive && m_left > total / 2)) {
+        if (used < m_used / 2 || (m_archive && m_left > total / 2)) {
             m_fresh = true;
             return again();
         }
@@ -1115,4 +1134,3 @@ void Update::keep()
 }
 
 } // namespace osc::originals
-#endif // OSC_DATA_PROJECTS

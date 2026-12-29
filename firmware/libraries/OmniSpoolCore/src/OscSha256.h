@@ -25,9 +25,6 @@ private:
 };
 
 Bytes sha256(std::string_view data);
-#if OSC_DATA_PROJECTS
-Bytes hmacSha256(const Bytes &key, const Bytes &message); // RFC 2104
-#endif
 
 } // namespace osc
 

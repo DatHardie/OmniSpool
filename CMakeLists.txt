@@ -37,7 +37,6 @@ option(OMNISPOOL_FETCH_LIBRARIES "Download QtKeychain and libsodium if not insta
 if(OMNISPOOL_FETCH_LIBRARIES)
     include(cmake/libraries.cmake)
 endif()
-option(OMNISPOOL_DATA_FROM_ORIGIN "App and CLI load their newer databases from the original projects, not from the branch data" OFF)
 
 # Qt-free core (firmware/libraries/OmniSpoolCore)
 file(GLOB_RECURSE OMNISPOOL_CORELIB_SOURCES CONFIGURE_DEPENDS
@@ -98,7 +97,6 @@ qt_add_library(omnispool_core STATIC
     src/core/openspool.cpp src/core/openspool.h
     src/core/openspoolread.cpp src/core/openspoolread.h
     src/core/openspoolwrite.cpp src/core/openspoolwrite.h
-    src/core/originalsupdate.cpp src/core/originalsupdate.h
     src/core/passwordnames.h
     src/core/passwordstore.cpp src/core/passwordstore.h
     src/core/passwordtransfer.cpp src/core/passwordtransfer.h
@@ -124,7 +122,6 @@ qt_add_library(omnispool_core STATIC
     src/core/type5.cpp src/core/type5.h
     src/core/type5write.cpp src/core/type5write.h
     src/core/webfetch.cpp src/core/webfetch.h
-    src/core/webupdate.cpp src/core/webupdate.h
 )
 # Field tables of the OpenPrintTag specification
 qt_add_resources(omnispool_core "openprinttag_data" PREFIX "/" FILES data/openprinttag.json)
@@ -154,10 +151,6 @@ target_include_directories(omnispool_core PUBLIC
     firmware/libraries/OmniSpoolProtocol/src
 )
 target_compile_definitions(omnispool_core PUBLIC QT_NO_CAST_FROM_ASCII)
-# Read by DatabaseUpdate, not for displays
-if(OMNISPOOL_DATA_FROM_ORIGIN)
-    target_compile_definitions(omnispool_core PRIVATE OSC_DATA_FROM_ORIGIN=1)
-endif()
 # Gui only for QColor (filamentcolors)
 target_link_libraries(omnispool_core PUBLIC
     omnispool_corelib
@@ -234,14 +227,17 @@ if(APPLE)
     # omnispool-cli lies outside the app's bundle
     list(APPEND OMNISPOOL_PROGRAM_DIRS $<TARGET_FILE_DIR:omnispool-cli>)
 endif()
+include(cmake/originals.cmake)
 set(_copies)
 foreach(_dir ${OMNISPOOL_PROGRAM_DIRS})
-    list(APPEND _copies COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR}
-                                ${CMAKE_CURRENT_SOURCE_DIR}/data ${_dir}/data)
+    list(APPEND _copies
+        COMMAND ${CMAKE_COMMAND} -E make_directory ${OMNISPOOL_ORIGINALS} ${_dir}/data
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${CMAKE_CURRENT_SOURCE_DIR}/data/GPL-3.0.txt ${_dir}/data
+        COMMAND ${CMAKE_COMMAND} -E ${OMNISPOOL_COPY_DIR} ${OMNISPOOL_ORIGINALS} ${_dir}/data/originals)
 endforeach()
 # Every build, not only on relink
 add_custom_target(omnispool_data_copy ALL ${_copies} VERBATIM)
-add_dependencies(omnispool_data_copy OmniSpool)
+add_dependencies(omnispool_data_copy OmniSpool omnispool_originals)
 
 # Windows: DLLs next to the programs
 if(WIN32 AND TARGET Qt6::windeployqt)

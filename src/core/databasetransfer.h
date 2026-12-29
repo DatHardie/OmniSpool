@@ -8,7 +8,7 @@
 #include <QObject>
 #include <QString>
 
-// Databases on their way: WebUpdate, DatabaseSender
+// Databases on their way: DatabaseUpdate, DatabaseSender
 class DatabaseTransfer : public QObject
 {
     Q_OBJECT
@@ -35,6 +35,8 @@ public:
 signals:
     // Bytes; total 0: not known yet
     void progress(qint64 done, qint64 total);
+    // New files in the user's folder
+    void loaded(osc::database::Kind kind);
     // One database is there, or was already
     void logMessage(const QString &text);
     void finished(bool ok);
@@ -43,8 +45,7 @@ protected:
     void begin();
     // Now this one; empty: all
     void beginPart(const QString &name);
-    // work: part of total after the download
-    void setProgress(qint64 done, qint64 total, qint64 work = 0);
+    void setProgress(qint64 done, qint64 total);
     // Only the first failure counts
     void fail(const QString &code, const QString &message, bool logged = false);
     void failCancelled();
@@ -57,7 +58,6 @@ private:
     QString m_part;
     qint64 m_done = 0;
     qint64 m_total = 0;
-    qint64 m_work = 0;
     QElapsedTimer m_clock;
     osc::database::TimeLeft m_left;
 };

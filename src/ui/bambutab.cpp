@@ -124,7 +124,7 @@ void BambuTab::reloadStore()
     m_store = BambuDumpStore();
     m_store.load();
     refreshMaterials();
-    m_database->showDate(BambuDumpStore::collectionFile().date.left(10));
+    m_database->showDate(m_store.date());
 }
 
 void BambuTab::refreshMaterials()
