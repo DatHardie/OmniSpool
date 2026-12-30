@@ -51,7 +51,7 @@ Optional dependencies stay optional (see QtKeychain and libsodium in
     `QCoreApplication::translate()`), `QT_NO_CAST_FROM_ASCII` stays on,
     string literals as `u"..."_s` / `"..."_L1`;
   - `src/core/` contains no widgets (`omnispool_core` links no Qt Widgets);
-    one class per tab, panel or dialog in `src/ui/`;
+    one class per page, panel or dialog in `src/ui/`;
   - asynchronous callbacks guard their objects (`QPointer`).
 - **Every rule once**: what more than one of app, `omnispool-cli` and
   display needs goes into `OmniSpoolCore`; never copy a rule, table or
@@ -129,7 +129,7 @@ After a change that users can see:
 
   - What OmniSpool can do, a new source or project we use: [README.md](README.md), under 1000 words. What an Arduino
     core, LVGL or a flashing tool contains goes only into [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-  - How a tab or tool works: [docs/user-guide.md](docs/user-guide.md).
+  - How a page or tool works: [docs/user-guide.md](docs/user-guide.md).
   - Tags, boards, reader modules, wiring: [docs/supported-tags.md](docs/supported-tags.md),
     [docs/hardware/](docs/hardware/README.md).
   - A test on real hardware: [docs/test-status.md](docs/test-status.md).
@@ -158,7 +158,7 @@ Required for every mode that writes tags, now and in the future:
 - When writing still fails (write error) and a reset can help, as for OpenSpool and
   the Bambu Lab clone, the flow gives a short reason and
   sets `FlowNext::Hint::Reset`. Not for "no tag". `src/core` reports hints as
-  `Hint`; tabs turn them into log links with `ui::linkFor()`, the command
+  `Hint`; pages turn them into log links with `ui::linkFor()`, the command
   line prints them.
 - Commands, options, JSON keys, codes and question IDs of `omnispool-cli`
   change only compatibly ([docs/CLI.md](docs/CLI.md#compatibility-rule));
@@ -169,7 +169,7 @@ Required for every mode that writes tags, now and in the future:
   it, in the app `DialogAsker`; a display shows it itself. Flashing firmware is the exception: the app shows
   the question of `FirmwareUpdate` in boxes of its own.
 - Report steps of long processes to `ReaderConnection::processes()` so the
-  status bar shows them.
+  message line shows them.
 - Bind every button that sends reader commands with `ui::needsReader()`:
   it is enabled only while a reader is connected and idle.
 
