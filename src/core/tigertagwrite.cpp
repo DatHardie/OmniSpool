@@ -30,7 +30,7 @@ TigerTagWrite::TigerTagWrite(ReaderConnection *connection, PasswordStore *store,
     connect(this, &TigerTagWrite::logMessage, this, [this](const QString &text) { m_result.message = text; });
 }
 
-bool TigerTagWrite::start(tigertag::Data data)
+bool TigerTagWrite::start(tigertag::Data data, bool keepsPair)
 {
     if (m_running)
         return false;
@@ -39,7 +39,7 @@ bool TigerTagWrite::start(tigertag::Data data)
         data.timestamp = tigertag::timestamp(QDateTime::currentDateTimeUtc());
     m_result.data = data;
     osc::Text error;
-    if (!m_flow.start(data, &error)) {
+    if (!m_flow.start(data, &error, keepsPair)) {
         m_result.code = proto::str(SP_ERR_INVALID_ARGUMENT);
         emit logMessage(corebridge::toQString(error));
         return false;

@@ -341,6 +341,7 @@ private slots:
     void capabilities();
     void questionsAreListed();
     void questionsInTerminal();
+    void openSpoolUnknownKeys();
     void secretsInTerminal();
     void newPasswordRepeated();
     void newPasswordHidden_data();
@@ -794,6 +795,30 @@ void TestCli::questionsInTerminal()
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm lock-permanent"_s));
     QVERIFY(!r.err.contains(prompt));
     QCOMPARE(tag.writes, 0);
+}
+
+// Only the known keys are written
+void TestCli::openSpoolUnknownKeys()
+{
+    const QByteArray known = R"("protocol":"openspool","version":"1.0","type":"PLA","brand":"Acme",)"
+                             R"("color_hex":"112233","min_temp":"190","max_temp":"220")";
+    const QString file = m_dir.filePath(u"unknown.json"_s);
+    QFile f(file);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write('{' + known + R"(,"subtype":"Silk","list":[1,2]})");
+    f.close();
+    FakeNtag tag(u"NTAG215"_s);
+    const osc::Bytes area = osc::ndef::wrapTlv(osc::ndef::encodeMessage(
+        {{osc::ndef::TnfMimeMedia, "application/json", '{' + known.toStdString() + R"(,"subtype":"Matte"})"}}));
+    tag.data.replace(0, qsizetype(area.size()), QByteArray::fromStdString(area));
+    m_reader->tag = [&tag](const QJsonObject &cmd) { return tag.handle(cmd); };
+    Run r = run({u"--json"_s, u"openspool"_s, u"read"_s});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QVERIFY(!r.out.contains(u"subtype"_s) && !r.out.contains(u"others"_s));
+    r = run({u"--json"_s, u"openspool"_s, u"write"_s, u"--data"_s, file});
+    QVERIFY2(r.exit == int(cli::Ok), qPrintable(r.err));
+    QVERIFY(tag.data.contains("112233"));
+    QVERIFY(!tag.data.left(tag.data.indexOf('\xFE')).contains("subtype"));
 }
 
 void TestCli::secretsInTerminal()

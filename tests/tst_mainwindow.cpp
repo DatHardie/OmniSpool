@@ -212,6 +212,7 @@ private slots:
     void portsNameReaders();
     void portForgetsReader();
     void portAfterWifi();
+    void savedPortByDevice();
     void longPortNames();
     void longEntries();
     void connectNeedsPort();
@@ -274,6 +275,7 @@ private slots:
     void openPrintTagRefreshKeepsForm();
     void tigerTagTabForm();
     void tigerTagTabWriteAndRead();
+    void tigerTagKeepsPair();
     void tigerTagTabUpdate();
     void productWithoutColorCode();
     void databasesOpens();
@@ -324,6 +326,9 @@ private slots:
     void openSpoolMfcSevenByteUid();
     void openSpoolMaterialRoundTrip();
     void openSpoolTypeAndMaterialCheck();
+    void openSpoolTypeFollowsMaterial();
+    void newColorKeptAfterWriting();
+    void openSpoolKeepsForeignFields();
     void openSpoolColorCodeInput();
     void openSpoolColorAndCodeCheck();
     void openSpoolCorrectedThenWritten();
@@ -2507,6 +2512,106 @@ void TestMainWindow::portAfterWifi()
     panel->showPorts({a, b, c});
     QCOMPARE(port->currentData().toString(), c.first);
     QVERIFY(child<QPushButton>(u"connectButton"_s)->isEnabled());
+}
+
+// Two boards got each other's port name
+void TestMainWindow::savedPortByDevice()
+{
+    using Port = FirmwareFlasher::Port;
+    const Port pico{u"ttyT0"_s, u"/dev/ttyT0"_s, 0x2e8a, 0x000a, u"0123456789ABCDEF"_s},
+        display{u"ttyT1"_s, u"/dev/ttyT1"_s, 0x303a, 0x1001, u"AABBCCDDEEFF"_s};
+    QList<Port> now{pico, display};
+    FirmwareFlasher::setPortSource([&now] { return now; });
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *port = child<QComboBox>(u"portCombo"_s);
+    child<QTimer>(u"portTimer"_s)->stop(); // it lists the real ports
+    const auto list = [&](const QList<Port> &ports) {
+        now = ports;
+        DescribedPorts described;
+        for (const Port &p : ports)
+            described.append({p, u"Board"_s});
+        panel->showPorts(ReaderPanel::portEntries(described));
+        return port->currentData().toString();
+    };
+    const auto start = [&](const QList<Port> &ports) {
+        port->clear();
+        return list(ports);
+    };
+    const auto named = [](Port p, const QString &name) {
+        p.name = name;
+        return p;
+    };
+    QSettings().setValue(u"reader/port"_s, display.name);
+    QSettings().setValue(u"reader/portDevice"_s, UsbReader::device(display));
+    QCOMPARE(start({pico, display}), display.name);
+#ifdef Q_OS_LINUX
+    QCOMPARE(start({named(display, u"ttyT0"_s), named(pico, u"ttyT1"_s)}), u"ttyT0"_s);
+    // Plugged in later: chosen by its device
+    QCOMPARE(start({named(pico, u"ttyT1"_s)}), u"ttyT1"_s);
+    QCOMPARE(list({named(pico, u"ttyT1"_s), named(display, u"ttyT7"_s)}), u"ttyT7"_s);
+    // Two come back in another order
+    list({});
+    QCOMPARE(list({named(pico, u"ttyT7"_s), named(display, u"ttyT1"_s)}), u"ttyT1"_s);
+    // Names changed hands between two looks
+    QCOMPARE(list({named(pico, u"ttyT1"_s), named(display, u"ttyT7"_s)}), u"ttyT7"_s);
+    QCOMPARE(list({named(pico, u"ttyT7"_s), named(display, u"ttyT8"_s)}), u"ttyT8"_s);
+    // Its name went to the other board
+    QCOMPARE(list({named(pico, u"ttyT8"_s)}), QString());
+    QCOMPARE(list({named(pico, u"ttyT8"_s), named(display, u"ttyT7"_s)}), u"ttyT7"_s);
+    // Another firmware, another USB identity
+    Port flashed = named(display, u"ttyT7"_s);
+    flashed.pid = 0x8000;
+    QCOMPARE(list({named(pico, u"ttyT8"_s), flashed}), u"ttyT7"_s);
+    // Sockets instead of serial numbers
+    const auto ch340 = [](const QString &name, const QString &socket) {
+        return Port{name, u"/dev/"_s + name, 0x1a86, 0x7523, socket + u":1.0"_s};
+    };
+    const Port here = ch340(u"ttyU0"_s, u"1-9.2"_s), moved = ch340(u"ttyU0"_s, u"3-1.4"_s);
+    QSettings().setValue(u"reader/port"_s, here.name);
+    QSettings().setValue(u"reader/portDevice"_s, UsbReader::device(here));
+    QCOMPARE(start({pico, moved}), moved.name);
+    list({pico, here});
+    QCOMPARE(start({pico}), pico.name);
+    QCOMPARE(list({pico, moved}), moved.name); // plugged in later
+    list({pico, here});
+    list({});
+    QCOMPARE(list({pico, moved}), moved.name); // with its hub
+    // Another one took its name: still looked for
+    const Port second = ch340(u"ttyU1"_s, u"1-9.3"_s);
+    QCOMPARE(start({here, second}), here.name);
+    list({});
+    QCOMPARE(list({named(second, u"ttyU0"_s)}), u"ttyU0"_s);
+    QCOMPARE(list({named(second, u"ttyU0"_s), named(here, u"ttyU1"_s)}), u"ttyU1"_s);
+    // Chosen by hand: stays
+    list({});
+    list({named(second, u"ttyU0"_s)});
+    list({named(second, u"ttyU0"_s), pico});
+    port->setCurrentIndex(port->findData(pico.name));
+    emit port->activated(port->currentIndex());
+    QCOMPARE(list({named(second, u"ttyU0"_s), pico, named(here, u"ttyU1"_s)}), pico.name);
+    QSettings().setValue(u"reader/port"_s, display.name);
+#endif
+    // Without a serial number the socket counts
+    const QString socket = u"1a86-7523-1-9.2%3A1.0"_s;
+    QVERIFY(UsbReader::mayBe(socket, u"1a86-7523-3-1%3A1.0"_s));
+    for (const QString &other : {u"10c4-ea60-3-1%3A1.0"_s, u"1a86-7523-AABBCCDDEEFF%3A1.0"_s, u"1a86-7523-ttyT3"_s, QString()}) {
+        QVERIFY(!UsbReader::mayBe(socket, other));
+        QVERIFY(!UsbReader::mayBe(other, socket));
+    }
+    // Same serial number twice: by name
+    const Port twin = named(pico, u"ttyT9"_s);
+    QSettings().setValue(u"reader/port"_s, twin.name);
+    QSettings().setValue(u"reader/portDevice"_s, UsbReader::device(twin));
+    QCOMPARE(start({pico, twin}), twin.name);
+    QCOMPARE(list({pico, twin, display}), twin.name);
+    QSettings().setValue(u"reader/port"_s, display.name);
+    // Older setting or no USB: by name
+    QSettings().remove(u"reader/portDevice"_s);
+    QCOMPARE(start({pico, display}), display.name);
+    QSettings().setValue(u"reader/port"_s, u"ttyT5"_s);
+    QSettings().setValue(u"reader/portDevice"_s, QString());
+    QCOMPARE(start({pico, display, {u"ttyT5"_s, u"/dev/ttyT5"_s, 0, 0, {}}}), u"ttyT5"_s);
 }
 
 // Cut in the middle, whole in the tooltip
@@ -6675,8 +6780,7 @@ void TestMainWindow::openSpoolDeleteOwnColor()
     QVERIFY(logText().endsWith(u"OpenSpool: checking the tag ... (place it on the reader)"_s));
     noTag();
     // The other material still lists its own color
-    QVERIFY(!dialogDuring([this, material] { pick(material, u"PETG"_s); }, u"Keep both"_s)
-                 .isEmpty());
+    QVERIFY(dialogsDuring([this, material] { pick(material, u"PETG"_s); }, {}).isEmpty());
     QVERIFY(color->findText(u"Sky"_s) > 0);
     QVERIFY(!dialogDuring([this, color] { pick(color, u"Sky"_s); }, u"Keep both"_s).isEmpty());
     QVERIFY(remove->isEnabled());
@@ -8368,6 +8472,238 @@ void TestMainWindow::openSpoolTemperatures()
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
+// Told by the material, changes with it
+void TestMainWindow::openSpoolTypeFollowsMaterial()
+{
+    auto *brand = child<QComboBox>(u"brandCombo"_s), *type = child<QComboBox>(u"typeCombo"_s);
+    auto *material = child<QComboBox>(u"materialCombo"_s);
+    auto *minTemp = child<QSpinBox>(u"minTemp"_s);
+    const auto choose = [material](const QString &name) {
+        return dialogsDuring([&] { pick(material, name); }, {}).size();
+    };
+    brand->setEditText(u"Acme"_s); // PLA+, PETG, PEEK
+    QCOMPARE(choose(u"PLA+"_s), 0);
+    QCOMPARE(type->currentText(), u"PLA"_s);
+    QCOMPARE(choose(u"PETG"_s), 0);
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    QCOMPARE(minTemp->value(), 220);
+    // No type known: never the last one
+    QCOMPARE(choose(u"PEEK"_s), 0);
+    QCOMPARE(type->currentText(), QString());
+    QCOMPARE(minTemp->value(), 0);
+    QVERIFY(logText().endsWith(u"No filament type known for \"PEEK\": choose one."_s));
+    QCOMPARE(choose(u"PETG"_s), 0);
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    // Another brand: typed temperatures stay
+    minTemp->setValue(225);
+    brand->setEditText(u"Other"_s);
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    QCOMPARE(minTemp->value(), 225);
+    brand->setEditText(u"Acme"_s);
+    QCOMPARE(choose(u"PETG"_s), 0);
+    QCOMPARE(minTemp->value(), 225);
+    QCOMPARE(choose(u"PLA+"_s), 0);
+    QCOMPARE(type->currentText(), u"PLA"_s);
+    // Chosen by hand: stays and is asked about
+    brand->setEditText(u"Other"_s);
+    brand->setEditText(u"Acme"_s);
+    pick(type, u"PETG"_s);
+    QVERIFY(!dialogDuring([material] { pick(material, u"PLA+"_s); }, u"Keep both"_s).isEmpty());
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    brand->setEditText(u"Other"_s);
+    QCOMPARE(type->currentText(), u"PETG"_s);
+    // Dialog: taken from the material again
+    brand->setEditText(u"Acme"_s);
+    QVERIFY(!dialogDuring([material] { pick(material, u"PLA+"_s); }, u"Use filament type PLA"_s).isEmpty());
+    QCOMPARE(choose(u"PETG"_s), 0);
+    QCOMPARE(type->currentText(), u"PETG"_s);
+}
+
+// Not in the list: offered next time
+void TestMainWindow::newColorKeptAfterWriting()
+{
+    using filamentcolors::ownColors;
+    connectLoopback();
+    feedReader();
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
+    const auto answer = [&] { answerAllLines([&](const QJsonObject &cmd) { return tag.handle(cmd); }); };
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    auto *hex = child<QLineEdit>(u"colorHex"_s);
+    auto *write = child<QPushButton>(u"openSpoolWrite"_s);
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(child<QComboBox>(u"materialCombo"_s), u"PLA+"_s);
+    typeIn(color, u"Moss"_s);
+    hex->setText(u"445533"_s);
+    child<QSpinBox>(u"minTemp"_s)->setValue(200);
+    child<QSpinBox>(u"maxTemp"_s)->setValue(220);
+    // Not written: not kept
+    tag.lock = QByteArray::fromHex("0F00000000");
+    write->click();
+    answer();
+    QVERIFY(ownColors(u"Acme"_s, u"PLA+"_s).isEmpty());
+    tag.lock = QByteArray(5, '\0');
+    write->click();
+    answer();
+    QVERIFY2(logText().contains(u"OpenSpool data written."_s), qPrintable(logText()));
+    const QList<ColorEntry> own = ownColors(u"Acme"_s, u"PLA+"_s);
+    QCOMPARE(own.size(), 1);
+    QCOMPARE(own.first().name, u"Moss"_s);
+    QCOMPARE(own.first().hex, u"445533"_s);
+    QCOMPARE(color->currentText(), u"Moss"_s);
+    QVERIFY(color->findText(u"Moss"_s) >= 0);
+    QVERIFY(child<QAbstractButton>(u"deleteColor"_s)->isEnabled());
+    // Listed colors and unnamed ones are not new
+    pick(color, u"Basic Black"_s);
+    write->click();
+    answer();
+    typeIn(color, QString());
+    hex->setText(u"998877"_s);
+    write->click();
+    answer();
+    QCOMPARE(ownColors(u"Acme"_s, u"PLA+"_s).size(), 1);
+
+    // OpenPrintTag: the same, can be deleted
+    m_window->connection()->close();
+    auto *tab = m_window->findChild<OpenPrintTagTab *>();
+    auto slix = fake::slix2();
+    FakeReaderV reader({slix});
+    connectLoopback();
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    const auto answerV = [&] { answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); }); };
+    answerV();
+    auto *name = tab->findChild<QComboBox *>(u"optName"_s);
+    auto *remove = tab->findChild<QAbstractButton *>(u"optDeleteColor"_s);
+    tab->findChild<QComboBox *>(u"optBrand"_s)->setEditText(u"Acme"_s);
+    pick(tab->findChild<QComboBox *>(u"optDbMaterial"_s), u"PETG"_s);
+    typeIn(name, u"Fern"_s);
+    tab->findChild<QLineEdit *>(u"optColor"_s)->setText(u"#336644FF"_s);
+    QVERIFY(!remove->isEnabled());
+    tab->findChild<QPushButton *>(u"optWrite"_s)->click();
+    answerV();
+    QCOMPARE(ownColors(u"Acme"_s, u"PETG"_s).size(), 1);
+    QCOMPARE(ownColors(u"Acme"_s, u"PETG"_s).first().hex, u"336644"_s);
+    QVERIFY(remove->isEnabled());
+    QCOMPARE(dialogsDuring([remove] { remove->click(); }, {u"Delete"_s}).size(), 1);
+    QVERIFY(ownColors(u"Acme"_s, u"PETG"_s).isEmpty());
+    QCOMPARE(name->currentText(), u"Fern"_s);
+    auto *board = tab->findChild<ColorBoard *>();
+    QCOMPARE(board->current(), board->extra()); // no tile of its own any more
+    // This tag takes translucent colors
+    typeIn(name, u"Clear green"_s);
+    tab->findChild<QLineEdit *>(u"optColor"_s)->setText(u"#336644CC"_s);
+    tab->findChild<QPushButton *>(u"optWrite"_s)->click();
+    answerV();
+    QCOMPARE(ownColors(u"Acme"_s, u"PETG"_s).size(), 1);
+    QCOMPARE(ownColors(u"Acme"_s, u"PETG"_s).first().hex, u"336644CC"_s);
+    typeIn(name, QString());
+    tab->findChild<QLineEdit *>(u"optColor"_s)->clear();
+    pick(name, u"Clear green"_s);
+    QCOMPARE(tab->findChild<QLineEdit *>(u"optColor"_s)->text(), u"336644CC"_s);
+    // Both pages offer the same own colors
+    pick(child<QComboBox>(u"materialCombo"_s), u"PETG"_s);
+    QVERIFY(color->findText(u"Clear green"_s) >= 0);
+    QCOMPARE(dialogsDuring([remove] { remove->click(); }, {u"Delete"_s}).size(), 1);
+    QCOMPARE(color->findText(u"Clear green"_s), -1);
+    m_window->connection()->close();
+}
+
+// Such as the variant a printer reads
+void TestMainWindow::openSpoolKeepsForeignFields()
+{
+    connectLoopback();
+    feedReader();
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0')), other = tag;
+    other.uid = u"04112233445566"_s;
+    FakeNtag *on = &tag;
+    const auto answer = [&] { answerAllLines([&](const QJsonObject &cmd) { return on->handle(cmd); }); };
+    auto *write = child<QPushButton>(u"openSpoolWrite"_s), *read = child<QPushButton>(u"openSpoolRead"_s);
+    auto *note = child<QLineEdit>(u"noteEdit"_s);
+    const auto onTag = [](const FakeNtag &t) {
+        const osc::Bytes area(t.data.constData(), size_t(t.data.size()));
+        bool ok = false;
+        const std::vector<osc::ndef::Record> records = osc::ndef::decodeMessage(osc::ndef::findTlvMessage(area, &ok), &ok);
+        return records.empty() ? QJsonObject()
+                               : QJsonDocument::fromJson(QByteArray::fromStdString(records.front().payload)).object();
+    };
+    const QJsonObject foreign{{u"subtype"_s, u"Silk"_s}, {u"bed_min_temp"_s, 50}, {u"alpha"_s, 0.5},
+                              {u"additional_color_hexes"_s, QJsonArray{u"112233"_s, u"445566"_s}},
+                              {u"x"_s, QJsonValue::Null}, {u"y"_s, true}};
+    QJsonObject json{{u"protocol"_s, u"openspool"_s}, {u"version"_s, u"1.0"_s}, {u"type"_s, u"PLA"_s},
+                     {u"color_hex"_s, u"ABCDEF"_s},   {u"brand"_s, u"Acme"_s},  {u"min_temp"_s, u"200"_s},
+                     {u"max_temp"_s, u"220"_s}};
+    for (auto it = foreign.begin(); it != foreign.end(); ++it)
+        json.insert(it.key(), it.value());
+    const osc::Bytes area = osc::ndef::wrapTlv(osc::ndef::encodeMessage(
+        {{osc::ndef::TnfMimeMedia, "application/json", QJsonDocument(json).toJson(QJsonDocument::Compact).toStdString()}}));
+    tag.data.replace(0, qsizetype(area.size()), QByteArray::fromStdString(area));
+    read->click();
+    answer();
+    QVERIFY2(logText().contains(u"when you write the same filament to it again: additional_color_hexes, alpha, "
+                                 "bed_min_temp, subtype, x, y"_s), qPrintable(logText()));
+    // Another weight or note is the same filament
+    note->setText(u"Shelf"_s);
+    write->click();
+    answer();
+    QJsonObject expected = json;
+    expected.insert(u"note"_s, u"Shelf"_s);
+    QCOMPARE(onTag(tag), expected);
+    // Filling in what was missing changes no filament
+    typeIn(child<QComboBox>(u"colorCombo"_s), u"Pearl"_s);
+    write->click();
+    answer();
+    expected.insert(u"color_name"_s, u"Pearl"_s);
+    QCOMPARE(onTag(tag), expected);
+    // Another tag may be on another spool
+    on = &other;
+    write->click();
+    answer();
+    QCOMPARE(onTag(other).value(u"note"_s).toString(), u"Shelf"_s);
+    for (auto it = foreign.begin(); it != foreign.end(); ++it)
+        QVERIFY2(!onTag(other).contains(it.key()), qPrintable(it.key()));
+    // Another color is another filament
+    on = &tag;
+    child<QLineEdit>(u"colorHex"_s)->setText(u"123456"_s);
+    write->click();
+    answer();
+    QCOMPARE(onTag(tag).value(u"color_hex"_s).toString(), u"123456"_s);
+    QVERIFY(!onTag(tag).contains(u"subtype"_s));
+    // Gone from the tag: not brought back
+    child<QLineEdit>(u"colorHex"_s)->setText(u"ABCDEF"_s);
+    write->click();
+    answer();
+    QVERIFY(!onTag(tag).contains(u"subtype"_s));
+    // Read before: missing names are filled in
+    tag.data.replace(0, qsizetype(area.size()), QByteArray::fromStdString(area));
+    write->click();
+    answer();
+    QCOMPARE(onTag(tag), expected);
+    // Never read: the names must match
+    m_window->findChild<OpenSpoolTab *>()->setData({});
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(child<QComboBox>(u"materialCombo"_s), u"PLA+"_s);
+    child<QLineEdit>(u"colorHex"_s)->setText(u"ABCDEF"_s);
+    child<QSpinBox>(u"minTemp"_s)->setValue(200);
+    child<QSpinBox>(u"maxTemp"_s)->setValue(220);
+    typeIn(child<QComboBox>(u"colorCombo"_s), u"Pearl"_s);
+    QJsonObject named = json;
+    named.insert(u"material"_s, u"PLA+"_s);
+    named.insert(u"color_name"_s, u"Pearl"_s);
+    const osc::Bytes full = osc::ndef::wrapTlv(osc::ndef::encodeMessage(
+        {{osc::ndef::TnfMimeMedia, "application/json", QJsonDocument(named).toJson(QJsonDocument::Compact).toStdString()}}));
+    tag.data.replace(0, qsizetype(full.size()), QByteArray::fromStdString(full));
+    write->click();
+    answer();
+    QCOMPARE(onTag(tag), named);
+    tag.data.replace(0, qsizetype(area.size()), QByteArray::fromStdString(area));
+    write->click();
+    answer();
+    QVERIFY(!onTag(tag).contains(u"subtype"_s));
+    QVERIFY2(logText().contains(u"Fields of other programs are left out: additional_color_hexes, alpha"_s), qPrintable(logText()));
+    m_window->connection()->close();
+}
+
 void TestMainWindow::openSpoolFormFromDatabase()
 {
     auto *brand = child<QComboBox>(u"brandCombo"_s);
@@ -8401,8 +8737,7 @@ void TestMainWindow::openSpoolFormFromDatabase()
     QCOMPARE(maxTemp->value(), 210);
 
     // No temperature in the database: Bambu default
-    QVERIFY(!dialogDuring([material] { pick(material, u"PETG"_s); }, u"Use filament type PETG"_s)
-                 .isEmpty());
+    QVERIFY(dialogDuring([material] { pick(material, u"PETG"_s); }, {}).isEmpty());
     color->setCurrentIndex(color->findText(u"Plain Red"_s));
     QCOMPARE(type->currentText(), u"PETG"_s);
     QCOMPARE(minTemp->value(), 220);
@@ -9147,6 +9482,63 @@ void TestMainWindow::tigerTagTabWriteAndRead()
     answer();
     QCOMPARE(tag.writes, writes);
     QVERIFY(logText().contains(u"TigerTag works without a password only. Reset the tag first."_s));
+}
+
+// Both tags carry the same time
+void TestMainWindow::tigerTagKeepsPair()
+{
+    connectLoopback();
+    feedReader();
+    auto *tab = m_window->findChild<TigerTagTab *>();
+    osc::tiger::Data twin;
+    twin.kind = osc::tiger::Kind::Standard;
+    twin.brand = osc::tiger::GenericBrand;
+    twin.material = 100;
+    twin.aspect1 = 104;
+    twin.diameter = osc::tiger::Diameter175;
+    twin.color = {1, 2, 3};
+    twin.measure = twin.available = 1000;
+    twin.nozzleMin = 200;
+    twin.nozzleMax = 230;
+    twin.timestamp = 800000000;
+    twin.tagIndex = 0x12;
+    const osc::Bytes bytes = osc::tiger::build(twin);
+    FakeNtag tag = ntagFake("NTAG213", "E1101200", 255, QByteArray(144, '\0')), other = tag;
+    other.uid = u"04112233445566"_s;
+    tag.data.replace(0, qsizetype(bytes.size()), QByteArray(bytes.data(), qsizetype(bytes.size())));
+    FakeNtag *on = &tag;
+    const auto run = [&](const QString &button) {
+        tab->findChild<QPushButton *>(button)->click();
+        answerAllLines([&](const QJsonObject &cmd) { return on->handle(cmd); });
+        return osc::tiger::parse(on->data.toStdString());
+    };
+    run(u"tigerRead"_s);
+    tab->findChild<QSpinBox *>(u"tigerRemaining"_s)->setValue(400);
+    osc::tiger::Data written = run(u"tigerWrite"_s);
+    QCOMPARE(written.available, 400U);
+    QCOMPARE(written.timestamp, twin.timestamp);
+    QCOMPARE(int(written.tagIndex), 0x12);
+    // Never read before writing: they stay, too
+    tab->findChild<QSpinBox *>(u"tigerRemaining"_s)->setValue(300);
+    tag.data.replace(0, qsizetype(bytes.size()), QByteArray(bytes.data(), qsizetype(bytes.size())));
+    written = run(u"tigerWrite"_s);
+    QCOMPARE(written.available, 300U);
+    QCOMPARE(written.timestamp, twin.timestamp);
+    tab->findChild<QSpinBox *>(u"tigerRemaining"_s)->setValue(400);
+    // Another tag is no half of this pair
+    on = &other;
+    written = run(u"tigerWrite"_s);
+    QCOMPARE(written.available, 400U);
+    QVERIFY(written.timestamp > twin.timestamp);
+    QCOMPARE(int(written.tagIndex), 0);
+    // Nor is another filament on the same tag
+    on = &tag;
+    tab->findChild<QLineEdit *>(u"tigerColor1"_s)->setText(u"040506"_s);
+    written = run(u"tigerWrite"_s);
+    QCOMPARE(int(written.color[0]), 4);
+    QVERIFY(written.timestamp > twin.timestamp);
+    QCOMPARE(int(written.tagIndex), 0);
+    m_window->connection()->close();
 }
 
 void TestMainWindow::tigerTagTabUpdate()

@@ -113,7 +113,7 @@ inline QStringList toQStringList(const std::vector<osc::Text> &list)
     return out;
 }
 
-// Strings, numbers, booleans as QJsonValue gives them
+// Values as QJsonValue gives them, others as JSON
 inline osc::JsonObject toJsonObject(const QJsonObject &object)
 {
     osc::JsonObject out;
@@ -130,6 +130,8 @@ inline osc::JsonObject toJsonObject(const QJsonObject &object)
             v.text = it.value().toBool() ? "true" : "false";
         } else {
             v.kind = osc::JsonValue::Kind::Other;
+            const QJsonDocument list(QJsonArray{it.value()});
+            v.text = list.toJson(QJsonDocument::Compact).chopped(1).mid(1).toStdString();
         }
         out.emplace_back(toStd(it.key()), std::move(v));
     }

@@ -31,7 +31,8 @@ public:
 
     TigerTagWrite(ReaderConnection *connection, PasswordStore *store, Asker *asker, QObject *parent = nullptr);
     // No timestamp: now. false: not started, see log
-    bool start(tigertag::Data data);
+    // keepsPair: the same filament keeps time and number
+    bool start(tigertag::Data data, bool keepsPair = false);
     bool isRunning() const { return m_running; }
     const Result &result() const { return m_result; }
 

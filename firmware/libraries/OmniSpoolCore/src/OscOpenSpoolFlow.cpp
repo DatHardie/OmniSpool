@@ -194,8 +194,12 @@ FlowNext ReadFlow::failReader(const Reply &reply)
 
 bool WriteFlow::start(WriteRequest request, Text *error)
 {
-    PasswordNames *names = m_names;
-    *this = WriteFlow(names);
+    WriteFlow fresh(m_names);
+#if OSC_FEATURE_PC_EXTRAS
+    fresh.m_othersUid = std::move(m_othersUid);
+    fresh.m_others = std::move(m_others);
+#endif
+    *this = std::move(fresh);
     const std::vector<Text> errors = request.removeOnly ? std::vector<Text>() : validate(request.data);
     if (!errors.empty()) {
         *error = joined(errors);
@@ -219,6 +223,10 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     m_checked = report.identity;
     m_verified = report.ntagPassword;
     m_refused = report.ntagRefused;
+#if OSC_FEATURE_PC_EXTRAS
+    if (!m_request.removeOnly && m_request.keepsOthers)
+        keepOthers(report);
+#endif
     const bool isNtag = report.family == taganalysis::Family::Ntag;
     m_isProtected = isNtag && report.ntag.isPasswordProtected() && m_verified != tagkeys::factoryPassword();
     m_isKnown = isNtag ? !m_verified.empty() : knowsKeyB(report);
@@ -247,6 +255,37 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     m_state = reasons.empty() ? State::Checked : State::Checking;
     return reasons;
 }
+
+#if OSC_FEATURE_PC_EXTRAS
+void WriteFlow::keepOthers(const taganalysis::Report &report)
+{
+    using taganalysis::Content;
+    const std::string uid = tagid::cleanUid(report.identity.uid);
+    bool found = false;
+    const Bytes message = taganalysis::ndefMessage(report, &found);
+    // Cut off while writing: as it was before
+    const bool cut = uid == m_othersUid
+        && (report.content == Content::Unknown || (report.content == Content::Ndef && found && !hasForeignRecords(message)));
+    if (!cut) {
+        Text ignored;
+        m_others = {};
+        m_othersUid.clear();
+        if (report.content == Content::OpenSpool && fromNdefMessage(message, m_request.keepsOthers, &m_others, &ignored))
+            m_othersUid = uid;
+    }
+    const bool read = tagid::cleanUid(m_request.readUid) == uid;
+    const bool same = !m_othersUid.empty() && sameFilament(m_request.data, m_others, read || cut);
+    m_request.data.others = same ? m_others.others : decltype(m_others.others)();
+    m_dropped.clear();
+    for (const auto &other : m_others.others) {
+        if (!same)
+            m_dropped.push_back(other.first);
+    }
+    if (!same)
+        m_othersUid.clear();
+    m_message = toNdefMessage(m_request.data);
+}
+#endif
 
 FlowNext WriteFlow::refused(const std::string &code, const Text &message)
 {
@@ -339,6 +378,14 @@ FlowNext WriteFlow::answered(bool yes)
 
 FlowNext WriteFlow::select()
 {
+#if OSC_FEATURE_PC_EXTRAS
+    std::string names;
+    for (const std::string &name : m_dropped)
+        names += (names.empty() ? "" : ", ") + name;
+    if (!names.empty())
+        //: %1 = names of fields
+        m_log.push_back(OSC_TR("OpenSpoolWrite", "Fields of other programs are left out: %1").arg(names));
+#endif
     FlowNext out = send(State::Select, OSC_STEP("OpenSpoolWrite", "Identify tag"),
                         {{SP_KEY_CMD, jsonString(SP_CMD_SELECT)}});
     return out;

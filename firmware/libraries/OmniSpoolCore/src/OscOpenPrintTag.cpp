@@ -1002,6 +1002,15 @@ double fullWeight(const Fields &main)
     return 0;
 }
 
+std::optional<double> remainingWeight(const Fields &main, const Fields &aux)
+{
+    const double full = fullWeight(main);
+    const Value used = valueAt(aux, "consumed_weight");
+    if (full <= 0 || !used.isNumber() || used.toDouble() <= 0)
+        return std::nullopt;
+    return std::max(full - used.toDouble(), 0.0);
+}
+
 std::string materialTypeFor(const Spec &spec, const std::string &material)
 {
     const std::vector<Item> &items = spec.items("material_type");

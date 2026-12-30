@@ -31,12 +31,14 @@ public:
         QComboBox *color = nullptr;
         QLineEdit *hex = nullptr;
         QAbstractButton *deleteColor = nullptr; // deletes own colors
+        bool translucent = false; // the tag takes 8 digits
     };
 
     // Typing pause before the color code check
     static constexpr int HexPauseMs = 1000;
 
     FilamentChecks(FilamentDb *db, const Fields &fields, QWidget *dialogParent);
+    ~FilamentChecks() override;
 
     // Listed and own colors of brand and material
     // shown: text of the field afterwards
@@ -47,6 +49,9 @@ public:
     void accept();
     // After reading: drop a misfit material, give hints
     void checkRead();
+    // A new color is kept once written
+    void writing();
+    void written(bool ok);
 
 signals:
     void logMessage(const QString &text);
@@ -65,7 +70,10 @@ private:
     void later(std::function<void()> check);
     void deleteOwnColor();
     void updateDeleteButton();
+    void refreshOthers(); // own colors are the same everywhere
     std::optional<ColorEntry> ownColor(const QString &name) const;
+    QString codeOf(const std::optional<ColorEntry> &color) const; // empty: none to fill in
+    void setType(const QString &type); // told by the material
     bool keepBoth(const QString &title, const QString &text, const QString &adjust);
     QString askColorName(const QString &color, const QString &knownHex, const QString &hex);
     void setMaterialForType(const QString &type);
@@ -80,6 +88,12 @@ private:
     Fields m_fields;
     QPointer<QWidget> m_dialogParent;
     QTimer *m_hexPause;
+    struct OwnColor
+    {
+        QString brand, material, name, hex;
+    };
+    std::optional<OwnColor> m_writtenColor; // new, not saved yet
+    QString m_filledType; // by the material, not chosen
     // Last checked values
     QString m_checkedType;
     QString m_checkedMaterial;

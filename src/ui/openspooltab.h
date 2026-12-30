@@ -79,6 +79,7 @@ private:
     QLineEdit *m_hex;
     QSpinBox *m_minTemp;
     QSpinBox *m_maxTemp;
+    QString m_readUid; // the tag the form was read from
     int m_filledMin = 0; // temperatures the form set
     int m_filledMax = 0;
     QComboBox *m_weight;

@@ -155,6 +155,8 @@ private slots:
     void pickOwn();
     void pickSpool_data();
     void pickSpool();
+    void pickUsedSpool();
+    void cardTellsRest();
     void sizeAndHint();
     void bambuRead();
     void bambuReadStored_data();
@@ -2638,7 +2640,8 @@ void TestDevice::pickSpool()
     s.filament = in[2].toStdString();
     s.colorHex = in[3].toStdString();
     s.values = {in[4].toInt(), in[5].toDouble(), in[6].toDouble()};
-    s.remainingWeight = 123; // never on the tag
+    s.fullWeight = s.values.weight;
+    s.remainingWeight = 123; // never in the weight
 
     osd::Filament f;
     f.data.weight = "9";
@@ -2656,6 +2659,115 @@ void TestDevice::pickSpool()
                              QString::number(f.listed ? 0 : -1)};
     QCOMPARE(got.join(u'|'), form);
     QCOMPARE(f.typicalTemps, typical);
+}
+
+// A used spool with its own values
+void TestDevice::pickUsedSpool()
+{
+    const osc::opt::Spec &spec = osd::openprinttag::shipped();
+    osc::spoolman::Spool s;
+    s.vendor = "Own";
+    s.material = "PETG";
+    s.filament = "Blue";
+    s.colorHex = "0000FF";
+    s.values = {240, 1000, 1.75, 70, 1.27, 187.5};
+    s.fullWeight = 750;
+    s.remainingWeight = 215.4;
+    osd::Filament f;
+    const auto used = [&](const osd::Filament &filament) {
+        const osc::opt::Request r = osd::openPrintTagRequest(filament, osc::TagProtection::None);
+        if (!osc::opt::inputErrors(spec, r).empty())
+            return -1.0;
+        const osc::opt::Value v = osc::opt::valueAt(r.aux, "consumed_weight");
+        return v.isNumber() ? v.toDouble() : 0.0;
+    };
+    f.pickSpool(osd::filaments::shipped(), s);
+    QCOMPARE(f.data.weight, "750");
+    QCOMPARE(used(f), 535.0);
+    QCOMPARE(f.left().value_or(-1), 215);
+    const osc::opt::Request r = osd::openPrintTagRequest(f, osc::TagProtection::None);
+    const auto number = [&r](const char *field) { return osc::opt::valueAt(r.main, field).toDouble(); };
+    QCOMPARE(number("nominal_netto_full_weight"), 750.0);
+    QCOMPARE(number("min_bed_temperature"), 70.0);
+    QCOMPARE(number("max_bed_temperature"), 70.0);
+    QCOMPARE(number("density"), 1.27);
+    QCOMPARE(number("empty_container_weight"), 187.5);
+    QCOMPARE(osd::tigerTagData(f, {}).measure, 750u);
+    QCOMPARE(osd::tigerTagData(f, {}).available, 215u);
+    // Another full weight: the rest stays
+    f.data.weight = "1000";
+    QCOMPARE(used(f), 785.0);
+    for (const char *weight : {"215", "100", ""}) {
+        f.data.weight = weight;
+        QCOMPARE(used(f), 0.0);
+    }
+    QCOMPARE(osd::tigerTagData(f, {}).available, 0u);
+    // Weight by hand: full, its reel unknown
+    const auto reel = [&f] {
+        const osc::opt::Request request = osd::openPrintTagRequest(f, osc::TagProtection::None);
+        return osc::opt::valueAt(request.main, "empty_container_weight").toDouble();
+    };
+    f.pickSpool(osd::filaments::shipped(), s);
+    f.pickWeight("750");
+    QCOMPARE(used(f), 0.0);
+    QCOMPARE(reel(), 187.5);
+    f.pickWeight("3000");
+    QCOMPARE(reel(), 0.0);
+    // Form and tag round alike
+    s.fullWeight = 1000;
+    for (const auto &[left, shown] : std::initializer_list<std::pair<double, int>>{
+             {215.5, 216}, {215.4, 215}, {999.7, -1}, {999.4, 999}, {0.4, 0}, {1e300, -1}}) {
+        s.remainingWeight = left;
+        f.pickSpool(osd::filaments::shipped(), s);
+        QCOMPARE(f.left().value_or(-1), shown);
+        QCOMPARE(used(f), shown < 0 ? 0.0 : 1000.0 - shown);
+        QCOMPARE(osd::tigerTagData(f, {}).available, shown < 0 ? 1000u : unsigned(shown));
+    }
+    s.fullWeight = 1000.5;
+    s.remainingWeight = 1000.5;
+    f.pickSpool(osd::filaments::shipped(), s);
+    QCOMPARE(f.data.weight, "1001");
+    QVERIFY(!f.left());
+    s.fullWeight = 750;
+    // Another type: no values of the old
+    const auto bed = [&f] {
+        const osc::opt::Request request = osd::openPrintTagRequest(f, osc::TagProtection::None);
+        return QList<bool>{request.main.count("min_bed_temperature") > 0, request.main.count("density") > 0};
+    };
+    f.pickSpool(osd::filaments::shipped(), s);
+    f.pickMaterialType("PETG");
+    QCOMPARE(bed(), QList<bool>({true, true}));
+    f.pickMaterialType("PLA");
+    QCOMPARE(bed(), QList<bool>({false, false}));
+    f.pickSpool(osd::filaments::shipped(), s);
+    f.pickType("ABS");
+    QCOMPARE(bed(), QList<bool>({false, false}));
+    // A refill has no reel
+    s.values.emptySpool = 0;
+    f.pickSpool(osd::filaments::shipped(), s);
+    QCOMPARE(reel(), 0.0);
+    // Empty, full, unknown, wrong
+    for (const auto &[left, expected] : std::initializer_list<std::pair<std::optional<double>, double>>{
+             {0.0, 750.0}, {750.0, 0.0}, {749.8, 0.0}, {800.0, 0.0}, {std::nullopt, 0.0}, {-5.0, 0.0}}) {
+        s.remainingWeight = left;
+        f.pickSpool(osd::filaments::shipped(), s);
+        QCOMPARE(used(f), expected);
+    }
+    // Another filament is another spool
+    s.remainingWeight = 215;
+    f.pickSpool(osd::filaments::shipped(), s);
+    f.pickOwn("Own", "PETG", "00FF00", "Green");
+    QCOMPARE(used(f), 0.0);
+    QVERIFY(!osd::openPrintTagRequest(f, osc::TagProtection::None).main.count("empty_container_weight"));
+    f.pickSpool(osd::filaments::shipped(), s);
+    f.pickColor(osd::filaments::shipped(), 0, osd::filaments::materials(osd::filaments::shipped(), 0).first,
+                osd::filaments::colors(osd::filaments::shipped(), osd::filaments::materials(osd::filaments::shipped(), 0).first).first);
+    QVERIFY(!f.remaining && !f.emptySpool);
+    // Values out of range are left out
+    s.values = {240, 1000, 1.75, 5000, 99, 0};
+    f.pickSpool(osd::filaments::shipped(), s);
+    QCOMPARE(int(f.values.maxBed), 0);
+    QCOMPARE(int(f.values.density), 0);
 }
 
 void TestDevice::pickOwn()
@@ -3962,6 +4074,43 @@ osc::tiger::Data tigerPla()
 
 } // namespace
 
+// Written as a used spool, shown as one
+void TestDevice::cardTellsRest()
+{
+    osd::Filament f;
+    f.data = openSpoolData();
+    f.materialType = "PLA";
+    f.data.weight = "1000";
+    f.remaining = 215.4;
+    Device d(Pn5180);
+    const std::shared_ptr<fake::TagV> slix = fake::slix2Genuine();
+    FakeReaderV reader({slix});
+    d.place(&reader);
+    QVERIFY(d.until(Tag::Present));
+    d.session.begin(osd::openPrintTagMode(osd::openPrintTagRequest(f, osc::TagProtection::None), fakeRandom, d.passwords), d.now);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(d.session.view().state, State::Done);
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(d.session.view().card.weight, "1000");
+    QCOMPARE(d.session.view().card.left, "215");
+
+    FakeCard card;
+    osd::TigerData names(card.originals(), osd::tigertag::shippedNames());
+    const osc::JsonParser parse = corebridge::parseJsonObject;
+    osc::taganalysis::Report report;
+    report.content = Content::TigerTag;
+    report.tiger = osd::tigerTagData(f, names.names());
+    QCOMPARE(osd::cardOf(report, parse, false, &names).weight, "1000");
+    QCOMPARE(osd::cardOf(report, parse, false, &names).left, "215");
+    osc::tiger::setFull(&report.tiger);
+    QCOMPARE(osd::cardOf(report, parse, false, &names).left, "");
+    // New from the maker: 0 is not given
+    report.tiger.available = 0;
+    QCOMPARE(osd::cardOf(report, parse, false, &names).weight, "1000");
+    QCOMPARE(osd::cardOf(report, parse, false, &names).left, "");
+}
+
 void TestDevice::tigerTagWrite()
 {
     FakeCard card;
@@ -4325,6 +4474,7 @@ void TestDevice::openPrintTagWrite()
         QCOMPARE(card.maxTemp, 230);
         QCOMPARE(card.diameter, "1.75");
         QCOMPARE(card.weight, "1000");
+        QCOMPARE(card.left, "");
         QVERIFY(card.detail.isEmpty());
 
         // Used tag: asked first, then replaced completely

@@ -674,7 +674,11 @@ void TestDeviceSpoolman::list()
     Setup s;
     s.server.spools[0].filament = R"("name":"X","settings_extruder_temp":215,"settings_bed_temp":60,"weight":750.0,)"
                                   R"("diameter":1.75)";
-    s.server.spools[1].filament = R"("name":"Y","settings_extruder_temp":"hot","weight":-1,"diameter":null)";
+    s.server.spools[0].filament += R"(,"density":1.27,"spool_weight":190)";
+    s.server.spools[0].rest = R"("remaining_weight":812.4,"initial_weight":900,"spool_weight":187.5)";
+    s.server.spools[1].filament = R"("name":"Y","settings_extruder_temp":"hot","weight":-1,"diameter":null,)"
+                                  R"("settings_bed_temp":-3,"density":"heavy","spool_weight":190)";
+    s.server.spools[1].rest = R"("initial_weight":0,"spool_weight":null)";
     s.setUp();
     s.spoolman.load(false);
     QVERIFY(!s.view().listed);
@@ -688,6 +692,15 @@ void TestDeviceSpoolman::list()
     QCOMPARE(spool.values.weight, 750.0);
     QCOMPARE(spool.values.diameter, 1.75);
     QCOMPARE(spool.remainingWeight.value_or(0), 812.4);
+    QCOMPARE(spool.values.bedTemp, 60);
+    QCOMPARE(spool.values.density, 1.27);
+    // Its own before those of the filament
+    QCOMPARE(spool.fullWeight, 900.0);
+    QCOMPARE(spool.values.emptySpool.value_or(-1), 187.5);
+    QCOMPARE(s.view().spools[1].values.emptySpool.value_or(-1), 190.0);
+    QCOMPARE(s.view().spools[1].fullWeight, 0.0);
+    QCOMPARE(s.view().spools[1].values.bedTemp, 0);
+    QCOMPARE(s.view().spools[1].values.density, 0.0);
     // Unusable values do not refuse the list
     QCOMPARE(s.view().spools[1].values.extruderTemp, 0);
     QCOMPARE(s.view().spools[1].values.weight, 0.0);

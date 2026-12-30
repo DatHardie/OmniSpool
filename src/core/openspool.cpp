@@ -27,6 +27,8 @@ OpenSpoolData fromCore(const osc::openspool::Data &c)
     d.weight = fromStd(c.weight);
     d.diameter = fromStd(c.diameter);
     d.note = fromStd(c.note);
+    for (const auto &[key, json] : c.others)
+        d.others << fromStd(key);
     return d;
 }
 

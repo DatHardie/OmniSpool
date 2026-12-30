@@ -251,10 +251,15 @@ private:
     // Spoolman (OsdUiSpoolman.cpp)
     bool isSpoolmanPage() const;
     void spoolmanChanged();
+    void takeRest(); // of a newer list
     void openSpools();
+    void backToSpools(); // search and place stay
     void loadSpools();
     void spoolsScreen();
+    bool showsSpools() const; // maybe an older list
+    std::string spoolState() const;
     void showSpools();
+    void showSpoolsState();
     void spoolRow(int index, List::Row *r) const;
     std::string tagOwner() const;
     std::string tagLine() const;
@@ -399,6 +404,7 @@ private:
 
     // Data to write, kept until the next start
     Filament m_filament;
+    std::string m_spoolServer; // of its spool
     Format m_format = Format::OpenSpool;
     Page m_formFrom = Page::Start;
     osc::TagProtection m_protection = osc::TagProtection::None;
@@ -427,6 +433,10 @@ private:
     std::unique_ptr<Keys> m_keys;
     Keys::Layout m_layout = Keys::Layout::Letters;
     std::string m_text;
+    std::string m_spoolSearch; // of the spool list
+    int m_spoolsTop = 0;       // its place, for the next search()
+    bool m_wantsReason = false; // loaded by hand: a failure in full
+    std::string m_spoolShown;  // spoolState() of the page
     std::string m_hint;
     std::function<bool()> m_valid;
     bool m_changed = false;

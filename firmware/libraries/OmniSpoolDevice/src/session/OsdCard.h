@@ -25,7 +25,8 @@ struct Card
     int minTemp = 0;      // 0: none
     int maxTemp = 0;
     std::string diameter; // mm
-    std::string weight;   // g
+    std::string weight;   // g, of the full spool
+    std::string left;     // g; empty: full, or unknown
     osc::Text detail;     // other content
     osc::Text warning;    // may be no original chip
     std::optional<osc::TagProtection> protection; // empty: unknown

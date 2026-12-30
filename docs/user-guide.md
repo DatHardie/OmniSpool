@@ -59,8 +59,10 @@ Writes and reads filament data in the
 
 - Printers choose their profile by the **filament type**. If type and material do not go
   together, OmniSpool asks whether to keep both or adjust the other one.
-- **Own color** takes a name and a code. To change the code of a listed color, click the color, then **Own color**:
-  OmniSpool asks for a name and saves it as your own color. The trash button deletes it.
+- **Own color** takes a name and a code; OmniSpool keeps the color once you have written a tag with it. To change the
+  code of a listed color, click the color, then **Own color**: OmniSpool asks for a name and saves it as your own color.
+  The trash button deletes it.
+- Data that other programs added to the tag stay when you write the same filament to it again.
 - Use NTAG215 or NTAG216. On an NTAG213 the data usually does not fit. MIFARE
   Classic tags work too, but of the known OpenSpool readers only OpenSpool's
   ESPHome firmware reads them.

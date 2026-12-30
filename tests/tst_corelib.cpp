@@ -1843,6 +1843,55 @@ void TestCoreLib::openPrintTagFullWeight()
     QCOMPARE(osc::opt::fullWeight({{actual, textValue("heavy")}, {osc::opt::WeightField, numberValue(500)}}), 500.0);
     QCOMPARE(osc::opt::fullWeight({{actual, textValue("heavy")}}), 0.0);
     QCOMPARE(osc::opt::fullWeight({{osc::opt::WeightField, numberValue(-5)}}), 0.0);
+    // Left on the spool; empty: full, or unknown
+    const auto left = [](const osc::opt::Fields &main, const osc::opt::Fields &aux) {
+        return osc::opt::remainingWeight(main, aux).value_or(-1);
+    };
+    const osc::opt::Fields kilo{{osc::opt::WeightField, numberValue(1000)}};
+    QCOMPARE(left(kilo, {{"consumed_weight", numberValue(785)}}), 215.0);
+    QCOMPARE(left(kilo, {{"consumed_weight", numberValue(1000)}}), 0.0);
+    QCOMPARE(left(kilo, {{"consumed_weight", numberValue(1200)}}), 0.0);
+    QCOMPARE(left(kilo, {{"consumed_weight", numberValue(0)}}), -1.0);
+    QCOMPARE(left(kilo, {{"consumed_weight", numberValue(-4)}}), -1.0);
+    QCOMPARE(left(kilo, {{"consumed_weight", textValue("much")}}), -1.0);
+    QCOMPARE(left(kilo, {}), -1.0);
+    QCOMPARE(left({}, {{"consumed_weight", numberValue(5)}}), -1.0);
+    osc::tiger::Data tiger;
+    tiger.available = 2;
+    QCOMPARE(osc::tiger::gramsLeft(tiger), 2u);
+    tiger.unit = osc::tiger::UnitKilogram;
+    QCOMPARE(osc::tiger::gramsLeft(tiger), 2000u);
+    tiger.unit = 0; // no weight
+    QCOMPARE(osc::tiger::gramsLeft(tiger), 0u);
+    // 0: not given
+    tiger.measure = 1000;
+    for (const auto &[left, used] : {std::pair(0u, false), std::pair(1u, true), std::pair(999u, true),
+                                     std::pair(1000u, false), std::pair(1200u, false)}) {
+        tiger.available = left;
+        QCOMPARE(osc::tiger::isUsed(tiger), used);
+    }
+    // The same filament, whatever is left
+    osc::tiger::Data twin = tiger;
+    twin.available = 5;
+    twin.nozzleMin = 200;
+    twin.timestamp = 7;
+    twin.color2 = {1, 2, 3};
+    QVERIFY(osc::tiger::sameFilament(tiger, twin));
+    twin.color = {9, 9, 9};
+    QVERIFY(!osc::tiger::sameFilament(tiger, twin));
+    twin = tiger;
+    twin.material = 5;
+    QVERIFY(!osc::tiger::sameFilament(tiger, twin));
+    twin = tiger;
+    twin.kind = osc::tiger::Kind::Plus;
+    QVERIFY(!osc::tiger::sameFilament(tiger, twin));
+    tiger.kind = osc::tiger::Kind::Plus;
+    tiger.product = 1;
+    twin.product = 2;
+    QVERIFY(!osc::tiger::sameFilament(tiger, twin));
+    twin.product = 1;
+    twin.color = {9, 9, 9}; // its number says it all
+    QVERIFY(osc::tiger::sameFilament(tiger, twin));
 }
 
 void TestCoreLib::openPrintTagFields()
@@ -2503,6 +2552,17 @@ void TestCoreLib::openSpoolJson()
                                {u"note"_s, u"Grün \"x\""_s}};
     QCOMPARE(QByteArray::fromStdString(s::toJson(d)), QJsonDocument(expected).toJson(QJsonDocument::Compact));
     QCOMPARE(s::jsonMembers(d).size(), size_t(8));
+    // Fields of other programs: kept as they are
+    s::Data back;
+    osc::Text problem;
+    using Kind = osc::JsonValue::Kind;
+    QVERIFY(s::fromJson({{"protocol", {Kind::String, "openspool"}}, {"type", {Kind::String, "PLA"}},
+                         {"subtype", {Kind::String, "S\"k"}}, {"bed_min_temp", {Kind::Number, "50"}},
+                         {"list", {Kind::Other, "[1,\"a\"]"}}, {"unread", {Kind::Other, ""}}}, &back, &problem));
+    QCOMPARE(back.others.size(), size_t(3));
+    QCOMPARE(s::toJson(back), std::string("{\"bed_min_temp\":50,\"brand\":\"\",\"color_hex\":\"\",\"list\":[1,\"a\"],"
+                                          "\"max_temp\":\"0\",\"min_temp\":\"0\",\"protocol\":\"openspool\","
+                                          "\"subtype\":\"S\\\"k\",\"type\":\"PLA\",\"version\":\"1.0\"}"));
     // Invalid values: one text each
     s::Data bad;
     bad.colorHex = "FF8800CC";

@@ -7,6 +7,7 @@
 #include <OmniSpoolCore.h>
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,9 @@ struct Filament
     filaments::Values values = {}; // of the listed color
     std::string materialType;  // of OpenPrintTag, empty: not set
     bool typicalTemps = false; // of the type, not the product
+    // Of a spool in Spoolman, else unknown
+    int spoolId = 0;
+    std::optional<double> remaining, emptySpool; // g
     // Of TigerTag; 0: by the product's name
     std::uint16_t tigerMaterial = 0;
     std::uint8_t tigerAspect = osc::tiger::BasicAspect;
@@ -37,6 +41,10 @@ struct Filament
     void pickType(const std::string &type);
     // For OpenPrintTag; an own product takes its name
     void pickMaterialType(const std::string &type);
+    // By hand: a full spool
+    void pickWeight(const std::string &weight);
+    // Grams left; empty: full or unknown
+    std::optional<int> left() const;
     // Material as shown
     const std::string &product() const { return data.material.empty() ? data.type : data.material; }
 };

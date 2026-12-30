@@ -23,6 +23,7 @@ struct OpenSpoolData
     QString weight;   // grams
     QString diameter; // mm
     QString note;
+    QStringList others; // names of other programs' fields
 };
 
 namespace openspool {

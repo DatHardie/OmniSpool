@@ -2,6 +2,7 @@
 #define OSC_OPENSPOOL_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscJson.h"
 #include "OscText.h"
 
@@ -25,6 +26,10 @@ struct Data
     std::string weight;   // grams
     std::string diameter; // mm
     std::string note;
+#if OSC_FEATURE_PC_EXTRAS
+    // Of other programs: key and value as JSON
+    std::vector<std::pair<std::string, std::string>> others;
+#endif
 };
 
 inline constexpr int MaxTemp = 500;
@@ -45,6 +50,10 @@ bool defaultTemperatures(const std::string &type, int *minTemp, int *maxTemp);
 // false: the product has its own
 bool fillTemperatures(const std::string &type, int *minTemp, int *maxTemp);
 std::string normalizeHex(const std::string &text);
+#if OSC_FEATURE_PC_EXTRAS
+// fillsIn: a missing material or color name fits
+bool sameFilament(const Data &a, const Data &b, bool fillsIn);
+#endif
 
 // Empty: 6 digits
 Text colorError(const std::string &hex);

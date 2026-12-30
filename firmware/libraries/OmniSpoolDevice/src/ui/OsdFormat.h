@@ -13,6 +13,8 @@ std::string decimal(std::string number);
 void append(std::string *text, const std::string &part);
 // "190–230 °C", empty if unknown
 std::string temperatures(int minTemp, int maxTemp);
+// "215 of 1000 g"; left empty: "1000 g"
+std::string weight(const std::string &full, const std::string &left);
 // Rounded up, one digit
 std::string megabytes(std::uint32_t bytes);
 

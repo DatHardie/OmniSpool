@@ -57,10 +57,11 @@ Question losesSignature()
             OSC_TR("OpenPrintTagWrite", "Overwrite"), OSC_TR("TigerTagWrite", "Delete the signature")};
 }
 
-bool WriteFlow::start(tiger::Data data, Text *error)
+bool WriteFlow::start(tiger::Data data, Text *error, bool keepsPair)
 {
     *this = WriteFlow();
-    m_data = std::move(data);
+    m_keepsPair = keepsPair;
+    m_data = m_given = std::move(data);
     const std::vector<Text> errors = inputErrors(m_data);
     if (!errors.empty()) {
         *error = joined(errors);
@@ -82,6 +83,12 @@ std::vector<Text> WriteFlow::check(const taganalysis::Report &report)
     m_report.content = report.content;
     m_report.contentDetail = report.contentDetail;
     m_report.tigerSignature = report.tigerSignature;
+    m_data = m_given;
+    if (m_keepsPair && report.content == Content::TigerTag && tiger::sameFilament(m_given, report.tiger)) {
+        if (report.tiger.timestamp != 0)
+            m_data.timestamp = report.tiger.timestamp;
+        m_data.tagIndex = report.tiger.tagIndex;
+    }
     return reasons;
 }
 

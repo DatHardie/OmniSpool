@@ -76,6 +76,11 @@ struct WriteRequest
     TagProtection protection = TagProtection::Keep;
     std::string passwordName; // new password; also tried as the current one
     bool removeOnly = false;
+#if OSC_FEATURE_PC_EXTRAS
+    // Set: the same filament keeps fields of others
+    JsonParser keepsOthers;
+    std::string readUid; // the tag the data are from
+#endif
 };
 
 // Writes OpenSpool data, or removes the password
@@ -143,6 +148,14 @@ private:
     // Data is written, the protection is not changed
     FlowNext failProtection(const Text &reason, bool resetHint = true);
 
+#if OSC_FEATURE_PC_EXTRAS
+    void keepOthers(const taganalysis::Report &report);
+
+    // Of the tag before, for a second try
+    std::string m_othersUid;
+    Data m_others;
+    std::vector<std::string> m_dropped; // names of them
+#endif
     PasswordNames *m_names;
     WriteRequest m_request;
     Bytes m_message; // NDEF

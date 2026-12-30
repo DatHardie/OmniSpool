@@ -145,9 +145,6 @@ QJsonObject json(const Data &d, const osc::tigerdb::Product *product, const Tige
     const auto text = [&](const std::string &t) { return orNull(corebridge::fromStd(t)); };
     const auto id = [](int v) { return v ? QJsonValue(v) : QJsonValue(QJsonValue::Null); };
     const QDateTime made = date(d);
-    const quint32 grams = tiger::grams(d);
-    tiger::Data left = d;
-    left.measure = d.available;
     const QJsonValue type = d.type == tiger::TypeFilament ? QJsonValue(TypeFilament)
                             : d.type == tiger::TypeResin  ? QJsonValue(TypeResin)
                                                           : QJsonValue(int(d.type));
@@ -167,8 +164,8 @@ QJsonObject json(const Data &d, const osc::tigerdb::Product *product, const Tige
                   {u"aspect2_id"_s, id(d.aspect2)},
                   {u"colors"_s, QJsonArray::fromStringList(colors(d, db))},
                   {u"alpha"_s, int(d.alpha)},
-                  {u"weight"_s, orNull(double(grams))},
-                  {u"remaining"_s, orNull(double(tiger::grams(left)))},
+                  {u"weight"_s, orNull(double(tiger::grams(d)))},
+                  {u"remaining"_s, orNull(double(tiger::gramsLeft(d)))},
                   {u"date"_s, made.isValid() ? QJsonValue(made.toString(Qt::ISODate)) : QJsonValue(QJsonValue::Null)},
                   {u"tag_number"_s, id(d.tagIndex >> 4)},
                   {u"tag_count"_s, id(d.tagIndex & 0x0F)},

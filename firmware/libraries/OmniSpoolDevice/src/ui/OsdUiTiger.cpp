@@ -131,7 +131,10 @@ void Ui::tigerForm()
             open(Page::Temperature);
         });
         const std::uint32_t grams = osc::tiger::grams(t);
-        value(OSC_TR("OsdUi", "Weight"), grams ? std::to_string(grams) + " g" : std::string(), [this] { open(Page::Weight); });
+        value(OSC_TR("OsdUi", "Weight"),
+              weight(grams ? std::to_string(grams) : std::string(),
+                     t.available < t.measure ? std::to_string(osc::tiger::gramsLeft(t)) : std::string()),
+              [this] { open(Page::Weight); });
         const std::string mm = osc::tiger::diameterMm(t.diameter);
         value(OSC_TR("OsdUi", "Diameter"), mm.empty() ? std::string() : decimal(mm) + " mm",
               [this] { open(Page::Diameter); });

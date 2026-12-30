@@ -4,6 +4,8 @@
 
 #include <OscProtocol.h>
 
+#include <algorithm>
+#include <optional>
 #include <utility>
 
 // Pages for Spoolman
@@ -29,6 +31,11 @@ osc::Question keyQuestion()
     return q;
 }
 
+bool isUnreachable(const SpoolmanView &view)
+{
+    return view.code == "offline" || view.code == "network" || view.code == "timeout";
+}
+
 osc::Text spoolText(int id)
 {
     return OSC_TR("OsdUi", "spool %1").arg("#" + std::to_string(id));
@@ -52,26 +59,58 @@ void Ui::spoolmanChanged()
     m_spoolmanRevision = m_hooks.spoolman->revision();
     if (m_process || asksTransfer())
         return;
-    const SpoolmanView &view = m_hooks.spoolman->view();
-    const bool list = view.listed && view.state != State::Ask && view.action != Job::List;
-    if (m_page == Page::Spools && m_list && (list || (view.listed && view.state == State::Done)))
+    if (m_page == Page::Spools && m_list && showsSpools())
         showSpools();
+    else if (m_page == Page::Spool && m_spoolShown == spoolState())
+        return; // nothing of it changed
     else if (isSpoolmanPage() || m_page == Page::Settings || m_page == Page::Start)
         m_stale = true;
 }
 
 // ---- Spools
 
+// Picked while the list was loading
+void Ui::takeRest()
+{
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    if (!m_filament.spoolId || view.server != m_spoolServer)
+        return;
+    const auto spool = std::find_if(view.spools.begin(), view.spools.end(),
+                                    [this](const osc::spoolman::Spool &s) { return s.id == m_filament.spoolId; });
+    if (spool == view.spools.end() || spool->remainingWeight == m_filament.remaining)
+        return;
+    m_filament.remaining = spool->remainingWeight;
+    m_stale = m_stale || (m_page == Page::Form && !m_process);
+}
+
 void Ui::openSpools()
 {
     m_text.clear();
     m_searching = false;
-    const SpoolmanView &view = m_hooks.spoolman->view();
-    if (!view.listed || view.state == State::Failed)
-        loadSpools();
-    else if (view.state == State::Idle && (view.action == Job::Find || view.action == Job::List))
-        m_hooks.spoolman->retry(); // cancelled before
+    m_spoolsTop = 0;
+    m_wantsReason = false;
+    loadSpools();
     open(Page::Spools);
+}
+
+void Ui::backToSpools()
+{
+    m_text = m_spoolSearch;
+    m_searching = false;
+    m_wantsReason = false;
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    const bool loading = view.state == State::Working && view.action == Job::List;
+    // Another action may have stopped the loading
+    if (!view.listed || view.state == State::Failed || (m_hooks.spoolman->awaitsList() && !loading))
+        loadSpools();
+    open(Page::Spools);
+}
+
+bool Ui::showsSpools() const
+{
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    return view.listed && view.state != State::Ask
+        && (view.state != State::Failed || view.action == Job::Find || (isUnreachable(view) && !m_wantsReason));
 }
 
 void Ui::loadSpools()
@@ -80,7 +119,7 @@ void Ui::loadSpools()
     if (spoolman.view().server.empty()) // card inserted meanwhile?
         spoolman.begin();
     if (!spoolman.view().server.empty())
-        spoolman.load(spoolman.view().archived);
+        spoolman.reload();
 }
 
 void Ui::spoolsScreen()
@@ -93,21 +132,30 @@ void Ui::spoolsScreen()
         m_hooks.spoolman->cancel();
         open(Page::Start);
     };
-    const bool loading = view.state == State::Working && view.action == Job::List;
-    if (view.listed && !loading && (view.action == Job::Find || view.state != State::Failed)) {
+    if (showsSpools()) {
         const auto pick = [this](int found) {
             Spoolman &s = *m_hooks.spoolman;
-            if (found == ArchivedRow)
+            if (m_spoolmanRevision != s.revision())
+                return; // another list since the tap
+            if (found == ArchivedRow) {
+                m_wantsReason = true;
                 return s.load(!s.view().archived);
+            }
             m_spool = s.view().spools[static_cast<size_t>(found)];
+            m_spoolSearch = m_text;
+            m_spoolsTop = m_list->scrollY();
             open(Page::Spool);
         };
-        searchList("Spoolman", tagLine(), back, [this](int index, List::Row *r) { spoolRow(index, r); }, pick);
+        searchList("Spoolman", " ", back, [this](int index, List::Row *r) { spoolRow(index, r); }, pick);
         if (m_searching)
             return;
         m_refresh = box(m_screen, 264, 28, 56, 56, color::Background);
         lv_obj_center(label(m_refresh, 0, 0, 0, LV_SYMBOL_REFRESH, Size::Large, color::Text));
-        return tapped(m_refresh, [this] { loadSpools(); });
+        tapped(m_refresh, [this] {
+            m_wantsReason = true;
+            loadSpools();
+        });
+        return showSpoolsState();
     }
     statusBar();
     header("Spoolman", back);
@@ -118,8 +166,7 @@ void Ui::spoolsScreen()
     }
     const bool offline = view.code == "offline";
     emblem(88, Tone::Warning, LV_SYMBOL_WARNING,
-           offline || view.code == "network" || view.code == "timeout" ? render(OSC_TR("OsdUi", "No connection"))
-                                                                       : render(OSC_TR("OsdUi", "Not done")));
+           isUnreachable(view) ? render(OSC_TR("OsdUi", "No connection")) : render(OSC_TR("OsdUi", "Not done")));
     lv_obj_t *area = scrollArea(m_screen, 12, 232, 304, 168);
     label(area, 4, 0, 288, render(view.message) + (server.empty() ? "" : "\n\n" + server), Size::Small, color::Text);
     if (offline)
@@ -133,12 +180,25 @@ void Ui::spoolsScreen()
     });
 }
 
-// The tag or its owner changed
+// Another list, tag or owner
 void Ui::showSpools()
 {
-    if (m_subtitle)
-        lv_label_set_text(m_subtitle, tagLine().c_str());
+    showSpoolsState();
     search(true);
+}
+
+void Ui::showSpoolsState()
+{
+    if (!m_subtitle)
+        return; // searching
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    const bool list = view.action == Job::List, loading = list && view.state == State::Working;
+    const bool old = list && view.state == State::Failed;
+    lv_label_set_text(m_subtitle, (loading ? render(OSC_TR("OsdUi", "Loading spools ..."))
+                                   : old   ? render(OSC_TR("OsdUi", "No connection"))
+                                           : tagLine()).c_str());
+    lv_obj_set_style_text_color(m_subtitle, lv_color_hex(old ? color::Warning : color::Muted), 0);
+    lv_obj_set_hidden(m_refresh, loading);
 }
 
 void Ui::spoolRow(int index, List::Row *r) const
@@ -184,9 +244,34 @@ std::string Ui::tagLine() const
 
 // ---- One spool
 
+// What its page shows and offers
+std::string Ui::spoolState() const
+{
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    const auto found = std::find_if(view.spools.begin(), view.spools.end(),
+                                    [this](const osc::spoolman::Spool &s) { return s.id == m_spool.id; });
+    const osc::spoolman::Spool &s = found == view.spools.end() ? m_spool : *found;
+    std::string out;
+    const auto add = [&out](const std::string &part) { out += part + '\n'; };
+    const auto number = [&add](const std::optional<double> &n) { add(n ? osc::numberText(*n) : std::string()); };
+    add(view.state == State::Ask ? view.question.id : std::string());
+    add(view.uid);
+    add(tagOwner());
+    add(view.action == Job::Find && view.state == State::Failed ? render(view.message) : std::string());
+    for (const std::string &text : {s.vendor, s.material, s.filament, s.colorHex})
+        add(text);
+    for (const double n : {s.fullWeight, s.values.diameter, s.values.density, s.values.extruderTemp * 1.0,
+                           s.values.bedTemp * 1.0, s.archived * 1.0, s.tags.size() * 1.0})
+        number(n);
+    number(s.remainingWeight);
+    number(s.values.emptySpool);
+    return out;
+}
+
 void Ui::spoolScreen()
 {
     const SpoolmanView &view = m_hooks.spoolman->view();
+    m_spoolShown = spoolState();
     if (view.state == State::Ask)
         return questionScreen(view.question, [this](bool yes) { m_hooks.spoolman->answer(yes); });
     for (const osc::spoolman::Spool &s : view.spools) {
@@ -197,7 +282,7 @@ void Ui::spoolScreen()
     const bool here = view.spool && view.spool->id == s.id;
     statusBar();
     header("#" + std::to_string(s.id),
-           [this] { m_hooks.spoolman->view().listed ? open(Page::Spools) : openSpools(); }, s.vendor);
+           [this] { backToSpools(); }, s.vendor);
     lv_obj_t *dot = circle(m_screen, 268, 36, 40, parseColor(s.firstColor(), color::Surface));
     outline(dot, 2, color::Line);
     lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, 240);
@@ -247,6 +332,8 @@ void Ui::fillForm(const osc::spoolman::Spool &spool, Format format)
     withList(DataKind::OpenSpool, osc::trimmed(spool.vendor), format == Format::OpenPrintTag ? "OpenPrintTag" : "OpenSpool", Page::Spool,
              [this, spool, format] {
                  m_filament.pickSpool(table(DataKind::OpenSpool), spool);
+                 m_spoolServer = m_hooks.spoolman->view().server;
+                 takeRest();
                  m_product.reset();
                  dataChanged();
                  openForm(format, Page::Spool);
@@ -265,6 +352,8 @@ void Ui::spoolmanResultScreen()
     if (view.state == State::Ask)
         return questionScreen(view.question, [this](bool yes) { m_hooks.spoolman->answer(yes); });
     if (view.state == State::Idle) { // not moved
+        if (spoolman.awaitsList())
+            spoolman.reload(); // stopped by the action
         m_page = Page::Spool;
         return spoolScreen();
     }
@@ -291,7 +380,7 @@ void Ui::spoolmanResultScreen()
         return;
     const Action back = [this, check] {
         m_hooks.spoolman->cancel();
-        check ? open(Page::SpoolmanSettings) : openSpools();
+        check ? open(Page::SpoolmanSettings) : backToSpools();
     };
     if (working)
         return void(actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, back));
@@ -306,7 +395,9 @@ void Ui::spoolmanResultScreen()
     }
     actionButton(0, unsaved ? 2 : 1, "OK", unsaved ? color::Raised : color::Primary, [this, check] {
         osc::wipe(&m_password);
-        if (!check || m_setupFrom == Page::Start)
+        if (!check)
+            backToSpools();
+        else if (m_setupFrom == Page::Start)
             openSpools();
         else
             leaveSpoolmanSettings(m_setupFrom);

@@ -28,8 +28,10 @@ std::string timeoutText(std::uint32_t seconds)
 std::string filamentLine(const Card &card)
 {
     std::string text = temperatures(card.minTemp, card.maxTemp);
-    append(&text, card.diameter.empty() ? std::string() : decimal(card.diameter) + " mm");
-    append(&text, card.weight.empty() ? std::string() : decimal(card.weight) + " g");
+    // Short line: what is left counts more
+    if (card.left.empty() && !card.diameter.empty())
+        append(&text, decimal(card.diameter) + " mm");
+    append(&text, weight(card.weight, card.left));
     return text;
 }
 
@@ -97,8 +99,11 @@ void Ui::update()
     if (m_hooks.spoolman) {
         if (!m_process && (m_page == Page::Spools || m_page == Page::Spool))
             m_hooks.spoolman->setTag(m_session.view().uid);
-        if (!m_stale && m_spoolmanRevision != m_hooks.spoolman->revision())
-            spoolmanChanged();
+        if (m_spoolmanRevision != m_hooks.spoolman->revision()) {
+            takeRest();
+            if (!m_stale)
+                spoolmanChanged();
+        }
     }
     if (m_page == Page::PasswordWork && !m_process && m_filesRevision != m_hooks.passwordFiles->revision())
         m_stale = true;
@@ -745,7 +750,7 @@ void Ui::tagScreen()
     field(render(OSC_TR("OsdUi", "Nozzle temperature")), temperatures(card.minTemp, card.maxTemp), color::Text);
     field(render(OSC_TR("OsdUi", "Diameter")), card.diameter.empty() ? "" : decimal(card.diameter) + " mm",
           color::Text);
-    field(render(OSC_TR("OsdUi", "Weight")), card.weight.empty() ? "" : decimal(card.weight) + " g", color::Text);
+    field(render(OSC_TR("OsdUi", "Weight")), weight(card.weight, card.left), color::Text);
     if (saves)
         actionButton(0, 1, render(OSC_TR("OsdUi", "Save scan")), color::Primary,
                      [this] { m_session.begin(m_hooks.readBambu(), m_hooks.now()); });

@@ -15,7 +15,8 @@ struct JsonValue
 {
     enum class Kind { Missing, String, Number, Bool, Other };
     Kind kind = Kind::Missing;
-    std::string text; // string; number or true/false as written
+    // String; number or true/false as written
+    std::string text; // Other: its JSON, or empty
 };
 
 using JsonObject = std::vector<std::pair<std::string, JsonValue>>;

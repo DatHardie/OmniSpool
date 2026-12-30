@@ -1420,6 +1420,7 @@ private slots:
     void openPrintTagPlans();
     void openPrintTagOverlap();
     void openPrintTagInvalid();
+    void openSpoolKeepsOthers();
     void openPrintTagOutOfOrder();
     void blockWrite();
     void blockFails_data();
@@ -7224,6 +7225,99 @@ void TestCoreFlow::openPrintTagInvalid()
     QVERIFY(n.write(pla()));
     QCOMPARE(n.end.code, std::string("refused"));
     QCOMPARE(n.end.message.render(), std::string("OpenPrintTag needs an NFC-V tag (ISO 15693)."));
+}
+
+// Fields of other programs: only on request
+void TestCoreFlow::openSpoolKeepsOthers()
+{
+    using osc::openspool::Data;
+    Data old = data("PLA");
+    old.note.clear();
+    old.others = {{"list", "[1,{\"a\":null}]"}, {"text", osc::jsonQuoted("Gr\xC3\xBCn \"x\"")}};
+    const auto put = [](FakeNtag *tag, const Data &d) {
+        const osc::Bytes area = osc::ndef::wrapTlv(osc::openspool::toNdefMessage(d));
+        tag->data.replace(0, qsizetype(area.size()), corebridge::toQByteArray(area));
+    };
+    const auto on = [](const FakeNtag &tag) {
+        bool found = false;
+        Data d;
+        osc::Text ignored;
+        osc::openspool::fromNdefMessage(osc::ndef::findTlvMessage(corebridge::toBytes(tag.data), &found),
+                                        corebridge::parseJsonObject, &d, &ignored);
+        return d;
+    };
+    osc::Text error;
+    osc::openspool::WriteRequest request;
+    request.data = old;
+    request.data.others.clear();
+    request.protection = Protection::Keep;
+    // As the command line: gone
+    FakeNtag tag(u"NTAG215"_s);
+    put(&tag, old);
+    Device plain(&tag);
+    QVERIFY(plain.write(request));
+    QVERIFY(plain.end.kind == Do::Finished);
+    QVERIFY(on(tag).others.empty());
+    // Asked for: as they were
+    request.keepsOthers = corebridge::parseJsonObject;
+    put(&tag, old);
+    request.data.note = "Shelf";
+    Device keeps(&tag);
+    QVERIFY(keeps.write(request));
+    QVERIFY(keeps.end.kind == Do::Finished);
+    QCOMPARE(on(tag).note, "Shelf");
+    QVERIFY(on(tag).others == old.others);
+    // Cut off: the second try has them
+    FakeNtag *on215 = &tag;
+    Device cut([&on215](const QJsonObject &o) { return on215->handle(o); });
+    QVERIFY(cut.flow.start(request, &error));
+    QVERIFY(cut.flow.check(cut.analyze()).empty());
+    const QByteArray whole = tag.data;
+    tag.data.replace(60, 40, QByteArray(40, '\x01'));
+    QVERIFY(cut.write(request));
+    QVERIFY(cut.end.kind == Do::Finished);
+    QVERIFY(on(tag).others == old.others);
+    // Not on another tag, nor after a reset
+    FakeNtag broken(u"NTAG215"_s);
+    broken.uid = u"04112233445566"_s;
+    broken.data = whole;
+    broken.data.replace(60, 40, QByteArray(40, '\x01'));
+    on215 = &broken;
+    QVERIFY(cut.write(request));
+    QVERIFY(on(broken).others.empty());
+    // Too large only with them: refused, nothing written
+    old.others.emplace_back("long", osc::jsonQuoted(std::string(200, 'x')));
+    put(&tag, old);
+    request.data.note = std::string(120, 'n');
+    const int before = tag.writes;
+    Device large(&tag);
+    QVERIFY(large.write(request));
+    QCOMPARE(large.end.code, std::string("refused"));
+    QCOMPARE(tag.writes, before);
+    FakeNtag blank(u"NTAG215"_s);
+    Device other(&blank);
+    QVERIFY(other.write(request));
+    QVERIFY(other.end.kind == Do::Finished);
+    QVERIFY(on(blank).others.empty());
+    // What counts as the same filament
+    const auto same = [&old](const std::function<void(Data *)> &change) {
+        Data d = old;
+        change(&d);
+        return osc::openspool::sameFilament(d, old, true) && osc::openspool::sameFilament(old, d, true);
+    };
+    QVERIFY(same([](Data *d) { d->weight = "5"; d->note = "x"; d->minTemp = 1; }));
+    QVERIFY(same([](Data *d) { d->material.clear(); d->colorName.clear(); }));
+    Data unnamed = old;
+    unnamed.colorName = old.colorName.empty() ? "Pink" : "";
+    QVERIFY(!osc::openspool::sameFilament(old, unnamed, false));
+    QVERIFY(osc::openspool::sameFilament(old, old, false));
+    QVERIFY(same([](Data *d) { d->colorHex = '#' + d->colorHex + "ff"; }));
+    QVERIFY(!same([](Data *d) { d->colorHex += "80"; }));
+    QVERIFY(!same([](Data *d) { d->colorHex = "010203"; }));
+    QVERIFY(!same([](Data *d) { d->type = "PETG"; }));
+    QVERIFY(!same([](Data *d) { d->brand = "Other"; }));
+    old.material = "PLA+";
+    QVERIFY(!same([](Data *d) { d->material = "PLA Silk"; }));
 }
 
 void TestCoreFlow::openPrintTagOutOfOrder()

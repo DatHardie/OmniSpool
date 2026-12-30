@@ -181,7 +181,10 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_reader = new OpenSpoolRead(m_connection, this);
     connect(m_reader, &OpenSpoolRead::logMessage, this, &OpenSpoolTab::logMessage);
     connect(m_reader, &OpenSpoolRead::finished, this, &OpenSpoolTab::onReadFinished);
-    connect(m_writer, &OpenSpoolWrite::finished, this, &OpenSpoolTab::finished);
+    connect(m_writer, &OpenSpoolWrite::finished, this, [this](bool ok) {
+        m_checks->written(ok);
+        emit finished(ok);
+    });
     connect(m_reader, &OpenSpoolRead::finished, this, &OpenSpoolTab::finished);
     connect(missing, &DatabaseRow::wanted, this, &OpenSpoolTab::databaseWanted);
     const auto showData = [this, missing] {
@@ -216,6 +219,7 @@ OpenSpoolData OpenSpoolTab::data() const
 void OpenSpoolTab::setData(const OpenSpoolData &d)
 {
     // Tag content as is, nothing from the database
+    m_readUid.clear();
     for (QWidget *w : std::initializer_list<QWidget *>{m_brand, m_material, m_type, m_color})
         w->blockSignals(true);
     m_brand->setEditText(d.brand);
@@ -390,6 +394,11 @@ void OpenSpoolTab::onReadFinished(bool ok, const QString &error)
     }
     setData(r.data);
     m_checks->checkRead();
+    m_readUid = r.identity.isValid() ? r.identity.uid : r.ntag.uid;
+    if (!r.data.others.isEmpty())
+        //: %1 = names of fields
+        emit logMessage(tr("The tag has fields of other programs. They stay when you write the same filament to it "
+                           "again: %1").arg(r.data.others.join(u", "_s)));
 }
 
 void OpenSpoolTab::writeTag()
@@ -399,11 +408,15 @@ void OpenSpoolTab::writeTag()
         emit logMessage(tr("A check changed the form; check it and write again."));
         return;
     }
+    m_checks->writing();
     OpenSpoolWrite::Request request;
     request.data = data();
+    request.keepsOthers = true;
+    request.readUid = m_readUid;
     request.passwordName = m_protection->selectedName();
     request.protection = m_protection->mode();
-    m_writer->start(request);
+    if (!m_writer->start(request))
+        m_checks->written(false);
 }
 
 void OpenSpoolTab::removeProtection()

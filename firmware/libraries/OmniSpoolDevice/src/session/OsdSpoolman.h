@@ -111,6 +111,9 @@ public:
     void forget();
 
     void load(bool archived);
+    void reload(); // the list last asked for
+    // Asked for, but not received
+    bool awaitsList() const { return m_awaited; }
     void setTag(const std::string &uid); // looks for its owner
     void link(int spoolId);              // the tag
     void unlink();                       // the tag from its spool
@@ -129,7 +132,7 @@ private:
     void send(osc::spoolman::Request request);
     void finished();
     void fail(const std::string &code, const osc::Text &message);
-    void lookUp();
+    void lookUp(bool ask);
     void forgetOwner();
     void moved(int spoolId); // 0: unlinked
     Secrets::State read(std::string *server, std::string *user, std::string *password) const;
@@ -152,6 +155,7 @@ private:
     bool m_online = false;
     long long m_askEndMs = 0; // 0: no question waits
     bool m_archived = false; // asked for
+    bool m_awaited = false;
     std::vector<std::string> m_plain; // user agreed to http://
     std::string m_tag;    // on the reader
     std::string m_looked; // asked the server for it

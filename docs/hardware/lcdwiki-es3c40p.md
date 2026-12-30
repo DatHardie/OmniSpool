@@ -56,11 +56,12 @@ shorter, for example **Reset**.
 
 - **OpenSpool, OpenPrintTag**: choose brand, material and color from the [database](#databases), or
   enter your own values. Write protection is none, a permanent lock or a [saved password](#tag-passwords).
-  OpenPrintTag needs a [reader for NFC-V](README.md#reader-modules), without a PC that is the CLRC663, and always writes a new spool.
+  OpenPrintTag needs a [reader for NFC-V](README.md#reader-modules), without a PC that is the CLRC663; writing replaces everything on the tag.
 - **TigerTag**: choose a brand and one of its [products](#databases), or **Own values ...** at the
   end of a list. TigerTag knows no write protection. The board has no clock, so the tag gets no date.
 - **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink it, or
-  to write the spool's data as OpenSpool or OpenPrintTag.
+  to write the spool's data as OpenSpool or OpenPrintTag. OpenPrintTag also gets what is left on the spool; to
+  write a full one, choose its weight again.
 - **Bambu Lab** writes a clone onto a [magic tag](../user-guide.md#bambu-lab), after a question also onto one
   in use, and needs an RC522, a PN532 or a CLRC663. Choose material and color from the [database](#databases), or one of your own scans.
   For each clone the board picks one of the saved tags of this color at random; a few colors have

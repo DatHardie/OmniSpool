@@ -38,11 +38,20 @@ double positive(const Value &value)
     return value.isNumber() && value.number() > 0 ? value.number() : 0;
 }
 
+// 0: a refill without a reel
+template <typename Value>
+std::optional<double> emptyWeight(const Value &owner)
+{
+    const Value weight = owner.at("spool_weight");
+    return weight.isNumber() && weight.number() >= 0 ? std::optional(weight.number()) : std::nullopt;
+}
+
 template <typename Value>
 Values readValues(const Value &filament)
 {
     return {positiveId(filament.at("settings_extruder_temp")), positive(filament.at("weight")),
-            positive(filament.at("diameter"))};
+            positive(filament.at("diameter")), positiveId(filament.at("settings_bed_temp")),
+            positive(filament.at("density")), emptyWeight(filament)};
 }
 
 template <typename Value>
@@ -114,11 +123,11 @@ bool readSpool(const Value &value, Spool *spool)
         return false;
     if (remaining.isNumber())
         spool->remainingWeight = remaining.number();
-#if OSC_FEATURE_PC_EXTRAS
     // Of this spool, else of its filament
     const double initial = positive(value.at("initial_weight"));
     spool->fullWeight = initial > 0 ? initial : spool->values.weight;
-#endif
+    if (const std::optional<double> empty = emptyWeight(value))
+        spool->values.emptySpool = empty;
     spool->archived = archived.isBool() && archived.boolean();
     return readTags(value.at("tags"), &spool->tags);
 }

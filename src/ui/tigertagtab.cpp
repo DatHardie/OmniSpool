@@ -451,7 +451,6 @@ void TigerTagTab::showProducts()
 void TigerTagTab::selectProduct(int index)
 {
     m_product = index;
-    m_tagIndex = 0; // another spool
     if (const tigerdb::Product *p = product()) {
         m_ownOpen = false;
         showValues(p->data);
@@ -527,7 +526,6 @@ tigertag::Data TigerTagTab::data() const
     else
         tiger::setFull(&d);
     d.td = quint16(qRound(m_td->value() * 10));
-    d.tagIndex = m_tagIndex;
     d.message = corebridge::toStd(m_message->text().trimmed());
     return d;
 }
@@ -552,10 +550,7 @@ void TigerTagTab::setData(const tigertag::Data &d)
     selectProduct(index);
     if (index < 0)
         showValues(d);
-    m_tagIndex = d.tagIndex;
-    tigertag::Data left = d;
-    left.measure = d.available;
-    m_remaining->setValue(d.available == d.measure ? 0 : int(tiger::grams(left)));
+    m_remaining->setValue(tiger::isUsed(d) ? int(tiger::gramsLeft(d)) : 0);
     m_td->setValue(d.td / 10.0);
     m_message->setText(corebridge::fromStd(d.message));
     updateStatus();
@@ -651,7 +646,7 @@ void TigerTagTab::writeTag()
         return;
     }
     updateStatus(); // what was read is replaced
-    m_writer->start(data());
+    m_writer->start(data(), true);
 }
 
 void TigerTagTab::onRead(bool ok)

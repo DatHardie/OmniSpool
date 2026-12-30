@@ -237,6 +237,9 @@ const Entry German[] = {
     {"OpenSpoolWrite", "Cancelled.", "Abgebrochen."},
     {"OpenSpoolWrite", "Choose or create a password first.", "Erst ein Passwort ausw\303\244hlen oder anlegen."},
     {"OpenSpoolWrite", "Data sectors locked permanently. The directory (MAD) is not locked: its key B is not known.", "Datensektoren dauerhaft gesperrt. Das Verzeichnis (MAD) ist nicht gesperrt: Sein Schl\303\274ssel B ist nicht bekannt."},
+#if OSC_FEATURE_PC_EXTRAS
+    {"OpenSpoolWrite", "Fields of other programs are left out: %1", "Angaben anderer Programme entfallen: %1"},
+#endif
 #if OSC_FEATURE_STEP_TEXTS
     {"OpenSpoolWrite", "Identify tag", "Tag erkennen"},
 #endif
@@ -431,6 +434,7 @@ const Entry German[] = {
     {"OsdUi", "%1 min", "%1 min"},
     {"OsdUi", "%1 of %2", "%1 von %2"},
     {"OsdUi", "%1 of %2 MB", "%1 von %2 MB"},
+    {"OsdUi", "%1 of %2 g", "%1 von %2 g"},
     {"OsdUi", "%1 s", "%1 s"},
     {"OsdUi", "%1: %2 of %3 MB", "%1: %2 von %3 MB"},
     {"OsdUi", "8 to 63 characters", "8 bis 63 Zeichen"},

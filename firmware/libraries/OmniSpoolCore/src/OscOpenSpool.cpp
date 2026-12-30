@@ -269,7 +269,16 @@ std::vector<std::pair<std::string, std::string>> jsonMembers(const Data &d)
 
 std::string toJson(const Data &d)
 {
+#if OSC_FEATURE_PC_EXTRAS
+    JsonObject all;
+    for (const auto &[key, value] : jsonMembers(d))
+        all.emplace_back(key, jsonString(value));
+    for (const auto &[key, json] : d.others)
+        all.emplace_back(key, JsonValue{JsonValue::Kind::Number, json}); // as it stands
+    return compactJson(all);
+#else
     return jsonText(jsonMembers(d));
+#endif
 }
 
 Bytes toNdefMessage(const Data &d)
@@ -339,6 +348,35 @@ Text sizeText(const Bytes &ndefMessage)
         OSC_TR("OpenSpoolTab", "Too much data for readers with OpenSpool's own firmware."));
 }
 
+#if OSC_FEATURE_PC_EXTRAS
+bool sameFilament(const Data &a, const Data &b, bool fillsIn)
+{
+    const auto fits = [fillsIn](const std::string &x, const std::string &y) {
+        return x == y || (fillsIn && (x.empty() || y.empty()));
+    };
+    const auto code = [](const std::string &text) {
+        const std::string hex = normalizeHex(text);
+        return hex.size() == 8 && hex.substr(6) == "FF" ? hex.substr(0, 6) : hex;
+    };
+    return a.brand == b.brand && a.type == b.type && code(a.colorHex) == code(b.colorHex) && fits(a.material, b.material)
+        && fits(a.colorName, b.colorName);
+}
+
+namespace {
+
+bool isOwnKey(const std::string &key)
+{
+    for (const char *own : {"protocol", "version", "type", "brand", "color_hex", "min_temp", "max_temp", "color_name",
+                            "material", "weight", "diameter", "note"}) {
+        if (key == own)
+            return true;
+    }
+    return false;
+}
+
+} // namespace
+#endif
+
 bool fromJson(const JsonObject &json, Data *d, Text *error)
 {
     const JsonValue protocol = jsonValue(json, "protocol");
@@ -357,6 +395,13 @@ bool fromJson(const JsonObject &json, Data *d, Text *error)
     out.weight = fieldText(jsonValue(json, "weight"));
     out.diameter = fieldText(jsonValue(json, "diameter"));
     out.note = fieldText(jsonValue(json, "note"));
+#if OSC_FEATURE_PC_EXTRAS
+    for (const auto &[key, value] : json) {
+        if (isOwnKey(key) || (value.kind != JsonValue::Kind::String && value.text.empty()))
+            continue;
+        out.others.emplace_back(key, value.kind == JsonValue::Kind::String ? jsonQuoted(value.text) : value.text);
+    }
+#endif
     *d = out;
     return true;
 }

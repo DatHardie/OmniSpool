@@ -106,6 +106,7 @@ void Spoolman::begin()
     dropPassword();
     m_entered = false;
     m_looked.clear();
+    m_archived = m_awaited = false;
     m_view = {};
     m_view.uid = m_tag;
     changed();
@@ -163,6 +164,7 @@ void Spoolman::setUp(const std::string &server, const std::string &user, const s
     view.uid = m_tag;
     view.stored = kept && m_view.stored;
     m_view = std::move(view);
+    m_archived = m_awaited = false;
     m_looked.clear();
     m_entered = m_entered || !kept;
     start(Action::Check);
@@ -233,6 +235,12 @@ bool Spoolman::keepsPassword(const std::string &server, const std::string &user)
 void Spoolman::load(bool archived)
 {
     m_archived = archived;
+    reload();
+}
+
+void Spoolman::reload()
+{
+    m_awaited = true;
     start(Action::List);
 }
 
@@ -254,7 +262,7 @@ void Spoolman::setTag(const std::string &uid)
 }
 
 // In the list, else ask the server
-void Spoolman::lookUp()
+void Spoolman::lookUp(bool ask)
 {
     m_looked = m_tag;
     for (const Spool &spool : m_view.spools) {
@@ -264,7 +272,8 @@ void Spoolman::lookUp()
             return changed();
         }
     }
-    start(Action::Find);
+    if (ask)
+        start(Action::Find);
 }
 
 void Spoolman::link(int spoolId)
@@ -272,6 +281,7 @@ void Spoolman::link(int spoolId)
     if (isWriting() || m_tag.empty())
         return;
     m_spoolId = spoolId;
+    m_looked = m_tag; // no search behind the result
     start(Action::Link);
 }
 
@@ -443,6 +453,7 @@ void Spoolman::finished()
             return;
         m_view.spools = std::move(o.spools);
         m_view.listed = true;
+        m_awaited = false;
         m_view.archived = m_archived;
         m_looked.clear();
         forgetOwner(); // maybe moved meanwhile
@@ -504,10 +515,9 @@ void Spoolman::tick(bool online, long long nowMs)
         m_askEndMs = nowMs + AskMs;
     else if (nowMs >= m_askEndMs)
         answer(false); // else the screen never goes dark
-    const bool idle = m_view.state != State::Working && m_view.state != State::Ask
-        && !(m_view.state == State::Failed && m_view.action == Action::List); // still to be seen
-    if (idle && m_view.listed && !m_tag.empty() && m_looked != m_tag)
-        lookUp();
+    // A failed list is still to be seen
+    if (m_view.state != State::Working && m_view.state != State::Ask && m_view.listed && !m_tag.empty() && m_looked != m_tag)
+        lookUp(m_view.state != State::Failed || m_view.action != Action::List);
 }
 
 std::vector<int> searchSpools(const std::vector<Spool> &spools, const std::string &text)

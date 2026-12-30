@@ -40,6 +40,9 @@ void Filament::pickColor(const filaments::Table &table, int maker, int material,
     if (maker < 0 || maker >= table.makerCount || material < 0 || material >= table.materialCount || !found)
         return;
     const filaments::Color &picked = table.colors[index];
+    spoolId = 0;
+    remaining.reset();
+    emptySpool.reset();
     listed = true;
     ownCode = picked.digits != 6;
     values = *found;
@@ -64,6 +67,9 @@ void Filament::pickOwn(const std::string &brand, const std::string &material, co
         data.weight.clear();
         data.diameter.clear();
     }
+    spoolId = 0;
+    remaining.reset();
+    emptySpool.reset();
     listed = false;
     ownCode = true;
     values = {};
@@ -104,16 +110,44 @@ void Filament::pickSpool(const filaments::Table &table, const osc::spoolman::Spo
         data.minTemp = data.maxTemp = v.extruderTemp;
         typicalTemps = false;
     }
-    if (v.weight >= 0.5 && v.weight < 100000)
-        data.weight = std::to_string(std::lround(v.weight));
+    if (spool.fullWeight >= 0.5 && spool.fullWeight < 100000)
+        data.weight = std::to_string(std::lround(spool.fullWeight));
     if (v.diameter >= 0.005 && v.diameter < 100)
         data.diameter = diameterText(static_cast<int>(std::lround(v.diameter * 100)));
+    if (v.bedTemp > 0 && v.bedTemp <= osc::openspool::MaxTemp)
+        values.minBed = values.maxBed = static_cast<std::uint16_t>(v.bedTemp);
+    if (v.density >= 0.00005 && v.density < 6.5535)
+        values.density = static_cast<std::uint16_t>(std::lround(v.density * 10000));
+    spoolId = spool.id;
+    remaining = spool.remainingWeight;
+    emptySpool = v.emptySpool;
+}
+
+void Filament::pickWeight(const std::string &weight)
+{
+    if (weight != data.weight)
+        emptySpool.reset(); // of another size
+    spoolId = 0;
+    remaining.reset();
+    data.weight = weight;
+}
+
+std::optional<int> Filament::left() const
+{
+    const int full = osc::toInt(data.weight);
+    if (!remaining || *remaining < 0 || *remaining >= full)
+        return std::nullopt;
+    const int grams = static_cast<int>(std::lround(*remaining));
+    return grams < full ? std::optional(grams) : std::nullopt;
 }
 
 void Filament::pickType(const std::string &type)
 {
-    if (data.material.empty() && type != data.type)
+    if (data.material.empty() && type != data.type) {
         tigerMaterial = 0; // the type names the product
+        if (!listed)
+            values = {};
+    }
     data.type = type;
     if (!listed && data.material.empty())
         materialType = materialTypeFor(type);
@@ -128,6 +162,7 @@ void Filament::pickMaterialType(const std::string &type)
     const std::string name = osc::trimmed(product()), known = materialTypeFor(name);
     if (!listed && !type.empty() && !known.empty() && osc::equalNoCase(name, known) && known != type) {
         data.material.clear();
+        values = {}; // of the other material
         pickType(osc::openspool::typeForMaterial(type));
         if (data.type != type)
             data.material = type;
@@ -179,8 +214,12 @@ osc::opt::Request openPrintTagRequest(const Filament &filament, osc::TagProtecti
         if (weight > 0 && v.weights[i] == weight)
             n.emptySpool = v.spools[i] / 10.0;
     }
+    if (filament.emptySpool)
+        n.emptySpool = *filament.emptySpool;
     for (const auto &[field, value] : osc::opt::dbFields(n))
         r.main[field] = osc::opt::numberValue(value);
+    if (const std::optional<int> left = filament.left())
+        r.aux["consumed_weight"] = osc::opt::numberValue(weight - *left);
     return r;
 }
 
@@ -213,6 +252,8 @@ osc::tiger::Data tigerTagData(const Filament &filament, const osc::tigerdb::Tabl
         t.diameter = osc::tiger::diameterFor(d.diameter); // others: refused
     t.measure = static_cast<std::uint32_t>(std::max(osc::toInt(d.weight), 0));
     osc::tiger::setFull(&t);
+    if (const std::optional<int> left = filament.left())
+        t.available = static_cast<std::uint32_t>(*left);
     const osc::tigerdb::Material *m = names.material(t.material);
     if (m)
         osc::tigerdb::fillFromMaterial(&t, *m);

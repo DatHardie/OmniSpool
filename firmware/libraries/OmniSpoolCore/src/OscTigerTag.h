@@ -99,6 +99,11 @@ bool keepsSignature(const Bytes &before, const Bytes &after);
 std::string fitMessage(const std::string &text);
 // Grams, 0 if the unit is no weight
 std::uint32_t grams(const Data &data);
+std::uint32_t gramsLeft(const Data &data);
+// Makers leave the rest at 0: not given
+bool isUsed(const Data &data);
+// Weight and temperatures may differ
+bool sameFilament(const Data &a, const Data &b);
 // Own tag: TigerTag, no maker, 1.75 mm
 Data ownData();
 // No rest given: the spool is full

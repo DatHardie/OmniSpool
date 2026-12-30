@@ -5,6 +5,7 @@
 #include "core/firmwareupdate.h"
 #include "core/networkreader.h"
 
+#include <QHash>
 #include <QJsonObject>
 #include <QList>
 #include <QMap>
@@ -63,6 +64,7 @@ private:
     void syncVendor();
     void selectReportedMcu();
     void selectReportedReader();
+    void rememberPort();   // for the next start
     void rememberReader(); // names its port
     void applyReaderSetting(bool changed);
     bool hasBus(int bus) const; // the board has pins for it
@@ -71,6 +73,7 @@ private:
     void refreshPorts();
     void fillPorts(const Ports &ports);
     bool renamePorts(const Ports &ports); // false: other ports
+    static QHash<QString, QString> devicesOf(const Ports &ports);
     void fillNetwork();
     void askPassword(const QString &name, bool wrong);
     void fillReaders();
@@ -107,7 +110,9 @@ private:
     QComboBox *m_transport;
     QComboBox *m_port;
     Ports m_serialPorts; // last seen
+    QHash<QString, QString> m_usbDevices; // of these, by name
     QString m_lostPort;  // chosen, then unplugged or not found
+    QString m_lostDevice; // its USB device, may be empty
     QTimer *m_portTimer;
     QComboBox *m_reader;
     QComboBox *m_bus;

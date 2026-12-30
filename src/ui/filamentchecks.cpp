@@ -16,6 +16,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -28,12 +29,15 @@ QString opaqueHex(const QString &text)
     return hex.size() == 8 && hex.endsWith("FF"_L1) ? hex.first(6) : hex;
 }
 
+QList<FilamentChecks *> s_forms; // all open ones
+
 } // namespace
 
 FilamentChecks::FilamentChecks(FilamentDb *db, const Fields &fields, QWidget *dialogParent)
     : QObject(dialogParent), m_db(db), m_fields(fields), m_dialogParent(dialogParent),
       m_hexPause(new QTimer(this))
 {
+    s_forms << this;
     // Checks choices, not keystrokes
     // Focus leaves on press: dialogs await the release
     // Combos with matching text emit activated on blur
@@ -85,6 +89,11 @@ FilamentChecks::FilamentChecks(FilamentDb *db, const Fields &fields, QWidget *di
     }
 }
 
+FilamentChecks::~FilamentChecks()
+{
+    s_forms.removeOne(this);
+}
+
 // Writing checks again anyway
 void FilamentChecks::later(std::function<void()> check)
 {
@@ -108,12 +117,12 @@ void FilamentChecks::fillColors(const QString &shown)
         return;
     const QSignalBlocker blocker(combo);
     combo->clear();
-    const auto add = [combo](const ColorEntry &c, const QString &tip) {
+    const auto add = [this, combo](const ColorEntry &c, const QString &tip) {
         if (combo->findText(c.name, Qt::MatchFixedString) >= 0)
             return; // the first one counts, see FilamentDb::find()
         combo->addItem(c.name);
         const int index = combo->count() - 1;
-        const QColor color(u'#' + c.rgb());
+        const QColor color(u'#' + codeOf(c).left(6));
         if (color.isValid())
             combo->setItemData(index, color, Qt::DecorationRole);
         if (!tip.isEmpty())
@@ -160,7 +169,56 @@ void FilamentChecks::accept()
     m_checkedHex = m_fields.hex ? m_fields.hex->text().trimmed() : QString();
     m_filledHex.clear();
     m_readColor.clear();
+    m_filledType.clear();
     updateDeleteButton();
+}
+
+void FilamentChecks::writing()
+{
+    m_writtenColor.reset();
+    if (!m_fields.hex)
+        return;
+    const OwnColor color{text(m_fields.brand), text(m_fields.material), text(m_fields.color),
+                         opaqueHex(m_fields.hex->text())};
+    if (!color.brand.isEmpty() && !color.material.isEmpty() && !color.name.isEmpty()
+        && (color.hex.size() == 6 || (m_fields.translucent && color.hex.size() == 8)) && !knownColor(color.name))
+        m_writtenColor = color;
+}
+
+void FilamentChecks::written(bool ok)
+{
+    const std::optional<OwnColor> color = std::exchange(m_writtenColor, std::nullopt);
+    if (!ok || !color)
+        return;
+    filamentcolors::saveOwnColor(color->brand, color->material, color->name, color->hex);
+    fillColors(text(m_fields.color));
+    emit formChanged();
+    refreshOthers();
+}
+
+void FilamentChecks::refreshOthers()
+{
+    for (FilamentChecks *form : std::as_const(s_forms)) {
+        if (form == this)
+            continue;
+        form->fillColors(form->text(form->m_fields.color));
+        emit form->formChanged();
+    }
+}
+
+QString FilamentChecks::codeOf(const std::optional<ColorEntry> &color) const
+{
+    if (!color)
+        return {};
+    // Transparency in the lists is unclear
+    const bool own = m_fields.translucent && ownColor(color->name);
+    return own ? openspool::normalizeHex(color->hex) : color->rgb();
+}
+
+void FilamentChecks::setType(const QString &type)
+{
+    m_filledType = type;
+    m_fields.type->setEditText(type);
 }
 
 QString FilamentChecks::brandAndColor() const
@@ -188,7 +246,7 @@ void FilamentChecks::checkRead()
         const QString color = text(m_fields.color);
         const QString hex = opaqueHex(m_fields.hex->text());
         const std::optional<ColorEntry> known = knownColor(color);
-        const QString knownHex = known ? known->rgb() : QString();
+        const QString knownHex = codeOf(known);
         if (!hex.isEmpty() && !knownHex.isEmpty() && hex != knownHex) {
             //: %1 = color code, %2 = color, %3 = color code in the list
             emit logMessage(tr("The tag has the color code %1 for %2; the color list has %3.")
@@ -208,6 +266,8 @@ void FilamentChecks::checkType(bool picked)
     const QString material = text(m_fields.material);
     if (m_checking || (!picked && type == m_checkedType))
         return;
+    if (type != m_filledType)
+        m_filledType.clear();
     // Asked before for this pair
     const bool decided = type == m_checkedType && material == m_checkedMaterial;
     m_checking = true;
@@ -235,7 +295,7 @@ void FilamentChecks::checkMaterial(bool picked)
 {
     if (!m_fields.type || !m_fields.material)
         return;
-    const QString type = text(m_fields.type);
+    QString type = text(m_fields.type);
     const QString material = text(m_fields.material);
     if (m_checking || (!picked && material == m_checkedMaterial))
         return;
@@ -243,11 +303,16 @@ void FilamentChecks::checkMaterial(bool picked)
     const bool decided = type == m_checkedType && material == m_checkedMaterial;
     m_checking = true;
     const QString matching = openspool::typeForMaterial(material);
+    // Nobody chose the type of the last material
+    if (!material.isEmpty() && !type.isEmpty() && type == m_filledType) {
+        setType(matching);
+        type = matching;
+    }
     if (!material.isEmpty() && matching.isEmpty()) {
         if (type.isEmpty() && !decided)
             emit logMessage(tr("No filament type known for \"%1\": choose one.").arg(material));
     } else if (!material.isEmpty() && type.isEmpty()) {
-        m_fields.type->setEditText(matching);
+        setType(matching);
     } else if (!decided && !openspool::typeFitsMaterial(type, material)) {
         //: %1 = material, %2 = filament type
         const QString message = tr("The material %1 does not fit the filament type %2.")
@@ -258,7 +323,7 @@ void FilamentChecks::checkMaterial(bool picked)
         //: %1 = filament type
         if (!keepBoth(tr("Filament type and material"), message,
                       tr("Use filament type %1").arg(matching)))
-            m_fields.type->setEditText(matching);
+            setType(matching);
     }
     m_checkedType = text(m_fields.type);
     m_checkedMaterial = text(m_fields.material);
@@ -270,7 +335,7 @@ bool FilamentChecks::isListedCode(const QString &hex) const
 {
     const std::optional<ColorEntry> before = knownColor(m_checkedColor);
     return (hex == m_filledHex && m_readColor.isEmpty())
-           || (before && !before->rgb().isEmpty() && before->rgb() == opaqueHex(hex));
+           || (before && !codeOf(before).isEmpty() && codeOf(before) == opaqueHex(hex));
 }
 
 // False if it cleared the color code
@@ -287,7 +352,7 @@ bool FilamentChecks::checkColor(bool picked)
     m_checking = true;
     bool kept = true;
     const std::optional<ColorEntry> known = knownColor(color);
-    const QString knownHex = known ? known->rgb() : QString();
+    const QString knownHex = codeOf(known);
     if (known && knownHex.isEmpty()) {
         // The color of the tag keeps its code
         const bool filled = !m_filledHex.isEmpty() && hexText == m_filledHex && brandAndColor() != m_readColor;
@@ -339,7 +404,7 @@ void FilamentChecks::checkHex()
     const QString color = text(m_fields.color);
     const QString hex = openspool::normalizeHex(hexText);
     const std::optional<ColorEntry> known = knownColor(color);
-    const QString knownHex = known ? known->rgb() : QString();
+    const QString knownHex = codeOf(known);
     // Only codes the tag can take
     if (hex.size() == 6 && !knownHex.isEmpty() && hex != knownHex) {
         const QString name = askColorName(color, knownHex, hex);
@@ -355,6 +420,7 @@ void FilamentChecks::checkHex()
             }
             updateDeleteButton();
             emit formChanged();
+            refreshOthers();
         }
     }
     m_checkedColor = text(m_fields.color);
@@ -402,7 +468,11 @@ void FilamentChecks::deleteOwnColor()
         const QSignalBlocker blocker(m_fields.color);
         m_fields.color->setEditText(name);
     }
+    const QString type = m_filledType;
     accept();
+    m_filledType = type;
+    emit formChanged();
+    refreshOthers();
 }
 
 void FilamentChecks::updateDeleteButton()

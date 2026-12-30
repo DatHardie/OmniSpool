@@ -185,6 +185,8 @@ inline constexpr char EmptySpoolField[] = "empty_container_weight";
 std::vector<std::pair<const char *, double>> dbFields(const DbValues &values);
 // Net weight in g: actual, else nominal
 double fullWeight(const Fields &main); // 0: neither given
+// Grams left; empty: full or unknown
+std::optional<double> remainingWeight(const Fields &main, const Fields &aux);
 
 struct Layout
 {

@@ -14,6 +14,11 @@ struct UsbReader
     // Board and chip; empty: unknown
     QString name() const;
 
+    // Stays with the board; empty: no USB device
+    static QString device(const FirmwareFlasher::Port &port);
+    // Same kind without serial number, in another socket
+    static bool mayBe(const QString &device, const QString &other);
+
     // By USB device, not by port name
     static UsbReader known(const FirmwareFlasher::Port &port);
     void remember(const FirmwareFlasher::Port &port) const;

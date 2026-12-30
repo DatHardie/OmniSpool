@@ -35,13 +35,26 @@ QString deviceOf(const FirmwareFlasher::Port &port)
 // Settings key; empty: no USB device
 QString key(const FirmwareFlasher::Port &port)
 {
-    if (port.vid == 0)
-        return {};
-    return u"reader/usb/%1-%2-%3"_s.arg(port.vid, 4, 16, u'0').arg(port.pid, 4, 16, u'0')
-        .arg(QString::fromLatin1(QUrl::toPercentEncoding(deviceOf(port))));
+    const QString device = UsbReader::device(port);
+    return device.isEmpty() ? QString() : u"reader/usb/"_s + device;
 }
 
 } // namespace
+
+QString UsbReader::device(const FirmwareFlasher::Port &port)
+{
+    if (port.vid == 0)
+        return {};
+    return u"%1-%2-%3"_s.arg(port.vid, 4, 16, u'0').arg(port.pid, 4, 16, u'0')
+        .arg(QString::fromLatin1(QUrl::toPercentEncoding(deviceOf(port))));
+}
+
+bool UsbReader::mayBe(const QString &device, const QString &other)
+{
+    static const QRegularExpression socket(u"^([0-9a-f]{4}-[0-9a-f]{4}-)\\d+-[\\d.]+%3A"_s);
+    const QRegularExpressionMatch saved = socket.match(device), now = socket.match(other);
+    return saved.hasMatch() && now.hasMatch() && saved.captured(1) == now.captured(1);
+}
 
 QString UsbReader::name() const
 {

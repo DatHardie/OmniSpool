@@ -62,6 +62,8 @@ QString portKey(bool wifi)
     return wifi ? u"reader/network"_s : u"reader/port"_s;
 }
 
+// USB device of the last serial port
+constexpr auto DeviceKey = "reader/portDevice"_L1;
 constexpr int SearchAgainMs = 10000;
 constexpr int PortsMs = 2000;
 
@@ -343,7 +345,8 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_portTimer, &QTimer::timeout, this, [this] {
         if (isWifi() || !m_port->isEnabled())
             return;
-        if (const Ports ports = serialPorts(); ports != m_serialPorts)
+        const Ports ports = serialPorts();
+        if (ports != m_serialPorts || devicesOf(ports) != m_usbDevices)
             showPorts(ports);
     });
     connect(m_connection, &ReaderConnection::openFailed, this, [this](const QString &text) {
@@ -826,31 +829,66 @@ bool ReaderPanel::renamePorts(const Ports &ports)
     return true;
 }
 
+QHash<QString, QString> ReaderPanel::devicesOf(const Ports &ports)
+{
+    QHash<QString, QString> out;
+    for (const auto &port : ports)
+        out.insert(port.first, UsbReader::device(FirmwareFlasher::usbPort(port.first)));
+    return out;
+}
+
 void ReaderPanel::showPorts(const Ports &ports)
 {
-    if (renamePorts(ports))
-        return;
+    const QHash<QString, QString> before = std::exchange(m_usbDevices, devicesOf(ports));
+    // The device decides: names go round
+    const auto portOf = [this, &ports](const QString &name, const QString &device) {
+        if (hasPort(ports, name) && (device.isEmpty() || m_usbDevices.value(name) == device))
+            return name;
+        const auto it = std::find_if(ports.cbegin(), ports.cend(), [&](const auto &port) {
+            return !device.isEmpty() && m_usbDevices.value(port.first) == device;
+        });
+        return it == ports.cend() ? QString() : it->first;
+    };
     QStringList added;
     for (const auto &port : ports) {
         if (!hasPort(m_serialPorts, port.first))
             added << port.first;
     }
+    const bool renamed = renamePorts(ports);
     m_serialPorts = ports;
-    QString wanted = m_port->currentData().toString();
+    const QString chosen = m_port->currentData().toString(), chosenDevice = before.value(chosen);
+    QString wanted = chosen;
+    if (const QString now = chosenDevice.isEmpty() ? QString() : portOf(chosen, chosenDevice); !now.isEmpty())
+        wanted = now;
+    else if (const QString other = m_usbDevices.value(chosen); !chosenDevice.isEmpty() && !other.isEmpty()
+             && !before.key(other).isEmpty())
+        wanted.clear(); // another board has its name now
     // After the network readers it starts afresh
     const bool first = (m_port->count() == 0 && m_lostPort.isEmpty())
                        || NetworkReader::isPort(m_port->itemData(0).toString());
-    if (first)
-        wanted = QSettings().value(portKey(false)).toString();
-    // Plugged in again: chosen again
-    if (hasPort(ports, m_lostPort))
-        wanted = std::exchange(m_lostPort, {});
-    else if (!wanted.isEmpty() && !hasPort(ports, wanted))
-        m_lostPort = wanted;
+    if (first) {
+        const QString name = QSettings().value(portKey(false)).toString(), device = QSettings().value(DeviceKey).toString();
+        wanted = portOf(name, device);
+        if (wanted.isEmpty()) {
+            m_lostPort = name;
+            m_lostDevice = device;
+            if (UsbReader::mayBe(device, m_usbDevices.value(name)))
+                wanted = name;
+        }
+    } else if (const QString back = m_lostPort.isEmpty() ? QString() : portOf(m_lostPort, m_lostDevice); !back.isEmpty()) {
+        wanted = back; // plugged in again: chosen again
+        m_lostPort.clear();
+    } else if (added.contains(m_lostPort) && UsbReader::mayBe(m_lostDevice, m_usbDevices.value(m_lostPort))) {
+        wanted = m_lostPort; // a guess: still looked for
+    } else if (!chosen.isEmpty() && !hasPort(ports, wanted)) {
+        m_lostPort = chosen;
+        m_lostDevice = chosenDevice;
+    }
     // A board can come back under another name
     if (!first && !hasPort(ports, wanted) && added.size() == 1)
         wanted = added.first();
-    fillPorts(ports);
+    if (!renamed)
+        fillPorts(ports);
     // Never another board in its place
     if (const int idx = m_port->findData(wanted); idx >= 0 || !first)
         m_port->setCurrentIndex(idx);
@@ -912,7 +950,7 @@ void ReaderPanel::toggleConnect()
         showStatus(ReaderConnection::openFailedText(port, error));
         return;
     }
-    QSettings().setValue(portKey(isWifi()), port);
+    rememberPort();
     if (m_connection->isOpening()) {
         showStatus(tr("Connecting ..."));
         updateControls();
@@ -1150,8 +1188,19 @@ void ReaderPanel::selectReportedReader()
     m_syncingReader = false;
 }
 
+void ReaderPanel::rememberPort()
+{
+    const QString port = m_port->currentData().toString();
+    if (port.isEmpty())
+        return;
+    QSettings().setValue(portKey(isWifi()), port);
+    if (!isWifi())
+        QSettings().setValue(DeviceKey, UsbReader::device(FirmwareFlasher::usbPort(port)));
+}
+
 void ReaderPanel::rememberReader()
 {
+    rememberPort(); // another firmware, another device
     const ReaderInfo info = m_connection->readerInfo();
     const QString port = m_port->currentData().toString();
     const FirmwareFlasher::Port usb = FirmwareFlasher::usbPort(port);

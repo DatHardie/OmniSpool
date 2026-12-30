@@ -216,23 +216,28 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     std::tie(m_materialFold, fields) = fold(tr("Material"), u"optFoldMaterial"_s, 3);
     QWidget *box = m_materialFold->body();
     m_name = combo(u"optName"_s, true, box);
+    QAbstractButton *deleteColor = ui::iconButton(ui::Icon::Delete, tr("Delete own color"), box);
+    deleteColor->setObjectName(u"optDeleteColor"_s);
+    auto *nameRow = new QHBoxLayout;
+    nameRow->addWidget(m_name, 1);
+    nameRow->addWidget(deleteColor);
     m_hex = new QLineEdit(box);
     m_hex->setObjectName(u"optColor"_s);
     m_hex->setPlaceholderText(tr("e.g. FF8800 or FF8800CC"));
     auto *hexRow = new QHBoxLayout;
     hexRow->addWidget(m_hex, 1);
     hexRow->addWidget(ui::colorButton(m_hex, true));
-    m_class = combo(u"optClass"_s, false, box);
-    for (const opt::Item &i : spec().items(u"material_class"_s))
-        m_class->addItem(itemText(i), i.name);
     m_type = combo(u"optType"_s, false, box);
     m_type->addItem(tr("not set"), QJsonValue(QJsonValue::Null).toVariant());
     for (const opt::Item &i : spec().items(u"material_type"_s))
         m_type->addItem(itemText(i), i.name);
-    fields->addWidget(ui::labelled(tr("Name"), m_name, box), 0, 0);
-    fields->addWidget(ui::labelled(tr("Color code"), hexRow, box), 0, 1);
-    fields->addWidget(ui::labelled(tr("Material class"), m_class, box), 0, 2);
+    m_class = combo(u"optClass"_s, false, box);
+    for (const opt::Item &i : spec().items(u"material_class"_s))
+        m_class->addItem(itemText(i), i.name);
+    fields->addWidget(ui::labelled(tr("Name"), nameRow, box), 0, 0, 1, 2);
+    fields->addWidget(ui::labelled(tr("Color code"), hexRow, box), 0, 2);
     fields->addWidget(ui::labelled(tr("Material type"), m_type, box), 1, 0, 1, 3); // long names
+    fields->addWidget(ui::labelled(tr("Material class"), m_class, box), 2, 0);
 
     std::tie(m_temperatureFold, fields) = fold(tr("Temperatures"), u"optFoldTemperatures"_s, 3);
     box = m_temperatureFold->body();
@@ -362,7 +367,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     connect(m_brand, &QComboBox::currentTextChanged, this, &OpenPrintTagTab::onBrandChanged);
     connect(m_dbMaterial, &QComboBox::currentTextChanged, this, &OpenPrintTagTab::onMaterialChanged);
     connect(m_name, &QComboBox::currentTextChanged, this, &OpenPrintTagTab::onNameChanged);
-    m_checks = new FilamentChecks(m_db, {m_brand, nullptr, m_dbMaterial, m_name, m_hex, nullptr}, this);
+    m_checks = new FilamentChecks(m_db, {m_brand, nullptr, m_dbMaterial, m_name, m_hex, deleteColor, true}, this);
     connect(m_checks, &FilamentChecks::logMessage, this, &OpenPrintTagTab::logMessage);
     connect(m_checks, &FilamentChecks::formChanged, this, &OpenPrintTagTab::updateStatus);
     for (QLineEdit *e : m_edits.values() + QList<QLineEdit *>{m_hex, m_used})
@@ -407,7 +412,10 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     connect(m_reader, &OpenPrintTagRead::logMessage, this, &OpenPrintTagTab::logMessage);
     connect(m_reader, &OpenPrintTagRead::finished, this, &OpenPrintTagTab::onReadFinished);
     connect(m_reader, &OpenPrintTagRead::finished, this, &OpenPrintTagTab::finished);
-    connect(m_writer, &OpenPrintTagWrite::finished, this, &OpenPrintTagTab::finished);
+    connect(m_writer, &OpenPrintTagWrite::finished, this, [this](bool ok) {
+        m_checks->written(ok);
+        emit finished(ok);
+    });
     connect(missing, &DatabaseRow::wanted, this, &OpenPrintTagTab::databaseWanted);
     const auto showData = [this, missing] {
         populateBrands();
@@ -698,13 +706,10 @@ void OpenPrintTagTab::updateStatus()
         if (!it->isNull())
             aux.insert(it.key(), *it);
     }
-    const QJsonValue used = aux.value(u"consumed_weight"_s);
-    const double full = osc::opt::fullWeight(opt::toCore(main));
+    const std::optional<double> left = osc::opt::remainingWeight(opt::toCore(main), opt::toCore(aux));
     // Silent while the form has errors
-    m_remaining->setText(errors.isEmpty() && used.isDouble() && full > 0
-                             //: %1 = grams
-                             ? tr("remaining %1 g").arg(full - used.toDouble())
-                             : QString());
+    //: %1 = grams
+    m_remaining->setText(errors.isEmpty() && left ? tr("remaining %1 g").arg(*left) : QString());
     m_status->setText(errors.isEmpty() ? opt::sizeText(spec(), main) : errors.join(u'\n'));
     m_status->setHidden(m_status->text().isEmpty());
     showChoice(main, aux);
@@ -771,12 +776,11 @@ void OpenPrintTagTab::showChoice(const QJsonObject &main, const QJsonObject &aux
     m_writingFold->setSummary((m_change->isChecked() ? m_change : m_newSpool)->text());
     m_card->showSpool(m_brand->currentText().trimmed(), material.isEmpty() ? type : material, m_board->shownName(name),
                       color.isValid() ? QList<QColor>{color} : QList<QColor>());
-    const QJsonValue consumed = aux.value(u"consumed_weight"_s);
+    const std::optional<double> left = osc::opt::remainingWeight(opt::toCore(main), opt::toCore(aux));
     m_card->showFacts({{tr("Nozzle"), nozzle},
                        {tr("Bed"), bed},
                        {tr("Weight"), weight},
-                       {tr("Remaining"), full > 0 && consumed.toDouble() > 0 ? u"%1 g"_s.arg(full - consumed.toDouble())
-                                                                             : QString()}});
+                       {tr("Remaining"), left ? u"%1 g"_s.arg(*left) : QString()}});
 }
 
 void OpenPrintTagTab::readTag()
@@ -817,7 +821,9 @@ void OpenPrintTagTab::writeTag()
             emit logMessage(e);
         return;
     }
-    m_writer->start(r, m_protection->selectedName());
+    m_checks->writing();
+    if (!m_writer->start(r, m_protection->selectedName()))
+        m_checks->written(false);
 }
 
 void OpenPrintTagTab::removeProtection()

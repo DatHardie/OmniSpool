@@ -23,6 +23,9 @@ struct Values
     int extruderTemp = 0; // °C
     double weight = 0;    // g, full spool without the reel
     double diameter = 0;  // mm
+    int bedTemp = 0;      // °C
+    double density = 0;   // g/cm³
+    std::optional<double> emptySpool; // g, of a spool: its own first
 };
 
 // One spool from GET /api/v1/spool
@@ -35,9 +38,7 @@ struct Spool
     std::string material;
     std::string colorHex; // several: comma separated
     std::optional<double> remainingWeight;
-#if OSC_FEATURE_PC_EXTRAS
     double fullWeight = 0; // g, 0: unknown
-#endif
     bool archived = false;
     std::vector<std::string> tags;
     Values values;

@@ -35,6 +35,9 @@ public:
         Protection protection = Protection::Keep;
         QString passwordName; // new password; also tried as the current one
         bool removeOnly = false;
+        // The same filament keeps fields of other programs
+        bool keepsOthers = false;
+        QString readUid; // the tag the data are from
     };
     struct Result
     {

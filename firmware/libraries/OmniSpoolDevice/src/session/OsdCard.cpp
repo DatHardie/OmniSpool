@@ -47,8 +47,11 @@ void addTiger(const osc::tiger::Data &d, const TigerData &tiger, Card *card)
     card->minTemp = d.nozzleMin;
     card->maxTemp = d.nozzleMax;
     card->diameter = osc::tiger::diameterMm(d.diameter);
-    if (const std::uint32_t grams = osc::tiger::grams(d))
+    if (const std::uint32_t grams = osc::tiger::grams(d)) {
         card->weight = std::to_string(grams);
+        if (osc::tiger::isUsed(d))
+            card->left = std::to_string(osc::tiger::gramsLeft(d));
+    }
 }
 
 } // namespace
@@ -110,6 +113,10 @@ Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parse
     card.diameter = positive(main, "filament_diameter");
     const double weight = osc::opt::fullWeight(main);
     card.weight = weight > 0 ? osc::numberText(weight) : std::string();
+    if (const auto &aux = tag.data[static_cast<int>(osc::opt::Region::Aux)]) {
+        if (const std::optional<double> left = osc::opt::remainingWeight(main, *aux))
+            card.left = osc::numberText(std::round(*left));
+    }
     if (!card.material.empty() || !card.colorName.empty())
         card.detail = {}; // shown field by field
     return card;

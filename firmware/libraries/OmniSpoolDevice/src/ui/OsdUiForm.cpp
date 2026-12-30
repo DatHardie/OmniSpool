@@ -182,7 +182,11 @@ void Ui::formScreen()
           : m_protection == osc::TagProtection::Lock   ? render(OSC_TR("OsdUi", "permanent"))
                                                        : render(OSC_TR("OsdUi", "none")),
           [this] { open(Page::Protection); });
-    value(render(OSC_TR("OsdUi", "Weight")), orNotSet(d.weight, " g"), [this] { open(Page::Weight); });
+    // OpenSpool only has the full weight
+    const std::optional<int> left = openPrintTag ? m_filament.left() : std::nullopt;
+    value(render(OSC_TR("OsdUi", "Weight")),
+          orNotSet(weight(d.weight, left ? std::to_string(*left) : std::string()), ""),
+          [this] { open(Page::Weight); });
     value(render(OSC_TR("OsdUi", "Diameter")), orNotSet(decimal(d.diameter), " mm"), [this] { open(Page::Diameter); });
     // Own color or entry without usable code
     if (m_filament.ownCode)
@@ -454,7 +458,8 @@ void Ui::search(bool keepPlace)
     }
     m_found.insert(m_found.end(), found.begin(), found.end());
     m_found.push_back(OwnRow);
-    m_list->setCount(static_cast<int>(m_found.size()), keepPlace ? m_list->scrollY() : 0);
+    const int top = keepPlace ? m_list->scrollY() : m_page == Page::Spools ? std::exchange(m_spoolsTop, 0) : 0;
+    m_list->setCount(static_cast<int>(m_found.size()), top);
 }
 
 // ---- Own brand or color
@@ -663,7 +668,7 @@ void Ui::weightScreen()
     int index = 0;
     for (const std::string &weight : weights) {
         choice(list, index++, orNotSet(weight, " g"), weight == current, [this, weight] {
-            m_filament.data.weight = weight;
+            m_filament.pickWeight(weight);
             dataChanged();
             open(Page::Form);
         });
@@ -678,7 +683,7 @@ void Ui::ownWeightScreen()
     header(render(OSC_TR("OsdUi", "Weight")), [this] { open(Page::Weight); });
     field(92, 296, render(OSC_TR("OsdUi", "Grams without the spool")), {});
     keys(5, [this] { return m_text.find_first_not_of('0') != std::string::npos; }, [this] {
-        m_filament.data.weight = m_text.substr(m_text.find_first_not_of('0'));
+        m_filament.pickWeight(m_text.substr(m_text.find_first_not_of('0')));
         dataChanged();
         open(Page::Form);
     });

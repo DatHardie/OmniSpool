@@ -52,7 +52,9 @@ bool OpenSpoolWrite::start(const Request &request)
     m_result = Result();
     osc::Text error;
     if (!m_flow.start({openspool::toCore(request.data), request.protection,
-                       corebridge::toStd(request.passwordName), request.removeOnly},
+                       corebridge::toStd(request.passwordName), request.removeOnly,
+                       request.keepsOthers ? osc::JsonParser(corebridge::parseJsonObject) : osc::JsonParser(),
+                       corebridge::toStd(request.readUid)},
                       &error)) {
         emit logMessage(corebridge::toQString(error));
         m_result.code = proto::str(SP_ERR_INVALID_ARGUMENT);

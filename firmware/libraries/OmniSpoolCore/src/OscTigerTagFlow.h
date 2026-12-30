@@ -38,7 +38,8 @@ public:
     };
 
     // false: *error says what is wrong
-    bool start(tiger::Data data, Text *error);
+    // keepsPair: the same filament keeps time and number
+    bool start(tiger::Data data, Text *error, bool keepsPair = false);
     // Reasons against this tag; empty: cleared() may follow
     std::vector<Text> check(const taganalysis::Report &report);
     FlowNext refused(const std::string &code, const Text &message);
@@ -49,6 +50,7 @@ public:
     FlowNext notSent();
 
     const Result &result() const { return m_result; }
+    const tiger::Data &data() const { return m_data; } // as written
 
 private:
     enum class State { Idle, Checking, Checked, Asking, Writing };
@@ -58,6 +60,8 @@ private:
 
     State m_state = State::Idle;
     tiger::Data m_data;
+    tiger::Data m_given;
+    bool m_keepsPair = false;
     taganalysis::Report m_report;
     Result m_result;
 };

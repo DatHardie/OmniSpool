@@ -463,6 +463,12 @@ private slots:
     void spoolmanLink();
     void spoolmanDoubleTap();
     void spoolmanAgain();
+    void spoolmanListStays();
+    void restArrivesLate();
+    void restOfOtherServer();
+    void linkWhileLoading();
+    void usedSpool_data();
+    void usedSpool();
     void spoolmanCardInserted();
     void spoolmanForm();
     void spoolmanWithoutCard();
@@ -3212,6 +3218,12 @@ void TestDeviceUi::spoolmanScreens()
         shot("unlink");
         QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
         s.tap(28, 56);
+        // The search is still there
+        QVERIFY(!s.contains("Manufacturer with a"));
+        s.tap(160, 116);
+        for (int i = 0; i < 2; ++i)
+            QVERIFY(s.key(QString::fromUtf8(LV_SYMBOL_BACKSPACE)));
+        QVERIFY(s.key(u"OK"_s));
         QVERIFY(tapStart(&s, "Manufacturer with a"));
         shot("spool-long");
         QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
@@ -3352,10 +3364,10 @@ void TestDeviceUi::spoolmanSetUp()
     QVERIFY(spoolRows() == 3 && s.shows("no tag"));
     s.tap(28, 56);
     QVERIFY(!s.shows("not set up"));
-    // Not loaded again
+    // Loaded again each time it is opened
     QVERIFY(tapText(&s, "Spoolman"));
     s.net();
-    QCOMPARE(s.server.calls(), "");
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool");
     s.tap(292, 56);
     s.net();
     QCOMPARE(s.server.calls(), "GET /api/v1/spool");
@@ -3633,6 +3645,162 @@ void TestDeviceUi::spoolmanAgain()
     QVERIFY(s.shows("Tag: not linked"));
 }
 
+// The old list stays while loading
+void TestDeviceUi::spoolmanListStays()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    for (int id = 50; id < 70; ++id)
+        s.server.spools.push_back({id, R"("name":"N)" + std::to_string(id) + R"(","material":"ABS","vendor":{"name":"Row"})",
+                                   false, {}, R"("remaining_weight":)" + std::to_string(id)});
+    storeServer(&s);
+    s.net();
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(s.contains("812 g") && s.shows("no tag"));
+    s.tap(28, 56);
+    // Used meanwhile; no answer yet: the old one
+    s.server.spools[0].rest = R"("remaining_weight":640)";
+    s.server.silent = true;
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(s.contains("812 g") && s.shows("Loading spools ..."));
+    check(u"spoolman-list-again-en"_s, true);
+    // The place stays when it arrives
+    s.drag(400, 190);
+    lvgl(1000);
+    const int rows = spoolRows();
+    QVERIFY(rows > 0 && !s.contains("Bambu Lab PLA Basic"));
+    s.server.silent = false;
+    s.net();
+    QVERIFY(!s.contains("Bambu Lab PLA Basic") && s.shows("no tag"));
+    // And after a look at a spool
+    const auto first = [] {
+        for (lv_obj_t *label : Screens::labels()) {
+            if (Screens::text(label).startsWith(u'#'))
+                return Screens::text(label);
+        }
+        return QString();
+    };
+    const QString top = first();
+    QVERIFY(tapStart(&s, top.toUtf8().constData()));
+    QCOMPARE(s.ui->page(), Page::Spool);
+    s.server.calls();
+    s.tap(28, 56);
+    s.net();
+    QCOMPARE(first(), top);
+    QCOMPARE(s.server.calls(), "");
+    // A typed number is no search
+    s.tap(160, 116);
+    QVERIFY(s.type(u"jade"_s));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.contains("640 g"));
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenSpool")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Weight")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Other weight ...")));
+    QVERIFY(typeExact(&s, u"750"_s));
+    QVERIFY(s.key(u"OK"_s));
+    s.tap(28, 56);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Spools);
+    QVERIFY(s.shows("jade"));
+    QCOMPARE(spoolRows(), 1);
+    // From the start screen: everything
+    s.tap(28, 56);
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(!s.shows("jade") && spoolRows() > 1);
+    // The new list comes between tap and action
+    s.tap(28, 56);
+    s.server.silent = true;
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    s.press(160, 200); // second row
+    s.server.silent = false;
+    const auto all = s.server.spools;
+    s.server.spools.resize(1);
+    for (int i = 0; i < 20; ++i)
+        s.spoolman->tick(true, 0);
+    s.show();
+    QCOMPARE(s.ui->page(), Page::Spools);
+    QVERIFY(s.shows("Archived spools, too"));
+    s.server.spools = all;
+    // Linking stops the loading: loaded afterwards
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = QString::fromUtf8(Uid);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.net();
+    s.tap(28, 56);
+    s.server.silent = true;
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    s.server.calls();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+    s.server.silent = false;
+    s.net();
+    QVERIFY(s.shows("Done"));
+    s.server.spools[0].rest = R"("remaining_weight":500)";
+    s.server.calls();
+    QVERIFY(tapText(&s, "OK"));
+    s.net();
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool");
+    QVERIFY(s.contains("500 g") && s.shows("Tag: spool #7"));
+    // Same values: its page stays
+    s.server.silent = true;
+    s.tap(28, 56);
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    lv_obj_t *drawn = s.find(u"#7"_s);
+    s.server.silent = false;
+    s.net();
+    QVERIFY(drawn && drawn == s.find(u"#7"_s));
+    s.spoolman->load(false);
+    s.server.spools[0].rest = R"("remaining_weight":450)";
+    s.net();
+    QVERIFY(s.shows("450 g"));
+    s.tap(28, 56);
+    // No connection: old list, and told
+    s.device->noTag();
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    s.tap(28, 56);
+    s.net(false);
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net(false);
+    QVERIFY(s.shows("No connection") && s.contains("450 g"));
+    check(u"spoolman-list-offline-en"_s, true);
+    // Its tag is still known
+    s.server.calls();
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.net(false);
+    QVERIFY(s.shows("No connection"));
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    QVERIFY(s.shows("Unlink tag"));
+    QCOMPARE(s.server.calls(), "");
+    s.tap(28, 56);
+    s.net(false);
+    s.device->noTag();
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    // Loaded by hand: the reason in full
+    s.tap(292, 56);
+    s.net(false);
+    QVERIFY(s.shows("No connection") && s.shows("Try again") && !s.contains("450 g"));
+    s.net();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    s.net();
+    QVERIFY(!s.shows("No connection") && s.shows("no tag"));
+    // Another reason is told in full
+    s.tap(28, 56);
+    s.server.failAt = 1;
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(s.shows("Not done") && spoolRows() == 0);
+}
+
 // The card comes while the settings are open
 void TestDeviceUi::spoolmanCardInserted()
 {
@@ -3690,6 +3858,164 @@ void TestDeviceUi::spoolmanForm()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Brand")));
     s.tap(28, 56);
     QVERIFY(s.shows("Kel"));
+}
+
+// Picked while the list is loading
+void TestDeviceUi::restArrivesLate()
+{
+    Screens s(Language::English, Pn5180, false, true);
+    const auto rest = [&s](int grams) {
+        s.server.spools = {{7, R"("name":"Jade White","material":"PLA Basic","color_hex":"FFFFFF","weight":1000,)"
+                               R"("vendor":{"name":"Bambu Lab"},"settings_extruder_temp":220,"diameter":1.75)", false, {},
+                            R"("remaining_weight":)" + std::to_string(grams)}};
+    };
+    rest(812);
+    storeServer(&s);
+    s.net();
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    s.device->place(&reader);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    const auto form = [&] {
+        s.server.silent = true;
+        s.ui->open(Page::Start);
+        s.show();
+        QVERIFY(tapText(&s, "Spoolman"));
+        s.net();
+        QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenPrintTag")));
+    };
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    rest(640);
+    form();
+    QVERIFY(s.shows("812 of 1000 g"));
+    s.server.silent = false;
+    s.net();
+    QCOMPARE(s.ui->page(), Page::Form);
+    QVERIFY(s.shows("640 of 1000 g"));
+    // Chosen by hand: stays
+    rest(500);
+    form();
+    s.ui->open(Page::Weight);
+    s.show();
+    QVERIFY(tapText(&s, "1000 g"));
+    s.server.silent = false;
+    s.net();
+    QVERIFY(s.shows("1000 g") && !s.contains(" of 1000 g"));
+    // Not unlinked: the stopped list is loaded again
+    s.server.spools[0].tags = {s.device->session.view().uid};
+    s.ui->open(Page::Start);
+    s.show();
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    rest(400);
+    s.server.silent = true;
+    s.tap(28, 56);
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    s.server.calls();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Unlink tag")));
+    s.server.silent = false;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    s.net();
+    QVERIFY(s.server.calls().find("GET /api/v1/spool") != std::string::npos);
+    QCOMPARE(s.ui->page(), Page::Spool);
+    QVERIFY(s.shows("400 g"));
+}
+
+// No search behind the result
+void TestDeviceUi::linkWhileLoading()
+{
+    Screens s(Language::English, Rc522, false, true);
+    fillServer(&s.server);
+    storeServer(&s);
+    s.net();
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    s.tap(28, 56);
+    s.server.spools[2].tags = {Uid}; // linked meanwhile
+    s.server.silent = true;
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = QString::fromUtf8(Uid);
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Link tag")));
+    s.server.silent = false;
+    s.net();
+    QCOMPARE(s.ui->page(), Page::SpoolmanResult);
+    QCOMPARE(s.spoolman->view().question.id, "spoolman-move");
+    s.spoolman->tick(true, 1);
+    s.spoolman->tick(true, 1000000);
+    s.show();
+    QCOMPARE(s.ui->page(), Page::Spool);
+    s.net();
+    QVERIFY(s.shows("Link tag") && s.shows("spool #31"));
+    QCOMPARE(s.server.spools[0].tags.size(), size_t(0));
+}
+
+void TestDeviceUi::usedSpool_data()
+{
+    wifiScreens_data();
+}
+
+// The rest in form, tag and choice
+void TestDeviceUi::usedSpool()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const bool en = language == Language::English;
+    const char *left = en ? "215 of 1000 g" : "215 von 1000 g";
+    Screens s(language, Pn5180, false, true, osd::FirmwareNote::None, true);
+    s.server.spools = {{7, R"("name":"Jade White","material":"PLA Basic","color_hex":"FFFFFF","weight":1000,"density":1.24,)"
+                           R"("vendor":{"name":"Bambu Lab"},"settings_extruder_temp":220,"diameter":1.75)", false, {},
+                        R"("remaining_weight":214.6)"}};
+    storeServer(&s);
+    s.net();
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    s.device->place(&reader);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(tapText(&s, "Spoolman"));
+    s.net();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenPrintTag")));
+    QCOMPARE(s.ui->page(), Page::Form);
+    lv_obj_t *weight = s.find(QString::fromUtf8(left));
+    QVERIFY(weight);
+    lv_obj_scroll_to_view_recursive(weight, LV_ANIM_OFF);
+    check(u"used-openprinttag"_s + suffix);
+    s.tap(160, 440);
+    QVERIFY(s.until([&] { return s.device->session.view().state == State::Done; }));
+    QVERIFY(s.tap(plain("OK")));
+    s.ui->open(Page::Start);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    QVERIFY(s.contains(left));
+    check(u"used-start"_s + suffix);
+    s.ui->open(Page::Tag);
+    s.show();
+    QVERIFY(s.shows(left));
+    check(u"used-tag"_s + suffix);
+    // The same filament for TigerTag
+    s.ui->openForm(osd::ui::Ui::Format::TigerTag);
+    s.show();
+    QVERIFY(s.shows(left));
+    check(u"used-tigertag"_s + suffix);
+    // OpenSpool has no field for it
+    s.ui->openForm(osd::ui::Ui::Format::OpenSpool);
+    s.show();
+    QVERIFY(s.shows("1000 g") && !s.shows(left));
+    // A chosen weight is a full spool
+    s.ui->open(Page::Weight);
+    s.show();
+    QVERIFY(tapText(&s, "1000 g"));
+    s.ui->openForm(osd::ui::Ui::Format::OpenPrintTag);
+    s.show();
+    QVERIFY(s.shows("1000 g") && !s.shows(left));
 }
 
 void TestDeviceUi::spoolmanWithoutCard()
@@ -4280,6 +4606,43 @@ void TestDeviceUi::serverScreens()
 }
 
 // No page keeps anything of the old server
+// Same number on another server: another spool
+void TestDeviceUi::restOfOtherServer()
+{
+    Screens s(Language::English, Pn5180, false, true);
+    const auto rest = [&s](int grams) {
+        s.server.spools = {{7, R"("name":"Jade White","material":"PLA Basic","color_hex":"FFFFFF","weight":1000,)"
+                               R"("vendor":{"name":"Bambu Lab"},"settings_extruder_temp":220,"diameter":1.75)", false, {},
+                            R"("remaining_weight":)" + std::to_string(grams)}};
+    };
+    const auto list = [&s] {
+        s.ui->open(Page::Start);
+        s.show();
+        QVERIFY(tapText(&s, "Spoolman"));
+        s.net();
+    };
+    rest(500);
+    storeServer(&s);
+    s.net();
+    const std::shared_ptr<fake::TagV> tag = fake::slix2Genuine();
+    FakeReaderV reader({tag});
+    s.device->place(&reader);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    list();
+    QVERIFY(tapText(&s, "Bambu Lab PLA Basic"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write OpenPrintTag")));
+    QVERIFY(s.shows("500 of 1000 g"));
+    addServer(&s, "http://10.0.0.7:7912", {});
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+    s.net();
+    rest(120);
+    list();
+    QCOMPARE(s.spoolman->view().spools.at(0).remainingWeight, std::optional<double>(120));
+    s.ui->open(Page::Form);
+    s.show();
+    QVERIFY(s.shows("500 of 1000 g"));
+}
+
 void TestDeviceUi::serverPagesBelow()
 {
     osd::Transfer::Answer answer;

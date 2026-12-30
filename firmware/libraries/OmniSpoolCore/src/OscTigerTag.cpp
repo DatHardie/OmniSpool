@@ -195,18 +195,43 @@ std::string fitMessage(const std::string &text)
     return text.substr(0, n);
 }
 
-std::uint32_t grams(const Data &d)
+static std::uint32_t gramsOf(std::uint32_t amount, std::uint8_t unit)
 {
-    switch (d.unit) {
+    switch (unit) {
     case UnitMilligram:
-        return (d.measure + 500) / 1000;
+        return (amount + 500) / 1000;
     case UnitGram:
-        return d.measure;
+        return amount;
     case UnitKilogram:
-        return d.measure <= MaxMeasure / 1000 ? d.measure * 1000 : 0; // no real weight
+        return amount <= MaxMeasure / 1000 ? amount * 1000 : 0; // no real weight
     default:
         return 0;
     }
+}
+
+std::uint32_t grams(const Data &d)
+{
+    return gramsOf(d.measure, d.unit);
+}
+
+std::uint32_t gramsLeft(const Data &d)
+{
+    return gramsOf(d.available, d.unit);
+}
+
+bool isUsed(const Data &d)
+{
+    return d.available > 0 && d.available < d.measure;
+}
+
+bool sameFilament(const Data &a, const Data &b)
+{
+    if (a.kind != b.kind || a.kind == Kind::Plus) // its number says it all
+        return a.kind == b.kind && a.product == b.product;
+    const auto brand = [](const Data &d) { return d.brand ? d.brand : GenericBrand; };
+    const auto fits = [](const Rgb &x, const Rgb &y) { return x == y || x == Rgb() || y == Rgb(); };
+    return brand(a) == brand(b) && a.material == b.material && a.aspect1 == b.aspect1 && a.aspect2 == b.aspect2
+        && a.diameter == b.diameter && a.color == b.color && fits(a.color2, b.color2) && fits(a.color3, b.color3);
 }
 
 Data ownData()

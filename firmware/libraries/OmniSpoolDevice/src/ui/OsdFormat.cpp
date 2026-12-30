@@ -27,6 +27,14 @@ std::string temperatures(int minTemp, int maxTemp)
     return std::to_string(minTemp) + "–" + std::to_string(maxTemp) + " °C";
 }
 
+std::string weight(const std::string &full, const std::string &left)
+{
+    if (full.empty())
+        return {};
+    //: %1 = grams left, %2 = grams of the full spool
+    return left.empty() ? decimal(full) + " g" : texts::render(OSC_TR("OsdUi", "%1 of %2 g").arg(left).arg(decimal(full)));
+}
+
 std::string megabytes(std::uint32_t bytes)
 {
     const std::uint32_t tenths = (bytes + 99999) / 100000;
