@@ -47,7 +47,7 @@ the audio codec. OmniSpool refuses it only when the board already runs its own f
 ## Use
 
 The first start asks for the language, checks the microSD card, then asks for Wi-Fi and the tags you use, and offers to
-load their [databases](#databases). You can skip each step; the gear has all but the card later. **Format** deletes
+load their [databases](#databases). After the language you can skip each step; the gear has all but the card later. **Format** deletes
 everything on the card; only the key to passwords the board has saved stays.
 
 Lay a tag on the reader: the start screen shows chip and filament, a tap on it the details. Tap what you want
@@ -134,7 +134,7 @@ firmware → Other file...**.
 
 ### Tag passwords
 
-They are saved encrypted in the same way. To protect a tag, choose **Write protection → Password** and a
+They are saved encrypted in the same way. To protect a tag, choose **Write protection → Password (reversible)** and a
 saved password or a new random one. The display never shows the digits. A tag with a password can be written
 and reset if the board has saved the password for this tag. With write protection **None**, writing removes
 the password after a question.
@@ -145,7 +145,7 @@ read-only for good.
 - **Export** (gear → **Tag passwords**) writes `OmniSpool/passwords/omnispool-passwords-001.json` (then 002
   and so on), which OmniSpool and other boards can import. The export password needs 12 characters; the
   display can suggest one.
-- **Import**: in the **Settings** of OmniSpool click **Tag passwords → Export**, tick **For the display device** and
+- **Import**: in the **Settings** of OmniSpool click **Tag passwords → Export**, tick **For the display device (LCDWIKI ES3C40P)** and
   copy the file to `OmniSpool/passwords` on the card. On the display tap gear → **Tag passwords** →
   **Import**, choose the file and enter its export password. Then delete the file, on the display or the PC.
 - **From the PC over USB**: in the **Settings** of OmniSpool click **Send to the display → Passwords**, then

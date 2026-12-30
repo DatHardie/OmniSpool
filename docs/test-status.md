@@ -36,6 +36,7 @@ NTAG means clones of NTAG213, NTAG215 and NTAG216.
 
 - **Tags we do not have**: NTAG from NXP, MIFARE Classic 4K and Mini, magic tags other than Gen 2/CUID, NFC-V tags
   other than the ICODE SLIX2
+- **The pages of the app** with a real reader: the functions above were tested with `omnispool-cli` or on the display
 - **Other programs**: our tags in OpenSpool's ESPHome firmware and in the apps and printers for TigerTag and
   OpenPrintTag; OpenPrintTag tags written by others
 - **Permanent lock** with the current version
@@ -48,13 +49,13 @@ NTAG means clones of NTAG213, NTAG215 and NTAG216.
 ### LCDWIKI ES3C40P
 
 From its screens, OpenSpool, OpenPrintTag, TigerTag, Bambu Lab clones, reset and Spoolman work, and so do the
-microSD card, Wi-Fi and updates. Not tested: permanent lock, reading an original Bambu Lab tag, WPA3, whether
-the speaker can be heard.
+microSD card, Wi-Fi and updates. Not tested: permanent lock, reading an original Bambu Lab tag, microSD cards
+over 32 GB, WPA3, whether the speaker can be heard.
 
 ## Computers
 
 | System | Result |
 |---|---|
 | Linux x86_64 | everything above |
-| Windows 11 x86_64, MinGW | builds, passes the automated tests, connects to a Pico |
+| Windows 11 x86_64, MinGW | builds, passes the automated tests and connects to a Pico, with an early version |
 | Windows with MSVC, macOS, ARM | not tested |

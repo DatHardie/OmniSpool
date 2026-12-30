@@ -141,8 +141,8 @@ To check on real modules:
    and supply notes in `connectorBoards()`.
 
 5. **Document the board** on its page in [docs/hardware](../docs/hardware/README.md).
-6. **Verify**: Connect in the app; the history must show "Reader ready" with
-   device and firmware version (from `ready` or the automatic `ping`), then
+6. **Verify**: Connect in the app; the history must show "Reader ready", the
+   reader page the firmware version (from `ready` or the automatic `ping`), then
    `select` and `scan` against a MIFARE Classic tag and `ntagread` against
    an NTAG215/216. The hardware test `tests/tst_hardware.cpp` covers the
    NTAG commands, the identification, the argument checks of all tag

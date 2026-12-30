@@ -13,7 +13,7 @@ M5Stack RFID2 and the PN7150 work only over I²C, the PN5180 only over SPI.
 
 | Reader | Extra wires | I²C address | Supply |
 |---|---|---|---|
-| RC522 | RST (SPI) | 0x28–0x2F | 3.3 V, **never 5 V** |
+| RC522 | RST | 0x28–0x2F | 3.3 V, **never 5 V** |
 | M5Stack RFID2 | – | 0x28 | 5 V |
 | PN532 | – | 0x24 | 3.3–5 V |
 | CLRC663 | – | 0x28–0x2B | 3.3 V or 5 V |

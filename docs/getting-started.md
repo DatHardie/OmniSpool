@@ -44,9 +44,8 @@ again and checks that the reader reports the new version.
   update right away.
 - **Other file...** writes your own file instead, e.g. from arduino-cli; its
   version is not checked.
-- If no firmware for the board is shipped, the history and a message name the
-  missing files, and you can choose a file. Boards without a shipped image:
-  [Building](building.md#reader-firmware).
+- If no firmware for the board is shipped, a message says so and you can choose a file. Boards without a shipped
+  image: [Building](building.md#reader-firmware).
 - If a board does not enter its boot loader by itself, the error message describes the buttons to press.
   If the reader has not reported about 5 s after flashing, the app reminds you to press EN/RST.
   More on ESP boards: [Flashing](hardware/esp.md#flashing).
@@ -112,5 +111,5 @@ board.
   may be on CMD, CLK or SD0 to SD3.
 - **Firmware too old**: tag functions are refused below firmware 32; click **Update firmware**.
 - **Reader buttons are disabled**: no reader is connected, or another action is running (line at the bottom).
-- ***No reader chip found (check the wiring)***: the board answers, the reader chip does not. Check the wiring,
-  3.3 V and the reader chosen on the reader page.
+- ***No RFID reader found*** at the bottom left or ***No reader chip found (check the wiring)***: the board answers,
+  the reader chip does not. Check the wiring, 3.3 V and the reader chosen on the reader page.

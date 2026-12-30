@@ -37,7 +37,7 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
 - **Without a PC**: the [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with its touch display
   writes, clones and resets tags and lists your spools from Spoolman
 - **Command line**: `omnispool-cli` with JSON output for scripts and other programs
-- English and German
+- English and German, dark or light
 
 More is planned, see the [roadmap](ROADMAP.md).
 

@@ -14,7 +14,7 @@ left: a click opens its page. First time? Start with [Getting started](getting-s
 - **Keep the tag on the reader** until the line at the bottom shows that the action is
   finished. If it slips off, put it back within 5 seconds and the action goes on.
   A MIFARE Classic tag taken away while it is written can lose a sector for good.
-- **Colors** are tiles: click one, or choose **Own color** for one that is not there.
+- **Colors** are tiles: click one. OpenSpool and OpenPrintTag also have **Own color** for one that is not there.
 - **Scripts**: `omnispool-cli` does the same from the [command line](CLI.md).
 
 ## Spoolman
@@ -58,9 +58,9 @@ Writes and reads filament data in the
 **Read tag** fills the form from a tag.
 
 - Printers choose their profile by the **filament type**. If type and material do not go
-  together, OmniSpool asks which one to keep.
-- **Own color** takes a name and a code. If you change the code of a listed color, OmniSpool asks for a name and
-  saves it as your own color. The trash button deletes it.
+  together, OmniSpool asks whether to keep both or adjust the other one.
+- **Own color** takes a name and a code. To change the code of a listed color, click the color, then **Own color**:
+  OmniSpool asks for a name and saves it as your own color. The trash button deletes it.
 - Use NTAG215 or NTAG216. On an NTAG213 the data usually does not fit. MIFARE
   Classic tags work too, but of the known OpenSpool readers only OpenSpool's
   ESPHome firmware reads them.
@@ -117,7 +117,7 @@ The products come from TigerTag's public [database](#databases). There is no wri
 ## Write protection and passwords
 
 - **None**: everyone can write the tag. An existing password is removed if you have it; OmniSpool asks first.
-- **Password**: everyone can read, writing needs the password. You can remove it again.
+- **Password (reversible)**: everyone can read, writing needs the password. You can remove it again.
 - **Lock permanently**: nobody can ever write the tag again. This **cannot be undone**; OmniSpool asks first.
 
 A password has 12 hex characters and is generated or typed; `FFFFFFFF`, with which tags are
@@ -130,7 +130,7 @@ On OpenPrintTag tags only ICODE SLIX2 tags can be protected; the first 8 charact
 password are used. The password also keeps others from switching the tag off for good.
 
 The [settings](#settings) list the remembered passwords. **Export** writes them to an encrypted file, **Import**
-reads it again. **For the display device** makes a file the
+reads it again. **For the display device (LCDWIKI ES3C40P)** makes a file the
 [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#tag-passwords) can import. That file is easier to crack than a
 normal export: choose a long export password and delete the file after the import.
 **Send to the display → Passwords** saves passwords on this board over USB, without a file.

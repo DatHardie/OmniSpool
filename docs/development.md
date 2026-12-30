@@ -129,7 +129,7 @@ OMNISPOOL_TEST_PORT=/dev/ttyUSB0 build/tests/tst_hardware
   other reader settings on a board with an RC522 over SPI, which drives the pins they name.
 
 `tst_sketch`, `tst_sketchnet` and `tst_sketchdisplay` (the last two not with MSVC) run the unchanged `OmniSpool.ino` as Pico, as
-ESP32 and as display board (`pwdsave` and `spoolsave` only) on the board simulated in `tests/arduino/`: requests go in
+ESP32 and as display board (`pwdsave`, `spoolsave`, `dataget` and `datasave` only) on the board simulated in `tests/arduino/`: requests go in
 as lines, and models of chips, web server and apps are behind the real bus and network code. Timing on real hardware,
 joining a real Wi-Fi network and the code for ESP8266 and AVR boards are not covered.
 
@@ -188,8 +188,8 @@ something failed. Update firmware and date in the [test status](test-status.md),
 #### By hand
 
 Not in `release_tests.py`: cloning between two tags, two tags side by side, a tag lifted while it is written, the
-sector scan, Wi-Fi (joining, access password), updates by the running firmware over USB and Wi-Fi, sending passwords and
-the Spoolman server to a display board, and the screen of the LCDWIKI ES3C40P.
+sector scan, Wi-Fi (joining, access password), updates by the running firmware over USB and Wi-Fi, updating
+databases, sending them, passwords and the Spoolman server to a display board, and the screen of the LCDWIKI ES3C40P.
 
 ### Screens of a real display board
 

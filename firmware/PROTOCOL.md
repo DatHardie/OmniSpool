@@ -167,7 +167,7 @@ released; the app only recognizes it and offers the update.
  "message":"Not an NTAG213/215/216 tag"}
 ```
 
-- `message`: human-readable English text, shown in the protocol log; for
+- `message`: human-readable English text, shown in the history; for
   `no_tag`, `several_tags`, `tag_lost` and a `write_failed` without details the
   app shows its own translated text.
 - `code`: stable, machine-readable. Codes are never renamed or redefined;
@@ -963,7 +963,7 @@ With an access password the first line is an error with what the app needs:
 ## Versioning
 
 - `fw`: firmware version of the respective platform, increment by 1 on every
-  behavior change (the app shows it in the history). An image that sends
+  behavior change (the app shows it on the reader page). An image that sends
   `board` has its own count, above the general one.
 - `SP_PROTOCOL_VERSION` (`proto`): feature level of the protocol. Increment
   it when commands, keys or status values are added. The app offers the

@@ -432,7 +432,8 @@ compares the version.
 
 ### Cancelling with Ctrl+C or `SIGTERM`
 
-Ctrl+C or `SIGTERM` while `firmware flash` writes cancels it and still prints the result, code `cancelled`. A reader that
+Ctrl+C or `SIGTERM` while `firmware flash` writes, or while `database update` or `database send` runs, cancels it and
+still prints the result, code `cancelled`. A reader that
 takes the firmware itself, over USB or Wi-Fi, keeps the one before; a flash tool may leave the board without working
 firmware. When a reader that takes the firmware itself has the last byte, it is too late to cancel: the firmware is
 installed. The reader gives up an upload over USB after 10 seconds.
@@ -639,7 +640,8 @@ The same situation has the same code in every command.
   too, although the lock may not be complete; use `tag analyse`), `reset_failed`, `seal_failed`, `seal_unconfirmed`;
 - `not_found`: no password, dump or spool of this name;
 - Spoolman, `database update` and `database send`: `network`, `timeout`, `http`, `bad_reply`; Spoolman also
-  `too_old`, `conflict`, the other two also `save_failed`, `cancelled` (Ctrl+C); `no_database`: the data is missing;
+  `too_old`, `conflict`, the other two also `save_failed`, `no_memory` (too much data), `cancelled` (Ctrl+C);
+  `no_database`: the data is missing;
 - firmware: `no_esptool`, `no_flash_tool`, `no_firmware`, `flash_failed`,
   `version_mismatch`, `cancelled` (Ctrl+C); over Wi-Fi `wifi_failed`, `download_failed`,
   `update_refused` (no firmware there, not for this board, another version since the question, or it cannot be used); the firmware did not change;
