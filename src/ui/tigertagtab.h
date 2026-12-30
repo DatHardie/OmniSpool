@@ -11,7 +11,9 @@
 class ColorBoard;
 class PasswordStore;
 class ReaderConnection;
+class SpoolBanner;
 class SpoolCard;
+struct SpoolmanSpool;
 class TigerTagDb;
 class TigerTagRead;
 class TigerTagWrite;
@@ -34,14 +36,21 @@ public:
 
     tigertag::Data data() const;
     void setData(const tigertag::Data &data);
+    // For a Spoolman spool, until written or closed
+    void fillFrom(const SpoolmanSpool &spool);
+    void endSpool();
 
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
     void databaseWanted();
     void finished(bool ok); // a tag was read or written
+    void written(int spool, const QString &uid); // for fillFrom()
 
 private:
+    // As chosen; its materials differ from Spoolman's
+    QStringList filamentNames() const;
+    void checkSpool(); // still its filament?
     void fillLists();
     void refillLists();
     void onBrandChanged();
@@ -71,6 +80,10 @@ private:
     // Read from the tag, not shown
     quint8 m_alpha = 255;
 
+    SpoolBanner *m_banner;
+    int m_leftOfSpool = 0; // g
+    bool m_ownNozzle = false; // Spoolman knows it
+    bool m_ownBed = false;
     QComboBox *m_brand;
     QComboBox *m_series;
     ColorBoard *m_board;

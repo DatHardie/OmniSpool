@@ -2,14 +2,17 @@
 
 #include "core/corebridge.h"
 #include "core/readerconnection.h"
+#include "core/spooltag.h"
 #include "core/tigertagdb.h"
 #include "core/tigertagread.h"
 #include "core/tigertagwrite.h"
 #include "colorboard.h"
 #include "databaserow.h"
+#include "spoolbanner.h"
 #include "spoolcard.h"
 #include "uihelpers.h"
 
+#include <OscFilamentTag.h>
 #include <OscTigerTagFlow.h>
 
 #include <QComboBox>
@@ -32,6 +35,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <utility>
 
 using namespace Qt::StringLiterals;
 namespace tiger = osc::tiger;
@@ -136,6 +140,8 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     const QString unset = QCoreApplication::translate("OpenSpoolTab", "not set");
     const TagPage page = tagPage(this, u"TigerTag"_s);
     m_card = page.card;
+    m_banner = new SpoolBanner(this);
+    page.choice->addWidget(m_banner);
     auto *missing = new DatabaseRow(u"tiger"_s, this);
     page.choice->addWidget(missing);
 
@@ -276,7 +282,11 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     });
     connect(m_write, &QPushButton::clicked, this, &TigerTagTab::writeTag);
     connect(m_reader, &TigerTagRead::finished, this, &TigerTagTab::finished);
-    connect(m_writer, &TigerTagWrite::finished, this, &TigerTagTab::finished);
+    connect(m_writer, &TigerTagWrite::finished, this, [this](bool ok) {
+        emit finished(ok);
+        if (const int spool = m_banner->writeEnded(ok))
+            emit written(spool, m_writer->result().identity.uid);
+    });
     connect(missing, &DatabaseRow::wanted, this, &TigerTagTab::databaseWanted);
     connect(m_db, &TigerTagDb::loaded, this, [this, missing] {
         refillLists();
@@ -455,6 +465,7 @@ void TigerTagTab::selectProduct(int index)
         m_ownOpen = false;
         showValues(p->data);
     }
+    checkSpool();
     updateStatus();
 }
 
@@ -465,6 +476,14 @@ void TigerTagTab::onMaterialChanged()
     if (m && !product()) {
         tigertag::Data d;
         tigerdb::fillFromMaterial(&d, *m);
+        if (m_ownNozzle) {
+            d.nozzleMin = quint16(m_minTemp->value());
+            d.nozzleMax = quint16(m_maxTemp->value());
+        }
+        if (m_ownBed) {
+            d.bedMin = quint8(m_bedMin->value());
+            d.bedMax = quint8(m_bedMax->value());
+        }
         showTemperatures(d);
     }
     updateStatus();
@@ -532,6 +551,8 @@ tigertag::Data TigerTagTab::data() const
 
 void TigerTagTab::setData(const tigertag::Data &d)
 {
+    m_leftOfSpool = 0;
+    m_ownNozzle = m_ownBed = false;
     const int brand = d.brand ? d.brand : tiger::GenericBrand;
     if (m_brand->findData(brand) < 0) {
         const QSignalBlocker blocker(m_brand);
@@ -555,6 +576,44 @@ void TigerTagTab::setData(const tigertag::Data &d)
     m_message->setText(corebridge::fromStd(d.message));
     updateStatus();
     m_board->reveal(m_board->current());
+}
+
+void TigerTagTab::fillFrom(const SpoolmanSpool &spool)
+{
+    const tigertag::Data d = spooltag::tigerTag(spool, *m_db);
+    setData(d);
+    // Missing values are asked for
+    if (!d.diameter)
+        m_diameter->setCurrentIndex(-1);
+    if (spool.firstColor.isEmpty())
+        m_colors.first()->clear();
+    m_leftOfSpool = m_remaining->value();
+    const osc::filamenttag::SpoolValues known = osc::filamenttag::valuesOf(spool.core);
+    m_ownNozzle = known.nozzle > 0;
+    m_ownBed = known.bed > 0 && d.bedMax == known.bed;
+    m_banner->setSpool(spool.id, filamentNames());
+}
+
+QStringList TigerTagTab::filamentNames() const
+{
+    const tigerdb::Product *p = product();
+    // Generic: Spoolman's brand is not in the list
+    const bool generic = m_brand->currentData().toInt() == tiger::GenericBrand;
+    return {generic ? QString() : m_brand->currentText(), p ? corebridge::fromStd(p->name) : u"-"_s};
+}
+
+void TigerTagTab::checkSpool()
+{
+    if (!m_banner->replacedBy(filamentNames()))
+        return;
+    m_ownNozzle = m_ownBed = false;
+    if (m_remaining->value() == m_leftOfSpool)
+        m_remaining->setValue(0);
+}
+
+void TigerTagTab::endSpool()
+{
+    m_banner->end();
 }
 
 bool TigerTagTab::isBlank(const tigertag::Data &data) const
@@ -646,7 +705,9 @@ void TigerTagTab::writeTag()
         return;
     }
     updateStatus(); // what was read is replaced
-    m_writer->start(data(), true);
+    m_banner->writeStarted();
+    if (!m_writer->start(data(), true))
+        m_banner->writeEnded(false);
 }
 
 void TigerTagTab::onRead(bool ok)
@@ -661,6 +722,7 @@ void TigerTagTab::onRead(bool ok)
         return;
     }
     setData(d);
+    endSpool();
     QStringList lines;
     if (d.kind == tiger::Kind::Init)
         showState(tr("The tag is prepared for TigerTag, but holds no data yet."));

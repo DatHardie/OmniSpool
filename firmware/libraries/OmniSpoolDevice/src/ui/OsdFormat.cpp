@@ -35,6 +35,12 @@ std::string weight(const std::string &full, const std::string &left)
     return left.empty() ? decimal(full) + " g" : texts::render(OSC_TR("OsdUi", "%1 of %2 g").arg(left).arg(decimal(full)));
 }
 
+std::string colorCode(const std::string &hex)
+{
+    const bool opaque = hex.size() == 8 && hex.compare(6, 2, "FF") == 0;
+    return hex.empty() ? std::string() : "#" + (opaque ? hex.substr(0, 6) : hex);
+}
+
 std::string megabytes(std::uint32_t bytes)
 {
     const std::uint32_t tenths = (bytes + 99999) / 100000;

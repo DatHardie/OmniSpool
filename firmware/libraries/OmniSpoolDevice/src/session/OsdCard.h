@@ -16,6 +16,7 @@ struct Card
 {
     std::string uid;
     osc::Text chip;
+    bool fitsTigerTag = false; // its kind
     osc::taganalysis::Content content = osc::taganalysis::Content::Unknown;
     // Filament on the tag, as far as known
     std::string brand;

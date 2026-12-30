@@ -1,8 +1,8 @@
 # LCDWIKI ES3C40P: reader with a display
 
 An ESP32-S3 board with a 4.0" touch display that works without a PC: it shows what is
-on a tag, writes OpenSpool, OpenPrintTag and TigerTag tags, clones Bambu Lab tags, links tags in Spoolman and
-resets tags. Plugged into a PC it is also a normal reader for OmniSpool.
+on a tag, writes OpenSpool, OpenPrintTag and TigerTag tags, clones Bambu Lab tags, works with your spools in
+Spoolman and resets tags. Plugged into a PC it is also a normal reader for OmniSpool.
 
 What is tested on this board, and with which reader: [test status](../test-status.md#lcdwiki-es3c40p).
 
@@ -50,18 +50,22 @@ The first start asks for the language, checks the microSD card, then asks for Wi
 load their [databases](#databases). After the language you can skip each step; the gear has all but the card later. **Format** deletes
 everything on the card; only the key to passwords the board has saved stays.
 
-Lay a tag on the reader: the start screen shows chip and filament, a tap on it the details. Tap what you want
-to do. The board checks the tag first and says why if it cannot do it. With more than four tiles the names are
-shorter, for example **Reset**.
+Lay a tag on the reader: the start screen shows chip and filament, a tap on it the details. They stay after you take the
+tag away, until the next one; the × clears them. Tap what you want to do. The board checks the tag first and
+says why if it cannot do it. With more than four tiles the names are shorter, for example **Reset**.
 
 - **OpenSpool, OpenPrintTag**: choose brand, material and color from the [database](#databases), or
   enter your own values. Write protection is none, a permanent lock or a [saved password](#tag-passwords).
   OpenPrintTag needs a [reader for NFC-V](README.md#reader-modules), without a PC that is the CLRC663; writing replaces everything on the tag.
 - **TigerTag**: choose a brand and one of its [products](#databases), or **Own values ...** at the
   end of a list. TigerTag knows no write protection. The board has no clock, so the tag gets no date.
-- **Spoolman** lists the spools of your server. Open a spool to link the tag on the reader, to unlink it, or
-  to write the spool's data as OpenSpool or OpenPrintTag. OpenPrintTag also gets what is left on the spool; to
-  write a full one, choose its weight again.
+- **Spoolman** lists the spools of your server. Open one, then:
+  - **Write** fills in its data as OpenSpool, TigerTag or OpenPrintTag, whatever fits the tag. After writing, the tag
+    is linked to the spool. OpenPrintTag and TigerTag also get what is left on the spool; to write a full one,
+    choose its weight again.
+  - **Link** and **Unlink** change only Spoolman, not the tag.
+  - **Weigh**: put the spool on a scale and enter the weight. Spoolman gets what is left without the empty spool.
+  - **Spool empty** puts the spool into the archive with 0 g left and unlinks its tags.
 - **Bambu Lab** writes a clone onto a [magic tag](../user-guide.md#bambu-lab), after a question also onto one
   in use, and needs an RC522, a PN532 or a CLRC663. Choose material and color from the [database](#databases), or one of your own scans.
   For each clone the board picks one of the saved tags of this color at random; a few colors have

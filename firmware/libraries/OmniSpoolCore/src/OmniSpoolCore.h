@@ -11,6 +11,7 @@
 #include "OscDataLoader.h"
 #include "OscDatabase.h"
 #include "OscEcdsa.h"
+#include "OscFilamentTag.h"
 #include "OscFiles.h"
 #include "OscFlow.h"
 #include "OscGate.h"

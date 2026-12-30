@@ -131,7 +131,7 @@ SettingsPage::SettingsPage(Databases *databases, ReaderConnection *connection, P
     connect(m_connection, &ReaderConnection::readerReady, this, &SettingsPage::updateControls);
     connect(m_connection, &ReaderConnection::connectionChanged, this, &SettingsPage::updateControls);
     connect(m_passwords, &PasswordStore::changed, this, &SettingsPage::showPasswords);
-    connect(m_spoolman, &SpoolmanTab::serverChanged, this, &SettingsPage::updateControls);
+    connect(m_spoolman, &SpoolmanTab::serverEntered, this, &SettingsPage::updateControls);
     connect(m_passwordTransfer, &PasswordTransfer::finished, this, [this](bool ok) {
         const PasswordTransfer::Result &r = m_passwordTransfer->result();
         if (ok)

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <iterator>
 
 namespace osc::spoolman {
@@ -77,11 +78,37 @@ std::vector<Entry> withTag(const std::vector<Entry> &entries, const std::string 
     return matches;
 }
 
+JsonValue number(double value)
+{
+    return {JsonValue::Kind::Number, exactNumberText(value)};
+}
+
 } // namespace
 
 std::string Spool::firstColor() const
 {
     return openspool::normalizeHex(colorHex.substr(0, colorHex.find(','))).substr(0, 6);
+}
+
+std::string productName(const std::string &vendor, const std::string &material, const std::string &name)
+{
+    std::string out;
+    // Many names start with the material
+    for (const std::string &part : {vendor, name.find(material) == std::string::npos ? material : std::string(), name}) {
+        if (!part.empty())
+            out += (out.empty() ? "" : " ") + part;
+    }
+    return out;
+}
+
+Text weighProblem(const Spool &spool, double scale, double emptySpool)
+{
+    if (scale < emptySpool)
+        return OSC_TR("SpoolmanLink", "Lighter than the empty spool");
+    // Spoolman needs the full weight for 0 g
+    if (scale <= emptySpool && spool.fullWeight <= 0)
+        return OSC_TR("SpoolmanLink", "Nothing left: use \"Spool empty\"");
+    return {};
 }
 
 bool versionAtLeast(const std::string &version, int major, int minor, int patch)
@@ -290,6 +317,12 @@ Job::Next Job::findFilaments(const std::string &uid)
     return begin(Kind::FindFilaments, {uid}, 0, {});
 }
 
+Job::Next Job::fetchHolder(const Holder &holder, const std::string &uid)
+{
+    begin(holder.spoolId > 0 ? Kind::FindSpools : Kind::FindFilaments, {uid}, 0, {});
+    return search();
+}
+
 Job::Next Job::link(int spoolId, const std::string &uid, const std::string &format)
 {
     return begin(Kind::Link, {uid}, spoolId, format);
@@ -307,6 +340,45 @@ Job::Next Job::unlink(int spoolId, const std::vector<std::string> &uids)
     return begin(Kind::Unlink, uids, spoolId, {});
 }
 
+Job::Next Job::weigh(const Spool &spool, double scale, double emptySpool)
+{
+    begin(Kind::Weigh, {}, spool.id, {});
+    m_scale = scale;
+    m_remaining = netWeight(scale, emptySpool);
+    JsonObject fields;
+    if (spool.values.emptySpool != emptySpool)
+        jsonInsert(&fields, "spool_weight", number(emptySpool));
+    // Spoolman 0.27.0 takes 0 g as not given
+    m_byScale = emptySpool > 0;
+    // Without its own, Spoolman tells a wrong rest
+    if (!m_byScale || spool.fullWeight <= 0 || spool.weightOfFilament)
+        jsonInsert(&fields, "initial_weight", number(std::max(spool.fullWeight, m_remaining)));
+    if (!m_byScale)
+        jsonInsert(&fields, "remaining_weight", number(m_remaining));
+    return fields.empty() ? measure() : patch(fields);
+}
+
+Job::Next Job::retire(const Spool &spool)
+{
+    begin(Kind::Retire, {}, spool.id, {});
+    m_from = {spool.id, 0};
+    for (const std::string &uid : spool.tags) {
+        if (const std::string normalized = normalizeUid(uid); !normalized.empty())
+            m_uids.push_back(normalized);
+    }
+    m_fullWeight = spool.fullWeight;
+    // Tags first: failing leaves it listed
+    return m_uids.empty() ? archive() : deleteTag();
+}
+
+Job::Next Job::archive()
+{
+    JsonObject fields{{"archived", jsonBool(true)}};
+    if (m_fullWeight > 0)
+        jsonInsert(&fields, "used_weight", number(m_fullWeight));
+    return patch(fields);
+}
+
 Job::Next Job::begin(Kind kind, const std::vector<std::string> &uids, int spoolId, const std::string &format)
 {
     m_kind = kind;
@@ -320,6 +392,7 @@ Job::Next Job::begin(Kind kind, const std::vector<std::string> &uids, int spoolI
     m_spools.clear();
     m_filaments.clear();
     m_log.clear();
+    m_changed = m_byScale = false;
     const bool find = kind == Kind::FindSpools || kind == Kind::FindFilaments;
     const bool change = kind == Kind::Link || kind == Kind::Move || kind == Kind::Unlink;
     for (const std::string &uid : uids) {
@@ -388,6 +461,8 @@ Job::Next Job::answered(const Response &response)
             ? OSC_TR("SpoolmanClient", "The Spoolman server answered with HTTP %1.").arg(status)
             : OSC_TR("SpoolmanClient", "The Spoolman server answered with HTTP %1: %2").arg(status).arg(detail);
     }
+    const bool saved = m_result.ok() || response.kind == Response::Kind::Timeout; // maybe
+    m_changed = m_changed || (saved && m_state >= State::Delete);
     switch (m_state) {
     case State::Idle:
         break;
@@ -407,8 +482,30 @@ Job::Next Job::answered(const Response &response)
         return onDeleted();
     case State::Post:
         return onPosted(response.body);
+    case State::Patch:
+        return m_result.ok() && m_byScale ? measure() : finish();
+    case State::Measure: {
+        JsonObject object;
+        double left = 0;
+        // Else as calculated
+        if (m_result.ok() && m_parser.object(response.body, &object)
+            && toDouble(jsonValue(object, "remaining_weight").text, &left))
+            m_remaining = left;
+        break;
+    }
     }
     return finish();
+}
+
+Job::Next Job::patch(const JsonObject &fields)
+{
+    return send(State::Patch, "PATCH", "/spool/" + std::to_string(m_spoolId), {}, compactJson(fields));
+}
+
+Job::Next Job::measure()
+{
+    return send(State::Measure, "PUT", "/spool/" + std::to_string(m_spoolId) + "/measure", {},
+                compactJson({{"weight", number(m_scale)}}));
 }
 
 Job::Next Job::afterInfo()
@@ -424,9 +521,8 @@ Job::Next Job::afterInfo()
     }
     switch (m_kind) {
     case Kind::FindSpools:
-        return send(State::List, "GET", "/spool", "tag=" + m_uids.front() + "&allow_archived=true");
     case Kind::FindFilaments:
-        return send(State::List, "GET", "/filament", "tag=" + m_uids.front());
+        return search();
     case Kind::Link:
         return postTag();
     case Kind::Move:
@@ -434,9 +530,18 @@ Job::Next Job::afterInfo()
         return deleteTag();
     case Kind::Check:
     case Kind::Spools:
+    case Kind::Weigh:
+    case Kind::Retire:
         break;
     }
     return finish();
+}
+
+Job::Next Job::search()
+{
+    if (m_kind == Kind::FindFilaments)
+        return send(State::List, "GET", "/filament", "tag=" + m_uids.front());
+    return send(State::List, "GET", "/spool", "tag=" + m_uids.front() + "&allow_archived=true");
 }
 
 Job::Next Job::onList(const Bytes &body)
@@ -487,7 +592,7 @@ Job::Next Job::onDeleted()
     if (++m_index < m_uids.size())
         return deleteTag();
     m_result = {};
-    return finish();
+    return m_kind == Kind::Retire ? archive() : finish();
 }
 
 Job::Next Job::postTag()
@@ -524,17 +629,27 @@ Job::Next Job::onPosted(const Bytes &body)
 
 // ---- Flow
 
+namespace {
+
+Text named(const Text &what, const std::string &name)
+{
+    return name.empty() ? what : Text("", "%1 (%2)").arg(what).arg(name);
+}
+
+} // namespace
+
 void Flow::spools(bool withArchived)
 {
     m_action = Action::Spools;
     m_archived = withArchived;
 }
 
-void Flow::link(int spoolId, const std::string &uid)
+void Flow::link(int spoolId, const std::string &uid, const std::string &name)
 {
     const std::string normalized = normalizeUid(uid);
     m_action = Action::Link;
     m_spoolId = spoolId;
+    m_name = name;
     m_uids = {normalized.empty() ? uid : normalized};
 }
 
@@ -543,6 +658,22 @@ void Flow::unlink(int spoolId, const std::vector<std::string> &uids)
     m_action = Action::Unlink;
     m_spoolId = spoolId;
     m_uids = uids;
+}
+
+void Flow::weigh(const Spool &spool, double scale, double emptySpool)
+{
+    m_action = Action::Weigh;
+    m_spoolId = spool.id;
+    m_spool = spool;
+    m_scale = scale;
+    m_emptySpool = emptySpool;
+}
+
+void Flow::retire(const Spool &spool)
+{
+    m_action = Action::Retire;
+    m_spoolId = spool.id;
+    m_spool = spool;
 }
 
 void Flow::find(const std::string &uid)
@@ -555,13 +686,15 @@ void Flow::find(const std::string &uid)
 Flow::Next Flow::begin(const std::string &plainServer)
 {
     // Used before: from the start again
-    if (m_action == Action::Move)
+    if (m_action == Action::Move || m_action == Action::Holder)
         m_action = Action::Link;
     else if (m_action == Action::FindFilaments)
         m_action = Action::FindSpools;
     m_outcome = {};
     m_log.clear();
     m_plainServer = plainServer;
+    if (m_action == Action::Retire)
+        return askRetire();
     if (m_action != Action::Unlink)
         return login();
     if (m_uids.empty())
@@ -580,6 +713,25 @@ Flow::Next Flow::begin(const std::string &plainServer)
         question.text = OSC_TR("SpoolmanLink", "Unlink these tags from spool %1 in Spoolman? The data on the tags "
                                                "stays.\n\n%2").arg(m_spoolId).arg(uids);
     }
+    return ask(std::move(question));
+}
+
+Flow::Next Flow::askRetire()
+{
+    Question question;
+    question.id = "spoolman-empty";
+    question.title = OSC_TR("SpoolmanLink", "Is the spool empty?");
+    const Text spool = named(OSC_TR("SpoolmanLink", "spool %1").arg(m_spoolId),
+                             productName(m_spool.vendor, m_spool.material, m_spool.filament));
+    //: %1 = "spool 5 (Prusament PLA Galaxy Black)"
+    question.text = m_spool.tags.empty()
+        ? OSC_TR("SpoolmanLink", "This puts %1 into the archive of Spoolman with 0 g left.").arg(spool)
+        : m_spool.tags.size() > 1
+        ? OSC_TR("SpoolmanLink", "This puts %1 into the archive of Spoolman with 0 g left. Its tags can then be linked "
+                                 "to new spools.").arg(spool)
+        : OSC_TR("SpoolmanLink", "This puts %1 into the archive of Spoolman with 0 g left. Its tag can then be linked "
+                                 "to a new spool.").arg(spool);
+    question.acceptText = OSC_TR("SpoolmanLink", "Spool is empty");
     return ask(std::move(question));
 }
 
@@ -622,7 +774,7 @@ Flow::Next Flow::answer(bool yes)
         m_plainServer.clear();
         return login();
     }
-    if (m_asked == "spoolman-unlink")
+    if (m_asked == "spoolman-unlink" || m_asked == "spoolman-empty")
         return yes ? login() : declined({});
     if (!yes) {
         const Holder holder = m_outcome.holder;
@@ -659,6 +811,8 @@ Flow::Next Flow::run(Action action)
         return advance(m_job.fetchSpools(m_archived));
     case Action::Link:
         return advance(m_job.link(m_spoolId, uid(), {}));
+    case Action::Holder:
+        return advance(m_job.fetchHolder(m_outcome.holder, uid()));
     case Action::Move:
         return advance(m_job.move(m_outcome.holder, m_spoolId, uid(), {}));
     case Action::Unlink:
@@ -667,6 +821,10 @@ Flow::Next Flow::run(Action action)
         return advance(m_job.findSpools(uid()));
     case Action::FindFilaments:
         return advance(m_job.findFilaments(uid()));
+    case Action::Weigh:
+        return advance(m_job.weigh(m_spool, m_scale, m_emptySpool));
+    case Action::Retire:
+        return advance(m_job.retire(m_spool));
     }
     return advance(m_job.check());
 }
@@ -693,6 +851,22 @@ void Flow::tell(const Text &message)
     m_log.push_back(message);
 }
 
+// Empty name: the holder's data did not come
+Flow::Next Flow::askMove(const std::string &holderName)
+{
+    const Holder &holder = m_outcome.holder;
+    const Text source = holder.spoolId > 0 ? OSC_TR("SpoolmanLink", "spool %1").arg(holder.spoolId)
+                                           : OSC_TR("SpoolmanLink", "filament %1").arg(holder.filamentId);
+    Question question;
+    question.id = "spoolman-move";
+    question.title = OSC_TR("SpoolmanLink", "Move tag");
+    //: %1 = tag UID, %2 and %3 = "spool 5 (Prusament PLA Galaxy Black)"
+    question.text = OSC_TR("SpoolmanLink", "Tag %1 is linked to %2. Unlink it there and link it to %3?")
+                        .arg(uid()).arg(named(source, holderName))
+                        .arg(named(OSC_TR("SpoolmanLink", "spool %1").arg(m_spoolId), m_name));
+    return ask(std::move(question));
+}
+
 // The text is shown, too
 Flow::Next Flow::finish(const Text &message)
 {
@@ -708,12 +882,25 @@ Flow::Next Flow::ended()
     const Result &r = m_job.result();
     if (r.ok() && m_action == Action::FindSpools && m_job.spools().empty())
         return run(Action::FindFilaments); // a tag can also identify a filament
+    if (m_action == Action::Holder) {
+        const Holder &holder = m_outcome.holder;
+        for (const Spool &s : m_job.spools()) {
+            if (s.id == holder.spoolId)
+                return askMove(productName(s.vendor, s.material, s.filament));
+        }
+        for (const Filament &f : m_job.filaments()) {
+            if (f.id == holder.filamentId)
+                return askMove(productName(f.vendor, f.material, f.name));
+        }
+        return askMove({});
+    }
     m_outcome.code = errorCode(r.error);
     m_outcome.httpStatus = r.httpStatus;
-    m_outcome.sent = r.ok() || r.httpStatus > 0;
+    m_outcome.sent = r.ok() || r.httpStatus > 0 || m_job.changed();
     m_outcome.version = m_action == Action::Check ? m_job.version() : std::string();
     m_outcome.spools = m_job.takeSpools();
     m_outcome.filaments = m_job.takeFilaments();
+    m_outcome.remaining = m_job.remaining();
     if (m_action == Action::Move)
         m_outcome.moveTried = true; // holder: the former owner
     else
@@ -721,14 +908,7 @@ Flow::Next Flow::ended()
     if (!r.ok()) {
         if (m_action != Action::Link || r.error != Error::Conflict || !r.holder.isValid())
             return finish(r.message);
-        const Text source = r.holder.spoolId > 0 ? OSC_TR("SpoolmanLink", "spool %1").arg(r.holder.spoolId)
-                                                 : OSC_TR("SpoolmanLink", "filament %1").arg(r.holder.filamentId);
-        Question question;
-        question.id = "spoolman-move";
-        question.title = OSC_TR("SpoolmanLink", "Move tag");
-        question.text = OSC_TR("SpoolmanLink", "Tag %1 is linked to %2. Unlink it there and link it to "
-                                               "spool %3?").arg(uid()).arg(source).arg(m_spoolId);
-        return ask(std::move(question));
+        return run(Action::Holder);
     }
     switch (m_action) {
     case Action::Check:
@@ -753,7 +933,14 @@ Flow::Next Flow::ended()
         Text filled = Text(text).arg(uid()).arg(filament.id);
         return finish(name.empty() ? filled : filled.arg(name));
     }
+    case Action::Weigh:
+        //: %2 = grams
+        return finish(OSC_TR("SpoolmanLink", "Spool %1: %2 g left.").arg(m_spoolId)
+                          .arg(numberText(std::round(m_outcome.remaining))));
+    case Action::Retire:
+        return finish(OSC_TR("SpoolmanLink", "Spool %1 is in the archive.").arg(m_spoolId));
     case Action::Spools:
+    case Action::Holder: // asked above
     case Action::Unlink:
         break;
     }

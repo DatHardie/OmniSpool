@@ -245,6 +245,15 @@ bool resolves(const std::string &host)
     return true;
 }
 
+esp_http_client_method_t methodOf(const std::string &verb)
+{
+    return verb == "POST"     ? HTTP_METHOD_POST
+           : verb == "PUT"    ? HTTP_METHOD_PUT
+           : verb == "PATCH"  ? HTTP_METHOD_PATCH
+           : verb == "DELETE" ? HTTP_METHOD_DELETE
+                              : HTTP_METHOD_GET;
+}
+
 // true: no known authority for the certificate
 bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
 {
@@ -271,9 +280,7 @@ bool perform(const Http::Call &call, unsigned id, Http::Reply *reply)
     config.path = path.c_str();
     config.query = call.request.query.empty() ? nullptr : call.request.query.c_str();
     config.user_agent = "OmniSpool";
-    config.method = call.request.verb == "POST"     ? HTTP_METHOD_POST
-                    : call.request.verb == "DELETE" ? HTTP_METHOD_DELETE
-                                                    : HTTP_METHOD_GET;
+    config.method = methodOf(call.request.verb);
     config.timeout_ms = LimitS * 1000;
     config.disable_auto_redirect = true; // it could take the password along
     config.max_authorization_retries = -1;

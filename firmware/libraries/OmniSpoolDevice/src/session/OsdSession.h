@@ -42,6 +42,8 @@ struct View
     bool fullRaw = false; // the reader finds and writes magic tags
     Tag tag = Tag::Starting;
     Card card;
+    Card last;           // read last; empty: none, or written since
+    bool lifted = false; // no tag lies there, last stays
     std::string uid; // also of Checking and Failed
     osc::Text error;
     unsigned placed = 0; // tags laid down so far
@@ -117,6 +119,7 @@ public:
     void leave(long long nowMs);
     // Other passwords saved: reads the tag again
     void checkAgain();
+    void forgetLast(); // of the view
     // The last analysis could not read saved ones
     bool lacksPasswords() const { return !m_passwordProblem.isEmpty(); }
 
@@ -161,6 +164,7 @@ private:
     std::vector<osc::Bytes> passwords();
     // The card may be why no password fits
     void explain(std::vector<osc::Text> *reasons, bool reset = false) const;
+    Card cardOfTag(); // with the saved passwords
     void analysed(long long nowMs);
     void analysisFailed(const osc::Analyzer::Next &next, long long nowMs);
     void show(View::State state);
@@ -184,6 +188,8 @@ private:
     bool m_hasPasswords = false; // saved ones for its tag
     std::string m_seenUid;    // analysed, also without success
     bool m_outdated = false;  // while it is analysed
+    bool m_reread = false;    // Done: read the finished tag again
+    bool m_lastByMode = false; // View::last without its reset check
     std::string m_lyingUid;   // last tag found, until it is gone
     bool m_lyingKnown = true; // false: a process may have changed it
     bool m_afterPc = false;   // the PC may have changed it

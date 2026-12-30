@@ -1,6 +1,8 @@
 #ifndef OSD_FILAMENTS_H
 #define OSD_FILAMENTS_H
 
+#include <OscStrings.h>
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -65,8 +67,7 @@ const Values *values(const Table &t, int color);
 int findMaker(const Table &t, const std::string &name);
 std::string hex(const Color &color); // empty if unknown
 
-// Lower case without accents, for searching
-std::string fold(const std::string &utf8);
+using osc::fold;
 // Indices whose name contains the text
 std::vector<uint16_t> searchMakers(const Table &t, const std::string &text);
 std::vector<uint16_t> searchColors(const Table &t, Range range, const std::string &text);

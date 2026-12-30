@@ -31,6 +31,8 @@ struct SpoolmanSpool
     bool archived = false;
     QStringList tags;
     QString firstColor; // RRGGBB, empty if unknown
+    osc::spoolman::Spool core; // all of it
+    QString productName() const { return QString::fromStdString(osc::spoolman::productName(core.vendor, core.material, core.filament)); }
 };
 
 // One filament from GET /api/v1/filament

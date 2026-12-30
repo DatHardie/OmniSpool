@@ -35,7 +35,7 @@ Candidates and requirements: [research](docs/research/readers-and-controllers.md
 ## More functions
 
 - Tag tools: key test, save and compare dumps, range test, self-test of the reader chip
-- Write back to Spoolman, connect other programs such as Home Assistant
+- Connect other programs such as Home Assistant
 - Command line: a lasting connection for front ends in other languages
 - Updates over Wi-Fi for the Raspberry Pi Pico W
 - Hardware buttons on the reader

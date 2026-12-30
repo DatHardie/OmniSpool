@@ -174,6 +174,7 @@ void SpoolmanLink::step(const std::shared_ptr<Flow> &flow, const Flow::Next &nex
     result.holder = o.holder;
     result.moveTried = o.moveTried;
     result.sent = o.sent;
+    result.remaining = o.remaining;
     m_busy = false;
     done(result);
 }
@@ -192,10 +193,24 @@ void SpoolmanLink::spools(bool withArchived, Done done)
     run(flow, done);
 }
 
-void SpoolmanLink::link(int spoolId, const QString &uid, Done done)
+void SpoolmanLink::link(int spoolId, const QString &uid, Done done, const QString &name)
 {
     const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
-    flow->link(spoolId, corebridge::toStd(uid));
+    flow->link(spoolId, corebridge::toStd(uid), corebridge::toStd(name));
+    run(flow, done);
+}
+
+void SpoolmanLink::weigh(const SpoolmanSpool &spool, double scale, double emptySpool, Done done)
+{
+    const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
+    flow->weigh(spool.core, scale, emptySpool);
+    run(flow, done);
+}
+
+void SpoolmanLink::retire(const SpoolmanSpool &spool, Done done)
+{
+    const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
+    flow->retire(spool.core);
     run(flow, done);
 }
 

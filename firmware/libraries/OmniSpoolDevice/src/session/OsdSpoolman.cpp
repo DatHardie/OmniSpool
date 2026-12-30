@@ -67,7 +67,9 @@ osc::spoolman::Parser Spoolman::parser()
 
 bool Spoolman::isWriting() const
 {
-    return m_view.state == State::Working && (m_view.action == Action::Link || m_view.action == Action::Unlink);
+    const Action a = m_view.action;
+    return m_view.state == State::Working
+        && (a == Action::Link || a == Action::Unlink || a == Action::Weigh || a == Action::Retire);
 }
 
 // ---- Server and login
@@ -293,6 +295,31 @@ void Spoolman::unlink()
     start(Action::Unlink);
 }
 
+void Spoolman::weigh(const Spool &spool, double scale, double emptySpool)
+{
+    if (isWriting())
+        return;
+    m_spool = spool;
+    m_scale = scale;
+    m_emptySpool = emptySpool;
+    m_looked = m_tag; // no search behind the result
+    start(Action::Weigh);
+}
+
+void Spoolman::retire(const Spool &spool)
+{
+    if (isWriting())
+        return;
+    m_spool = spool;
+    start(Action::Retire);
+}
+
+void Spoolman::checkOwner()
+{
+    if (!m_view.ownerKnown && !isWriting())
+        m_looked.clear();
+}
+
 void Spoolman::retry()
 {
     if (isWriting() || m_view.state == State::Ask)
@@ -350,11 +377,23 @@ void Spoolman::start(Action action)
     case Action::Find:
         m_flow.find(m_tag);
         break;
-    case Action::Link:
-        m_flow.link(m_spoolId, m_tag);
+    case Action::Link: {
+        std::string name;
+        for (const Spool &s : m_view.spools) {
+            if (s.id == m_spoolId)
+                name = osc::spoolman::productName(s.vendor, s.material, s.filament);
+        }
+        m_flow.link(m_spoolId, m_tag, name);
         break;
+    }
     case Action::Unlink:
         m_flow.unlink(m_spoolId, {m_tag});
+        break;
+    case Action::Weigh:
+        m_flow.weigh(m_spool, m_scale, m_emptySpool);
+        break;
+    case Action::Retire:
+        m_flow.retire(m_spool);
         break;
     }
     step(m_flow.begin(osc::spoolman::plainServer(m_view.server, m_view.user, m_plain)));
@@ -474,6 +513,24 @@ void Spoolman::finished()
         if (m_view.state == State::Idle)
             return;
         // Done in part or moved: load again
+        forgetOwner();
+        m_view.listed = false;
+        return;
+    case Action::Weigh:
+        if (!o.ok() && m_view.state != State::Idle)
+            m_view.listed = false; // done in part: load again
+        for (Spool &spool : m_view.spools) {
+            if (!o.ok() || spool.id != m_spool.id)
+                continue;
+            spool.remainingWeight = o.remaining;
+            spool.fullWeight = std::max(spool.fullWeight, o.remaining);
+            spool.weightOfFilament = false;
+            spool.values.emptySpool = m_emptySpool;
+        }
+        return;
+    case Action::Retire:
+        if (m_view.state == State::Idle)
+            return; // declined
         forgetOwner();
         m_view.listed = false;
         return;

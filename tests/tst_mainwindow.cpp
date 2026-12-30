@@ -47,10 +47,13 @@
 #include "ui/readerpanel.h"
 #include "ui/settingspage.h"
 #include "ui/sidebar.h"
+#include "ui/spoolbanner.h"
 #include "ui/spoolcard.h"
+#include "ui/spoolmantab.h"
 #include "ui/theme.h"
 #include "ui/tigertagtab.h"
 #include "ui/uihelpers.h"
+#include "ui/weighdialog.h"
 #include "ui/wiringview.h"
 
 #include <OscSectorScan.h>
@@ -67,6 +70,7 @@
 #include <QCompleter>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -81,6 +85,7 @@
 #include <QLocale>
 #include <QLockFile>
 #include <QMessageBox>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -391,6 +396,17 @@ private slots:
     void noTilesOfTheWholeBrand();
     void opaqueCodeIsListed();
     void spoolmanServer();
+    void spoolToTag_data();
+    void spoolToTag();
+    void spoolToTagEnds();
+    void spoolToTagGaps();
+    void spoolToTagNames_data();
+    void spoolToTagNames();
+    void spoolToTagWhileWriting();
+    void spoolToTagOther();
+    void spoolToTagKeepsMode();
+    void spoolToTagGapFromList();
+    void spoolLinkAfterServerChange();
     void appearance();
     void settingsNewPassword();
     void toolsShowNewOutput();
@@ -5898,6 +5914,29 @@ void TestMainWindow::dialogsFitFullHd()
     opens("access password",
          [this] { emit m_window->connection()->network()->passwordNeeded(QString(63, u'x'), true); });
 
+    // A spool with long names
+    const auto longSpool = SpoolmanClient::parser();
+    std::vector<osc::spoolman::Spool> spools;
+    longSpool.spools(corebridge::toBytes(R"([{"id":99999,"remaining_weight":99999,"tags":[{"uid":"04A1B2C3D4E5F6"}],"filament":)"
+                                         R"({"id":1,"name":")" + QByteArray(64, 'W') + R"(","vendor":{"name":")"
+                                         + QByteArray(64, 'x') + R"("}}}])"), &spools);
+    QCOMPARE(spools.size(), std::size_t(1));
+    const SpoolmanSpool heavy = SpoolmanClient::fromCore(spools).constFirst();
+    opens("weigh", [this, heavy] {
+        WeighDialog dialog(heavy, m_window);
+        dialog.findChild<QDoubleSpinBox *>(u"weighScale"_s)->setValue(99999);
+        dialog.findChild<QDoubleSpinBox *>(u"weighEmpty"_s)->setValue(99999);
+        dialog.exec();
+    });
+    opens("empty spool", [this, heavy] {
+        DialogAsker asker(m_window);
+        SpoolmanLink link(&asker);
+        link.setServer(u"http://127.0.0.1:9"_s);
+        bool done = false;
+        link.retire(heavy, [&done](const SpoolmanLink::Result &) { done = true; });
+        QTRY_VERIFY(done);
+    }, {}, u"99999"_s);
+
     // Passwords
     const QString longName(64, u'x');
     opens("new password", [this] { child<QPushButton>(u"passwordNew"_s)->click(); });
@@ -6172,7 +6211,10 @@ void TestMainWindow::questionsFitFullHd()
         return osc::spoolman::Response{osc::spoolman::Response::Kind::Answer, status, body, {}, {}};
     };
     flow.answered(answer(200, R"({"version":"0.27.1"})"));
-    ask("move", flow.answered(answer(409, R"({"message":"x","spool_id":54321})")));
+    flow.answered(answer(409, R"({"message":"x","spool_id":54321})"));
+    const QByteArray name(64, 'x'); // Spoolman's longest
+    ask("move", flow.answered(answer(200, "[{\"id\":54321,\"tags\":[{\"uid\":\"04A1B2C3D4E5F6\"}],\"filament\":{\"name\":\""
+                                              + name + "\"}}]")));
 }
 
 void TestMainWindow::openSpoolMaterialRoundTrip()
@@ -9939,6 +9981,546 @@ void TestMainWindow::spoolmanServer()
     QCOMPARE(told->fullText(), u"Not entered yet"_s);
     QCoreApplication::processEvents();
     QVERIFY(fake.requests.isEmpty());
+    // Back to the one before
+    fake.reply(200, "[]");
+    child<QPushButton>(u"spoolmanChange"_s)->click();
+    address->setText(fake.url(u"/base"_s));
+    dialog->reject();
+    QCOMPARE(told->fullText(), fake.url(u"/base"_s));
+    // One without an answer, then none
+    for (const QString &text : {u"http://127.0.0.1:9"_s, QString()}) {
+        child<QPushButton>(u"spoolmanChange"_s)->click();
+        address->setText(text);
+        dialog->reject();
+        QCOMPARE(told->fullText(), text.isEmpty() ? u"Not entered yet"_s : text);
+    }
+    child<QPushButton>(u"spoolmanEnterServer"_s)->click();
+    address->setText(u"http://127.0.0.1:9"_s);
+    dialog->reject();
+    child<QPushButton>(u"spoolmanChange"_s)->click();
+    address->clear();
+    dialog->reject();
+    QCOMPARE(told->fullText(), u"Not entered yet"_s);
+}
+
+namespace {
+
+// 640 of 1000 g left
+const QByteArray ToWrite = R"({"id":14,"archived":false,"initial_weight":1000,"remaining_weight":640,"spool_weight":193,)"
+                           R"("filament":{"id":2,"name":"Basic Black","material":"PLA+","diameter":1.75,"density":1.24,)"
+                           R"("vendor":{"id":1,"name":"Acme"}},"tags":[]})"_ba;
+
+SpoolmanSpool spoolOf(const QByteArray &json)
+{
+    std::vector<osc::spoolman::Spool> list;
+    SpoolmanClient::parser().spools(corebridge::toBytes('[' + json + ']'), &list);
+    return list.size() == 1 ? SpoolmanClient::fromCore(list).first() : SpoolmanSpool();
+}
+
+} // namespace
+
+void TestMainWindow::spoolToTag_data()
+{
+    QTest::addColumn<QString>("kind");
+    QTest::addColumn<MainWindow::Page>("page");
+    QTest::addColumn<QString>("write");
+    QTest::addColumn<QByteArray>("uid");
+    QTest::newRow("OpenSpool") << u"OpenSpool"_s << MainWindow::Page::OpenSpool << u"openSpoolWrite"_s << "04AABBCCDDEEFF"_ba;
+    QTest::newRow("OpenPrintTag") << u"OpenPrintTag"_s << MainWindow::Page::OpenPrintTag << u"optWrite"_s
+                                  << "E0040108662F6FBC"_ba;
+    QTest::newRow("TigerTag") << u"TigerTag"_s << MainWindow::Page::TigerTag << u"tigerWrite"_s << "04AABBCCDDEEFF"_ba;
+}
+
+// Choose, write, linked, back to the list
+void TestMainWindow::spoolToTag()
+{
+    QFETCH(QString, kind);
+    QFETCH(MainWindow::Page, page);
+    QFETCH(QString, write);
+    QFETCH(QByteArray, uid);
+    FakeSpoolman fake;
+    QVERIFY(fake.isListening());
+    fake.reply(200, R"({"version":"0.27.1"})");
+    fake.reply(200, '[' + ToWrite + ']');
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(fake.url());
+    m_window->show();
+    m_window->showPage(MainWindow::Page::Spoolman);
+    child<QPushButton>(u"spoolmanRefresh"_s)->click();
+    auto *table = child<QTableWidget>(u"spoolTable"_s);
+    QTRY_COMPARE(table->rowCount(), 1);
+    QTRY_VERIFY(child<QPushButton>(u"spoolmanRefresh"_s)->isEnabled());
+    // Needs a spool, no reader
+    auto *offer = child<QPushButton>(u"spoolmanWrite"_s);
+    QVERIFY(!offer->isEnabled());
+    QCOMPARE(offer->toolTip(), u"Select a spool in the list first."_s);
+    table->selectRow(0);
+    QVERIFY(offer->isEnabled());
+    offer->click();
+    auto *menu = child<QMenu>(u"spoolWriteMenu"_s);
+    QVERIFY(menu && menu->isVisible());
+    QStringList kinds;
+    for (const QAction *a : menu->actions())
+        kinds << a->text();
+    QCOMPARE(kinds, (QStringList{u"OpenSpool"_s, u"OpenPrintTag"_s, u"TigerTag"_s}));
+    menu->actions().at(kinds.indexOf(kind))->trigger();
+    menu->close();
+    auto *pages = child<QStackedWidget>(u"pages"_s);
+    QCOMPARE(pages->currentIndex(), int(page));
+    auto *banner = pages->currentWidget()->findChild<SpoolBanner *>();
+    QVERIFY(banner->isVisible());
+    QCOMPARE(banner->spool(), 14);
+    QCOMPARE(banner->findChild<QLabel *>()->text(), u"For spool 14. The tag is linked to it after writing."_s);
+    settle();
+    QVERIFY(!banner->visibleRegion().isEmpty()); // not scrolled away
+
+    // Values of the spool, gaps from the database
+    auto tag = fake::slix2();
+    FakeReaderV readerV({tag});
+    FakeNtag ntag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
+    const bool nfcV = page == MainWindow::Page::OpenPrintTag;
+    connectLoopback();
+    if (nfcV) {
+        QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+        ready.insert(u"status"_s, u"ready"_s);
+        m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    } else {
+        feedReader();
+    }
+    const auto answer = [&] {
+        answerAllLines([&](const QJsonObject &cmd) { return nfcV ? readerV.handle(cmd) : ntag.handle(cmd); });
+    };
+    answer();
+    const QString card = pages->currentWidget()->findChild<SpoolCard *>()->text();
+    if (nfcV) {
+        const opt::Request r = child<OpenPrintTagTab>({})->request();
+        QVERIFY(r.clear);
+        QCOMPARE(r.aux, (QJsonObject{{u"consumed_weight"_s, 360}}));
+        QCOMPARE(r.main.value(u"empty_container_weight"_s), QJsonValue(193));
+        QCOMPARE(r.main.value(u"density"_s), QJsonValue(1.24));
+        QCOMPARE(r.main.value(u"material_type"_s), QJsonValue(u"PLA"_s));
+        QVERIFY2(card.contains(u"Weight: 640 of 1000 g"_s), qPrintable(card));
+        QCOMPARE(child<QComboBox>(u"optDbMaterial"_s)->currentText(), u"PLA+"_s);
+    } else if (page == MainWindow::Page::OpenSpool) {
+        const OpenSpoolData d = child<OpenSpoolTab>({})->data();
+        QCOMPARE(d.brand + u'|' + d.material + u'|' + d.type + u'|' + d.colorName, u"Acme|PLA+|PLA|Basic Black"_s);
+        QCOMPARE(d.colorHex, u"000000"_s); // the server gave none
+        QCOMPARE(d.weight + u'|' + d.diameter, u"1000|1.75"_s);
+        QVERIFY(d.minTemp > 0 && d.maxTemp >= d.minTemp);
+    } else {
+        const tigertag::Data d = child<TigerTagTab>({})->data();
+        QCOMPARE(d.measure, 1000U);
+        QCOMPARE(d.available, 640U);
+        QVERIFY(child<QLineEdit>(u"tigerColor1"_s)->text().isEmpty()); // not black: asked for
+        child<QLineEdit>(u"tigerColor1"_s)->setText(u"FF0000"_s);
+        child<QComboBox>(u"tigerMaterial"_s)->setCurrentIndex(0);
+    }
+
+    fake.requests.clear();
+    fake.reply(200, R"({"version":"0.27.1"})");
+    fake.reply(201, "{}");
+    fake.reply(200, '[' + QByteArray(ToWrite).replace("\"tags\":[]", "\"tags\":[{\"uid\":\"" + uid + "\"}]") + ']');
+    const auto writeTag = [&] {
+        child<QPushButton>(write)->click();
+        answer();
+    };
+    writeTag();
+    QTRY_COMPARE(fake.requests.size(), 3);
+    QCOMPARE(fake.lines(), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/14/tag"_ba, "GET /api/v1/spool"_ba}));
+    QCOMPARE(QJsonDocument::fromJson(fake.requests.at(1).body).object().value(u"uid"_s).toString(), QString::fromLatin1(uid));
+    QCOMPARE(pages->currentIndex(), int(MainWindow::Page::Spoolman));
+    QTRY_VERIFY(child<QPushButton>(u"spoolmanRefresh"_s)->isEnabled());
+    QCOMPARE(table->selectionModel()->selectedRows().value(0).row(), 0);
+    QVERIFY2(logText().contains(u"Tag %1 linked to spool 14."_s.arg(QString::fromLatin1(uid))), qPrintable(logText()));
+    // Only this once
+    QCOMPARE(banner->spool(), 0);
+    m_window->showPage(page);
+    QVERIFY(!banner->isVisible());
+    fake.requests.clear();
+    if (nfcV)
+        dialogsDuring(writeTag, {u"Replace"_s}); // holds data now
+    else
+        writeTag();
+    QTest::qWait(50);
+    QVERIFY(fake.requests.isEmpty());
+    QCOMPARE(pages->currentIndex(), int(page));
+}
+
+// Given up, or the form holds another tag
+void TestMainWindow::spoolToTagEnds()
+{
+    const QList<SpoolmanSpool> spools{spoolOf(ToWrite)};
+    connectLoopback();
+    feedReader();
+    m_window->show();
+    m_window->showPage(MainWindow::Page::OpenSpool);
+    auto *tab = child<OpenSpoolTab>({});
+    auto *banner = tab->findChild<SpoolBanner *>();
+    QSignalSpy written(tab, &OpenSpoolTab::written);
+    QVERIFY(!banner->isVisible());
+    tab->fillFrom(spools.first());
+    QVERIFY(banner->isVisible());
+    // The cross: the values stay
+    tab->findChild<QPushButton *>(u"spoolBannerClose"_s)->click();
+    QVERIFY(!banner->isVisible());
+    QCOMPARE(tab->data().colorName, u"Basic Black"_s);
+    FakeNtag ntag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
+    const auto answer = [&] { answerAllLines([&](const QJsonObject &cmd) { return ntag.handle(cmd); }); };
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answer();
+    QVERIFY2(logText().contains(u"OpenSpool data written."_s), qPrintable(logText()));
+    QCOMPARE(written.count(), 0);
+    // Reading fills in another one
+    tab->fillFrom(spools.first());
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answer();
+    QCOMPARE(banner->spool(), 0);
+    // A write that failed keeps it
+    tab->fillFrom(spools.first());
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerAllLines([](const QJsonObject &) { return QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_card"_s}}; });
+    QCOMPARE(banner->spool(), 14);
+    QCOMPARE(written.count(), 0);
+    // The same server keeps it, another does not
+    child<QDialog>(u"spoolmanServerDialog"_s)->open();
+    child<QDialog>(u"spoolmanServerDialog"_s)->reject();
+    QCOMPARE(banner->spool(), 14);
+    child<QDialog>(u"spoolmanServerDialog"_s)->open();
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(u"http://127.0.0.1:9"_s);
+    child<QDialog>(u"spoolmanServerDialog"_s)->reject();
+    QCOMPARE(banner->spool(), 0);
+}
+
+void TestMainWindow::spoolToTagNames_data()
+{
+    QTest::addColumn<QByteArray>("brand");
+    QTest::addColumn<QByteArray>("material");
+    QTest::addColumn<QByteArray>("name");
+    QTest::addColumn<bool>("found");
+    QTest::newRow("as listed") << "Acme"_ba << "PLA+"_ba << "Basic Black"_ba << true;
+    QTest::newRow("capitals") << "ACME"_ba << "pla+"_ba << "basic black"_ba << true;
+    QTest::newRow("accent") << "Acm\u00e9"_ba << "PLA+"_ba << "Basic Black"_ba << true;
+    QTest::newRow("another name") << "Acme"_ba << "PLA+"_ba << "Black"_ba << false;
+    QTest::newRow("another material") << "Acme"_ba << "PETG"_ba << "Basic Black"_ba << false;
+    QTest::newRow("no material") << "Acme"_ba << ""_ba << "Basic Black"_ba << false;
+    QTest::newRow("no name") << "Acme"_ba << "PLA+"_ba << ""_ba << false;
+}
+
+// Found alike as on the display
+void TestMainWindow::spoolToTagNames()
+{
+    QFETCH(QByteArray, brand);
+    QFETCH(QByteArray, material);
+    QFETCH(QByteArray, name);
+    QFETCH(bool, found);
+    const SpoolmanSpool spool = spoolOf(QByteArray(ToWrite).replace("Basic Black", name).replace("PLA+", material)
+                                            .replace("Acme", brand));
+    auto *tab = child<OpenSpoolTab>({});
+    tab->fillFrom(spool);
+    const OpenSpoolData d = tab->data();
+    QCOMPARE(d.colorHex, found ? u"000000"_s : QString());
+    if (found)
+        QCOMPARE(d.brand + u'|' + d.material + u'|' + d.colorName, u"Acme|PLA+|Basic Black"_s);
+    auto *print = child<OpenPrintTagTab>({});
+    print->fillFrom(spool);
+    QCOMPARE(print->request().main.value(u"min_bed_temperature"_s).isDouble(), found);
+}
+
+// Given up or replaced before the tag comes
+void TestMainWindow::spoolToTagWhileWriting()
+{
+    connectLoopback();
+    feedReader();
+    m_window->show();
+    m_window->showPage(MainWindow::Page::OpenSpool);
+    auto *tab = child<OpenSpoolTab>({});
+    auto *banner = tab->findChild<SpoolBanner *>();
+    QSignalSpy written(tab, &OpenSpoolTab::written), ended(tab, &OpenSpoolTab::finished);
+    const auto writes = [&](const std::function<void()> &meanwhile) {
+        FakeNtag ntag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
+        tab->fillFrom(spoolOf(ToWrite));
+        written.clear();
+        ended.clear();
+        child<QPushButton>(u"openSpoolWrite"_s)->click();
+        meanwhile();
+        answerAllLines([&](const QJsonObject &cmd) { return ntag.handle(cmd); });
+        QCOMPARE(ended.count(), 1);
+        QVERIFY(ended.first().first().toBool());
+        QVERIFY(ntag.writes > 0);
+    };
+    writes([] {});
+    QCOMPARE(written.count(), 1);
+    QCOMPARE(written.first().first().toInt(), 14);
+    writes([&] { tab->findChild<QPushButton *>(u"spoolBannerClose"_s)->click(); });
+    QCOMPARE(written.count(), 0);
+    writes([&] {
+        child<QDialog>(u"spoolmanServerDialog"_s)->open();
+        child<QLineEdit>(u"spoolmanUrl"_s)->setText(u"http://127.0.0.1:9"_s);
+        child<QDialog>(u"spoolmanServerDialog"_s)->reject();
+    });
+    QCOMPARE(written.count(), 0);
+    // The next spool stays, this one is linked
+    writes([&] { tab->fillFrom(spoolOf(QByteArray(ToWrite).replace("\"id\":14", "\"id\":6"))); });
+    QCOMPARE(written.count(), 1);
+    QCOMPARE(written.first().first().toInt(), 14);
+    QCOMPARE(banner->spool(), 6);
+    // The next one closed: this one is linked
+    writes([&] {
+        tab->fillFrom(spoolOf(QByteArray(ToWrite).replace("\"id\":14", "\"id\":6")));
+        tab->findChild<QPushButton *>(u"spoolBannerClose"_s)->click();
+    });
+    QCOMPARE(written.count(), 1);
+    QCOMPARE(banner->spool(), 0);
+    // Another filament: the tag has the spool's data
+    writes([&] { child<QComboBox>(u"brandCombo"_s)->setEditText(u"Nobody"_s); });
+    QCOMPARE(written.count(), 1);
+    QCOMPARE(banner->spool(), 0);
+}
+
+// Another filament is no longer this spool
+void TestMainWindow::spoolToTagOther()
+{
+    m_window->show();
+    const SpoolmanSpool spool = spoolOf(QByteArray(ToWrite).replace("\"diameter\"", "\"settings_bed_temp\":57,\"diameter\""));
+    auto *open = child<OpenSpoolTab>({});
+    auto *banner = open->findChild<SpoolBanner *>();
+    const auto combo = [this](const QString &name) { return child<QComboBox>(name); };
+    for (const auto &[field, value] : {std::pair{u"brandCombo"_s, u"Nobody"_s}, std::pair{u"materialCombo"_s, u"PETG"_s},
+                                       std::pair{u"colorCombo"_s, u"Basic White"_s}}) {
+        open->fillFrom(spool);
+        combo(field)->setEditText(combo(field)->currentText().toUpper());
+        QCOMPARE(banner->spool(), 14); // only written otherwise
+        combo(field)->setEditText(value);
+        QVERIFY2(!banner->spool(), qPrintable(field));
+    }
+    // Gap, weight and code: the same filament
+    open->fillFrom(spoolOf(QByteArray(ToWrite).replace("Basic Black", "")));
+    combo(u"colorCombo"_s)->setEditText(u"Basic White"_s);
+    child<QLineEdit>(u"colorHex"_s)->setText(u"FEFEFE"_s);
+    combo(u"weightCombo"_s)->setEditText(u"750"_s);
+    QCOMPARE(banner->spool(), 14);
+
+    // Its numbers go, too, also without the link
+    auto *print = child<OpenPrintTagTab>({});
+    banner = print->findChild<SpoolBanner *>();
+    enum End { Linked, Closed, OtherServer };
+    for (const End end : {Linked, Closed, OtherServer}) {
+        child<QRadioButton>(u"optChange"_s)->setChecked(true);
+        print->fillFrom(spool);
+        QCOMPARE(print->request().aux.value(u"consumed_weight"_s), QJsonValue(360));
+        QCOMPARE(print->request().main.value(u"min_bed_temperature"_s), QJsonValue(57));
+        if (end == Closed)
+            print->findChild<QPushButton *>(u"spoolBannerClose"_s)->click();
+        else if (end == OtherServer)
+            print->endSpool();
+        combo(u"optName"_s)->setEditText(u"Basic White"_s);
+        QCOMPARE(banner->spool(), 0);
+        child<QRadioButton>(u"optChange"_s)->setChecked(true);
+        const opt::Request r = print->request();
+        QVERIFY(!r.aux.value(u"consumed_weight"_s).isDouble());
+        for (const QString &field : {u"density"_s, u"min_bed_temperature"_s, u"empty_container_weight"_s})
+            QVERIFY2(!r.main.value(field).isDouble(), qPrintable(field));
+        child<QLineEdit>(u"opt_nominal_netto_full_weight"_s)->setText(u"250"_s);
+        QCOMPARE(print->request().main.value(u"empty_container_weight"_s), QJsonValue(90)); // of the list
+    }
+
+    auto *tiger = child<TigerTagTab>({});
+    banner = tiger->findChild<SpoolBanner *>();
+    tiger->fillFrom(spool);
+    QCOMPARE(tiger->data().available, 640U);
+    combo(u"tigerBrand"_s)->setCurrentIndex(combo(u"tigerBrand"_s)->findText(u"Acme 3D"_s)); // was unknown
+    combo(u"tigerMaterial"_s)->setCurrentIndex(0); // another list than Spoolman's
+    QCOMPARE(banner->spool(), 14);
+    QCOMPARE(tiger->data().available, 640U);
+    pickProduct(tiger, u"Three colours"_s);
+    QCOMPARE(banner->spool(), 0);
+    QVERIFY(!osc::tiger::isUsed(tiger->data()));
+    // Entered by hand: stays
+    tiger->fillFrom(spool);
+    child<QSpinBox>(u"tigerRemaining"_s)->setValue(123);
+    combo(u"tigerBrand"_s)->setCurrentIndex(combo(u"tigerBrand"_s)->findText(u"Acme 3D"_s));
+    pickProduct(tiger, u"Three colours"_s);
+    QCOMPARE(tiger->data().available, 123U);
+    // Another server ended the link before
+    tiger->fillFrom(spool);
+    tiger->endSpool();
+    combo(u"tigerBrand"_s)->setCurrentIndex(combo(u"tigerBrand"_s)->findText(u"Acme 3D"_s));
+    pickProduct(tiger, u"Three colours"_s);
+    QVERIFY(!osc::tiger::isUsed(tiger->data()));
+}
+
+// Only what Spoolman does not know
+void TestMainWindow::spoolToTagGapFromList()
+{
+    m_window->show();
+    m_window->showPage(MainWindow::Page::OpenSpool);
+    const QByteArray unnamed = QByteArray(ToWrite).replace("Basic Black", "").replace("1000", "750").replace("640", "500");
+    const SpoolmanSpool bare = spoolOf(unnamed),
+                        warm = spoolOf(QByteArray(unnamed).replace("\"diameter\"", "\"settings_extruder_temp\":245,\"diameter\""));
+    auto *open = child<OpenSpoolTab>({});
+    auto *color = child<QComboBox>(u"colorCombo"_s);
+    for (const auto &[known, ended] : {std::pair{true, false}, std::pair{false, false}, std::pair{true, true}}) {
+        open->fillFrom(known ? warm : bare);
+        color->setEditText(u"Basic Black"_s);
+        QCOMPARE(open->findChild<SpoolBanner *>()->spool(), 14);
+        const OpenSpoolData d = open->data();
+        QCOMPARE(d.weight + u'|' + d.diameter, u"750|1.75"_s); // the list has 1000
+        QCOMPARE(QString::number(d.minTemp) + u'-' + QString::number(d.maxTemp), known ? u"245-245"_s : u"200-220"_s);
+        // Another filament takes all of the list
+        if (ended)
+            open->endSpool();
+        child<QComboBox>(u"materialCombo"_s)->setEditText(u"PEEK"_s);
+        color->setEditText(u"Hot"_s);
+        QCOMPARE(open->findChild<SpoolBanner *>()->spool(), 0);
+        QCOMPARE(open->data().minTemp, 370);
+        QVERIFY(open->data().weight.isEmpty()); // unknown there
+        // Also of an unlisted one
+        open->fillFrom(known ? warm : bare);
+        child<QComboBox>(u"materialCombo"_s)->setEditText(u"PETG"_s);
+        child<QComboBox>(u"typeCombo"_s)->setEditText(u"PETG"_s);
+        int min = 0, max = 0;
+        openspool::fillTemperatures(u"PETG"_s, &min, &max);
+        QCOMPARE(open->data().minTemp, min);
+        QCOMPARE(open->data().maxTemp, max);
+    }
+    // Material or type unknown to Spoolman
+    for (const QString &field : {u"materialCombo"_s, u"typeCombo"_s}) {
+        SpoolmanSpool plain = warm;
+        plain.material.clear();
+        plain.core.material.clear();
+        open->fillFrom(plain);
+        QVERIFY(open->data().type.isEmpty());
+        child<QComboBox>(field)->setEditText(field == u"typeCombo"_s ? u"PLA"_s : u"PLA+"_s);
+        emit child<QComboBox>(field)->activated(0); // the other one follows
+        QTRY_COMPARE(open->data().type, u"PLA"_s);
+        color->setEditText(u"Basic Black"_s);
+        QCOMPARE(open->findChild<SpoolBanner *>()->spool(), 14);
+        QCOMPARE(QString::number(open->data().minTemp) + u'-' + QString::number(open->data().maxTemp), u"245-245"_s);
+    }
+    auto *tiger = child<TigerTagTab>({});
+    auto *material = child<QComboBox>(u"tigerMaterial"_s);
+    for (const bool known : {true, false}) {
+        const QByteArray numbers = known ? R"("settings_extruder_temp":245,"settings_bed_temp":57,"diameter")" : "\"diameter\"";
+        SpoolmanSpool plain = spoolOf(QByteArray(ToWrite).replace("PLA+", "Unheard").replace("\"diameter\"", numbers));
+        tiger->fillFrom(plain);
+        QCOMPARE(int(tiger->data().material), 0);
+        material->setCurrentIndex(material->findText(u"PLA+"_s));
+        const tigertag::Data d = tiger->data();
+        QVERIFY(d.material && d.nozzleMax > 0 && d.dryTemp > 0);
+        QCOMPARE(d.nozzleMin == 245 && d.nozzleMax == 245, known);
+        QCOMPARE(d.bedMin == 57 && d.bedMax == 57, known);
+        QCOMPARE(tiger->findChild<SpoolBanner *>()->spool(), 14);
+        // Not of the next tag
+        tiger->setData(osc::tiger::ownData());
+        material->setCurrentIndex(material->findText(u"PLA+"_s));
+        QVERIFY(tiger->data().nozzleMin != 245 && tiger->data().bedMin != 57);
+    }
+    auto *print = child<OpenPrintTagTab>({});
+    auto *name = child<QComboBox>(u"optName"_s);
+    print->fillFrom(warm);
+    name->setEditText(u"Basic Black"_s);
+    QCOMPARE(print->findChild<SpoolBanner *>()->spool(), 14);
+    const auto number = [print](const QString &field) { return print->request().main.value(field).toDouble(); };
+    QCOMPARE(number(u"nominal_netto_full_weight"_s), 750.);
+    QCOMPARE(number(u"min_print_temperature"_s), 245.);
+    QCOMPARE(number(u"min_bed_temperature"_s), 55.); // a gap, too
+    QCOMPARE(number(u"empty_container_weight"_s), 193.);
+    QCOMPARE(print->request().aux.value(u"consumed_weight"_s), QJsonValue(250));
+    child<QComboBox>(u"optDbMaterial"_s)->setEditText(u"PEEK"_s);
+    for (const QString &field : {u"nominal_netto_full_weight"_s, u"min_print_temperature"_s, u"min_bed_temperature"_s})
+        QCOMPARE(number(field), 0.);
+}
+
+// "New spool" only for this one
+void TestMainWindow::spoolToTagKeepsMode()
+{
+    m_window->show();
+    auto *print = child<OpenPrintTagTab>({});
+    auto *change = child<QRadioButton>(u"optChange"_s), *fresh = child<QRadioButton>(u"optNewSpool"_s);
+    QVERIFY(change->isChecked());
+    print->fillFrom(spoolOf(ToWrite));
+    print->fillFrom(spoolOf(ToWrite)); // twice
+    QVERIFY(fresh->isChecked());
+    print->findChild<QPushButton *>(u"spoolBannerClose"_s)->click();
+    QVERIFY(change->isChecked());
+    QCOMPARE(print->request().aux.value(u"consumed_weight"_s), QJsonValue(360)); // the tag still tells it
+    fresh->setChecked(true); // chosen by hand
+    print->fillFrom(spoolOf(ToWrite));
+    print->endSpool();
+    QVERIFY(fresh->isChecked());
+}
+
+// Written while the old server is still asked
+void TestMainWindow::spoolLinkAfterServerChange()
+{
+    FakeSpoolman old, other;
+    QVERIFY(old.isListening() && other.isListening());
+    old.reply(200, R"({"version":"0.27.1"})");
+    old.reply(200, '[' + ToWrite + ']');
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(old.url());
+    m_window->show();
+    m_window->showPage(MainWindow::Page::Spoolman);
+    auto *refresh = child<QPushButton>(u"spoolmanRefresh"_s);
+    refresh->click();
+    QTRY_COMPARE(child<QTableWidget>(u"spoolTable"_s)->rowCount(), 1);
+    QTRY_VERIFY(refresh->isEnabled());
+    refresh->click(); // running
+    QVERIFY(!refresh->isEnabled());
+    child<SpoolmanTab>({})->linkWritten(14, u"04AABBCCDDEEFF"_s);
+    for (int i = 0; i < 4; ++i)
+        other.reply(200, i ? "[]" : R"({"version":"0.27.1"})");
+    child<QDialog>(u"spoolmanServerDialog"_s)->open();
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(other.url());
+    child<QDialog>(u"spoolmanServerDialog"_s)->reject();
+    old.reply(200, "[]");
+    QTRY_VERIFY(!other.requests.isEmpty() && refresh->isEnabled());
+    QTest::qWait(100);
+    for (const QByteArray &line : other.lines() + old.lines())
+        QVERIFY2(!line.startsWith("POST"), line.constData());
+}
+
+// Little known, unknown names, odd sizes
+void TestMainWindow::spoolToTagGaps()
+{
+    SpoolmanSpool bare;
+    bare.id = 3;
+    bare.core.id = 3;
+    m_window->show();
+    auto *open = child<OpenSpoolTab>({});
+    open->fillFrom(bare);
+    QVERIFY(!openspool::validate(open->data()).isEmpty());
+    auto *print = child<OpenPrintTagTab>({});
+    print->fillFrom(bare);
+    QVERIFY(!print->request().aux.contains(u"consumed_weight"_s));
+    auto *tiger = child<TigerTagTab>({});
+    tiger->fillFrom(bare);
+    QCOMPARE(int(tiger->data().material), 0);
+    QVERIFY(child<QLineEdit>(u"tigerColor1"_s)->text().isEmpty());
+
+    SpoolmanSpool odd = bare;
+    odd.core.vendor = "Nobody";
+    odd.core.material = "PETG";
+    odd.core.filament = "Sky";
+    odd.core.colorHex = "0088FF";
+    odd.firstColor = u"0088FF"_s;
+    odd.core.fullWeight = 750;
+    odd.core.values.diameter = 3;
+    odd.core.values.extruderTemp = 245;
+    odd.core.values.bedTemp = 85;
+    odd.remainingWeight = odd.core.remainingWeight = 900; // more than full
+    open->fillFrom(odd);
+    const OpenSpoolData d = open->data();
+    QCOMPARE(d.brand + u'|' + d.type + u'|' + d.colorHex + u'|' + d.weight + u'|' + d.diameter, u"Nobody|PETG|0088FF|750|3"_s);
+    QCOMPARE(d.minTemp, 245);
+    QCOMPARE(d.maxTemp, 245);
+    print->fillFrom(odd);
+    const opt::Request r = print->request();
+    QCOMPARE(r.main.value(u"min_bed_temperature"_s), QJsonValue(85));
+    QCOMPARE(r.main.value(u"filament_diameter"_s), QJsonValue(3));
+    QVERIFY(!r.aux.contains(u"consumed_weight"_s));
+    tiger->fillFrom(odd);
+    QCOMPARE(int(tiger->data().diameter), 0); // 3 mm: not on a TigerTag
+    QCOMPARE(tiger->data().color, (osc::tiger::Rgb{0, 0x88, 0xFF}));
+    QCOMPARE(int(tiger->data().nozzleMin), 245);
 }
 
 void TestMainWindow::appearance()

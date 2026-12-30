@@ -62,6 +62,7 @@ Card cardOf(const osc::taganalysis::Report &report, const osc::JsonParser &parse
     Card card;
     card.uid = report.identity.uid;
     card.chip = report.identity.chipName();
+    card.fitsTigerTag = osc::writecheck::fitsTigerTag(report.family);
     card.content = report.content;
     card.warning = osc::tagid::originWarning(report.identity);
     card.protection = osc::taganalysis::protectionOf(report);

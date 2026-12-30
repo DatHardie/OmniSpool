@@ -95,7 +95,7 @@ void Ui::tigerForm()
     }
     filamentCard(hex, brand, product, [this] { m_hooks.tiger->hasProducts() ? openTigerBrands() : openTigerOwn(); });
     const bool chosen = m_product || hasFilament();
-    m_form = scrollArea(m_screen, 12, 180, 304, chosen ? 224 : 292);
+    m_form = scrollArea(m_screen, 12, 180, 304, !chosen ? 292 : linksTo() ? 200 : 224);
     int y = 0;
     const auto add = [&](const std::string &name, const std::string &text, Action action) {
         const bool more = static_cast<bool>(action);
@@ -150,6 +150,7 @@ void Ui::tigerForm()
     updateFit();
     lv_obj_update_layout(m_form);
     lv_obj_scroll_to_y(m_form, m_formY, LV_ANIM_OFF);
+    linkLine();
     lv_obj_t *write = button(m_screen, 12, 412, 296, 56,
                              LV_SYMBOL_UPLOAD "  " + render(OSC_TR("OpenSpoolTab", "Write tag")), color::Primary);
     tapped(write, [this] { writeTag(); });
@@ -304,6 +305,7 @@ void Ui::tigerProductsScreen()
             return;
         }
         m_product = std::move(product);
+        m_formSpool = 0; // another filament
         m_formY = 0;
         open(Page::Form);
     });

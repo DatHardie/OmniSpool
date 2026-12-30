@@ -8,12 +8,17 @@
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
 #include "ui/spoolmantab.h"
+#include "ui/weighdialog.h"
 
 #include <QApplication>
+#include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QHash>
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMessageBox>
@@ -205,6 +210,16 @@ private slots:
     void loginStep();
     void noCredentials();
     void flowAgain();
+    void flowWeigh_data();
+    void flowWeigh();
+    void flowWeighFails();
+    void flowRetire_data();
+    void flowRetire();
+    void flowRetireFails();
+    void flowWeighNoReel();
+    void flowWeighOfFilament();
+    void weighProblem();
+    void emptySpoolOfMaker();
     void normalizeUid_data();
     void normalizeUid();
     void parseSpools();
@@ -273,7 +288,11 @@ private slots:
     void tabChecksAddressFirst();
     void tabFindWhileBusy();
     void tabFindSpool();
+    void tabFindArchived();
     void tabFindFilament();
+    void tabWeigh();
+    void tabRetire();
+    void weighDialog();
     void tabFindNothing();
     void tabPlainHttpWarning();
     void tabPasswordStaysWithServer();
@@ -607,7 +626,7 @@ void TestSpoolman::flowOrder()
     Flow flow(SpoolmanClient::parser());
     QVERIFY(flow.answered(info).kind == Kind::None);
     QVERIFY(flow.loggedIn().kind == Kind::None);
-    flow.link(5, "04a1b2c3");
+    flow.link(5, "04a1b2c3", "New One");
     QVERIFY(flow.begin("http://h").kind == Kind::Ask);
     QVERIFY(flow.loggedIn().kind == Kind::None);
     QVERIFY(flow.answer(true).kind == Kind::Login);
@@ -615,9 +634,16 @@ void TestSpoolman::flowOrder()
     QCOMPARE(flow.loggedIn().request.path, "/api/v1/info");
     QVERIFY(flow.loggedIn().kind == Kind::None);
     QCOMPARE(flow.answered(info).request.path, "/api/v1/spool/5/tag");
+    // The question names both
     Flow::Next next = flow.answered(answered(409, R"({"message":"x","spool_id":3})"));
+    QVERIFY(next.kind == Kind::Send);
+    QCOMPARE(next.request.path + '?' + next.request.query, "/api/v1/spool?tag=04A1B2C3&allow_archived=true");
+    next = flow.answered(answered(200, R"([{"id":3,"tags":[{"uid":"04A1B2C3"}],"filament":{"name":"PLA Old",)"
+                                       R"("material":"PLA","vendor":{"name":"Maker"}}}])"));
     QVERIFY(next.kind == Kind::Ask);
     QCOMPARE(next.question.id, "spoolman-move");
+    QCOMPARE(next.question.text.render(), "Tag 04A1B2C3 is linked to spool 3 (Maker PLA Old). Unlink it there and link "
+                                          "it to spool 5 (New One)?");
     // A late reply is no success
     QVERIFY(flow.answered(answered(200, "{}")).kind == Kind::None);
     QCOMPARE(flow.outcome().code, "conflict");
@@ -853,13 +879,271 @@ void TestSpoolman::flowAgain()
         flow.begin({});
         flow.loggedIn();
         QCOMPARE(flow.answered(info).request.verb, "POST");
-        flow.answered(answered(409, R"({"filament_id":7})"));
+        QCOMPARE(flow.answered(answered(409, R"({"filament_id":7})")).request.path, "/api/v1/filament");
+        // Without its name: asked all the same
+        const Flow::Next next = i ? flow.answered(answered(500)) : flow.answered(answered(200, "[]"));
+        QVERIFY(next.kind == Kind::Ask);
+        QCOMPARE(next.question.text.render(),
+                 "Tag 04A1B2C3 is linked to filament 7. Unlink it there and link it to spool 5?");
+        QCOMPARE(flow.outcome().code, "conflict");
         flow.answer(true);
         QCOMPARE(flow.answered(info).request.path, "/api/v1/filament/7/tag/04A1B2C3");
         QVERIFY(flow.answered({Response::Kind::Timeout, 0, {}, {}, osc::Text("", "10")}).kind == Kind::Finished);
         QCOMPARE(flow.outcome().code, "timeout");
-        QVERIFY(flow.outcome().moveTried && !flow.outcome().sent);
+        QVERIFY(flow.outcome().moveTried && flow.outcome().sent); // it may be off
     }
+}
+
+void TestSpoolman::flowWeigh_data()
+{
+    QTest::addColumn<double>("full");
+    QTest::addColumn<double>("known"); // empty spool, below 0: unknown
+    QTest::addColumn<QByteArray>("patch"); // empty: none
+    QTest::newRow("known") << 1000. << 193. << QByteArray();
+    QTest::newRow("other spool") << 1000. << 250. << R"({"spool_weight":193})"_ba;
+    QTest::newRow("unknown spool") << 1000. << -1. << R"({"spool_weight":193})"_ba;
+    QTest::newRow("no full weight") << 0. << 193. << R"({"initial_weight":215.5})"_ba;
+    QTest::newRow("nothing known") << 0. << -1. << R"({"initial_weight":215.5,"spool_weight":193})"_ba;
+}
+
+// Else Spoolman tells 0 g left
+void TestSpoolman::flowWeighOfFilament()
+{
+    for (const auto &[own, patched] : {std::pair{"0", true}, std::pair{"null", true}, std::pair{"750", false}}) {
+        const QByteArray json = R"([{"id":5,"initial_weight":)" + QByteArray(own)
+                                + R"(,"spool_weight":193,"filament":{"id":1,"weight":1000}}])";
+        std::vector<osc::spoolman::Spool> spools;
+        QVERIFY(SpoolmanClient::parser().spools(corebridge::toBytes(json), &spools) && spools.size() == 1);
+        QCOMPARE(spools[0].fullWeight, patched ? 1000. : 750.);
+        Flow flow(SpoolmanClient::parser());
+        flow.weigh(spools[0], 408, 193);
+        flow.begin({});
+        const Flow::Next next = flow.loggedIn();
+        QCOMPARE(next.request.verb, patched ? "PATCH" : "PUT");
+        QCOMPARE(next.request.body, patched ? R"({"initial_weight":1000})" : R"({"weight":408})");
+    }
+}
+
+void TestSpoolman::flowWeigh()
+{
+    QFETCH(double, full);
+    QFETCH(double, known);
+    QFETCH(QByteArray, patch);
+    using Kind = Flow::Next::Kind;
+    osc::spoolman::Spool spool;
+    spool.id = 5;
+    spool.fullWeight = full;
+    if (known >= 0)
+        spool.values.emptySpool = known;
+    Flow flow(SpoolmanClient::parser());
+    flow.weigh(spool, 408.5, 193);
+    QVERIFY(flow.begin({}).kind == Kind::Login);
+    Flow::Next next = flow.loggedIn();
+    if (!patch.isEmpty()) {
+        QCOMPARE(next.request.verb, "PATCH");
+        QCOMPARE(next.request.path, "/api/v1/spool/5");
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(next.request.body)), QJsonDocument::fromJson(patch));
+        next = flow.answered(answered(200, "{}"));
+    }
+    QCOMPARE(next.request.verb, "PUT");
+    QCOMPARE(next.request.path, "/api/v1/spool/5/measure");
+    QCOMPARE(next.request.body, R"({"weight":408.5})");
+    // The answer of the server counts
+    next = flow.answered(answered(200, R"({"id":5,"remaining_weight":214.25})"));
+    QVERIFY(next.kind == Kind::Finished && flow.outcome().ok() && flow.outcome().sent);
+    QCOMPARE(flow.outcome().remaining, 214.25);
+    QCOMPARE(flow.outcome().message.render(), "Spool 5: 214 g left.");
+}
+
+void TestSpoolman::flowWeighFails()
+{
+    using Kind = Flow::Next::Kind;
+    osc::spoolman::Spool spool;
+    spool.id = 5;
+    spool.fullWeight = 1000;
+    Flow flow(SpoolmanClient::parser());
+    // First step refused: not weighed
+    flow.weigh(spool, 408, 193);
+    flow.begin({});
+    QCOMPARE(flow.loggedIn().request.verb, "PATCH");
+    QVERIFY(flow.answered(answered(422, R"({"message":"no"})")).kind == Kind::Finished);
+    QCOMPARE(flow.outcome().code, "http");
+    QCOMPARE(flow.outcome().message.render(), "The Spoolman server answered with HTTP 422: no");
+    // Again, second step refused
+    flow.begin({});
+    flow.loggedIn();
+    QCOMPARE(flow.answered(answered(200, "{}")).request.verb, "PUT");
+    flow.answered(answered(400, R"({"message":"Initial weight is not set."})"));
+    QVERIFY(!flow.outcome().ok() && flow.outcome().sent);
+    // Taken, but the answer says nothing
+    for (const char *body : {"", "[]", R"({"remaining_weight":null})", R"({"remaining_weight":"x"})"}) {
+        flow.begin({});
+        flow.loggedIn();
+        flow.answered(answered(200, "{}"));
+        flow.answered(answered(200, body));
+        QVERIFY2(flow.outcome().ok(), body);
+        QCOMPARE(flow.outcome().remaining, 215.);
+    }
+    // Lighter than its spool: nothing left
+    spool.values.emptySpool = 193;
+    flow.weigh(spool, 100, 193);
+    flow.begin({});
+    QCOMPARE(flow.loggedIn().request.verb, "PUT");
+    flow.answered(answered(200, "{}"));
+    QCOMPARE(flow.outcome().remaining, 0.);
+}
+
+void TestSpoolman::flowRetire_data()
+{
+    QTest::addColumn<double>("full");
+    QTest::addColumn<int>("tags");
+    QTest::addColumn<QByteArray>("patch");
+    QTest::newRow("tag") << 1000. << 1 << R"({"archived":true,"used_weight":1000})"_ba;
+    QTest::newRow("two tags") << 750.5 << 2 << R"({"archived":true,"used_weight":750.5})"_ba;
+    QTest::newRow("no tag") << 1000. << 0 << R"({"archived":true,"used_weight":1000})"_ba;
+    QTest::newRow("no weight") << 0. << 0 << R"({"archived":true})"_ba;
+}
+
+void TestSpoolman::flowRetire()
+{
+    QFETCH(double, full);
+    QFETCH(int, tags);
+    QFETCH(QByteArray, patch);
+    using Kind = Flow::Next::Kind;
+    osc::spoolman::Spool spool;
+    spool.id = 17;
+    spool.vendor = "Prusament";
+    spool.material = "PETG";
+    spool.filament = "Chalky Blue";
+    spool.fullWeight = full;
+    for (int i = 0; i < tags; ++i)
+        spool.tags.push_back("04A1B2C" + std::to_string(i));
+    Flow flow(SpoolmanClient::parser());
+    flow.retire(spool);
+    Flow::Next next = flow.begin({});
+    QVERIFY(next.kind == Kind::Ask);
+    QCOMPARE(next.question.id, "spoolman-empty");
+    QCOMPARE(next.question.text.render(),
+             "This puts spool 17 (Prusament PETG Chalky Blue) into the archive of Spoolman with 0 g left."
+                 + std::string(tags > 1 ? " Its tags can then be linked to new spools."
+                               : tags   ? " Its tag can then be linked to a new spool."
+                                        : ""));
+    // No: nothing sent
+    QVERIFY(flow.answer(false).kind == Kind::Finished);
+    QCOMPARE(flow.outcome().code, "declined");
+    QVERIFY(!flow.outcome().sent);
+    flow.begin({});
+    QVERIFY(flow.answer(true).kind == Kind::Login);
+    next = flow.loggedIn();
+    for (int i = 0; i < tags; ++i) {
+        QCOMPARE(next.request.verb, "DELETE");
+        QCOMPARE(next.request.path, "/api/v1/spool/17/tag/04A1B2C" + std::to_string(i));
+        next = flow.answered(answered(i ? 404 : 204)); // one was gone already
+    }
+    QCOMPARE(next.request.verb, "PATCH");
+    QCOMPARE(next.request.path, "/api/v1/spool/17");
+    QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(next.request.body)), QJsonDocument::fromJson(patch));
+    QVERIFY(flow.answered(answered(200, "{}")).kind == Kind::Finished);
+    QVERIFY(flow.outcome().ok());
+    QCOMPARE(flow.outcome().message.render(), "Spool 17 is in the archive.");
+}
+
+void TestSpoolman::flowRetireFails()
+{
+    using Kind = Flow::Next::Kind;
+    osc::spoolman::Spool spool;
+    spool.id = 17;
+    spool.fullWeight = 1000;
+    spool.tags = {"04A1B2C3"};
+    Flow flow(SpoolmanClient::parser());
+    flow.retire(spool);
+    flow.begin({});
+    flow.answer(true);
+    QCOMPARE(flow.loggedIn().request.verb, "DELETE");
+    // Still linked: not archived either
+    QVERIFY(flow.answered(answered(500)).kind == Kind::Finished);
+    QCOMPARE(flow.outcome().code, "http");
+    flow.begin({});
+    flow.answer(true);
+    flow.loggedIn();
+    QCOMPARE(flow.answered(answered(204)).request.verb, "PATCH");
+    QVERIFY(flow.answered({Response::Kind::Unreachable, 0, {}, {}, osc::Text("", "x")}).kind == Kind::Finished);
+    QCOMPARE(flow.outcome().code, "network");
+    QVERIFY(flow.outcome().sent); // the tag is off: load again
+    flow.begin({});
+    flow.answer(true);
+    flow.loggedIn();
+    flow.answered({Response::Kind::Unreachable, 0, {}, {}, osc::Text("", "x")});
+    QVERIFY(!flow.outcome().sent);
+    // No answer in time: it may be off
+    flow.begin({});
+    flow.answer(true);
+    flow.loggedIn();
+    flow.answered({Response::Kind::Timeout, 0, {}, {}, osc::Text("", "10")});
+    QCOMPARE(flow.outcome().code, "timeout");
+    QVERIFY(flow.outcome().sent);
+}
+
+// Spoolman 0.27.0 weighs with the maker's spool then
+void TestSpoolman::flowWeighNoReel()
+{
+    using Kind = Flow::Next::Kind;
+    osc::spoolman::Spool spool;
+    spool.id = 5;
+    for (const auto &[full, known, scale, patch] :
+         {std::tuple{1000., 0., 750., R"({"initial_weight":1000,"remaining_weight":750})"},
+          std::tuple{1000., 250., 750., R"({"initial_weight":1000,"remaining_weight":750,"spool_weight":0})"},
+          std::tuple{1000., 0., 1010.5, R"({"initial_weight":1010.5,"remaining_weight":1010.5})"},
+          std::tuple{0., 0., 750., R"({"initial_weight":750,"remaining_weight":750})"},
+          std::tuple{1000., 0., 0., R"({"initial_weight":1000,"remaining_weight":0})"}}) {
+        spool.fullWeight = full;
+        spool.values.emptySpool = known;
+        Flow flow(SpoolmanClient::parser());
+        flow.weigh(spool, scale, 0);
+        flow.begin({});
+        const Flow::Next next = flow.loggedIn();
+        QCOMPARE(next.request.verb, "PATCH");
+        QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(next.request.body)), QJsonDocument::fromJson(patch));
+        QVERIFY(flow.answered(answered(200, "{}")).kind == Kind::Finished);
+        QVERIFY(flow.outcome().ok());
+        QCOMPARE(flow.outcome().remaining, scale);
+    }
+}
+
+void TestSpoolman::weighProblem()
+{
+    osc::spoolman::Spool spool;
+    const auto problem = [&spool](double scale, double reel) {
+        return QString::fromStdString(osc::spoolman::weighProblem(spool, scale, reel).render());
+    };
+    for (const double full : {1000., 0.}) {
+        spool.fullWeight = full;
+        QCOMPARE(problem(193.5, 193), QString());
+        QCOMPARE(problem(1, 0), QString());
+        QCOMPARE(problem(192.9, 193), u"Lighter than the empty spool"_s);
+        for (const double reel : {193., 0.})
+            QCOMPARE(problem(reel, reel), full > 0 ? QString() : u"Nothing left: use \"Spool empty\""_s);
+    }
+}
+
+// Its own, the filament's, then the maker's
+void TestSpoolman::emptySpoolOfMaker()
+{
+    const auto empty = [](const QByteArray &spool, const QByteArray &filament, const QByteArray &vendor) {
+        bool ok = false;
+        const QList<SpoolmanSpool> list = SpoolmanJobs::parseSpools(
+            R"([{"id":1,"spool_weight":)" + spool + R"(,"filament":{"id":1,"spool_weight":)" + filament
+            + R"(,"vendor":)" + vendor + "}}]", &ok);
+        return list.value(0).core.values.emptySpool;
+    };
+    const QByteArray maker = R"({"id":1,"empty_spool_weight":230})"_ba;
+    QCOMPARE(empty("193", "200", maker), std::optional<double>(193));
+    QCOMPARE(empty("0", "200", maker), std::optional<double>(0));
+    QCOMPARE(empty("null", "200", maker), std::optional<double>(200));
+    QCOMPARE(empty("null", "null", maker), std::optional<double>(230));
+    QCOMPARE(empty("null", "null", R"({"id":1,"empty_spool_weight":-5})"), std::optional<double>());
+    QCOMPARE(empty("null", "null", R"({"id":1})"), std::optional<double>());
+    QCOMPARE(empty("null", "null", "null"), std::optional<double>());
 }
 
 void TestSpoolman::normalizeUid_data()
@@ -1964,15 +2248,19 @@ void TestSpoolman::tabMoveAfterConflict()
     tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(1);
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"m","spool_id":5,"filament_id":null})"_ba);
+    m_fake->reply(200, SpoolList);
     m_fake->reply(200, Info027);
     m_fake->reply(204);
     m_fake->reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
     m_fake->reply(200, SpoolList);
-    answerNextDialog(QMessageBox::Yes, u"Tag 04A1B2C3D4E5F6 is linked to spool 5."_s);
+    answerNextDialog(QMessageBox::Yes, u"Tag 04A1B2C3D4E5F6 is linked to spool 5 (Vendor A Test PLA). Unlink it there "
+                                       "and link it to spool 6 (Test Silk)?"_s);
     readInTab(&tab, u"spoolmanLink"_s);
-    QTRY_COMPARE(m_fake->requests.size(), 8);
+    QTRY_COMPARE(m_fake->requests.size(), 9);
     QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
-                                              "POST /api/v1/spool/6/tag"_ba, "GET /api/v1/info"_ba,
+                                              "POST /api/v1/spool/6/tag"_ba,
+                                              "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba,
+                                              "GET /api/v1/info"_ba,
                                               "DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
                                               "POST /api/v1/spool/6/tag"_ba,
                                               "GET /api/v1/spool"_ba}));
@@ -1988,14 +2276,16 @@ void TestSpoolman::tabMoveDeclined()
     tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(1);
     m_fake->reply(200, Info027);
     m_fake->reply(409, R"({"message":"m","spool_id":null,"filament_id":7})"_ba);
+    m_fake->reply(200, FilamentList);
     DialogGuard no(QMessageBox::No);
     readInTab(&tab, u"spoolmanLink"_s);
     QTRY_COMPARE(no.count, 1);
-    QVERIFY2(no.text.startsWith(u"Tag 04A1B2C3D4E5F6 is linked to filament 7."_s), qPrintable(no.text));
-    QTRY_COMPARE(m_fake->requests.size(), 4);
+    QVERIFY2(no.text.startsWith(u"Tag 04A1B2C3D4E5F6 is linked to filament 7 (Vendor A PLA Test Silk)."_s),
+             qPrintable(no.text));
+    QTRY_COMPARE(m_fake->requests.size(), 5);
     // Give a wrong DELETE time to show up
     QTest::qWait(300);
-    QCOMPARE(m_fake->requests.size(), 4);
+    QCOMPARE(m_fake->requests.size(), 5);
     QVERIFY(!QApplication::activeModalWidget());
 }
 
@@ -2245,6 +2535,168 @@ void TestSpoolman::tabFindSpool()
     QCOMPARE(table->selectionModel()->selectedRows().value(0).row(), 0);
     QCOMPARE(m_fake->lines().last(),
              "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba);
+}
+
+// The list then holds the archived ones, too
+void TestSpoolman::tabFindArchived()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    loadListInTab(&tab);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *archived = tab.findChild<QCheckBox *>(u"spoolmanShowArchived"_s);
+    m_fake->reply(200, R"([{"id":5,"filament":{"id":2},"tags":[]}])"_ba);
+    tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
+    QTRY_COMPARE(table->rowCount(), 1);
+    QVERIFY(!archived->isChecked());
+    const QByteArray all = R"([{"id":5,"filament":{"id":2},"tags":[]},)"
+                           R"({"id":6,"filament":{"id":3},"archived":true,"tags":[{"uid":"04A1B2C3D4E5F6"}]}])"_ba;
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, all);
+    m_fake->reply(200, all);
+    readInTab(&tab, u"spoolmanFind"_s);
+    QTRY_COMPARE(table->selectionModel()->selectedRows().value(0).row(), 1);
+    QVERIFY(archived->isChecked());
+    QCOMPARE(m_fake->requests.size(), 6);
+    QCOMPARE(m_fake->lines().last(), "GET /api/v1/spool?allow_archived=true"_ba);
+}
+
+void TestSpoolman::weighDialog()
+{
+    SpoolmanSpool spool;
+    spool.id = 14;
+    spool.remainingWeight = 640;
+    spool.core.fullWeight = 1000;
+    for (const bool known : {true, false}) {
+        if (known)
+            spool.core.values.emptySpool = 193;
+        else
+            spool.core.values.emptySpool.reset();
+        WeighDialog dialog(spool, nullptr);
+        dialog.show();
+        auto *scale = dialog.findChild<QDoubleSpinBox *>(u"weighScale"_s);
+        auto *empty = dialog.findChild<QDoubleSpinBox *>(u"weighEmpty"_s);
+        auto *left = dialog.findChild<QLabel *>(u"weighLeft"_s);
+        auto *note = dialog.findChild<QLabel *>(u"weighNote"_s);
+        const QPushButton *save = dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+        QCOMPARE(dialog.windowTitle(), u"Weigh spool 14"_s);
+        QCOMPARE(empty->text().trimmed(), known ? u"193 g"_s : QString());
+        QVERIFY(scale->text().trimmed().isEmpty() && !save->isEnabled());
+        QCOMPARE(note->text(), u"before: 640 g"_s);
+        // Typed as on a kitchen scale
+        QTest::keyClicks(scale, u"408"_s);
+        QCOMPARE(scale->value(), 408.);
+        QCOMPARE(save->isEnabled(), known);
+        if (!known)
+            QTest::keyClicks(empty, u"193"_s);
+        QCOMPARE(left->text(), u"Remaining: 215 g"_s);
+        QVERIFY(save->isEnabled());
+        QCOMPARE(dialog.scale(), 408.);
+        QCOMPARE(dialog.emptySpool(), 193.);
+        scale->setValue(192.9);
+        QCOMPARE(scale->text(), scale->locale().toString(192.9, 'f', 1) + u" g"_s);
+        QVERIFY(!save->isEnabled());
+        QCOMPARE(note->text(), u"Lighter than the empty spool"_s);
+        scale->setValue(193);
+        QCOMPARE(left->text(), u"Remaining: 0 g"_s);
+        QVERIFY(save->isEnabled());
+    }
+    // Rounded here, but not changed for Spoolman
+    spool.core.values.emptySpool = 246.35;
+    WeighDialog fine(spool, nullptr);
+    auto *empty = fine.findChild<QDoubleSpinBox *>(u"weighEmpty"_s);
+    QCOMPARE(fine.emptySpool(), 246.35);
+    empty->setValue(250);
+    QCOMPARE(fine.emptySpool(), 250.);
+    // 0 g needs a full weight
+    spool.core.fullWeight = 0;
+    WeighDialog bare(spool, nullptr);
+    const QPushButton *save = bare.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
+    bare.findChild<QDoubleSpinBox *>(u"weighEmpty"_s)->setValue(200);
+    bare.findChild<QDoubleSpinBox *>(u"weighScale"_s)->setValue(200);
+    QVERIFY(!save->isEnabled());
+    QCOMPARE(bare.findChild<QLabel *>(u"weighNote"_s)->text(), u"Nothing left: use \"Spool empty\""_s);
+    bare.findChild<QDoubleSpinBox *>(u"weighScale"_s)->setValue(201);
+    QVERIFY(save->isEnabled());
+}
+
+void TestSpoolman::tabWeigh()
+{
+    SpoolmanTab tab(m_reader); // needs no reader
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
+    auto *weigh = tab.findChild<QPushButton *>(u"spoolmanWeigh"_s);
+    QVERIFY(!weigh->isEnabled());
+    loadListInTab(&tab);
+    QVERIFY(!weigh->isEnabled());
+    QCOMPARE(weigh->toolTip(), u"Select a spool in the list first."_s);
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
+    QVERIFY(weigh->isEnabled());
+    // Closed without saving
+    weigh->click();
+    QPointer<WeighDialog> dialog = tab.findChild<WeighDialog *>();
+    dialog->reject();
+    QTRY_VERIFY(!dialog);
+    QCOMPARE(m_fake->requests.size(), 2);
+    weigh->click();
+    dialog = tab.findChild<WeighDialog *>();
+    dialog->findChild<QDoubleSpinBox *>(u"weighScale"_s)->setValue(408);
+    dialog->findChild<QDoubleSpinBox *>(u"weighEmpty"_s)->setValue(193);
+    m_fake->reply(200, "{}"_ba);
+    m_fake->reply(200, R"({"id":5,"remaining_weight":215})"_ba);
+    m_fake->reply(200, QByteArray(SpoolList).replace("742.5", "215"));
+    dialog->accept();
+    QTRY_COMPARE(m_fake->requests.size(), 5);
+    QCOMPARE(m_fake->lines().sliced(2), (QByteArrayList{"PATCH /api/v1/spool/5"_ba, "PUT /api/v1/spool/5/measure"_ba,
+                                                        "GET /api/v1/spool"_ba}));
+    QCOMPARE(m_fake->requests.at(3).body, R"({"weight":408})"_ba);
+    QVERIFY(logContains(log, u"Spool 5: 215 g left."_s));
+    QCOMPARE(finished.value(0), QVariantList{true});
+    QTRY_COMPARE(tab.findChild<QTableWidget *>(u"spoolTable"_s)->item(0, 4)->text(), u"215 g"_s);
+}
+
+void TestSpoolman::tabRetire()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    loadListInTab(&tab);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *retire = tab.findChild<QPushButton *>(u"spoolmanEmpty"_s);
+    table->selectRow(1); // in the archive
+    QVERIFY(!retire->isEnabled());
+    QCOMPARE(retire->toolTip(), u"The spool is in the archive already."_s);
+    table->selectRow(0);
+    QVERIFY(retire->isEnabled());
+    const auto click = [](const QString &button) {
+        auto *timer = new QTimer(qApp);
+        QObject::connect(timer, &QTimer::timeout, timer, [timer, button] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!box)
+                return;
+            timer->deleteLater();
+            timer->stop();
+            QVERIFY2(box->text().contains(u"spool 5 (Vendor A Test PLA)"_s), qPrintable(box->text()));
+            for (QAbstractButton *b : box->buttons()) {
+                if (b->text() == button)
+                    return b->click();
+            }
+            box->reject();
+            QFAIL(qPrintable(button));
+        });
+        timer->start(20);
+    };
+    click(u"Cancel"_s);
+    retire->click();
+    QTRY_VERIFY(retire->isEnabled());
+    QCOMPARE(m_fake->requests.size(), 2);
+    m_fake->reply(204);
+    m_fake->reply(200, "{}"_ba);
+    m_fake->reply(200, "[]"_ba);
+    click(u"Spool is empty"_s);
+    retire->click();
+    QTRY_COMPARE(table->rowCount(), 0);
+    QCOMPARE(m_fake->lines().sliced(2), (QByteArrayList{"DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
+                                                        "PATCH /api/v1/spool/5"_ba, "GET /api/v1/spool"_ba}));
+    QVERIFY(logContains(log, u"Spool 5 is in the archive."_s));
 }
 
 void TestSpoolman::tabFindFilament()

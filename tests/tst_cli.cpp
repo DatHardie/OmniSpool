@@ -748,6 +748,8 @@ void TestCli::questionsAreListed()
         }
     }
     found.removeDuplicates();
+    // Only app and display ask it
+    QCOMPARE(found.removeAll(u"spoolman-empty"_s), 1);
     QVERIFY2(found.size() >= 20, qPrintable(found.join(u' ')));
     for (const QString &id : std::as_const(found))
         QVERIFY2(listed.contains(id), qPrintable(id + u" is asked, but questionIds() lacks it"_s));
@@ -4882,15 +4884,19 @@ void TestCli::spoolmanLinkMove()
     server.requests.clear();
     server.reply(200, SpoolmanInfo);
     server.reply(409, R"({"message":"m","spool_id":5,"filament_id":null})"_ba);
+    server.reply(200, SpoolmanSpools);
     r = run(base + QStringList{u"--spool"_s, u"6"_s}, false);
     verifyError(r, cli::Refused, u"declined"_s);
     QVERIFY(r.json.value(u"message"_s).toString().contains(u"--confirm spoolman-move"_s));
-    QVERIFY(r.err.contains(u"is linked to spool 5"_s));
-    QCOMPARE(server.lines(), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/6/tag"_ba}));
+    QVERIFY(r.err.contains(u"is linked to spool 5 (Vendor A Test PLA)"_s));
+    const QByteArray query = "?tag=04A1B2C3D4E5F6"_ba;
+    QCOMPARE(server.lines(), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/6/tag"_ba,
+                                             "GET /api/v1/spool"_ba + query + "&allow_archived=true"_ba}));
     // Confirmed: unlink there, link here
     server.requests.clear();
     server.reply(200, SpoolmanInfo);
     server.reply(409, R"({"message":"m","spool_id":null,"filament_id":7})"_ba);
+    server.reply(200, "[]"_ba);
     server.reply(200, SpoolmanInfo);
     server.reply(204);
     server.reply(201, R"({"uid":"04A1B2C3D4E5F6"})"_ba);
@@ -4899,7 +4905,7 @@ void TestCli::spoolmanLinkMove()
     QCOMPARE(r.json.value(u"result"_s).toObject().value(u"moved_from"_s).toObject(),
              (QJsonObject{{u"filament_id"_s, 7}}));
     QCOMPARE(server.lines(), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/6/tag"_ba,
-                                             "GET /api/v1/info"_ba,
+                                             "GET /api/v1/filament"_ba + query, "GET /api/v1/info"_ba,
                                              "DELETE /api/v1/filament/7/tag/04A1B2C3D4E5F6"_ba,
                                              "POST /api/v1/spool/6/tag"_ba}));
     QVERIFY(r.err.contains(u"Tag 04A1B2C3D4E5F6 linked to spool 6."_s));

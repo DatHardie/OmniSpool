@@ -115,6 +115,7 @@ qt_add_library(omnispool_core STATIC
     src/core/spoolmanclient.cpp src/core/spoolmanclient.h
     src/core/spoolmanlink.cpp src/core/spoolmanlink.h
     src/core/spoolmantransfer.cpp src/core/spoolmantransfer.h
+    src/core/spooltag.cpp src/core/spooltag.h
     src/core/tagidentity.cpp src/core/tagidentity.h
     src/core/tigertag.cpp src/core/tigertag.h
     src/core/tigertagdb.cpp src/core/tigertagdb.h
@@ -146,9 +147,11 @@ qt_add_library(omnispool_lib STATIC
     src/ui/readerpanel.cpp src/ui/readerpanel.h
     src/ui/settingspage.cpp src/ui/settingspage.h
     src/ui/sidebar.cpp src/ui/sidebar.h
+    src/ui/spoolbanner.cpp src/ui/spoolbanner.h
     src/ui/spoolcard.cpp src/ui/spoolcard.h
     src/ui/theme.cpp src/ui/theme.h
     src/ui/tigertagtab.cpp src/ui/tigertagtab.h
+    src/ui/weighdialog.cpp src/ui/weighdialog.h
     src/ui/wifidialog.cpp src/ui/wifidialog.h
     src/ui/widgets.cpp src/ui/widgets.h
     src/ui/wiringview.cpp src/ui/wiringview.h

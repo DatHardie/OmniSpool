@@ -169,11 +169,16 @@ std::vector<Text> openSpool(const Report &report, const Bytes &ndefMessage, TagP
     return wrongFamily(report);
 }
 
+bool fitsTigerTag(Family family)
+{
+    return family == Family::Ntag;
+}
+
 std::vector<Text> tigerTag(const Report &report)
 {
     if (report.family == Family::None)
         return {taganalysis::noTagText()};
-    if (report.family != Family::Ntag)
+    if (!fitsTigerTag(report.family))
         return {OSC_TR("writecheck", "TigerTag needs an NTAG213, NTAG215 or NTAG216.")};
     if (!report.ntag.isValid())
         return {taganalysis::notReadText()};

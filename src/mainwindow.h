@@ -1,6 +1,8 @@
 #ifndef MAINWINDOW_H
 #define MAINWINDOW_H
 
+#include <OscDatabase.h>
+
 #include <QMainWindow>
 #include <QSize>
 
@@ -14,6 +16,7 @@ class ReaderConnection;
 class ReaderPanel;
 class SettingsPage;
 class SideBar;
+class SpoolmanTab;
 
 namespace ui {
 enum class Icon;
@@ -47,6 +50,9 @@ private:
     void watch(Widget *page);
     template <class Widget>
     void watchLinks(Widget *page);
+    // Writes tags for the spools of Spoolman
+    template <class Widget>
+    void takeSpools(SpoolmanTab *from, Widget *page, Page id, osc::database::Kind kind);
     void turnPage(int step);
     void useTag(const QString &id, bool used);
     void showReader();

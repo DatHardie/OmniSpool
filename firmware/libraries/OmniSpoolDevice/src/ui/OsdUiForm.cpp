@@ -103,6 +103,8 @@ void Ui::openForm(Format format, Page from)
 {
     m_format = format;
     m_formFrom = from;
+    if (from != Page::Spool)
+        m_formSpool = 0;
     m_formY = 0;
     if (format == Format::TigerTag)
         m_hooks.tiger->load(); // the card may be another one
@@ -154,7 +156,7 @@ void Ui::formScreen()
         return;
     const bool own = !m_filament.listed;
 
-    m_form = scrollArea(m_screen, 12, 180, 304, 224);
+    m_form = scrollArea(m_screen, 12, 180, 304, linksTo() ? 200 : 224);
     int y = 0;
     const auto value = [&](const std::string &name, const std::string &text, Action action) {
         row(m_form, y, 48, name, text, true, [this, action = std::move(action)] {
@@ -201,6 +203,7 @@ void Ui::formScreen()
     updateFit();
     lv_obj_update_layout(m_form);
     lv_obj_scroll_to_y(m_form, m_formY, LV_ANIM_OFF);
+    linkLine();
     lv_obj_t *write = button(m_screen, 12, 412, 296, 56,
                              LV_SYMBOL_UPLOAD "  " + render(OSC_TR("OpenSpoolTab", "Write tag")), color::Primary);
     tapped(write, [this] { writeTag(); });
@@ -246,8 +249,9 @@ void Ui::updateFit()
 void Ui::writeTag()
 {
     if (!dataErrors(m_format).empty())
-        lv_obj_scroll_to_y(m_form, LV_COORD_MAX, LV_ANIM_OFF); // the errors stand there
-    else if (m_format == Format::TigerTag)
+        return lv_obj_scroll_to_y(m_form, LV_COORD_MAX, LV_ANIM_OFF); // the errors stand there
+    m_link = linksTo() ? Link::Wanted : Link::None;
+    if (m_format == Format::TigerTag)
         m_session.begin(tigerTagMode(tigerData(), tigerSubject(), m_hooks.passwords), m_hooks.now());
     else if (m_format == Format::OpenPrintTag)
         m_session.begin(openPrintTagMode(request(), m_hooks.random, m_hooks.passwords, m_passwordName),
@@ -409,6 +413,7 @@ void Ui::picked()
         m_hooks.setMakers(makers);
     }
     m_product.reset();
+    m_formSpool = 0; // another filament
     dataChanged();
     m_formY = 0;
     open(Page::Form);
@@ -811,6 +816,10 @@ void Ui::updateField()
     lv_obj_set_x(m_field, x);
     if (m_cursor)
         lv_obj_set_x(m_cursor, hint ? 10 : x + width + 1);
+    if (m_unit) {
+        lv_obj_set_x(m_unit, x + width + 8);
+        lv_obj_set_hidden(m_unit, hint);
+    }
     if (m_swatch)
         lv_obj_set_style_bg_color(m_swatch, lv_color_hex(parseColor(m_text, color::Background)), 0);
 }
@@ -855,6 +864,8 @@ void Ui::inputChanged()
     m_keys->setOk(m_valid());
     if (m_list)
         search();
+    if (m_net)
+        showNet();
 }
 
 } // namespace osd::ui

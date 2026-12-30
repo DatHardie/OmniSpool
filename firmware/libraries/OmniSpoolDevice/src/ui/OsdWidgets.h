@@ -36,6 +36,10 @@ lv_obj_t *fitted(lv_obj_t *parent, int x, int y, int w, const std::string &text,
                  std::uint32_t text_color);
 lv_obj_t *centered(lv_obj_t *parent, int y, const std::string &text, Size size, std::uint32_t text_color);
 lv_obj_t *symbol(lv_obj_t *parent, const char *symbol, bool large, std::uint32_t text_color);
+// Crossed-out tag, 16 x 16
+lv_obj_t *noTagSymbol(lv_obj_t *parent, int x, int y, std::uint32_t line_color);
+// Spool from the side, 14 x 14
+lv_obj_t *spoolSymbol(lv_obj_t *parent, int x, int y, std::uint32_t line_color);
 // Whole area reacts to touch; clicked gets user
 void onClick(lv_obj_t *object, lv_event_cb_t clicked, void *user);
 // Centered text, at most two lines

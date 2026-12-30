@@ -15,6 +15,8 @@ void append(std::string *text, const std::string &part);
 std::string temperatures(int minTemp, int maxTemp);
 // "215 of 1000 g"; left empty: "1000 g"
 std::string weight(const std::string &full, const std::string &left);
+// "#1A2B3C", with alpha only if transparent
+std::string colorCode(const std::string &hex);
 // Rounded up, one digit
 std::string megabytes(std::uint32_t bytes);
 

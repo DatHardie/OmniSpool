@@ -80,6 +80,10 @@ private slots:
     void otherCards();
     void nfcVCard();
     void tagLiftedAndSwapped();
+    void lastTagStays();
+    void lastTagAfterWriting();
+    void lastTagNeverOld();
+    void lastTagChangedElsewhere();
     void lyingTagOnlyRead();
     void failedAnalysisRepeated();
     void repeatedWithoutPassword();
@@ -537,6 +541,292 @@ void TestDevice::repeatedWithoutPassword()
 }
 
 // Several tags: a clear message, none is used
+// What was read stays without the tag
+void TestDevice::lastTagStays()
+{
+    Device d;
+    const osd::View &view = d.session.view();
+    FakeNtag a(u"NTAG215"_s);
+    writeOpenSpool(&a);
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(!view.lifted);
+    d.noTag();
+    QVERIFY(d.until([&] { return view.lifted; }));
+    QCOMPARE(view.tag, Tag::None);
+    QVERIFY(view.card.uid.empty() && view.uid.empty()); // no action takes it for present
+    QCOMPARE(QString::fromStdString(view.last.uid), a.uid);
+    QCOMPARE(view.last.brand, "Acme");
+    unsigned revision = d.session.revision();
+    d.run(60000);
+    QCOMPARE(d.session.revision(), revision);
+    // The same tag again
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    QVERIFY(!view.lifted);
+    // Several, then none
+    d.tag = [](const QJsonObject &) { return error("several_tags"); };
+    QVERIFY(d.until(Tag::Failed));
+    QVERIFY(!view.lifted);
+    d.noTag();
+    QVERIFY(d.until([&] { return view.lifted; }));
+    QCOMPARE(view.last.brand, "Acme");
+    // Cleared by hand: only the display
+    const int commands = int(d.commands.size());
+    d.session.forgetLast();
+    QVERIFY(view.last.uid.empty());
+    QCOMPARE(int(d.commands.size()), commands);
+    revision = d.session.revision();
+    d.run(5000);
+    QCOMPARE(d.session.revision(), revision);
+
+    // Another one replaces it, readable or not
+    for (const bool readable : {true, false}) {
+        d.place(&a);
+        QVERIFY(d.until(Tag::Present));
+        d.noTag();
+        QVERIFY(d.until([&] { return view.lifted; }));
+        FakeNtag b(u"NTAG213"_s);
+        b.uid = u"04AABBCCDDEE80"_s;
+        d.tag = [&](const QJsonObject &o) {
+            return !readable && o.value(u"cmd"_s) == "ntagread"_L1 ? error("internal") : b.handle(o);
+        };
+        QVERIFY(d.until(Tag::Checking));
+        QVERIFY(view.last.uid.empty());
+        QVERIFY(d.until(readable ? Tag::Present : Tag::Failed));
+        d.noTag();
+        QVERIFY(d.until(Tag::None));
+        d.run(1000);
+        QCOMPARE(view.lifted, readable);
+        QCOMPARE(view.last.uid, readable ? "04AABBCCDDEE80" : "");
+    }
+    // The PC may have written it
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    d.noTag();
+    QVERIFY(d.until([&] { return view.lifted; }));
+    d.pc = true;
+    QVERIFY(d.until(Tag::PcBusy));
+    d.pc = false;
+    QVERIFY(d.until(Tag::None));
+    d.run(1000);
+    QVERIFY(view.last.uid.empty());
+}
+
+// Read again behind the result
+void TestDevice::lastTagAfterWriting()
+{
+    for (const bool lies : {true, false}) {
+        Device d;
+        const osd::View &view = d.session.view();
+        FakeNtag a(u"NTAG215"_s);
+        osc::openspool::Data old = openSpoolData();
+        old.brand = "Old";
+        writeOpenSpool(&a, old);
+        d.place(&a);
+        QVERIFY(d.until(Tag::Present));
+        QCOMPARE(view.last.brand, "Old");
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+        QVERIFY(d.until(State::Write));
+        QVERIFY(view.last.uid.empty());
+        QVERIFY(d.until(State::Done));
+        const unsigned shown = view.shown, laid = view.laid;
+        const std::string message = view.message.render();
+        d.run(3000);
+        QCOMPARE(view.state, State::Done);
+        QCOMPARE(view.shown, shown);
+        QCOMPARE(view.laid, laid);
+        QCOMPARE(view.message.render(), message);
+        QCOMPARE(view.last.brand, "Acme");
+        QCOMPARE(d.commands.count(u"ntagwrite"_s) > 0, true);
+        QCOMPARE(d.claims, d.releases);
+        if (!lies) {
+            d.noTag();
+            d.run(1000);
+        }
+        d.commands.clear();
+        d.session.leave(d.now);
+        // At once, without reading a third time
+        QCOMPARE(view.tag, lies ? Tag::Present : Tag::None);
+        QCOMPARE(view.lifted, !lies);
+        QCOMPARE(view.card.brand, lies ? "Acme" : "");
+        QCOMPARE(view.uid.empty(), !lies);
+        d.run(5000);
+        QVERIFY(!d.commands.contains(u"ntagread"_s));
+        QCOMPARE(view.last.brand, "Acme");
+        // The analysis fits it, too
+        bool present = false;
+        QVERIFY(d.session.openSpoolReasons(openSpoolMessage(), osc::TagProtection::None, &present).empty());
+        QCOMPARE(present, lies);
+    }
+    // Reset: empty instead of the old data
+    Device d;
+    FakeNtag a(u"NTAG215"_s);
+    writeOpenSpool(&a);
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    d.session.begin(osd::resetMode({}, d.passwords), d.now);
+    QVERIFY(d.until(State::Ask));
+    QCOMPARE(d.session.view().last.brand, "Acme"); // nothing written yet
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    d.run(3000);
+    d.noTag();
+    d.run(1000);
+    d.session.leave(d.now);
+    QVERIFY(d.session.view().lifted);
+    QCOMPARE(d.session.view().last.content, osc::taganalysis::Content::Empty);
+    QVERIFY(d.session.view().last.brand.empty());
+}
+
+// Without a new reading nothing is shown
+// Taken away, written by a phone, put back
+void TestDevice::lastTagChangedElsewhere()
+{
+    osc::openspool::Data other = openSpoolData();
+    other.brand = "Phone";
+    // While the result is still shown
+    Device d;
+    const osd::View &view = d.session.view();
+    FakeNtag a(u"NTAG215"_s);
+    d.place(&a);
+    QVERIFY(d.until(Tag::Present));
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+    QVERIFY(d.until(State::Done));
+    d.run(3000);
+    QCOMPARE(view.last.brand, "Acme");
+    d.noTag();
+    d.run(1000);
+    writeOpenSpool(&a, other);
+    d.place(&a);
+    QVERIFY(d.until(State::None));
+    QVERIFY(view.last.uid.empty());
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(view.card.brand, "Phone");
+    // Unreadable now
+    d.noTag();
+    QVERIFY(d.until([&] { return view.lifted; }));
+    d.tag = [&](const QJsonObject &o) {
+        return o.value(u"cmd"_s) == "ntagread"_L1 ? error("internal") : a.handle(o);
+    };
+    QVERIFY(d.until(Tag::Failed));
+    d.noTag();
+    QVERIFY(d.until(Tag::None));
+    d.run(1000);
+    QVERIFY(!view.lifted && view.last.uid.empty());
+
+    // Read by a mode that then refuses it
+    for (const bool readable : {true, false}) {
+        writeOpenSpool(&a);
+        d.place(&a);
+        QVERIFY(d.until(Tag::Present));
+        d.noTag();
+        QVERIFY(d.until([&] { return view.lifted; }));
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+        writeOpenSpool(&a, other);
+        a.lock = QByteArray(5, char(0xFF));
+        d.tag = [&](const QJsonObject &o) {
+            return !readable && o.value(u"cmd"_s) == "ntagread"_L1 ? error("internal") : a.handle(o);
+        };
+        QVERIFY(d.until(readable ? State::Refused : State::Failed));
+        d.noTag(); // lifted before "Back"
+        d.run(1000);
+        d.session.leave(d.now);
+        QCOMPARE(view.lifted, readable);
+        QCOMPARE(view.last.brand, readable ? "Phone" : "");
+        // Still there: read anew, with all it needs
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+        d.tag = [&](const QJsonObject &o) {
+            return !readable && o.value(u"cmd"_s) == "ntagread"_L1 ? error("internal") : a.handle(o);
+        };
+        QVERIFY(d.until(readable ? State::Refused : State::Failed));
+        d.session.leave(d.now);
+        QCOMPARE(view.tag, Tag::None);
+        QVERIFY(d.until(readable ? Tag::Present : Tag::Failed));
+        d.noTag();
+        QVERIFY(d.until(Tag::None));
+        d.run(1000);
+        a.lock = QByteArray(5, 0);
+    }
+}
+
+void TestDevice::lastTagNeverOld()
+{
+    enum { AtOnce, WhileReading, Unreadable, Stopped, Next, Refused, Declined, Count };
+    for (int how = 0; how < Count; ++how) {
+        Device d;
+        const osd::View &view = d.session.view();
+        FakeNtag a(u"NTAG215"_s), b(u"NTAG215"_s);
+        b.uid = u"04AABBCCDDEE80"_s;
+        writeOpenSpool(&a);
+        d.place(&a);
+        QVERIFY(d.until(Tag::Present));
+        d.session.begin(how == Declined ? osd::resetMode({}, d.passwords)
+                                        : osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, d.passwords), d.now);
+        bool stays = false;
+        if (how == Stopped) {
+            QVERIFY(d.until(State::Write));
+            d.tag = [&](const QJsonObject &o) {
+                return o.value(u"cmd"_s) == "ntagwrite"_L1 ? error("tag_lost") : a.handle(o);
+            };
+            QVERIFY(d.until(State::Failed));
+            d.noTag();
+        } else if (how == Refused) { // another one, nothing written
+            FakeClassic bambu = bambuTag();
+            d.place(&bambu);
+            QVERIFY(d.until(State::Refused));
+            d.noTag();
+            QCOMPARE(QString::fromStdString(view.last.uid), bambu.uid); // the last one read
+            stays = true;
+        } else if (how == Declined) {
+            QVERIFY(d.until(State::Ask));
+            d.noTag();
+            d.session.answer(false, d.now);
+            QCOMPARE(view.state, State::None);
+            stays = true; // still true
+        } else {
+            QVERIFY(d.until(State::Done));
+            d.commands.clear();
+            if (how == WhileReading) {
+                QVERIFY(d.until([&] { return d.commands.contains(u"ntagread"_s); }));
+                d.noTag();
+            } else if (how == Unreadable) {
+                d.tag = [&](const QJsonObject &o) {
+                    return o.value(u"cmd"_s) == "ntagread"_L1 ? error("internal") : a.handle(o);
+                };
+                d.run(5000);
+                QVERIFY2(d.commands.count(u"ntagread"_s) < 4, qPrintable(d.commands.join(u' ')));
+                d.noTag();
+            } else if (how == Next) {
+                d.run(2000);
+                d.session.retry(d.now);
+                QVERIFY(view.otherTag);
+                d.place(&b);
+                QVERIFY(d.until(State::Write));
+                QVERIFY(view.last.uid.empty());
+                QVERIFY(d.until(State::Done));
+                d.run(2000);
+                QCOMPARE(view.last.uid, "04AABBCCDDEE80");
+                stays = true;
+                d.noTag();
+            } else {
+                d.noTag();
+            }
+        }
+        d.run(5000);
+        if (view.state != State::None) {
+            const State ended = how == Stopped ? State::Failed : how == Refused ? State::Refused : State::Done;
+            QCOMPARE(view.state, ended);
+            d.session.leave(d.now);
+        }
+        QVERIFY2(!view.last.uid.empty() == stays, qPrintable(QString::number(how)));
+        d.run(3000);
+        QCOMPARE(view.tag, Tag::None);
+        QCOMPARE(view.lifted, stays);
+        QCOMPARE(d.claims, d.releases);
+    }
+}
+
 void TestDevice::severalTags()
 {
     const std::string text = "Several tags on the reader. Leave only one.";
@@ -2607,6 +2897,7 @@ void TestDevice::pickSpool_data()
     QTest::addColumn<QString>("form");
     QTest::newRow("listed") << u"Acme|PLA+|Pink||0|0|0"_s << u"Acme|PLA|PLA+|Pink|00FF00|200|215|1000|1.75|0"_s;
     QTest::newRow("same color") << u"ACME|pla+|pink|00ff00|0|0|0"_s << u"Acme|PLA|PLA+|Pink|00FF00|200|215|1000|1.75|0"_s;
+    QTest::newRow("material in its name") << u"Acme|PLA+|Red|FF0000|0|0|0"_s << u"Acme|PLA|PLA+|PLA+ Red|FF0000|200|215|1000|1.75|0"_s;
     QTest::newRow("other shade") << u"Acme|PLA+|Pink|FF00FF|0|0|0"_s << u"Acme|PLA|PLA+|Pink|FF00FF|200|215|1000|1.75|-1"_s;
     QTest::newRow("values of the server") << u"Acme|PLA+|Pink|00FF00|222|750.4|2.85"_s
                                           << u"Acme|PLA|PLA+|Pink|00FF00|222|222|750|2.85|0"_s;
@@ -2629,10 +2920,10 @@ void TestDevice::pickSpool()
     QFETCH(QString, form);
     namespace fil = osd::filaments;
     const fil::Maker makers[] = {{"Acme", 0, 1}};
-    const fil::Material materials[] = {{"PLA+", 0, 1}};
-    const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}};
+    const fil::Material materials[] = {{"PLA+", 0, 2}};
+    const fil::Color colors[] = {{"Pink", 0x00FF00, 0, 6}, {"PLA+ Red", 0xFF0000, 0, 6}};
     const fil::Values values[] = {{200, 215, {1000}, {175}}};
-    const fil::Table t = {makers, materials, colors, values, 1, 1, 1, 1};
+    const fil::Table t = {makers, materials, colors, values, 1, 1, 2, 1};
     const QStringList in = spool.split(u'|');
     osc::spoolman::Spool s;
     s.vendor = in[0].toStdString();
@@ -2659,6 +2950,8 @@ void TestDevice::pickSpool()
                              QString::number(f.listed ? 0 : -1)};
     QCOMPARE(got.join(u'|'), form);
     QCOMPARE(f.typicalTemps, typical);
+    // The numbers of the product, whatever the shade
+    QCOMPARE(int(f.values.weights[0]), form.startsWith(u"Acme|PLA|PLA+|"_s) ? 1000 : 0);
 }
 
 // A used spool with its own values
@@ -2721,7 +3014,7 @@ void TestDevice::pickUsedSpool()
         f.pickSpool(osd::filaments::shipped(), s);
         QCOMPARE(f.left().value_or(-1), shown);
         QCOMPARE(used(f), shown < 0 ? 0.0 : 1000.0 - shown);
-        QCOMPARE(osd::tigerTagData(f, {}).available, shown < 0 ? 1000u : unsigned(shown));
+        QCOMPARE(osd::tigerTagData(f, {}).available, shown < 0 ? 1000u : std::max(shown, 1)); // 0: full
     }
     s.fullWeight = 1000.5;
     s.remainingWeight = 1000.5;

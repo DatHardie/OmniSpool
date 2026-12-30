@@ -4,11 +4,15 @@
 #include "core/openspoolread.h"
 #include "core/openspoolwrite.h"
 #include "core/readerconnection.h"
+#include "core/spooltag.h"
 #include "colorboard.h"
 #include "databaserow.h"
 #include "filamentchecks.h"
+#include "spoolbanner.h"
 #include "spoolcard.h"
 #include "uihelpers.h"
+
+#include <OscFilamentTag.h>
 
 #include <QComboBox>
 #include <QCoreApplication>
@@ -22,6 +26,8 @@
 #include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -61,6 +67,8 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
 {
     const TagPage page = tagPage(this, u"OpenSpool"_s);
     m_card = page.card;
+    m_banner = new SpoolBanner(this);
+    page.choice->addWidget(m_banner);
     auto *missing = new DatabaseRow(u"filament"_s, this);
     page.choice->addWidget(missing);
 
@@ -184,6 +192,8 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     connect(m_writer, &OpenSpoolWrite::finished, this, [this](bool ok) {
         m_checks->written(ok);
         emit finished(ok);
+        if (const int spool = m_banner->writeEnded(ok))
+            emit written(spool, m_writer->result().identity.uid);
     });
     connect(m_reader, &OpenSpoolRead::finished, this, &OpenSpoolTab::finished);
     connect(missing, &DatabaseRow::wanted, this, &OpenSpoolTab::databaseWanted);
@@ -220,6 +230,7 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
 {
     // Tag content as is, nothing from the database
     m_readUid.clear();
+    m_ofSpool = false;
     for (QWidget *w : std::initializer_list<QWidget *>{m_brand, m_material, m_type, m_color})
         w->blockSignals(true);
     m_brand->setEditText(d.brand);
@@ -240,6 +251,24 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
     m_ownOpen = false;
     updateStatus();
     m_board->reveal(m_board->current());
+}
+
+void OpenSpoolTab::fillFrom(const SpoolmanSpool &spool)
+{
+    setData(spooltag::openSpool(spool, *m_db));
+    m_ofSpool = true;
+    m_ownTemps = osc::filamenttag::valuesOf(spool.core).nozzle > 0;
+    m_banner->setSpool(spool.id, filamentNames());
+}
+
+QStringList OpenSpoolTab::filamentNames() const
+{
+    return {m_brand->currentText().trimmed(), m_material->currentText().trimmed(), m_color->currentText().trimmed()};
+}
+
+void OpenSpoolTab::endSpool()
+{
+    m_banner->end();
 }
 
 QString OpenSpoolTab::payload() const
@@ -303,15 +332,20 @@ const ColorEntry *OpenSpoolTab::selectedEntry() const
 
 void OpenSpoolTab::onColorChanged()
 {
+    if (m_banner->replacedBy(filamentNames()))
+        m_ofSpool = false;
     const ColorEntry *entry = selectedEntry();
     if (entry) {
         // Color code follows in FilamentChecks
-        const auto fill = [](QComboBox *combo, const QStringList &values) {
+        const auto fill = [this](QComboBox *combo, const QStringList &values) {
             const QSignalBlocker blocker(combo);
+            const QString kept = m_ofSpool ? combo->currentText() : QString();
             combo->clear();
             combo->addItems(values);
             // Preselect only if there is one value
             combo->setCurrentIndex(values.size() == 1 ? 0 : -1);
+            if (!kept.isEmpty())
+                combo->setEditText(kept);
         };
         QStringList weights, diameters;
         for (int w : entry->weights)
@@ -330,6 +364,8 @@ void OpenSpoolTab::onColorChanged()
 
 void OpenSpoolTab::onTypeChanged()
 {
+    if (m_ofSpool && m_ownTemps)
+        return updateStatus(); // only a gap was filled
     // SpoolmanDB value before the type's default
     const ColorEntry *entry = selectedEntry();
     m_filledMin = entry ? entry->minTemp : 0;
@@ -393,6 +429,7 @@ void OpenSpoolTab::onReadFinished(bool ok, const QString &error)
         return;
     }
     setData(r.data);
+    endSpool();
     m_checks->checkRead();
     m_readUid = r.identity.isValid() ? r.identity.uid : r.ntag.uid;
     if (!r.data.others.isEmpty())
@@ -415,8 +452,11 @@ void OpenSpoolTab::writeTag()
     request.readUid = m_readUid;
     request.passwordName = m_protection->selectedName();
     request.protection = m_protection->mode();
-    if (!m_writer->start(request))
+    m_banner->writeStarted();
+    if (!m_writer->start(request)) {
+        m_banner->writeEnded(false);
         m_checks->written(false);
+    }
 }
 
 void OpenSpoolTab::removeProtection()

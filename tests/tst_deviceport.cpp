@@ -1222,6 +1222,19 @@ void TestDevicePort::httpSends()
         const std::string login = r.headers.at("Authorization").c_str();
         QCOMPARE(login, std::string("Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="));
     }
+    // The answer is one spool, no list
+    for (const char *verb : {"PUT", "PATCH", "DELETE"}) {
+        esp().requests.clear();
+        esp().answers = {answer({"{\"id\":5,\"remaining_weight\":215}"})};
+        auto c = call("/api/v1/spool/5/measure");
+        c->request.verb = verb;
+        c->request.body = "{\"weight\":408}";
+        const osd::Http::Reply reply = ask(std::move(c));
+        QCOMPARE(reply.response.status, 200);
+        QCOMPARE(reply.response.body, std::string("{\"id\":5,\"remaining_weight\":215}"));
+        QCOMPARE(esp().requests.at(0).verb, std::string(verb));
+        QCOMPARE(esp().requests.at(0).body, std::string("{\"weight\":408}"));
+    }
     // The connection ends while sending
     FakeAnswer ended = answer({"{}"});
     ended.error = ECONNRESET;

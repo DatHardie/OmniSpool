@@ -3,6 +3,7 @@
 #include "OsdScroll.h"
 
 #include <cstdlib>
+#include <iterator>
 
 namespace osd::ui {
 
@@ -83,6 +84,35 @@ lv_obj_t *symbol(lv_obj_t *parent, const char *symbol, bool large, std::uint32_t
     lv_obj_set_style_text_font(l, fonts::symbols(large), 0);
     lv_obj_set_style_text_color(l, lv_color_hex(text_color), 0);
     return l;
+}
+
+static void polyline(lv_obj_t *parent, const lv_point_precise_t *points, std::uint32_t count, std::uint32_t line_color)
+{
+    lv_obj_t *l = lv_line_create(parent);
+    lv_obj_remove_style_all(l);
+    lv_line_set_points(l, points, count); // keeps the pointer
+    lv_obj_set_style_line_width(l, 2, 0);
+    lv_obj_set_style_line_rounded(l, true, 0);
+    lv_obj_set_style_line_color(l, lv_color_hex(line_color), 0);
+}
+
+lv_obj_t *noTagSymbol(lv_obj_t *parent, int x, int y, std::uint32_t line_color)
+{
+    static const lv_point_precise_t tag[] = {{3, 2}, {8, 2}, {14, 8}, {8, 14}, {3, 9}, {3, 2}};
+    static const lv_point_precise_t cross[] = {{1, 15}, {15, 1}};
+    lv_obj_t *o = box(parent, x, y, 18, 18, color::Surface);
+    lv_obj_set_style_bg_opa(o, LV_OPA_TRANSP, 0);
+    polyline(o, tag, std::size(tag), line_color);
+    polyline(o, cross, std::size(cross), line_color);
+    return o;
+}
+
+lv_obj_t *spoolSymbol(lv_obj_t *parent, int x, int y, std::uint32_t line_color)
+{
+    lv_obj_t *o = circle(parent, x, y, 14, color::Background);
+    outline(o, 2, line_color);
+    lv_obj_center(circle(o, 0, 0, 4, line_color));
+    return o;
 }
 
 // As in OsdList: LVGL ends the scrolling first

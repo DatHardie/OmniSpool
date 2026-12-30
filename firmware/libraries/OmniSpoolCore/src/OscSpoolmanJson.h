@@ -40,18 +40,22 @@ double positive(const Value &value)
 
 // 0: a refill without a reel
 template <typename Value>
-std::optional<double> emptyWeight(const Value &owner)
+std::optional<double> emptyWeight(const Value &owner, const char *key)
 {
-    const Value weight = owner.at("spool_weight");
+    const Value weight = owner.at(key);
     return weight.isNumber() && weight.number() >= 0 ? std::optional(weight.number()) : std::nullopt;
 }
 
 template <typename Value>
 Values readValues(const Value &filament)
 {
-    return {positiveId(filament.at("settings_extruder_temp")), positive(filament.at("weight")),
-            positive(filament.at("diameter")), positiveId(filament.at("settings_bed_temp")),
-            positive(filament.at("density")), emptyWeight(filament)};
+    Values v{positiveId(filament.at("settings_extruder_temp")), positive(filament.at("weight")),
+             positive(filament.at("diameter")), positiveId(filament.at("settings_bed_temp")),
+             positive(filament.at("density")), emptyWeight(filament, "spool_weight")};
+    // As Spoolman does when it weighs
+    if (const Value vendor = filament.at("vendor"); !v.emptySpool && vendor.isObject())
+        v.emptySpool = emptyWeight(vendor, "empty_spool_weight");
+    return v;
 }
 
 template <typename Value>
@@ -126,7 +130,8 @@ bool readSpool(const Value &value, Spool *spool)
     // Of this spool, else of its filament
     const double initial = positive(value.at("initial_weight"));
     spool->fullWeight = initial > 0 ? initial : spool->values.weight;
-    if (const std::optional<double> empty = emptyWeight(value))
+    spool->weightOfFilament = initial <= 0 && spool->fullWeight > 0;
+    if (const std::optional<double> empty = emptyWeight(value, "spool_weight"))
         spool->values.emptySpool = empty;
     spool->archived = archived.isBool() && archived.boolean();
     return readTags(value.at("tags"), &spool->tags);

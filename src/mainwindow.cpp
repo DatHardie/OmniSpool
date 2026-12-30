@@ -141,6 +141,9 @@ MainWindow::MainWindow(QWidget *parent)
     watch(m_settings);
     watch(m_readerPanel);
     connect(m_line, &MessageLine::linkActivated, this, &MainWindow::openLogLink);
+    takeSpools(spoolman, openSpool, Page::OpenSpool, Kind::OpenSpool);
+    takeSpools(spoolman, openPrintTag, Page::OpenPrintTag, Kind::OpenPrintTag);
+    takeSpools(spoolman, tigerTag, Page::TigerTag, Kind::TigerTag);
 
     connect(m_readerPanel, &ReaderPanel::stateChanged, this, &MainWindow::showReader);
     connect(m_readerPanel, &ReaderPanel::flashingChanged, this, [this](bool running) {
@@ -176,6 +179,23 @@ void MainWindow::watchLinks(Widget *page)
 {
     watch(page);
     connect(page, &Widget::logLink, m_line, qOverload<const ui::LogLink &>(&MessageLine::add));
+}
+
+template <class Widget>
+void MainWindow::takeSpools(SpoolmanTab *from, Widget *page, Page id, Kind kind)
+{
+    connect(from, &SpoolmanTab::writeWanted, page, [this, page, id, kind](Kind wanted, const SpoolmanSpool &spool) {
+        if (wanted != kind)
+            return;
+        page->fillFrom(spool);
+        showPage(id);
+    });
+    connect(page, &Widget::written, from, [this, from](int spool, const QString &uid) {
+        from->linkWritten(spool, uid); // before the page reloads
+        showPage(Page::Spoolman);
+    });
+    // Other spools have these numbers there
+    connect(from, &SpoolmanTab::serverChanged, page, &Widget::endSpool);
 }
 
 void MainWindow::addPage(Page page, ui::Icon icon, const QString &name, QWidget *widget)

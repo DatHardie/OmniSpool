@@ -91,13 +91,14 @@ void Ui::update()
         if (!outdated && !tooEarly())
             action();
     }
+    linkWritten();
     // Starting, PcBusy: as before
     if (const View::Tag tag = m_session.view().tag; tag != View::Tag::Starting && tag != View::Tag::PcBusy)
         m_readerKnown = tag != View::Tag::NoReader;
     if (!m_stale && m_hooks.wifi && m_wifiRevision != m_hooks.wifi->revision())
         wifiChanged();
     if (m_hooks.spoolman) {
-        if (!m_process && (m_page == Page::Spools || m_page == Page::Spool))
+        if (m_session.view().state == View::State::None && (m_page == Page::Spools || m_page == Page::Spool || m_page == Page::WriteSpool))
             m_hooks.spoolman->setTag(m_session.view().uid);
         if (m_spoolmanRevision != m_hooks.spoolman->revision()) {
             takeRest();
@@ -130,6 +131,8 @@ void Ui::update()
         m_revision = m_session.revision();
         if ((m_page == Page::SetupTags || m_page == Page::Databases) && m_possible != possibleModes())
             return rebuild(); // the reader is known now
+        if ((m_page == Page::Spool || m_page == Page::WriteSpool) && m_spoolShown != spoolState())
+            return rebuild(); // another kind of tag
         fillStatusBar();
         updateFit();
     }
@@ -160,6 +163,9 @@ bool Ui::stays() const
 
 void Ui::rebuild()
 {
+    // Another server has another spool of this number
+    if (isPageOfSpool() && m_hooks.spoolman->view().server != m_pickedFrom)
+        openSpools();
     m_stale = false;
     m_revision = m_session.revision();
     m_wifiRevision = m_hooks.wifi ? m_hooks.wifi->revision() : 0;
@@ -171,6 +177,7 @@ void Ui::rebuild()
     m_databasesRevision = m_hooks.databases ? m_hooks.databases->revision() : 0;
     m_loadBar = m_loadText = m_loadLeft = nullptr;
     m_bar = m_status = m_subtitle = m_fit = m_count = m_field = m_cursor = m_swatch = m_refresh = nullptr;
+    m_unit = m_net = nullptr;
     m_changed = false;
     if (m_form)
         m_formY = lv_obj_get_scroll_y(m_form);
@@ -184,7 +191,7 @@ void Ui::rebuild()
     const View::State state = m_session.view().state;
     m_process = state != View::State::None;
     // The tag a page was about is gone
-    if (m_page == Page::Tag && (m_process || m_session.view().tag != View::Tag::Present))
+    if (m_page == Page::Tag && (m_process || !shownCard()))
         m_page = Page::Start;
     if (asksTransfer())
         transferScreen(); // the page below keeps its input
@@ -209,6 +216,10 @@ std::array<int, 4> Ui::shownNow() const
     // A question after a question: new screen
     if (m_session.view().state == View::State::Ask) {
         shown[2] = static_cast<int>(m_session.view().shown);
+        return shown;
+    }
+    if (m_link == Link::Started) {
+        shown[2] = static_cast<int>(m_hooks.spoolman->view().state);
         return shown;
     }
     if (m_page == Page::WifiNetwork && m_hooks.wifi) {
@@ -293,6 +304,12 @@ void Ui::pageScreen()
         return spoolsScreen();
     case Page::Spool:
         return spoolScreen();
+    case Page::WriteSpool:
+        return writeSpoolScreen();
+    case Page::Weigh:
+        return weighScreen();
+    case Page::EmptySpool:
+        return emptySpoolScreen();
     case Page::SpoolmanResult:
         return spoolmanResultScreen();
     case Page::SpoolmanSettings:
@@ -551,6 +568,14 @@ void Ui::startScreen()
     showTiles(std::move(tiles));
 }
 
+const Card *Ui::shownCard() const
+{
+    const View &view = m_session.view();
+    if (view.tag == View::Tag::Present)
+        return &view.card;
+    return view.tag == View::Tag::None && view.lifted && !view.last.uid.empty() ? &view.last : nullptr;
+}
+
 void Ui::tagCard()
 {
     const View &view = m_session.view();
@@ -575,6 +600,8 @@ void Ui::tagCard()
         message(render(OSC_TR("OsdUi", "The PC is using the reader")), {}, color::PcLight);
         return;
     case View::Tag::None:
+        if (shownCard())
+            break;
         message(render(OSC_TR("OsdUi", "Place a tag on the reader")), {}, color::Text);
         return;
     case View::Tag::Checking:
@@ -589,8 +616,11 @@ void Ui::tagCard()
     case View::Tag::Present:
         break;
     }
-    const Card &card = view.card;
+    const Card &card = *shownCard();
+    const bool lifted = view.tag == View::Tag::None;
     tapped(c, [this] { open(Page::Tag); });
+    if (lifted)
+        outline(c, 1, color::Line);
     lv_obj_t *dot = circle(c, 12, 18, 56, parseColor(card.colorHex, color::Surface));
     outline(dot, 2, color::Line);
     if (card.colorHex.empty())
@@ -602,13 +632,21 @@ void Ui::tagCard()
         big = contentTitle(card.content);
         small = render(card.detail);
     }
-    line(c, 80, 8, 180, card.brand, Size::Medium, color::Muted);
+    const int brand = !lifted ? 180 : card.warning.isEmpty() ? 160 : 138;
+    line(c, 80, 8, brand, card.brand, Size::Medium, color::Muted);
     line(c, 80, 32, 206, big, Size::Large, color::Text);
     line(c, 80, 62, 206, small, Size::Small, color::Muted);
-    line(c, 80, 82, 186, render(card.chip), Size::Small, color::Muted);
     label(c, 272, 78, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
     if (!card.warning.isEmpty())
-        label(c, 266, 8, 0, LV_SYMBOL_WARNING, Size::Medium, color::Warning);
+        label(c, lifted ? 222 : 266, 8, 0, LV_SYMBOL_WARNING, Size::Medium, color::Warning);
+    if (!lifted)
+        return void(line(c, 80, 82, 186, render(card.chip), Size::Small, color::Muted));
+    noTagSymbol(c, 80, 83, color::Warning);
+    line(c, 102, 82, 166, render(OSC_TR("OsdUi", "no longer on the reader")), Size::Small, color::Warning);
+    lv_obj_t *clear = box(c, 252, 2, 40, 30, color::Surface, 8);
+    lv_obj_center(label(clear, 0, 0, 0, LV_SYMBOL_CLOSE, Size::Medium, color::Text));
+    lv_obj_set_ext_click_area(clear, 12);
+    tapped(clear, [this] { m_session.forgetLast(); });
 }
 
 Ui::Tile Ui::writeTile(const osc::Text &title, const char *brief, Format format)
@@ -718,12 +756,19 @@ void Ui::largeTile(lv_obj_t *t, const Tile &tile)
 
 void Ui::tagScreen()
 {
-    const Card &card = m_session.view().card;
+    const Card &card = *shownCard();
+    const bool lifted = m_session.view().tag == View::Tag::None;
     statusBar();
     header(render(OSC_TR("OsdUi", "Tag")), [this] { open(Page::Start); });
+    if (lifted) {
+        lv_obj_t *band = box(m_screen, 12, 92, 296, 40, color::Surface, 10);
+        noTagSymbol(band, 12, 12, color::Warning);
+        line(band, 40, 7, 248, render(OSC_TR("OsdUi", "No longer on the reader")), Size::Medium, color::Warning);
+    }
     // Kept for clones; other formats need no copy
-    const bool saves = m_hooks.readBambu && card.content == Content::Bambu;
-    lv_obj_t *area = scrollArea(m_screen, 12, 92, 304, saves ? 312 : 380);
+    const bool saves = m_hooks.readBambu && card.content == Content::Bambu && !lifted;
+    const int top = lifted ? 140 : 92;
+    lv_obj_t *area = scrollArea(m_screen, 12, top, 304, (saves ? 404 : 472) - top);
     int y = 0;
     const auto field = [&](const std::string &name, const std::string &value, std::uint32_t text_color) {
         fact(area, &y, name, value, text_color);
@@ -745,7 +790,7 @@ void Ui::tagScreen()
     field(render(OSC_TR("OsdUi", "Brand")), card.brand, color::Text);
     field(render(OSC_TR("OsdUi", "Material")), card.material, color::Text);
     std::string shade = card.colorName;
-    append(&shade, card.colorHex.empty() ? std::string() : "#" + card.colorHex);
+    append(&shade, colorCode(card.colorHex));
     field(render(OSC_TR("OsdUi", "Color")), shade, color::Text);
     field(render(OSC_TR("OsdUi", "Nozzle temperature")), temperatures(card.minTemp, card.maxTemp), color::Text);
     field(render(OSC_TR("OsdUi", "Diameter")), card.diameter.empty() ? "" : decimal(card.diameter) + " mm",
@@ -961,12 +1006,15 @@ void Ui::result(int y, int height, const std::string &link, Action action)
 
 void Ui::reset(const std::string &uid)
 {
+    m_link = Link::None; // that tag stays empty
     m_session.leave(m_hooks.now());
     m_session.begin(resetMode(uid, m_hooks.passwords), m_hooks.now());
 }
 
 void Ui::processScreen()
 {
+    if (m_link == Link::Started)
+        return linkScreen();
     const View &view = m_session.view();
     const auto now = [this] { return m_hooks.now(); };
     const Action leave = [this, now] { m_session.leave(now()); };

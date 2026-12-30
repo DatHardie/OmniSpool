@@ -32,7 +32,7 @@ public:
         update();
     }
     QSize sizeHint() const override { return {112, 112}; }
-    QSize minimumSizeHint() const override { return {56, 44}; }
+    QSize minimumSizeHint() const override { return {56, 36}; }
 
 protected:
     void paintEvent(QPaintEvent *) override
@@ -176,6 +176,27 @@ void SpoolCard::addButton(QPushButton *button, bool primary)
     ui::makeBig(button, primary);
     button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     m_buttons->addWidget(button);
+}
+
+void SpoolCard::addButtons(QPushButton *left, QPushButton *right)
+{
+    auto *row = new QHBoxLayout;
+    row->setSpacing(9);
+    for (QPushButton *button : {left, right}) {
+        ui::makeBig(button)->setProperty("half", true); // two in a row
+        button->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        row->addWidget(button, 1);
+    }
+    m_buttons->addLayout(row);
+}
+
+void SpoolCard::addButtonLine()
+{
+    auto *line = new QFrame(this);
+    line->setFixedHeight(1);
+    line->setAutoFillBackground(true);
+    line->setBackgroundRole(QPalette::Button);
+    m_buttons->addWidget(line);
 }
 
 QString SpoolCard::text() const

@@ -102,9 +102,8 @@ void Ui::tagPasswordsScreen()
                render(good ? OSC_TR("OsdUi", "None saved") : OSC_TR("OsdUi", "Not available")));
         lv_obj_t *area = scrollArea(m_screen, 12, 232, 304, 100);
         const osc::Text text = !good ? Passwords::text(m_passwordsState)
-            //: %1 = folder on the microSD card
-            : OSC_TR("OsdUi", "Export the passwords in OmniSpool for the display device and copy the file to %1 on the "
-                              "microSD card.").arg(PasswordFiles::Dir);
+            : OSC_TR("OsdUi", "Connect the display to the PC with the USB cable. In OmniSpool open the settings and "
+                              "click “Passwords” under “Send to the display”.");
         lv_obj_set_style_text_align(label(area, 4, 0, 288, render(text), Size::Small, color::Text), LV_TEXT_ALIGN_CENTER, 0);
         if (isLocked(m_passwordsState))
             tapped(button(m_screen, 12, 340, 296, 56, render(OSC_TR("OsdUi", "Delete all")), color::Raised), [this] {
@@ -313,6 +312,7 @@ void Ui::passwordFilesScreen()
                render(good ? OSC_TR("OsdUi", "No export file") : OSC_TR("OsdUi", "Not available")));
         lv_obj_t *area = scrollArea(m_screen, 12, 232, 304, 168);
         const osc::Text text = !good ? m_filesError
+            //: %1 = folder on the microSD card
             : OSC_TR("OsdUi", "Export the passwords in OmniSpool for the display device and copy the file to %1 on the "
                               "microSD card.").arg(PasswordFiles::Dir);
         lv_obj_set_style_text_align(label(area, 4, 0, 288, render(text), Size::Small, color::Text), LV_TEXT_ALIGN_CENTER, 0);

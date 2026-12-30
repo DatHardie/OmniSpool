@@ -1113,6 +1113,19 @@ struct esp_http_client
     std::string unread; // came with the head, stays after close
 };
 
+namespace {
+
+std::string verbOf(esp_http_client_method_t method)
+{
+    return method == HTTP_METHOD_POST     ? "POST"
+           : method == HTTP_METHOD_PUT    ? "PUT"
+           : method == HTTP_METHOD_PATCH  ? "PATCH"
+           : method == HTTP_METHOD_DELETE ? "DELETE"
+                                          : "GET";
+}
+
+} // namespace
+
 esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *config)
 {
     const Lock lock(fakeEsp().lock);
@@ -1122,7 +1135,7 @@ esp_http_client_handle_t esp_http_client_init(const esp_http_client_config_t *co
     client->request.host = text(config->host);
     client->request.path = text(config->path);
     client->request.query = text(config->query);
-    client->request.verb = config->method == HTTP_METHOD_POST ? "POST" : config->method == HTTP_METHOD_DELETE ? "DELETE" : "GET";
+    client->request.verb = verbOf(config->method);
     client->request.port = config->port;
     client->request.secure = config->transport_type == HTTP_TRANSPORT_OVER_SSL || client->request.url.rfind("https:", 0) == 0;
     client->onEvent = config->event_handler;
@@ -1155,7 +1168,7 @@ esp_err_t esp_http_client_set_header(esp_http_client_handle_t client, const char
 
 esp_err_t esp_http_client_set_method(esp_http_client_handle_t client, esp_http_client_method_t method)
 {
-    client->request.verb = method == HTTP_METHOD_POST ? "POST" : method == HTTP_METHOD_DELETE ? "DELETE" : "GET";
+    client->request.verb = verbOf(method);
     return ESP_OK;
 }
 

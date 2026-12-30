@@ -75,6 +75,8 @@ public:
     int failStatus = 500;
     std::string badList;       // instead of a list
     std::vector<std::string> lines;
+    std::vector<std::string> bodies; // of PATCH and PUT
+    double measured = 215;           // left, answer to a PUT
     std::string server, user, password, ca; // of the last call
     int abandoned = 0;
 
@@ -138,6 +140,20 @@ private:
         return reply;
     }
 
+    // .../spool/5 with new values, or .../spool/5/measure
+    Response change(Entry *e, const osc::spoolman::Request &r)
+    {
+        bodies.push_back(r.body);
+        osc::JsonObject body;
+        corebridge::parseJsonObject(r.body, &body);
+        std::string answer = "{\"id\":" + std::to_string(e->id);
+        if (r.verb == "PUT")
+            answer += ",\"remaining_weight\":" + std::to_string(measured);
+        else if (r.body.find("\"archived\":true") != std::string::npos)
+            e->archived = true;
+        return {Response::Kind::Answer, 200, answer + '}', {}, {}};
+    }
+
     Response respond(const osc::spoolman::Request &r)
     {
         if (kind != Response::Kind::Answer)
@@ -168,7 +184,11 @@ private:
                 e.tags.erase(tag);
                 return ok(204, {});
             }
+            if (r.verb == "PATCH" || r.verb == "PUT")
+                return change(&e, r);
             const std::string uid = r.body.substr(8, r.body.find('"', 8) - 8); // {"uid":"...
+            if (std::find(e.tags.begin(), e.tags.end(), uid) != e.tags.end())
+                return ok(200, "{}"); // linked already
             for (const auto *entries : {&spools, &filaments}) {
                 for (const Entry &other : *entries) {
                     if (std::find(other.tags.begin(), other.tags.end(), uid) != other.tags.end())

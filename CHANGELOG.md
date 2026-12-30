@@ -2,12 +2,13 @@
 
 ## 0.0.1 (not released yet)
 
-First release. Reader firmware 64, protocol 24, command line level 27. LCDWIKI ES3C40P: firmware 1059.
+First release. Reader firmware 64, protocol 24, command line level 27. LCDWIKI ES3C40P: firmware 1060.
 The program needs reader firmware 32 or newer and offers the update after connecting.
 What we have tried on real hardware: [test status](docs/test-status.md).
 
 **Tags**
-- **Spoolman**: link a tag to a spool, find the spool by its tag, move and unlink it
+- **Spoolman**: write the tag of a spool and link it, find the spool by its tag, save what is left by weighing, put
+  empty spools into the archive
 - **OpenSpool** on NTAG213, NTAG215, NTAG216 and MIFARE Classic 1K/4K: read and write, with password or
   permanent lock
 - **OpenPrintTag** on NFC-V tags: read and write, with password or permanent lock on ICODE SLIX2
@@ -31,7 +32,7 @@ What we have tried on real hardware: [test status](docs/test-status.md).
 - Reader modules: RC522, M5Stack RFID2, PN532, CLRC663, MFRC630, MFRC631, PN5180, PN7150, PN7160, ST25R3916
 - ESP boards also work over Wi-Fi and take firmware updates over USB or Wi-Fi without a boot button
 - **LCDWIKI ES3C40P**, a reader with a touch display that works without a PC: writes OpenSpool, OpenPrintTag
-  and TigerTag, clones Bambu Lab dumps from a microSD card, resets tags, lists and links the spools of a
+  and TigerTag, clones Bambu Lab dumps from a microSD card, resets tags, works with the spools of a
   Spoolman server, protects tags with saved passwords; the app sends it the tag passwords and the Spoolman
   server
 

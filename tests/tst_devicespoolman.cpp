@@ -134,6 +134,11 @@ private slots:
     void unlink();
     void unlinkFails();
     void unlinkMovedTag();
+    void weigh_data();
+    void weigh();
+    void weighFails();
+    void retire();
+    void retireFails();
     void cancel();
     void search_data();
     void search();
@@ -967,6 +972,10 @@ void TestDeviceSpoolman::linkMoves()
     s.run();
     QCOMPARE(s.view().state, State::Ask);
     QCOMPARE(s.view().question.id, "spoolman-move");
+    const std::string question = s.view().question.text.render();
+    for (const osc::spoolman::Spool &spool : s.view().spools) // both by name
+        QVERIFY2(question.find(osc::spoolman::productName(spool.vendor, spool.material, spool.filament))
+                     != std::string::npos, question.c_str());
     s.spoolman.answer(true);
     QVERIFY(s.spoolman.isWriting());
     s.run();
@@ -1158,6 +1167,138 @@ void TestDeviceSpoolman::unlinkMovedTag()
     s.spoolman.load(false);
     s.run();
     QCOMPARE(s.view().spool->id, 42);
+}
+
+void TestDeviceSpoolman::weigh_data()
+{
+    QTest::addColumn<QString>("known"); // JSON of the spool
+    QTest::addColumn<double>("scale");
+    QTest::addColumn<double>("empty");
+    QTest::addColumn<QString>("sent");
+    const QString full = u"\"remaining_weight\":640,\"initial_weight\":1000"_s;
+    const QString measure = u"{\"weight\":%1}"_s;
+    QTest::newRow("all known") << full + u",\"spool_weight\":193"_s << 408. << 193. << measure.arg(408);
+    QTest::newRow("other spool") << full + u",\"spool_weight\":250"_s << 408. << 193.
+                                 << u"{\"spool_weight\":193} "_s + measure.arg(408);
+    QTest::newRow("empty spool new") << full << 408. << 193. << u"{\"spool_weight\":193} "_s + measure.arg(408);
+    QTest::newRow("no full weight") << QString() << 408. << 193.
+                                    << u"{\"initial_weight\":215,\"spool_weight\":193} "_s + measure.arg(408);
+    QTest::newRow("nothing left") << full + u",\"spool_weight\":193"_s << 193. << 193. << measure.arg(193);
+}
+
+void TestDeviceSpoolman::weigh()
+{
+    QFETCH(QString, known);
+    QFETCH(double, scale);
+    QFETCH(double, empty);
+    QFETCH(QString, sent);
+    Setup s;
+    s.server.spools[0].rest = known.toStdString();
+    s.listed();
+    s.server.measured = scale - empty;
+    s.spoolman.weigh(s.view().spools[0], scale, empty);
+    QVERIFY(s.spoolman.isWriting());
+    s.spoolman.cancel(); // too late
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.view().action, Action::Weigh);
+    QCOMPARE(s.text(), "Spool 42: " + osc::numberText(scale - empty) + " g left.");
+    QString bodies;
+    for (const std::string &body : s.server.bodies)
+        bodies += (bodies.isEmpty() ? u""_s : u" "_s) + QString::fromStdString(body);
+    QCOMPARE(bodies, sent);
+    const std::string calls = s.server.calls();
+    QVERIFY2(calls.find("PUT /api/v1/spool/42/measure") != std::string::npos, calls.c_str());
+    // The list knows it without loading again
+    const osc::spoolman::Spool &spool = s.view().spools[0];
+    QCOMPARE(*spool.remainingWeight, scale - empty);
+    QCOMPARE(*spool.values.emptySpool, empty);
+    QVERIFY(spool.fullWeight >= scale - empty && s.view().listed);
+    QVERIFY(!s.view().spools[1].remainingWeight);
+    s.run();
+    QVERIFY(s.server.calls().empty());
+}
+
+void TestDeviceSpoolman::weighFails()
+{
+    Setup s;
+    s.listed();
+    const double before = *s.view().spools[0].remainingWeight;
+    s.online = false;
+    s.run();
+    s.spoolman.weigh(s.view().spools[0], 408, 193);
+    s.run();
+    QCOMPARE(s.view().code, "offline");
+    s.online = true;
+    s.run();
+    s.server.failAt = 2; // the weighing itself
+    s.spoolman.retry();
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.view().action, Action::Weigh);
+    QCOMPARE(*s.view().spools[0].remainingWeight, before);
+    // Again with the same numbers
+    s.spoolman.retry();
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(*s.view().spools[0].remainingWeight, 215.);
+}
+
+void TestDeviceSpoolman::retire()
+{
+    Setup s;
+    s.listed();
+    s.spoolman.retire(s.view().spools[1]);
+    QCOMPARE(s.view().state, State::Ask);
+    QCOMPARE(s.view().question.id, "spoolman-empty");
+    QVERIFY(s.view().question.text.render().find("spool 17 (Bambu Lab PLA Bambu Green)") != std::string::npos);
+    s.run();
+    QVERIFY(s.server.calls().empty()); // nothing before the answer
+    s.spoolman.answer(false);
+    s.run();
+    QCOMPARE(s.view().state, State::Idle);
+    QVERIFY(s.server.calls().empty() && s.view().listed);
+    s.spoolman.retire(s.view().spools[1]);
+    s.spoolman.answer(true);
+    QVERIFY(s.spoolman.isWriting());
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.text(), "Spool 17 is in the archive.");
+    QCOMPARE(s.server.calls(), "DELETE /api/v1/spool/17/tag/04AAAAAAAAAAAA, PATCH /api/v1/spool/17");
+    QVERIFY(s.server.spools[1].archived && s.server.spools[1].tags.empty());
+    QVERIFY(!s.view().listed);
+    s.spoolman.reload();
+    s.run();
+    QCOMPARE(s.view().spools.size(), std::size_t(1));
+}
+
+void TestDeviceSpoolman::retireFails()
+{
+    Setup s;
+    s.listed();
+    s.server.failAt = 1; // the tag stays linked
+    s.spoolman.retire(s.view().spools[1]);
+    s.spoolman.answer(true);
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QVERIFY(!s.server.spools[1].archived);
+    QCOMPARE(s.server.spools[1].tags.size(), std::size_t(1));
+    QVERIFY(!s.view().listed); // maybe done in part
+    s.spoolman.retry();
+    s.spoolman.answer(true);
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QVERIFY(s.server.spools[1].archived);
+    // Nobody answers: nothing happens
+    s.spoolman.reload();
+    s.run();
+    s.server.calls();
+    s.spoolman.retire(s.view().spools[0]);
+    s.run();
+    s.nowMs += 1000000;
+    s.run();
+    QCOMPARE(s.view().state, State::Idle);
+    QVERIFY(s.server.calls().empty() && !s.server.spools[0].archived);
 }
 
 void TestDeviceSpoolman::cancel()

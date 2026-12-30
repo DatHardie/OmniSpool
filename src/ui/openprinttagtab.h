@@ -17,6 +17,7 @@ class FilamentDb;
 class NtagProtectionBox;
 class OpenPrintTagRead;
 class ReaderConnection;
+class SpoolBanner;
 class SpoolCard;
 class QComboBox;
 class QLabel;
@@ -26,6 +27,7 @@ class QPushButton;
 class QRadioButton;
 class QTableWidget;
 struct ColorEntry;
+struct SpoolmanSpool;
 
 namespace ui {
 class Fold;
@@ -43,14 +45,19 @@ public:
     // The form as a write request
     opt::Request request(QStringList *errors = nullptr) const;
     void setFields(const QJsonObject &main, const QJsonObject &aux);
+    // For a Spoolman spool, until written or closed
+    void fillFrom(const SpoolmanSpool &spool);
+    void endSpool();
 
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
     void databaseWanted();
     void finished(bool ok); // a tag was read or written
+    void written(int spool, const QString &uid); // for fillFrom()
 
 private:
+    QStringList filamentNames() const; // as chosen
     void populateBrands();
     void onBrandChanged();
     void onMaterialChanged();
@@ -77,6 +84,10 @@ private:
     DialogAsker m_asker{this};
     FilamentChecks *m_checks;
 
+    SpoolBanner *m_banner;
+    QMap<QString, QString> m_fromSpool; // go with its filament
+    QString m_usedOfSpool;
+    bool m_changeAgain = false; // m_change was chosen before
     ColorBoard *m_board;
     QLabel *m_hint;
     SpoolCard *m_card;

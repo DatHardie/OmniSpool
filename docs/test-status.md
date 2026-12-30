@@ -43,7 +43,7 @@ NTAG means clones of NTAG213, NTAG215 and NTAG216.
 - **Permanent lock** with the current version
 - **Clone a tag** onto a second tag, NTAG and NFC-V
 - **A tag that slips off** and is put back
-- **Spoolman** with HTTPS or a login
+- **Spoolman** with HTTPS or a login; writing the tag of a spool, weighing and emptying a spool
 - **Wi-Fi** on the ESP8266 and other ESP32 chips
 - **Flashing** other boards, and from Windows or macOS
 

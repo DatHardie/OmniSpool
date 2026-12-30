@@ -5,6 +5,8 @@
 #include "core/spoolmanlink.h"
 #include "dialogasker.h"
 
+#include <OscDatabase.h>
+
 #include <QJsonObject>
 #include <QList>
 #include <QWidget>
@@ -34,11 +36,15 @@ public:
     QPushButton *sendButton() const { return m_send; }
     QString server() const;
     void editServer();
+    // A page wrote this tag for the spool
+    void linkWritten(int spoolId, const QString &uid);
 
 signals:
     void logMessage(const QString &text);
+    void serverEntered(); // maybe the same
     void serverChanged();
     void finished(bool ok); // a tag was linked, unlinked or found
+    void writeWanted(osc::database::Kind kind, const SpoolmanSpool &spool);
 
 protected:
     void showEvent(QShowEvent *event) override;
@@ -66,6 +72,10 @@ private:
     void unlinkSpool(const SpoolmanSpool &spool);
     void showSpoolMenu(const QPoint &pos);
     void findSpool(const QString &uid);
+    void offerWriting();
+    void weighSpool();
+    void retireSpool();
+    void changed(const SpoolmanLink::Result &result);
     void sendToDevice();
     void onActionFinished(const QString &actionId, const QJsonObject &response);
 
@@ -79,6 +89,7 @@ private:
     QString m_listServer;    // of the spools shown
     bool m_reload = false;   // after the running request
     int m_linkSpool = 0; // chosen when the tag was read
+    QString m_writtenUid; // to link after the running request
     QList<SpoolmanSpool> m_spoolList;
     QDialog *m_serverDialog;
     QWidget *m_noServer;
@@ -91,7 +102,10 @@ private:
     QTableWidget *m_spools;
     QPushButton *m_send;
     QPushButton *m_refresh;
+    QPushButton *m_write;
     QPushButton *m_link;
+    QPushButton *m_weigh;
+    QPushButton *m_retire;
     QPushButton *m_unlink;
     QPushButton *m_find;
 };

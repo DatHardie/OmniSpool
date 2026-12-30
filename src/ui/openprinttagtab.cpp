@@ -6,10 +6,12 @@
 #include "core/openspool.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "core/spooltag.h"
 #include "colorboard.h"
 #include "databaserow.h"
 #include "filamentchecks.h"
 #include "ntagprotectionbox.h"
+#include "spoolbanner.h"
 #include "spoolcard.h"
 #include "uihelpers.h"
 
@@ -160,6 +162,8 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
 {
     const TagPage page = tagPage(this, u"OpenPrintTag"_s, true);
     m_card = page.card;
+    m_banner = new SpoolBanner(this);
+    page.choice->addWidget(m_banner);
     auto *missing = new DatabaseRow(u"opt"_s, this);
     page.choice->addWidget(missing);
 
@@ -415,6 +419,13 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     connect(m_writer, &OpenPrintTagWrite::finished, this, [this](bool ok) {
         m_checks->written(ok);
         emit finished(ok);
+        if (const int spool = m_banner->writeEnded(ok))
+            emit written(spool, m_writer->result().identity.uid);
+    });
+    connect(m_banner, &SpoolBanner::changed, this, [this] {
+        if (!m_banner->spool() && std::exchange(m_changeAgain, false))
+            m_change->setChecked(true);
+        updateStatus();
     });
     connect(missing, &DatabaseRow::wanted, this, &OpenPrintTagTab::databaseWanted);
     const auto showData = [this, missing] {
@@ -481,7 +492,8 @@ opt::Request OpenPrintTagTab::request(QStringList *errors) const
     if (r.clear) {
         // New spool: new ID, nothing used
         r.main.remove(u"instance_uuid"_s);
-        r.aux.remove(u"consumed_weight"_s);
+        if (!m_banner->spool() || r.aux.value(u"consumed_weight"_s).isNull())
+            r.aux.remove(u"consumed_weight"_s);
     }
     r.protection = m_protection->mode();
     out << opt::inputErrors(r, true);
@@ -493,6 +505,8 @@ void OpenPrintTagTab::setFields(const QJsonObject &main, const QJsonObject &aux)
     m_keptRaw.clear();
     m_readUid.clear();
     m_fromDb.clear();
+    m_fromSpool.clear();
+    m_usedOfSpool.clear();
     for (QWidget *w : std::initializer_list<QWidget *>{m_brand, m_dbMaterial, m_name})
         w->blockSignals(true);
     const QString brand = main.value(u"brand_name"_s).toString();
@@ -562,6 +576,40 @@ void OpenPrintTagTab::setFields(const QJsonObject &main, const QJsonObject &aux)
     m_checks->accept();
     updateStatus();
     m_board->reveal(m_board->current());
+}
+
+void OpenPrintTagTab::fillFrom(const SpoolmanSpool &spool)
+{
+    const spooltag::OpenPrintTagFields fields = spooltag::openPrintTag(spool, *m_db);
+    setFields(fields.main, fields.aux);
+    {
+        // Known here, unlike for a tag
+        const QSignalBlocker blocker(m_dbMaterial);
+        m_dbMaterial->setEditText(spool.material.trimmed());
+        m_checks->fillColors(m_name->currentText());
+        m_checks->accept();
+    }
+    for (auto it = m_edits.cbegin(); it != m_edits.cend(); ++it) {
+        if (!it.value()->text().isEmpty())
+            m_fromSpool.insert(it.key(), it.value()->text());
+    }
+    m_usedOfSpool = m_used->text();
+    if (m_change->isChecked()) {
+        m_changeAgain = true; // only for this spool
+        m_newSpool->setChecked(true);
+    }
+    m_banner->setSpool(spool.id, filamentNames());
+    updateStatus();
+}
+
+QStringList OpenPrintTagTab::filamentNames() const
+{
+    return {m_brand->currentText().trimmed(), m_dbMaterial->currentText().trimmed(), m_name->currentText().trimmed()};
+}
+
+void OpenPrintTagTab::endSpool()
+{
+    m_banner->end();
 }
 
 void OpenPrintTagTab::setOther(const QString &name, const QJsonValue &value)
@@ -653,7 +701,12 @@ const ColorEntry *OpenPrintTagTab::selectedEntry() const
 void OpenPrintTagTab::onNameChanged()
 {
     // Values of the last pick go, unless edited
-    const QMap<QString, QString> last = std::exchange(m_fromDb, {});
+    QMap<QString, QString> last = std::exchange(m_fromDb, {});
+    if (m_banner->replacedBy(filamentNames())) {
+        last.insert(std::exchange(m_fromSpool, {}));
+        if (m_used->text() == m_usedOfSpool)
+            m_used->clear();
+    }
     for (auto it = last.begin(); it != last.end(); ++it) {
         if (m_edits.value(it.key())->text() == it.value())
             m_edits.value(it.key())->clear();
@@ -669,8 +722,10 @@ void OpenPrintTagTab::onNameChanged()
             v.diameter = e->diameters.first();
         if (e->weights.size() == 1)
             v.weight = e->weights.first();
-        for (const auto &[field, value] : osc::opt::dbFields(v))
-            setFromDb(QLatin1StringView(field), value);
+        for (const auto &[field, value] : osc::opt::dbFields(v)) {
+            if (!m_fromSpool.contains(QLatin1StringView(field))) // else only a gap was filled
+                setFromDb(QLatin1StringView(field), value);
+        }
     }
     fillEmptySpool();
     updateStatus();
@@ -779,8 +834,8 @@ void OpenPrintTagTab::showChoice(const QJsonObject &main, const QJsonObject &aux
     const std::optional<double> left = osc::opt::remainingWeight(opt::toCore(main), opt::toCore(aux));
     m_card->showFacts({{tr("Nozzle"), nozzle},
                        {tr("Bed"), bed},
-                       {tr("Weight"), weight},
-                       {tr("Remaining"), left ? u"%1 g"_s.arg(*left) : QString()}});
+                       //: grams
+                       {tr("Weight"), left ? tr("%1 of %2 g").arg(*left).arg(full) : weight}});
 }
 
 void OpenPrintTagTab::readTag()
@@ -798,6 +853,7 @@ void OpenPrintTagTab::onReadFinished(bool ok)
     if (!ok)
         return;
     setFields(r.data.value(u"main"_s).toObject(), r.data.value(u"aux"_s).toObject());
+    endSpool();
     m_readUid = uid;
     m_keptRaw = r.invalid;
     const QString protection = r.protection.toString();
@@ -822,8 +878,11 @@ void OpenPrintTagTab::writeTag()
         return;
     }
     m_checks->writing();
-    if (!m_writer->start(r, m_protection->selectedName()))
+    m_banner->writeStarted();
+    if (!m_writer->start(r, m_protection->selectedName())) {
+        m_banner->writeEnded(false);
         m_checks->written(false);
+    }
 }
 
 void OpenPrintTagTab::removeProtection()

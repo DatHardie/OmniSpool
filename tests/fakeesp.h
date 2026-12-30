@@ -404,7 +404,7 @@ struct esp_http_client_event_t
     void *user_data;
     char *header_key, *header_value;
 };
-enum esp_http_client_method_t { HTTP_METHOD_GET, HTTP_METHOD_POST, HTTP_METHOD_DELETE };
+enum esp_http_client_method_t { HTTP_METHOD_GET, HTTP_METHOD_POST, HTTP_METHOD_PUT, HTTP_METHOD_PATCH, HTTP_METHOD_DELETE };
 enum { HTTP_TRANSPORT_OVER_TCP = 1, HTTP_TRANSPORT_OVER_SSL = 2, HTTP_ADDR_TYPE_INET = 2 };
 struct esp_http_client_config_t
 {

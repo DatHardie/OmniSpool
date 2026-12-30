@@ -98,7 +98,8 @@ public:
         TagPasswords, TagPassword, TagPasswordDelete, PasswordFiles, PasswordImport, PasswordExport, PasswordRepeat,
         PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume,
         TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, Databases, AskLoad, Reading,
-        SetupLanguage, SetupCard, SetupTags // first start, with Wifi and Databases
+        SetupLanguage, SetupCard, SetupTags, // first start, with Wifi and Databases
+        WriteSpool, Weigh, EmptySpool // of page Spool
     };
     enum class Format { OpenSpool, OpenPrintTag, TigerTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -144,6 +145,8 @@ private:
     void pageScreen();
     void startScreen();
     void tagCard();
+    // Lies there or did last; null: none
+    const Card *shownCard() const;
     enum class TileStatus { Neutral, Good, Off };
     struct Tile
     {
@@ -250,6 +253,7 @@ private:
     void enterAgain();
     // Spoolman (OsdUiSpoolman.cpp)
     bool isSpoolmanPage() const;
+    bool isPageOfSpool() const;
     void spoolmanChanged();
     void takeRest(); // of a newer list
     void openSpools();
@@ -264,7 +268,20 @@ private:
     std::string tagOwner() const;
     std::string tagLine() const;
     void spoolScreen();
+    void backToSpool();
+    std::vector<Format> spoolFormats() const; // that fit the tag
+    void writeSpool();
+    void writeSpoolScreen();
     void fillForm(const osc::spoolman::Spool &spool, Format format);
+    // Spool the written tag gets, 0: none
+    int linksTo() const;
+    void linkLine(); // of the form
+    void linkWritten();
+    void linkScreen();
+    void openWeigh();
+    void weighScreen();
+    void emptySpoolScreen();
+    void showNet();
     void spoolmanResultScreen();
     // from: the page to go back to
     void openSpoolmanSettings(Page from);
@@ -437,12 +454,14 @@ private:
     int m_spoolsTop = 0;       // its place, for the next search()
     bool m_wantsReason = false; // loaded by hand: a failure in full
     std::string m_spoolShown;  // spoolState() of the page
+    std::string m_pickedFrom;  // server of m_spool
     std::string m_hint;
     std::function<bool()> m_valid;
     bool m_changed = false;
     lv_obj_t *m_field = nullptr;
     lv_obj_t *m_cursor = nullptr;
     lv_obj_t *m_swatch = nullptr;
+    lv_obj_t *m_unit = nullptr; // behind the number
     // Wi-Fi
     unsigned m_wifiRevision = 0;
     std::vector<Network> m_networks; // rows after the current one
@@ -455,6 +474,12 @@ private:
     // Spoolman
     unsigned m_spoolmanRevision = 0;
     osc::spoolman::Spool m_spool; // of its page
+    int m_formSpool = 0; // the form was filled for it, 0: none
+    enum class Link { None, Wanted, Started };
+    Link m_link = Link::None; // of the tag being written
+    std::string m_scale; // entered
+    std::optional<double> m_emptySpool; // g, of m_spool
+    lv_obj_t *m_net = nullptr;
     Page m_setupFrom = Page::Settings;
     std::string m_server, m_user, m_password; // entered, not checked yet
     bool m_keepPassword = false;              // the one of the device

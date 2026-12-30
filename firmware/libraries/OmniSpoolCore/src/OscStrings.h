@@ -15,6 +15,8 @@ bool isUtf8(const std::string &bytes);
 std::string upperAscii(std::string text);
 // ASCII letters only: UIDs, file names
 bool equalNoCase(const std::string &a, const std::string &b);
+// Lower case without accents, for searching
+std::string fold(const std::string &utf8);
 // Runs of A-Z and 0-9
 std::vector<std::string> upperWords(const std::string &upper);
 // QString::toInt: up to NUL; blanks, sign, digits

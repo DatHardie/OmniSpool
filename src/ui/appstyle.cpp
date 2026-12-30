@@ -418,7 +418,7 @@ QSize AppStyle::sizeFromContents(ContentsType type, const QStyleOption *option, 
         if (button && button->text.isEmpty() && !button->icon.isNull())
             return {height, height};
         const int gap = button && !button->icon.isNull() ? IconGap : 0;
-        return {contents.width() + gap + 2 * (big ? 18 : 14), height};
+        return {contents.width() + gap + 2 * (is(widget, "half") ? 8 : big ? 18 : 14), height};
     }
     case CT_ToolButton:
         return {text + FieldExtra, text + FieldExtra};

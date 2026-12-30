@@ -30,7 +30,8 @@ public:
         QList<SpoolmanFilament> filaments;
         SpoolmanClient::Holder holder; // owner after a conflict
         bool moveTried = false;
-        bool sent = false; // the server answered a request
+        bool sent = false; // answered, or something may be saved
+        double remaining = 0; // g, after weigh()
         bool ok() const { return code.isEmpty(); }
     };
     using Done = std::function<void(const Result &result)>;
@@ -75,7 +76,12 @@ public:
     void check(Done done);
     void spools(bool withArchived, Done done);
     // Conflict: asks spoolman-move, then moves
-    void link(int spoolId, const QString &uid, Done done);
+    // name: of the spool, for the question
+    void link(int spoolId, const QString &uid, Done done, const QString &name = {});
+    // scale: with the reel; both in g
+    void weigh(const SpoolmanSpool &spool, double scale, double emptySpool, Done done);
+    // Empty: asks spoolman-empty, then archives it
+    void retire(const SpoolmanSpool &spool, Done done);
     // Asks spoolman-unlink for all tags of the spool
     void unlink(const SpoolmanSpool &spool, Done done);
     // Spool first, then filament

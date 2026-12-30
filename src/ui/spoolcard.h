@@ -23,6 +23,8 @@ public:
     // Between the values and the buttons
     void addSection(QWidget *widget);
     void addButton(QPushButton *button, bool primary = false);
+    void addButtons(QPushButton *left, QPushButton *right);
+    void addButtonLine(); // the next ones are apart
     // All texts, one per line
     QString text() const;
 

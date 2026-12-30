@@ -11,6 +11,7 @@ namespace ui {
 enum class Icon {
     Spool, Tag, Tools, Settings, Read, Write, Usb, Down, Up, Right, Check, Shield, Scan,
     Reset, Copy, Chip, Key, Console, Link, Search, Update, Delete, Add, Wifi, Display,
+    Scale, Archive, Close,
 };
 
 QIcon icon(Icon icon);

@@ -46,7 +46,7 @@ ListKind listOf(const osc::spoolman::Request &request);
 struct SpoolmanView
 {
     enum class State { Idle, Working, Ask, Done, Failed };
-    enum class Action { None, Check, List, Find, Link, Unlink };
+    enum class Action { None, Check, List, Find, Link, Unlink, Weigh, Retire };
 
     State state = State::Idle;
     Action action = Action::None; // under way or the last one
@@ -91,7 +91,7 @@ public:
     Secrets::State key() const { return m_secrets.key(); } // of the card
     bool entered() const { return m_entered; } // not checked yet
     bool hasRecord() const;                   // maybe of another server
-    // Link under way: do not leave
+    // Change under way: do not leave
     bool isWriting() const;
 
     void begin(); // reads the record
@@ -117,6 +117,11 @@ public:
     void setTag(const std::string &uid); // looks for its owner
     void link(int spoolId);              // the tag
     void unlink();                       // the tag from its spool
+    // scale: with the reel, g
+    void weigh(const osc::spoolman::Spool &spool, double scale, double emptySpool);
+    void retire(const osc::spoolman::Spool &spool); // empty: into the archive
+    // Looks for it if it is unknown
+    void checkOwner();
     void answer(bool yes);
     void retry();  // the last action
     void cancel(); // not while writing
@@ -160,6 +165,8 @@ private:
     std::string m_tag;    // on the reader
     std::string m_looked; // asked the server for it
     int m_spoolId = 0;    // of link() and unlink()
+    osc::spoolman::Spool m_spool; // of weigh() and retire()
+    double m_scale = 0, m_emptySpool = 0;
 };
 
 // Rows whose number, maker, material or name match

@@ -63,6 +63,7 @@ std::vector<Text> type5BlockOpen(const taganalysis::Report &report, int block, c
 std::vector<Text> openPrintTag(const opt::Spec &spec, const taganalysis::Report &report, const opt::Request &request);
 // NTAG only, without a password
 std::vector<Text> tigerTag(const taganalysis::Report &report);
+bool fitsTigerTag(taganalysis::Family family);
 
 } // namespace osc::writecheck
 

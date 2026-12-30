@@ -4,7 +4,7 @@
 #include <QProxyStyle>
 
 // Rounded fields, buttons and boxes on every system
-// Buttons: property "primary", "big"; flat ones are links
+// Buttons: properties "primary", "big", "half"; flat: links
 class AppStyle : public QProxyStyle
 {
     Q_OBJECT

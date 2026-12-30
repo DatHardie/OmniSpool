@@ -25,7 +25,7 @@ struct Values
     double diameter = 0;  // mm
     int bedTemp = 0;      // °C
     double density = 0;   // g/cm³
-    std::optional<double> emptySpool; // g, of a spool: its own first
+    std::optional<double> emptySpool; // g; its own, else the filament's or maker's
 };
 
 // One spool from GET /api/v1/spool
@@ -39,6 +39,7 @@ struct Spool
     std::string colorHex; // several: comma separated
     std::optional<double> remainingWeight;
     double fullWeight = 0; // g, 0: unknown
+    bool weightOfFilament = false; // the spool has none
     bool archived = false;
     std::vector<std::string> tags;
     Values values;
@@ -59,6 +60,9 @@ struct Filament
     Values values;
 };
 
+// "Prusament PLA Galaxy Black", parts may be empty
+std::string productName(const std::string &vendor, const std::string &material, const std::string &name);
+
 // Current owner of a tag UID (409 reply)
 struct Holder
 {
@@ -66,6 +70,14 @@ struct Holder
     int filamentId = 0;
     bool isValid() const { return spoolId > 0 || filamentId > 0; }
 };
+
+// Filament of a spool on the scale, g
+inline double netWeight(double scale, double emptySpool)
+{
+    return scale > emptySpool ? scale - emptySpool : 0;
+}
+// Why it cannot be saved; empty: it can
+Text weighProblem(const Spool &spool, double scale, double emptySpool);
 
 // Native tags exist since Spoolman 0.27.0
 constexpr int MinMajor = 0, MinMinor = 27, MinPatch = 0;
@@ -161,22 +173,33 @@ public:
     Next fetchSpools(bool withArchived);
     Next findSpools(const std::string &uid);
     Next findFilaments(const std::string &uid);
+    // After link() met a conflict: its data
+    Next fetchHolder(const Holder &holder, const std::string &uid);
     Next link(int spoolId, const std::string &uid, const std::string &format);
     Next move(const Holder &from, int spoolId, const std::string &uid, const std::string &format);
     Next unlink(int spoolId, const std::vector<std::string> &uids);
+    // scale: with the reel; saves another emptySpool first
+    Next weigh(const Spool &spool, double scale, double emptySpool);
+    // Nothing left, into the archive, its tags unlinked
+    Next retire(const Spool &spool);
     Next answered(const Response &response);
 
     const Result &result() const { return m_result; }
     const std::string &version() const { return m_version; }
     const std::vector<Spool> &spools() const { return m_spools; }
     const std::vector<Filament> &filaments() const { return m_filaments; }
+    // Grams left after weigh(), as the server says
+    double remaining() const { return m_remaining; }
+    // Something was saved, or maybe
+    bool changed() const { return m_changed; }
     // Long lists: moved, not copied
     std::vector<Spool> takeSpools() { return std::move(m_spools); }
     std::vector<Filament> takeFilaments() { return std::move(m_filaments); }
 
 private:
-    enum class Kind { Check, Spools, FindSpools, FindFilaments, Link, Move, Unlink };
-    enum class State { Idle, Info, List, Delete, Post };
+    enum class Kind { Check, Spools, FindSpools, FindFilaments, Link, Move, Unlink, Weigh, Retire };
+    // From Delete on, they change something
+    enum class State { Idle, Info, List, Delete, Post, Patch, Measure };
 
     Next begin(Kind kind, const std::vector<std::string> &uids, int spoolId, const std::string &format);
     Next send(State state, const char *verb, const std::string &path, const std::string &query = {},
@@ -184,11 +207,15 @@ private:
     Next finish();
     Next fail(Error error, const Text &message);
     Next afterInfo();
+    Next search();
     Next onList(const Bytes &body);
     Next deleteTag();
     Next onDeleted();
     Next postTag();
     Next onPosted(const Bytes &body);
+    Next patch(const JsonObject &fields);
+    Next measure();
+    Next archive();
 
     Parser m_parser;
     Kind m_kind = Kind::Check;
@@ -196,6 +223,9 @@ private:
     std::vector<std::string> m_uids; // normalized
     std::size_t m_index = 0;
     int m_spoolId = 0;
+    double m_scale = 0, m_remaining = 0, m_fullWeight = 0;
+    bool m_byScale = false; // the server does the sum
+    bool m_changed = false;
     std::string m_format;
     Holder m_from;
     Result m_result;
@@ -232,8 +262,9 @@ public:
         std::vector<Spool> spools;
         std::vector<Filament> filaments;
         Holder holder; // owner after a conflict
+        double remaining = 0; // g, after weigh()
         bool moveTried = false;
-        bool sent = false; // the server answered a request
+        bool sent = false; // answered, or something may be saved
         bool ok() const { return code.empty(); }
     };
 
@@ -243,11 +274,15 @@ public:
     void check() { m_action = Action::Check; }
     void spools(bool withArchived);
     // Conflict: asks spoolman-move, then moves
-    void link(int spoolId, const std::string &uid);
+    // name: of the spool, for the question
+    void link(int spoolId, const std::string &uid, const std::string &name = {});
     // Asks spoolman-unlink; no tags: not_linked
     void unlink(int spoolId, const std::vector<std::string> &uids);
     // Spool first, then filament
     void find(const std::string &uid);
+    void weigh(const Spool &spool, double scale, double emptySpool);
+    // Asks spoolman-empty, then archives it
+    void retire(const Spool &spool);
 
     // Set if login data would go unencrypted
     Next begin(const std::string &plainServer);
@@ -259,8 +294,9 @@ public:
     Outcome takeOutcome() { return std::move(m_outcome); }
 
 private:
-    enum class Action { Check, Spools, Link, Move, Unlink, FindSpools, FindFilaments };
+    enum class Action { Check, Spools, Link, Holder, Move, Unlink, FindSpools, FindFilaments, Weigh, Retire };
 
+    Next askRetire();
     Next login(); // maybe asks plain-http first
     Next ask(Question question);
     Next run(Action action);
@@ -269,6 +305,7 @@ private:
     void tell(const Text &message);
     Next finish(const Text &message);
     Next declined(const Text &message);
+    Next askMove(const std::string &holderName);
     const std::string &uid() const { return m_uids.front(); }
 
     Job m_job;
@@ -278,6 +315,9 @@ private:
     std::string m_plainServer; // to ask about, empty: none
     bool m_archived = false;
     int m_spoolId = 0;
+    std::string m_name;
+    Spool m_spool; // of weigh() and retire()
+    double m_scale = 0, m_emptySpool = 0;
     std::vector<std::string> m_uids;
     std::vector<Text> m_log;
     Outcome m_outcome;

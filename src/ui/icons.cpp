@@ -85,6 +85,13 @@ const char *shape(Icon icon)
                "1.3";
     case Icon::Display:
         return "R 6.5 3.5 11 17 2 M 10 17.5 L 14 17.5";
+    case Icon::Scale:
+        return "M 5 20 L 19 20 L 17.5 11 L 6.5 11 Z M 8 11 C 8 8.79 9.79 7 12 7 C 14.21 7 16 8.79 16 "
+               "11 M 12 11 L 14 8.5";
+    case Icon::Archive:
+        return "M 4 7 L 20 7 L 20 10 L 4 10 Z M 5.5 10 L 5.5 19 L 18.5 19 L 18.5 10 M 10 13.5 L 14 13.5";
+    case Icon::Close:
+        return "M 6 6 L 18 18 M 18 6 L 6 18";
     }
     return "";
 }

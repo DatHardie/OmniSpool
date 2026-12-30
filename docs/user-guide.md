@@ -19,9 +19,8 @@ left: a click opens its page. First time? Start with [Getting started](getting-s
 
 ## Spoolman
 
-Links tags to spools on your [Spoolman](https://github.com/Donkie/Spoolman)
-server (0.27.0 or newer). Only the tag's UID is used, nothing is written onto
-the tag.
+Works with the spools of your [Spoolman](https://github.com/Donkie/Spoolman)
+server (0.27.0 or newer): writes their tags, links tags to them and saves how much is left.
 
 ![Page Spoolman](screenshots/spoolman.png)
 
@@ -29,9 +28,14 @@ the tag.
    if Spoolman runs behind a reverse proxy. **User name** and **password** are
    only needed if your proxy asks for them. The list then shows your spools; the button beside **Archived spools**
    loads it again. Later you change the server in the [settings](#settings).
-2. Lay the tag on the reader, pick a spool and click **Link tag**.
-   If the tag already belongs to another spool, OmniSpool asks before moving it. Spools with a tag have a tag symbol.
-3. **Find spool of the tag** shows which spool or filament the tag on the reader belongs to,
+2. Pick a spool, then:
+   - **Write tag** fills in its data as OpenSpool, OpenPrintTag or TigerTag. Look it over and write it; the tag
+     is then linked to the spool. The × above the form or another filament ends that.
+   - **Link tag** links the tag on the reader by its UID and writes nothing onto it. If the tag already belongs to
+     another spool, OmniSpool asks before moving it. Spools with a tag have a tag symbol.
+   - **Weigh...**: put the spool on a scale and enter the weight. Spoolman gets what is left without the empty spool.
+   - **Spool empty...** puts the spool into the archive with 0 g left and unlinks its tags.
+3. **Find by tag** shows which spool or filament the tag on the reader belongs to,
    **Unlink tag** removes it from its spool. Tag lost or broken? Right-click the
    spool and choose **Unlink the tags of this spool...**; this needs no reader.
 

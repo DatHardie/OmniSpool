@@ -55,6 +55,8 @@ void Session::idle(View::Tag tag, long long nextMs)
     m_afterPc = m_afterPc || tag == View::Tag::PcBusy;
     if (tag != View::Tag::Present && !m_mode) // a refusal still names its tag
         m_view.card = {};
+    if (tag == View::Tag::PcBusy)
+        m_view.last = {}; // the PC may write it
     if (tag != View::Tag::Present && tag != View::Tag::Failed) {
         m_seenUid.clear();
         if (tag != View::Tag::Checking)
@@ -184,9 +186,14 @@ void Session::tagFound(const std::string &uid, long long nowMs)
     }
     m_lyingUid = m_view.uid = uid;
     m_lyingKnown = true;
+    m_view.lifted = false;
     if (placed) {
         ++m_view.placed;
         m_view.laid += !m_afterPc;
+        if (hasEnded()) {
+            m_view.last = {}; // may have changed meanwhile
+            m_reread = m_view.state == View::State::Done;
+        }
     }
     m_afterPc = false;
     if (m_mode && !hasEnded()) {
@@ -196,9 +203,13 @@ void Session::tagFound(const std::string &uid, long long nowMs)
             searchAny(nowMs);
     } else if (m_view.state == View::State::Done && placed && m_view.caution.isEmpty()) {
         leave(nowMs); // on to the next tag
+    } else if (m_mode && m_reread) {
+        analyse(nowMs);
     } else if (m_mode || (uid == m_seenUid && (m_view.tag != View::Tag::Failed || nowMs < m_againMs))) {
         watchAgain(nowMs + PresentPauseMs);
     } else {
+        if (uid != osc::tagid::cleanUid(m_view.last.uid))
+            m_view.last = {};
         if (uid != m_seenUid) { // else the error stays meanwhile
             m_view.card = {};
             m_view.tag = View::Tag::Checking;
@@ -216,6 +227,9 @@ void Session::tagGone(long long nowMs, const osc::Text &several)
     m_afterPc = false;
     m_misses = 0;
     m_lost = 0;
+    m_reread = false;
+    if (!m_mode && several.isEmpty() && !m_view.last.uid.empty() && !std::exchange(m_view.lifted, true))
+        changed();
     if (m_mode && !hasEnded())
         searchAny(nowMs);
     else if (m_mode)
@@ -277,7 +291,7 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
         case Kind::Passwords: {
             std::vector<osc::Bytes> saved = passwords();
             // Unasked never if the tag counts wrong ones
-            next = m_analyzer.passwords(saved, m_mode != nullptr);
+            next = m_analyzer.passwords(saved, m_mode && !m_reread);
             for (osc::Bytes &password : saved)
                 osc::wipe(&password);
             break;
@@ -296,7 +310,7 @@ std::vector<osc::Bytes> Session::passwords()
 {
     const std::string &uid = m_analyzer.report().identity.uid;
     std::vector<osc::Bytes> saved;
-    if (m_mode)
+    if (m_mode && !m_reread)
         saved = m_mode->passwords(uid);
     else if (m_hooks.passwords)
         saved = m_hooks.passwords(uid, &m_passwordProblem);
@@ -316,26 +330,41 @@ void Session::explain(std::vector<osc::Text> *reasons, bool reset) const
                                                      "password is only tried when writing or resetting."));
 }
 
+Card Session::cardOfTag()
+{
+    const osc::taganalysis::Report &report = m_analyzer.report();
+    // The analysis asks for none on NFC-V tags
+    const bool type5 = report.family == osc::taganalysis::Family::Type5;
+    if (type5 && osc::writecheck::passwordUnknown(report)) {
+        for (osc::Bytes &password : passwords())
+            osc::wipe(&password);
+    }
+    Card card = cardOf(report, m_hooks.parseJson, m_hasPasswords, m_hooks.tiger);
+    card.needsPassword = needsPassword(card.resetBlockers, report, true);
+    explain(&card.resetBlockers, true);
+    m_analyzer.wipePasswords();
+    return card;
+}
+
 void Session::analysed(long long nowMs)
 {
     const osc::taganalysis::Report &report = m_analyzer.report();
     m_lost = 0;
+    if (m_reread) { // the result stays on the screen
+        m_view.last = cardOfTag();
+        m_lastByMode = m_reread = false;
+        watchAgain(nowMs + PresentPauseMs);
+        return;
+    }
     if (!m_mode) {
         m_seenUid = m_outdated ? std::string() : osc::tagid::cleanUid(report.identity.uid);
-        // The analysis asks for none on NFC-V tags
-        const bool type5 = report.family == osc::taganalysis::Family::Type5;
-        if (type5 && osc::writecheck::passwordUnknown(report)) {
-            for (osc::Bytes &password : passwords())
-                osc::wipe(&password);
-        }
-        m_view.card = cardOf(report, m_hooks.parseJson, m_hasPasswords, m_hooks.tiger);
-        m_view.card.needsPassword = needsPassword(m_view.card.resetBlockers, report, true);
-        explain(&m_view.card.resetBlockers, true);
-        m_analyzer.wipePasswords();
+        m_view.last = m_view.card = cardOfTag();
+        m_lastByMode = false;
         idle(View::Tag::Present, nowMs + PresentPauseMs);
         return;
     }
-    m_view.card = cardOf(report, m_hooks.parseJson, false, m_hooks.tiger);
+    m_view.last = m_view.card = cardOf(report, m_hooks.parseJson, false, m_hooks.tiger);
+    m_lastByMode = true;
     const std::string uid = osc::tagid::cleanUid(report.identity.uid);
     if (!uid.empty() && uid == m_writtenUid) {
         waitForOther(uid, nowMs);
@@ -356,12 +385,20 @@ void Session::analysed(long long nowMs)
 void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
 {
     using Tag = View::Tag;
+    if (m_reread) {
+        m_analyzer.wipePasswords();
+        m_reread = isLost(next.code) && ++m_lost < Losses;
+        watchAgain(nowMs + PauseMs);
+        return;
+    }
     if (m_mode) {
         if (isLost(next.code) && nowMs < m_endMs) {
             m_searched = m_view.state == View::State::Wait;
             analyse(nowMs);
             return;
         }
+        if (!isLost(next.code))
+            m_view.last = {}; // another tag or content
         if (!m_mode->writes()) {
             proceed(m_mode->refused(next.code, next.error), nowMs);
             return;
@@ -384,6 +421,7 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
         m_seenUid = m_lyingUid;
         m_againMs = nowMs + AgainMs;
         m_lost = 0;
+        m_view.last = {}; // may be another content
         fail(next.error, nowMs + PresentPauseMs);
     }
 }
@@ -393,6 +431,8 @@ void Session::analysisFailed(const osc::Analyzer::Next &next, long long nowMs)
 void Session::show(View::State state)
 {
     m_view.state = state;
+    if (state == View::State::Write && m_view.writes)
+        m_view.last = {}; // no longer true
     ++m_view.shown;
     m_searched = false;
     step(0, 0);
@@ -417,6 +457,7 @@ void Session::begin(std::shared_ptr<Mode> mode, long long nowMs, const std::stri
         m_refusedUid = osc::tagid::cleanUid(otherThan);
     m_reader.abandon();
     m_doing = Doing::Nothing;
+    m_reread = false;
     m_mode = std::move(mode);
     m_view.title = m_mode->title();
     m_view.subtitle = m_mode->subtitle();
@@ -544,7 +585,7 @@ void Session::retry(long long nowMs)
     if (!mode)
         return;
     const bool gone = m_lyingKnown && m_lyingUid.empty();
-    m_refusedUid = next && !gone ? osc::tagid::cleanUid(m_analyzer.report().identity.uid) : std::string();
+    m_refusedUid = next && !gone ? m_writtenUid : std::string();
     mode->takeAnyTag();
     begin(std::move(mode), nowMs);
 }
@@ -563,18 +604,34 @@ void Session::leave(long long nowMs)
 {
     if (!m_mode || m_view.state == View::State::Write)
         return;
+    // Read since: no need to do it again
+    const bool known = m_view.state == View::State::Done && !m_reread && !m_lastByMode && m_lyingKnown && !m_lyingUid.empty()
+        && m_lyingUid == osc::tagid::cleanUid(m_view.last.uid);
     m_reader.abandon();
     m_mode.reset();
     m_analyzer.wipePasswords();
     m_refusedUid.clear();
     m_writtenUid.clear();
+    m_reread = false;
     m_view.otherTag = false;
+    m_view.lifted = m_lyingKnown && m_lyingUid.empty() && !m_view.last.uid.empty();
     if (m_claimed)
         m_hooks.release();
     m_claimed = false;
     m_view.question = {};
     show(View::State::None);
-    idle(View::Tag::None, nowMs); // the tag is read anew
+    if (!known)
+        return idle(View::Tag::None, nowMs); // the tag is read anew
+    m_seenUid = m_outdated ? std::string() : m_lyingUid;
+    m_view.card = m_view.last;
+    idle(View::Tag::Present, nowMs);
+}
+
+void Session::forgetLast()
+{
+    m_view.last = {};
+    m_view.lifted = false;
+    changed();
 }
 
 void Session::checkAgain()
@@ -664,6 +721,7 @@ void Session::end(const osc::FlowNext &next)
         m_writtenUid = osc::tagid::cleanUid(m_analyzer.report().identity.uid);
         m_view.caution = m_mode->caution();
         m_view.cloneUid = m_mode->dumpUid();
+        m_reread = m_view.last.uid.empty();
         show(View::State::Done);
         return;
     }
