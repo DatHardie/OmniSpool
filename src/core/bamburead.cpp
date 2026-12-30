@@ -23,7 +23,8 @@ bool BambuRead::start(bool save)
     m_result = Result();
     m_save = save;
     const osc::FlowNext first = m_flow.start();
-    if (!m_read->start(corebridge::toQString(first.description), corebridge::toQJsonObject(first.command)))
+    if (!m_read->start(corebridge::toQString(first.description), corebridge::toQJsonObject(first.command), 0,
+                       corebridge::toQStringList(first.quiet)))
         return false;
     m_running = true;
     for (const osc::Text &text : first.logStarted)
@@ -44,11 +45,14 @@ void BambuRead::proceed(const osc::FlowNext &next)
         m_result.dump = {corebridge::fromStd(dump.uid), corebridge::toQByteArray(dump.data)};
         if (m_store)
             keepDump();
-    } else if (next.hint == osc::FlowNext::Hint::Analyse) {
-        emit hint({Hint::Kind::Analyse, {}});
+    } else {
+        if (!next.readerError && !m_result.message.isEmpty())
+            emit logMessage(m_result.message);
+        if (next.hint == osc::FlowNext::Hint::Analyse) // beside the message
+            emit hint({Hint::Kind::Analyse, {}});
     }
     m_running = false;
-    emit finished(ok, next.readerError ? QString() : m_result.message);
+    emit finished(ok);
 }
 
 void BambuRead::keepDump()

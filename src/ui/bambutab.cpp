@@ -260,13 +260,10 @@ void BambuTab::readTag()
     m_reader->start();
 }
 
-void BambuTab::onReadFinished(bool ok, const QString &error)
+void BambuTab::onReadFinished(bool ok)
 {
-    if (!ok) {
-        if (!error.isEmpty())
-            emit logMessage(error);
+    if (!ok)
         return;
-    }
     const BambuRead::Result &r = m_reader->result();
     if (r.stored == BambuRead::Stored::Saved)
         refreshMaterials();

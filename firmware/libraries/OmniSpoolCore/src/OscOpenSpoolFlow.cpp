@@ -51,6 +51,8 @@ FlowNext ReadFlow::reply(const Reply &reply)
         m_result.identity = tagid::fromReply(tagid::selectReply(reply));
         return onSelected();
     }
+    if (reply.code() == SP_ERR_WRONG_TAG && m_result.identity.ntagModel().empty())
+        return otherTag();
     const ntag::TagInfo tag = ntag::fromReply(reply);
     if (!tag.isValid())
         return reply.isOk() ? fail("unexpected_reply", ntag::unexpectedReply()) : failReader(reply);
@@ -77,6 +79,8 @@ FlowNext ReadFlow::onSelected()
         next.log = std::exchange(m_log, {});
         next.description = OSC_TR("OpenSpoolRead", "Read OpenSpool tag");
         next.command = {{SP_KEY_CMD, jsonString(SP_CMD_NTAG_READ)}, {SP_KEY_UID, jsonString(id.uid)}};
+        if (id.ntagModel().empty())
+            next.quiet = {SP_ERR_WRONG_TAG};
         return next;
     }
     const int blocks = id.classicBlocks();
@@ -87,9 +91,15 @@ FlowNext ReadFlow::onSelected()
         next.log = std::exchange(m_log, {});
         return next;
     }
+    return otherTag();
+}
+
+FlowNext ReadFlow::otherTag()
+{
     return fail(SP_ERR_WRONG_TAG,
-                blocks == 20 ? OSC_TR("OpenSpoolRead", "OpenSpool needs a MIFARE Classic tag with 1K or 4K.")
-                             : OSC_TR("OpenSpoolRead", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."));
+                m_result.identity.classicBlocks() == 20
+                    ? OSC_TR("OpenSpoolRead", "OpenSpool needs a MIFARE Classic tag with 1K or 4K.")
+                    : OSC_TR("OpenSpoolRead", "OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."));
 }
 
 mfcndef::Request ReadFlow::request() const

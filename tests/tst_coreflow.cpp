@@ -2892,6 +2892,9 @@ void TestCoreFlow::readFails_data()
                                   << u"Unexpected answer from the reader (NTAG data)."_s << false;
     QTest::newRow("NTAG error") << u"ntagread"_s << R"({"status":"error","code":"read_failed","message":"bad"})"_ba
                                 << u"read_failed"_s << u"bad"_s << true;
+    // Known as an NTAG215: the reader's own text
+    QTest::newRow("NTAG not told") << u"ntagread"_s << R"({"status":"error","code":"wrong_tag","message":"bad"})"_ba
+                                   << u"wrong_tag"_s << u"bad"_s << true;
     QTest::newRow("empty") << u""_s << QByteArray() << u"no_data"_s
                            << u"The tag holds no OpenSpool data."_s << false;
 }
@@ -2917,6 +2920,16 @@ void TestCoreFlow::readFails()
 
 void TestCoreFlow::readOutOfOrder()
 {
+    // Another Type 2 tag
+    osc::openspool::ReadFlow other(corebridge::parseJsonObject);
+    other.start();
+    osc::FlowNext next = other.reply(corebridge::toReply(
+        QJsonObject{{u"status"_s, u"ok"_s}, {u"uid"_s, u"04A1B2C3D4E5F6"_s}, {u"sak"_s, u"00"_s}}));
+    QVERIFY(next.kind == Do::Send && next.quiet == std::vector<std::string>{"wrong_tag"});
+    next = other.reply(reply("error", "wrong_tag"));
+    QCOMPARE(next.code, std::string("wrong_tag"));
+    QCOMPARE(next.message.render(), std::string("OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."));
+    QVERIFY(!next.readerError);
     osc::openspool::ReadFlow flow(corebridge::parseJsonObject);
     osc::mfcndef::Outcome good;
     good.ok = true;
@@ -4518,10 +4531,12 @@ void TestCoreFlow::bambuReadFails_data()
     QTest::addColumn<QString>("text");
     QTest::addColumn<bool>("readerError");
     QTest::addColumn<bool>("analyse");
-    QTest::newRow("no data") << R"({"status":"error","code":"no_data","message":"No %1"})"_ba << u"no_data"_s << u"No %1"_s
-                             << true << true;
-    QTest::newRow("read failed") << R"({"status":"error","code":"read_failed","message":"Bad"})"_ba << u"read_failed"_s
-                                 << u"Bad"_s << true << true;
+    QTest::newRow("no data") << R"({"status":"error","code":"no_data","message":"No %1"})"_ba << u"no_data"_s
+                             << u"This is no Bambu Lab tag or clone."_s << false << true;
+    QTest::newRow("other type") << R"({"status":"error","code":"wrong_tag","message":"No"})"_ba << u"wrong_tag"_s
+                                << u"This is no Bambu Lab tag or clone."_s << false << false;
+    QTest::newRow("read failed") << R"({"status":"error","code":"read_failed","message":"Bad %1"})"_ba << u"read_failed"_s
+                                 << u"Bad %1"_s << true << true;
     QTest::newRow("no tag") << R"({"status":"error","code":"no_tag","message":"None"})"_ba << u"no_tag"_s << u"None"_s
                             << true << false;
     QTest::newRow("no code") << R"({"status":"error"})"_ba << u"failed"_s << QString() << true << false;
@@ -5050,6 +5065,14 @@ void TestCoreFlow::ntagReadFails_data()
                                   << u"auth_failed"_s << QString() << true;
     QTest::newRow("no pages") << tag << R"({"status":"ok","uid":"04A1B2C3D4E5F6"})"_ba << u"unexpected_reply"_s << odd
                               << false;
+    const QByteArray wrong = R"({"status":"error","code":"wrong_tag","message":"Not an NTAG213/215/216 tag"})"_ba;
+    QTest::newRow("other tag") << R"({"status":"ok","uid":"C0FFEE01","type":"MIFARE_1K","sak":"08","atqa":"0004"})"_ba
+                               << wrong << u"wrong_tag"_s
+                               << u"This is no NTAG213/215/216 tag: MIFARE Classic 1K, UID C0FFEE01, ATQA 0004, SAK 08"_s
+                               << false;
+    // Known as one: the reader's own text
+    QTest::newRow("known model") << R"({"status":"ok","uid":"04A1B2C3D4E5F6","getver":"0004040201001103"})"_ba << wrong
+                                 << u"wrong_tag"_s << QString() << true;
 }
 
 void TestCoreFlow::ntagReadFails()

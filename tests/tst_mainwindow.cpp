@@ -2897,7 +2897,33 @@ void TestMainWindow::diagnosticsEndWithoutReply()
     child<QPushButton>(u"ntagButton"_s)->click();
     QVERIFY(out->toPlainText().endsWith(u"Reading NTAG ..."_s));
     m_window->connection()->close();
-    QTRY_VERIFY(out->toPlainText().endsWith(u"No answer from the reader; see the history."_s));
+    QTRY_VERIFY(out->toPlainText().endsWith(u"Error: The connection to the reader was lost."_s));
+    connectLoopback();
+    feedReader();
+    child<QPushButton>(u"analyseButton"_s)->click();
+    QVERIFY(out->toPlainText().endsWith(u"Analysing tag ..."_s));
+    QTRY_VERIFY(out->toPlainText().endsWith(u"Error: The reader did not answer."_s));
+    child<QPushButton>(u"analyseButton"_s)->click();
+    m_window->connection()->close();
+    QTRY_VERIFY(out->toPlainText().endsWith(u"Error: The connection to the reader was lost."_s));
+    // Another tag than an NTAG
+    connectLoopback();
+    feedReader();
+    m_window->connection()->setTimeout(120000);
+    m_device->takeWritten(); // of the stopped analysis
+    FakeClassic other(64);
+    child<QPushButton>(u"ntagButton"_s)->click();
+    const auto answer = [&other](const QJsonObject &c) {
+        return c.value(u"cmd"_s) == u"ntagread"_s
+                   ? QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"wrong_tag"_s},
+                                 {u"message"_s, u"Not an NTAG213/215/216 tag"_s}, {u"id"_s, c.value(u"id"_s)}}
+                   : other.handle(c);
+    };
+    QTRY_VERIFY2((answerAllLines(answer),
+                  out->toPlainText().contains(u"Error: This is no NTAG213/215/216 tag: MIFARE Classic 1K"_s)),
+                 qPrintable(out->toPlainText()));
+    QVERIFY(!logText().contains(u"Not an NTAG"_s));
+    m_window->connection()->close();
     // A reply ends it without the note
     connectLoopback();
     feedReader();
@@ -3695,6 +3721,14 @@ void TestMainWindow::sectorScanOutput()
     QVERIFY(out.contains(u"Sector  1: key FFFFFFFFFFFF (A), read: yes, write: yes"_s));
     QVERIFY(out.contains(u"Sector  2: key            - (-), read: NO, write: NO"_s));
     QVERIFY(out.contains(u"1 of 2 sectors writable."_s));
+
+    // Disconnected during the scan
+    QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
+    QCOMPARE(dialogsDuring([&] { answerCheck(tag); }, {u"Start scan"_s}).size(), 1);
+    QCOMPARE(sent().value(u"cmd"_s).toString(), u"scan"_s);
+    m_window->connection()->close();
+    QTRY_VERIFY(child<QPlainTextEdit>(u"toolsOutput"_s)
+                    ->toPlainText().endsWith(u"Error: The connection to the reader was lost."_s));
 }
 
 void TestMainWindow::kdfValidatesUid()
@@ -4179,7 +4213,8 @@ void TestMainWindow::bambuReadSplit()
     FakeClassic other(64);
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerAllLines([&other](const QJsonObject &c) { return other.handle(c); });
-    QVERIFY(logText().contains(u"Bambu key not accepted at sector 0"_s));
+    QVERIFY(logText().contains(u"This is no Bambu Lab tag or clone."_s));
+    QVERIFY(!logText().contains(u"Bambu key not accepted"_s));
     QVERIFY(!m_window->connection()->isBusy());
 }
 
@@ -4753,7 +4788,7 @@ void TestMainWindow::firmwareUpdateNeeded()
     QCOMPARE(flash->text(), offered);
 
     // Disconnecting closes the question
-    shipFirmware(dir, u"esp8266_d1mini"_s, 33, SP_PROTOCOL_VERSION);
+    shipFirmware(dir, u"esp8266_d1mini"_s, 34, SP_PROTOCOL_VERSION);
     feedOldFirmware();
     QVERIFY(updateBoxShown());
     m_window->connection()->close();
@@ -4769,9 +4804,9 @@ void TestMainWindow::firmwareUpdateNeeded()
     QVERIFY(args.contains(u"esp8266"_s));
     QCOMPARE(args.last(), QDir(dir.path()).filePath(u"OmniSpool-esp8266_d1mini.bin"_s));
     connectLoopback();
-    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":33,"proto":)"
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":34,"proto":)"
                    + QByteArray::number(SP_PROTOCOL_VERSION) + R"(,"mcu":"ESP8266"})" "\n");
-    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v33."_s));
+    QVERIFY(logText().contains(u"OK: the reader runs the new firmware v34."_s));
     QVERIFY(!updateBoxShown());
     QCOMPARE(flash->text(), u"Flash firmware"_s);
 
@@ -4824,6 +4859,40 @@ void TestMainWindow::firmwareUpdateToldOnce()
     m_device->feed(old);
     QVERIFY(!updateBoxShown());
     QCOMPARE(flash->text(), u"Update firmware: v31 → v33"_s);
+    // Nor in the next connection
+    m_window->connection()->close();
+    connectLoopback();
+    m_device->feed(old);
+    QVERIFY(!updateBoxShown());
+    QCOMPARE(flash->text(), u"Update firmware: v31 → v33"_s);
+    m_window->connection()->close();
+    // Another board in between
+    shipFirmware(dir, u"esp32"_s, 33, SP_PROTOCOL_VERSION);
+    connectLoopback();
+    m_device->feed(QByteArray(old).replace("ESP8266", "ESP32"));
+    QVERIFY(updateBoxShown());
+    for (QMessageBox *box : m_window->findChildren<QMessageBox *>(u"updateNeededBox"_s))
+        box->close(); // same as "Later"
+    QTRY_VERIFY(!updateBoxShown());
+    m_window->connection()->close();
+    for (const char *mcu : {"ESP8266", "ESP32"}) {
+        connectLoopback();
+        m_device->feed(QByteArray(old).replace("ESP8266", mcu));
+        QVERIFY2(!updateBoxShown(), mcu);
+        m_window->connection()->close();
+    }
+    // Newer firmware: asked again
+    shipFirmware(dir, u"esp8266_d1mini"_s, 34, SP_PROTOCOL_VERSION);
+    connectLoopback();
+    m_device->feed(old);
+    QVERIFY(updateBoxShown());
+    // Closed by the lost connection, not answered
+    m_window->connection()->close();
+    QTRY_VERIFY(!updateBoxShown());
+    connectLoopback();
+    m_device->feed(old);
+    QVERIFY(updateBoxShown());
+    QVERIFY(answerUpdateBox(u"Later"_s));
 }
 
 // Boards with one chip look alike
@@ -7252,7 +7321,8 @@ void TestMainWindow::nfcVOtherTabs()
     const QString needs = u"OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag."_s;
     QVERIFY2(click(u"openSpoolRead"_s).contains(needs), qPrintable(logText()));
     QVERIFY2(click(u"openSpoolWrite"_s).contains(needs), qPrintable(logText()));
-    QVERIFY2(click(u"bambuRead"_s).contains(u"Not a MIFARE Classic tag"_s), qPrintable(logText()));
+    QVERIFY2(click(u"bambuRead"_s).contains(u"This is no Bambu Lab tag or clone."_s), qPrintable(logText()));
+    QVERIFY(!logText().contains(u"Not a MIFARE"_s));
     child<QLineEdit>(u"spoolmanUrl"_s)->setText(u"http://127.0.0.1:9"_s);
     QVERIFY2(click(u"spoolmanFind"_s).contains(u"Tag UID read: E0040108662F6FBC"_s), qPrintable(logText()));
     auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
@@ -7770,11 +7840,13 @@ void TestMainWindow::bambuErrorsPointToReset()
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     reply(sent(), {{u"status"_s, u"ok"_s}, {u"uid"_s, u"0E8976BB"_s}, {u"type"_s, u"MIFARE_1K"_s}});
     for (int i = 0; i < 2; ++i) {
-        QVERIFY(!logText().contains(u"Bambu key not accepted"_s));
+        QVERIFY(!logText().contains(u"no Bambu Lab tag"_s));
         reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"auth_failed"_s},
                        {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
     }
-    QVERIFY(logText().contains(u"Bambu key not accepted at sector 0"_s));
+    QCOMPARE(logText().count(u"This is no Bambu Lab tag or clone."_s), 1);
+    QVERIFY(!logText().contains(u"Reader error"_s));
+    QVERIFY(!child<QLabel>(u"lastLink"_s)->isHidden()); // beside the message
     QVERIFY(logText().contains(u"What is on the tag: Tools → Analyse tag"_s));
 
     selectBambuVariant();

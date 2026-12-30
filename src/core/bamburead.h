@@ -40,8 +40,8 @@ public:
 signals:
     void logMessage(const QString &text);
     void hint(const Hint &hint);
-    // error empty: already logged by the connection
-    void finished(bool ok, const QString &error);
+    // The error is logged already
+    void finished(bool ok);
 
 private:
     void proceed(const osc::FlowNext &next);

@@ -352,8 +352,19 @@ void DiagnosticsTab::onScanFinished(bool ok)
         emit logMessage(tr("Sector scan finished."));
     } else if (r.code == proto::str(osc::code::Declined)) {
         m_out->appendPlainText(r.message);
-    } else if (!r.message.isEmpty()) {
-        m_out->appendPlainText(tr("Error: %1").arg(r.message));
+    } else {
+        showReadError(r.code, r.message);
+    }
+}
+
+void DiagnosticsTab::showReadError(const QString &code, const QString &message)
+{
+    if (code != proto::str(osc::code::NoAnswer)) {
+        if (!message.isEmpty())
+            m_out->appendPlainText(tr("Error: %1").arg(message));
+    } else {
+        m_out->appendPlainText(m_connection->isOpen() ? tr("No answer from the reader; see the history.")
+                                                      : tr("Error: %1").arg(ReaderConnection::lostText()));
     }
 }
 
@@ -370,10 +381,8 @@ void DiagnosticsTab::onNtagRead(bool ok)
         for (const QString &line : tagreport::ntagLines(r.ntag))
             m_out->appendPlainText(line);
         emit logMessage(tr("NTAG read."));
-    } else if (r.code == proto::str(osc::code::NoAnswer)) {
-        m_out->appendPlainText(tr("No answer from the reader; see the history."));
-    } else if (!r.message.isEmpty()) {
-        m_out->appendPlainText(tr("Error: %1").arg(r.message));
+    } else {
+        showReadError(r.code, r.message);
     }
 }
 

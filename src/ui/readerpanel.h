@@ -131,6 +131,7 @@ private:
     QLabel *m_device;
     QPushButton *m_wifi; // readers that load updates themselves
     QStringList m_told; // reader and offer of the last notice
+    QList<QStringList> m_later; // the same, answered with "Later"
     QPointer<QMessageBox> m_updateBox; // open "update needed" question
     FirmwareUpdate *m_firmware;
     FirmwareFlasher *m_flasher; // owned by m_firmware

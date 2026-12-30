@@ -40,7 +40,7 @@ const Entry German[] = {
     {"BambuClone", "The data saved for tag %1 is incomplete or belongs to another UID.", "Die zu Tag %1 gespeicherten Daten sind unvollst\303\244ndig oder geh\303\266ren zu einer anderen UID."},
     {"BambuClone", "The tag holds a stopped clone with the UID %1, which is now completed.", "Auf dem Tag liegt ein abgebrochener Klon mit der UID %1; er wird jetzt fertiggestellt."},
     {"BambuClone", "The tag may not be sealed.", "Das Tag ist vielleicht nicht versiegelt."},
-#if OSC_FEATURE_AMS_CHECK
+#if (OSC_FEATURE_AMS_CHECK) || (OSC_FEATURE_READ_FLOWS)
     {"BambuClone", "This is no Bambu Lab tag or clone.", "Das ist kein Bambu-Lab-Tag und kein Klon davon."},
 #endif
     {"BambuClone", "This reader cannot check for AMS safety.", "Dieser Reader kann die AMS-Sicherheit nicht pr\303\274fen."},

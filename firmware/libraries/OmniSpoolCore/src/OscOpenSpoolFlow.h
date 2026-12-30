@@ -58,6 +58,7 @@ private:
     enum class State { Idle, Select, Ntag, Mfc };
 
     FlowNext onSelected();
+    FlowNext otherTag();
     FlowNext decode(const Bytes &message);
     FlowNext fail(const std::string &code, const Text &error);
     FlowNext failReader(const Reply &reply);

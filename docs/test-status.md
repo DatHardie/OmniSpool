@@ -36,7 +36,8 @@ NTAG means clones of NTAG213, NTAG215 and NTAG216.
 
 - **Tags we do not have**: NTAG from NXP, MIFARE Classic 4K and Mini, magic tags other than Gen 2/CUID, NFC-V tags
   other than the ICODE SLIX2
-- **The pages of the app** with a real reader: the functions above were tested with `omnispool-cli` or on the display
+- **In the app**: writing OpenPrintTag, TigerTag and Bambu Lab clones, linking a spool, sector scan, clone a tag; they
+  were tested with `omnispool-cli` or on the display
 - **Other programs**: our tags in OpenSpool's ESPHome firmware and in the apps and printers for TigerTag and
   OpenPrintTag; OpenPrintTag tags written by others
 - **Permanent lock** with the current version

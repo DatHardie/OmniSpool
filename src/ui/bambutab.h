@@ -45,7 +45,7 @@ private:
     void selectFilament(const BambuDump &dump);
     void showDump();
     void readTag();
-    void onReadFinished(bool ok, const QString &error);
+    void onReadFinished(bool ok);
     void writeClone();
 
     ReaderConnection *m_connection;

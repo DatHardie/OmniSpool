@@ -1313,6 +1313,21 @@ void TestCli::goneBeforeStart()
             QVERIFY2(err.count(ReaderConnection::lostText()) == 1, qPrintable(err));
         }
     }
+    // During the first command
+    cli::setSecretsFactory({});
+    for (const QStringList &args : {QStringList{u"tag"_s, u"analyse"_s}, {u"type2"_s, u"details"_s}, {u"tigertag"_s, u"read"_s},
+                                    {u"bambu"_s, u"read"_s}}) {
+        cleanup();
+        init();
+        m_reader->tag = [this](const QJsonObject &) {
+            m_device->close();
+            return QJsonObject();
+        };
+        const Run r = run(QStringList{u"--json"_s, u"--reply-timeout"_s, u"50"_s, u"--wait"_s, u"100"_s} + args);
+        verifyError(r, cli::ReaderProblem, u"no_answer"_s);
+        QCOMPARE(r.json.value(u"message"_s).toString(), ReaderConnection::lostText());
+        QVERIFY2(!r.err.contains(u"did not answer"_s), qPrintable(r.err));
+    }
 }
 
 void TestCli::bambuKeys_data()
@@ -3494,7 +3509,11 @@ void TestCli::bambuReadErrors()
     m_reader->tag = [&](const QJsonObject &cmd) { return plain.handle(cmd); };
     Run r = run({u"--json"_s, u"bambu"_s, u"read"_s});
     verifyError(r, cli::Failed, u"no_data"_s);
-    QVERIFY(r.json.value(u"message"_s).toString().contains(u"Bambu key not accepted"_s));
+    QCOMPARE(r.json.value(u"message"_s).toString(), u"This is no Bambu Lab tag or clone."_s);
+    QVERIFY2(r.err.contains(u"tag analyse"_s) && !r.err.contains(u"key"_s), qPrintable(r.err));
+    r = run({u"bambu"_s, u"read"_s});
+    QCOMPARE(r.err.count(u"This is no Bambu Lab tag or clone."_s), 1);
+    QVERIFY2(r.err.indexOf(u"no Bambu Lab tag"_s) < r.err.indexOf(u"tag analyse"_s), qPrintable(r.err));
     // Stops half way: a damaged Bambu tag
     FakeClassic damaged = bambuCard();
     damaged.setTrailer(7, mfc::transportKey(), QByteArray::fromHex("FF0780"), 0x69,

@@ -570,7 +570,7 @@ private:
     // error: the flow told why instead
     Outcome notStarted(const QString &error = {});
     // Same text for the same situation
-    static QString failureText(const QString &code, const QString &text);
+    QString failureText(const QString &code, const QString &text) const;
     // error empty: the connection logged it
     Outcome flowFailure(const QString &code, const QString &message, const QString &error);
     // Not confirmed: which --confirm is missing
@@ -1159,10 +1159,10 @@ QJsonObject Runner::send(const QString &description, const QJsonObject &command)
     return reply;
 }
 
-QString Runner::failureText(const QString &code, const QString &text)
+QString Runner::failureText(const QString &code, const QString &text) const
 {
     if (code == proto::str(osc::code::NoAnswer))
-        return ReaderConnection::noAnswerText();
+        return m_conn.isOpen() ? ReaderConnection::noAnswerText() : ReaderConnection::lostText();
     return ReaderConnection::shownError({{proto::str(SP_KEY_CODE), code}, {proto::str(SP_KEY_ERROR), text}});
 }
 
@@ -1476,10 +1476,8 @@ Outcome Runner::bambuRead()
     QObject::connect(&flow, &BambuRead::hint, [this](const Hint &h) { logHint(h); });
     bool done = false;
     bool ok = false;
-    QString error;
-    QObject::connect(&flow, &BambuRead::finished, [&](bool success, const QString &text) {
+    QObject::connect(&flow, &BambuRead::finished, [&](bool success) {
         ok = success;
-        error = text;
         done = true;
     });
     if (!flow.start(m_save))
@@ -1487,7 +1485,7 @@ Outcome Runner::bambuRead()
     waitUntil([&] { return done; }, FlowLimitMs);
     const BambuRead::Result &r = flow.result();
     if (!ok)
-        return flowFailure(r.code, r.message, error);
+        return flowFailure(r.code, r.message, {});
     const QJsonObject dump = tagreport::bambuJson(r.dump);
     Outcome o;
     o.result = {{u"tag"_s, tagreport::identityJson(r.identity)},

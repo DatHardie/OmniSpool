@@ -957,7 +957,8 @@ void TestTagReset::analyzerErrors()
     QVERIFY(!m_device->takeWritten().isEmpty());
     m_conn->close();
     QTRY_COMPARE(done.size(), 2);
-    QVERIFY(done.at(1).at(1).toString().contains(u"did not answer"_s));
+    QCOMPARE(done.at(1).at(1).toString(), u"The connection to the reader was lost."_s);
+    QCOMPARE(m_analyzer->errorCode(), u"no_answer"_s);
 }
 
 void TestTagReset::writeCheckClassic()

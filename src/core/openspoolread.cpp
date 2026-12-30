@@ -51,7 +51,8 @@ void OpenSpoolRead::proceed(const osc::FlowNext &next)
     for (const osc::Text &text : next.log)
         emit logMessage(corebridge::toQString(text));
     if (next.kind == Kind::Send) {
-        if (!m_action->start(corebridge::toQString(next.description), corebridge::toQJsonObject(next.command)))
+        if (!m_action->start(corebridge::toQString(next.description), corebridge::toQJsonObject(next.command), 0,
+                             corebridge::toQStringList(next.quiet)))
             proceed(m_flow.notSent());
         return;
     }

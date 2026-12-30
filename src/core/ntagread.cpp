@@ -20,7 +20,8 @@ bool NtagRead::start()
         return false;
     m_result = Result();
     const osc::FlowNext first = m_flow.start();
-    if (m_action->start(corebridge::toQString(first.description), corebridge::toQJsonObject(first.command)))
+    if (m_action->start(corebridge::toQString(first.description), corebridge::toQJsonObject(first.command), 0,
+                        corebridge::toQStringList(first.quiet)))
         return true;
     m_flow.notSent();
     return false;
@@ -29,7 +30,8 @@ bool NtagRead::start()
 void NtagRead::proceed(const osc::FlowNext &next)
 {
     if (next.kind == osc::FlowNext::Kind::Send) {
-        if (!m_action->start(corebridge::toQString(next.description), corebridge::toQJsonObject(next.command)))
+        if (!m_action->start(corebridge::toQString(next.description), corebridge::toQJsonObject(next.command), 0,
+                             corebridge::toQStringList(next.quiet)))
             proceed(m_flow.notSent());
         return;
     }

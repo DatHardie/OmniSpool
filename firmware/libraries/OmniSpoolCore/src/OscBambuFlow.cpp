@@ -36,6 +36,7 @@ FlowNext ReadFlow::start()
     next.description = OSC_TR("BambuRead", "Read Bambu tag");
     next.command = {{SP_KEY_CMD, jsonString(CmdBambuRead)}};
     next.logStarted = {OSC_TR("BambuRead", "Reading the Bambu tag ... (place it on the reader)")};
+    next.quiet = {"no_data", SP_ERR_WRONG_TAG};
     return next;
 }
 
@@ -44,8 +45,10 @@ FlowNext ReadFlow::reply(const Reply &reply)
     if (!m_running)
         return {}; // no command is out
     if (reply.isError()) {
-        FlowNext next = fail(reply.code(), Text("", "%1").arg(stringAt(reply.message, SP_KEY_ERROR)));
-        next.readerError = true;
+        const bool other = reply.code() == "no_data" || reply.code() == SP_ERR_WRONG_TAG;
+        FlowNext next = fail(reply.code(), other ? OSC_TR("BambuClone", "This is no Bambu Lab tag or clone.")
+                                                 : Text("", "%1").arg(stringAt(reply.message, SP_KEY_ERROR)));
+        next.readerError = !other;
         // Point to the analysis
         if (next.code == SP_ERR_READ_FAILED || next.code == "no_data")
             next.hint = FlowNext::Hint::Analyse;

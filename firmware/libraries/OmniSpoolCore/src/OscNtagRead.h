@@ -29,6 +29,7 @@ public:
 private:
     enum class State { Idle, Select, Read };
     FlowNext send(State state, JsonObject command);
+    FlowNext otherTag();
     // shown: the reader's text is logged already
     FlowNext fail(const std::string &code, const Text &error, bool shown);
 

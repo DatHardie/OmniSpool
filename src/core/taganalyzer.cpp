@@ -100,7 +100,12 @@ void TagAnalyzer::proceed(const osc::Analyzer::Next &next)
     m_report = taganalysis::fromCore(m_analyzer.report());
     m_errorCode = corebridge::fromStd(next.code);
     m_connection->processes()->end(m_process);
-    emit finished(next.kind == Kind::Finished, corebridge::toQString(next.error));
+    // Busy: closed while a password was fetched
+    const bool closed = !m_connection->isOpen() && (next.code == osc::code::NoAnswer || next.code == SP_ERR_BUSY);
+    if (closed)
+        m_errorCode = proto::str(osc::code::NoAnswer);
+    emit finished(next.kind == Kind::Finished,
+                  closed ? ReaderConnection::lostText() : corebridge::toQString(next.error));
 }
 
 void TagAnalyzer::onBusyChanged(bool busy)

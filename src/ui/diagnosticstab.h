@@ -57,6 +57,7 @@ private:
     void showNewest();
     void scanSectors();
     void onScanFinished(bool ok);
+    void showReadError(const QString &code, const QString &message);
     void ntagDetails();
     void onNtagRead(bool ok);
     void deriveBambuKeys();

@@ -931,6 +931,7 @@ void ReaderPanel::updateControls()
     m_connect->setToolTip(noPort ? noPortText() : QString());
     if (flashing != std::exchange(m_flashing, flashing)) {
         m_percent = -1;
+        m_later.clear(); // still too old: asked again
         emit flashingChanged(flashing);
     }
     const bool free = !flashing && !opening && !m_connection->isTaskRunning();
@@ -1172,7 +1173,7 @@ void ReaderPanel::checkForUpdate()
         emit logMessage(tr("The reader firmware is older than this program. Flash the current firmware."));
     if (offer.missing)
         emit logMessage(FirmwareUpdate::noFirmware(offer.board, m_mcu->itemText(m_mcu->findData(offer.board))));
-    if (offer.required)
+    if (offer.required && !m_later.contains(told))
         askForUpdate(offer);
 }
 
@@ -1207,10 +1208,14 @@ void ReaderPanel::askForUpdate(const FirmwareUpdate::Offer &offer)
     QPushButton *now = box->addButton(tr("Update now"), QMessageBox::AcceptRole);
     QPushButton *later = box->addButton(tr("Later"), QMessageBox::RejectRole);
     box->setDefaultButton(offer.unsure ? later : now);
-    connect(box, &QMessageBox::buttonClicked, this, [this, now](QAbstractButton *clicked) {
-        m_updateBox.clear(); // closes by itself
-        if (clicked == now)
+    connect(box, &QDialog::finished, this, [this, box, now, told = m_told] {
+        if (m_updateBox != box)
+            return; // closed by the panel
+        m_updateBox.clear();
+        if (box->clickedButton() == now)
             m_firmware->start(flashRequest()); // the box has asked
+        else
+            m_later.append(told);
     });
     m_updateBox = box;
     box->open();
@@ -1226,9 +1231,9 @@ void ReaderPanel::showWifi()
 
 void ReaderPanel::closeUpdateBox()
 {
-    if (m_updateBox)
-        m_updateBox->close();
-    m_updateBox.clear(); // deleted later, may still exist
+    // Cleared first: not answered
+    if (QMessageBox *box = std::exchange(m_updateBox, nullptr))
+        box->close();
 }
 
 void ReaderPanel::onMessage(const QJsonObject &message)
