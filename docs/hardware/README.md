@@ -5,7 +5,7 @@ to the computer over USB, ESP boards also
 [over Wi-Fi](../getting-started.md#5-use-the-reader-over-wi-fi).
 
 The [test status](../test-status.md#boards-and-readers) names the boards and readers
-tested with tags so far. The other boards are marked *(experimental)* in the list of the sidebar: they build and
+tested with tags so far. The other boards are marked *(experimental)* in the list on the reader page: they build and
 pass automated tests, but have not been tried with a reader yet. Untested reader modules
 carry the mark, too. Reports are welcome.
 

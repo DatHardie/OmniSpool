@@ -4,24 +4,22 @@
 #include "core/openspoolread.h"
 #include "core/openspoolwrite.h"
 #include "core/readerconnection.h"
+#include "colorboard.h"
 #include "databaserow.h"
 #include "filamentchecks.h"
+#include "spoolcard.h"
 #include "uihelpers.h"
 
 #include <QComboBox>
 #include <QCoreApplication>
-#include <QFormLayout>
-#include <QGroupBox>
+#include <QGridLayout>
 #include <QHBoxLayout>
-#include <QIcon>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QSpinBox>
-#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -36,6 +34,8 @@ QComboBox *editableCombo(QWidget *parent, const QString &objectName)
     combo->setEditable(true);
     combo->setInsertPolicy(QComboBox::NoInsert);
     ui::showStart(combo);
+    combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    combo->setMinimumContentsLength(6);
     return combo;
 }
 
@@ -45,6 +45,7 @@ QSpinBox *tempSpin(QWidget *parent, const QString &objectName)
     spin->setObjectName(objectName);
     spin->setRange(0, openspool::MaxTemp);
     spin->setSuffix(u" °C"_s);
+    spin->setButtonSymbols(QAbstractSpinBox::NoButtons);
     spin->setSpecialValueText(QCoreApplication::translate("OpenSpoolTab", "not set"));
     return spin;
 }
@@ -58,82 +59,96 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     , m_connection(connection)
     , m_store(store)
 {
-    auto *root = new QVBoxLayout(this);
+    const TagPage page = tagPage(this, u"OpenSpool"_s);
+    m_card = page.card;
+    auto *missing = new DatabaseRow(u"filament"_s, this);
+    page.choice->addWidget(missing);
 
-    auto *intro = new QLabel(tr("OpenSpool stores the filament data on an NTAG215/216 or MIFARE Classic 1K/4K "
-                                "tag."), this);
-    intro->setWordWrap(true);
-    root->addWidget(intro);
-
-    auto *columns = new QHBoxLayout;
-    auto *dataBox = new QGroupBox(tr("Filament data"),
-                                  this);
-    auto *form = new QFormLayout(dataBox);
-    m_brand = editableCombo(dataBox, u"brandCombo"_s);
-    m_type = editableCombo(dataBox, u"typeCombo"_s);
+    auto *choice = new ui::Card(this);
+    m_brand = editableCombo(choice, u"brandCombo"_s);
+    m_type = editableCombo(choice, u"typeCombo"_s);
     m_type->addItems(openspool::filamentTypes());
     m_type->setCurrentIndex(-1);
     m_type->setToolTip(tr("Tag readers choose the printer profile by it."));
-    m_material = editableCombo(dataBox, u"materialCombo"_s);
-    m_color = editableCombo(dataBox, u"colorCombo"_s);
-    m_color->setMinimumContentsLength(18); // e.g. Prusa Galaxy Black
-    m_deleteColor = new QToolButton(dataBox);
+    m_material = editableCombo(choice, u"materialCombo"_s);
+    QGridLayout *grid = ui::fieldGrid(3);
+    grid->addWidget(ui::labelled(tr("Brand"), m_brand, choice), 0, 0);
+    grid->addWidget(ui::labelled(tr("Material"), m_material, choice), 0, 1);
+    grid->addWidget(ui::labelled(tr("Filament type"), m_type, choice), 0, 2);
+    choice->setLayout(grid);
+    page.choice->addWidget(choice);
+
+    m_board = new ColorBoard(this);
+    m_board->setObjectName(u"colorBoard"_s);
+    m_board->setAccessibleName(tr("Color"));
+    m_board->setExtra(tr("Own color"));
+    page.choice->addWidget(m_board);
+    m_hint = ui::mutedLabel(tr("Choose brand and material to see their colors."), this);
+    m_hint->setWordWrap(true);
+    page.choice->addWidget(m_hint);
+
+    auto *own = new ui::Card(this);
+    m_own = own;
+    m_color = editableCombo(own, u"colorCombo"_s);
+    m_deleteColor = ui::iconButton(ui::Icon::Delete, tr("Delete own color"), own);
     m_deleteColor->setObjectName(u"deleteColor"_s);
-    m_deleteColor->setIcon(QIcon::fromTheme(u"edit-delete"_s,
-                                            style()->standardIcon(QStyle::SP_TrashIcon)));
-    m_deleteColor->setAccessibleName(tr("Delete own color"));
-    auto *colorRow = new QHBoxLayout;
-    colorRow->addWidget(m_color, 1);
-    colorRow->addWidget(m_deleteColor);
-    m_hex = new QLineEdit(dataBox);
+    auto *nameRow = new QHBoxLayout;
+    nameRow->addWidget(m_color, 1);
+    nameRow->addWidget(m_deleteColor);
+    m_hex = new QLineEdit(own);
     m_hex->setObjectName(u"colorHex"_s);
     m_hex->setPlaceholderText(tr("e.g. FF8800"));
     auto *hexRow = new QHBoxLayout;
     hexRow->addWidget(m_hex, 1);
     hexRow->addWidget(ui::colorButton(m_hex));
-    m_minTemp = tempSpin(dataBox, u"minTemp"_s);
-    m_maxTemp = tempSpin(dataBox, u"maxTemp"_s);
-    m_weight = editableCombo(dataBox, u"weightCombo"_s);
-    m_diameter = editableCombo(dataBox, u"diameterCombo"_s);
-    m_note = new QLineEdit(dataBox);
-    m_note->setObjectName(u"noteEdit"_s);
-    form->addRow(tr("Brand:"), m_brand);
-    form->addRow(tr("Filament type:"), m_type);
-    form->addRow(tr("Material:"), m_material);
-    form->addRow(tr("Color:"), colorRow);
-    form->addRow(tr("Color code:"), hexRow);
-    form->addRow(tr("Nozzle temperature:"), ui::rangeRow(m_minTemp, m_maxTemp));
-    form->addRow(tr("Weight in g (optional):"), m_weight);
-    form->addRow(tr("Diameter in mm (optional):"), m_diameter);
-    form->addRow(tr("Note (optional):"), m_note);
-    columns->addWidget(ui::scrollArea(dataBox), 1);
+    QGridLayout *ownGrid = ui::fieldGrid(2);
+    ownGrid->addWidget(ui::labelled(tr("Name of the color"), nameRow, own), 0, 0);
+    ownGrid->addWidget(ui::labelled(tr("Color code"), hexRow, own), 0, 1);
+    own->setLayout(ownGrid);
+    page.left->addWidget(own);
 
-    auto *side = new QVBoxLayout;
-    m_protection = new NtagProtectionBox(m_store, this);
-    m_protection->setObjectName(u"protectionBox"_s);
-    side->addWidget(ui::scrollArea(m_protection));
-    auto *actions = new QHBoxLayout;
-    m_write = new QPushButton(tr("Write tag"), this);
-    m_write->setObjectName(u"openSpoolWrite"_s);
-    m_read = new QPushButton(tr("Read tag"), this);
-    m_read->setObjectName(u"openSpoolRead"_s);
-    actions->addWidget(m_write);
-    actions->addWidget(m_read);
-    actions->addStretch(1);
-    side->addLayout(actions);
-    side->addStretch(1);
-    columns->addLayout(side);
-    root->addLayout(columns);
-    // Full width: one line for every error
+    auto *details = new ui::Card(this);
+    m_minTemp = tempSpin(details, u"minTemp"_s);
+    m_maxTemp = tempSpin(details, u"maxTemp"_s);
+    m_weight = editableCombo(details, u"weightCombo"_s);
+    m_diameter = editableCombo(details, u"diameterCombo"_s);
+    m_note = new QLineEdit(details);
+    m_note->setObjectName(u"noteEdit"_s);
+    for (QLineEdit *edit : {m_weight->lineEdit(), m_diameter->lineEdit(), m_note})
+        edit->setPlaceholderText(tr("optional"));
+    QGridLayout *values = ui::fieldGrid(4);
+    values->addWidget(ui::labelled(tr("Nozzle temperature"), ui::rangeRow(m_minTemp, m_maxTemp), details), 0, 0, 1, 2);
+    values->addWidget(ui::labelled(tr("Weight in g"), m_weight, details), 0, 2);
+    values->addWidget(ui::labelled(tr("Diameter in mm"), m_diameter, details), 0, 3);
+    values->addWidget(ui::labelled(tr("Note"), m_note, details), 1, 0, 1, 4);
+    details->setLayout(values);
+    page.left->addWidget(details);
     m_size = new QLabel(this);
     m_size->setObjectName(u"payloadSize"_s);
     m_size->setWordWrap(true);
-    root->addWidget(m_size);
+    page.left->addWidget(m_size);
+    page.left->addStretch(1);
 
-    auto *row = new DatabaseRow(u"filament"_s, this);
-    root->addWidget(row);
-    root->addStretch(1);
+    m_protection = new NtagProtectionBox(m_store, m_card);
+    m_protection->setObjectName(u"protectionBox"_s);
+    m_card->addSection(m_protection);
+    m_write = new QPushButton(ui::icon(ui::Icon::Write), tr("Write tag"), m_card);
+    m_write->setObjectName(u"openSpoolWrite"_s);
+    m_write->setToolTip(tr("On NTAG215, NTAG216 or MIFARE Classic 1K/4K."));
+    m_read = new QPushButton(ui::icon(ui::Icon::Read), tr("Read tag"), m_card);
+    m_read->setObjectName(u"openSpoolRead"_s);
+    m_card->addButton(m_write, true);
+    m_card->addButton(m_read);
 
+    m_board->follow(m_color);
+    connect(m_board, &ColorBoard::picked, this, [this](int index) {
+        m_ownOpen = index == m_board->extra();
+        showChoice();
+        if (m_ownOpen) {
+            m_color->setFocus();
+            m_color->lineEdit()->selectAll();
+        }
+    });
     connect(m_brand, &QComboBox::currentTextChanged, this, &OpenSpoolTab::onBrandChanged);
     connect(m_material, &QComboBox::currentTextChanged, this, &OpenSpoolTab::onMaterialChanged);
     connect(m_type, &QComboBox::currentTextChanged, this, &OpenSpoolTab::onTypeChanged);
@@ -166,10 +181,12 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     m_reader = new OpenSpoolRead(m_connection, this);
     connect(m_reader, &OpenSpoolRead::logMessage, this, &OpenSpoolTab::logMessage);
     connect(m_reader, &OpenSpoolRead::finished, this, &OpenSpoolTab::onReadFinished);
-    connect(row, &DatabaseRow::opened, this, &OpenSpoolTab::databasesRequested);
-    const auto showData = [this, row] {
+    connect(m_writer, &OpenSpoolWrite::finished, this, &OpenSpoolTab::finished);
+    connect(m_reader, &OpenSpoolRead::finished, this, &OpenSpoolTab::finished);
+    connect(missing, &DatabaseRow::wanted, this, &OpenSpoolTab::databaseWanted);
+    const auto showData = [this, missing] {
         populateBrands();
-        row->showDate(m_db->date());
+        missing->showDate(m_db->date());
     };
     connect(m_db, &FilamentDb::loaded, this, showData);
     showData();
@@ -207,6 +224,7 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
     m_color->setEditText(d.colorName);
     for (QWidget *w : std::initializer_list<QWidget *>{m_brand, m_material, m_type, m_color})
         w->blockSignals(false);
+    fillLists(d.material, d.colorName);
     m_hex->setText(d.colorHex);
     m_filledMin = m_filledMax = 0; // values of the tag, not filled in
     m_minTemp->setValue(d.minTemp);
@@ -215,7 +233,9 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
     m_diameter->setEditText(d.diameter);
     m_note->setText(d.note);
     m_checks->accept();
+    m_ownOpen = false;
     updateStatus();
+    m_board->reveal(m_board->current());
 }
 
 QString OpenSpoolTab::payload() const
@@ -225,9 +245,7 @@ QString OpenSpoolTab::payload() const
 
 void OpenSpoolTab::populateBrands()
 {
-    const QSignalBlocker b1(m_brand);
-    const QSignalBlocker b2(m_material);
-    const QSignalBlocker b3(m_color);
+    const QSignalBlocker blocker(m_brand);
     const QString brand = m_brand->currentText();
     const QString material = m_material->currentText();
     const QString color = m_color->currentText();
@@ -236,16 +254,25 @@ void OpenSpoolTab::populateBrands()
         m_brand->addItem(m.name);
     m_brand->setCurrentIndex(-1);
     m_brand->setEditText(brand);
+    fillLists(material, color);
+    updateStatus();
+}
+
+// What the chosen brand has; the texts stay
+void OpenSpoolTab::fillLists(const QString &material, const QString &color)
+{
+    const QSignalBlocker b1(m_material);
+    const QSignalBlocker b2(m_color);
     m_material->clear();
-    m_material->addItems(m_db->materialsOf(brand.trimmed()));
+    m_material->addItems(m_db->materialsOf(m_brand->currentText().trimmed()));
     m_material->setCurrentIndex(-1);
     m_material->setEditText(material);
     m_checks->fillColors(color);
-    updateStatus();
 }
 
 void OpenSpoolTab::onBrandChanged()
 {
+    m_ownOpen = false;
     const QSignalBlocker b1(m_material);
     const QSignalBlocker b2(m_color);
     m_material->clear();
@@ -257,6 +284,7 @@ void OpenSpoolTab::onBrandChanged()
 
 void OpenSpoolTab::onMaterialChanged()
 {
+    m_ownOpen = false;
     m_checks->fillColors();
     onColorChanged(); // type follows in FilamentChecks
 }
@@ -318,6 +346,29 @@ void OpenSpoolTab::updateStatus()
         m_size->clear();
     else
         m_size->setText(errors.isEmpty() ? openspool::sizeText(d) : errors.join(u'\n'));
+    m_size->setHidden(m_size->text().isEmpty());
+    showChoice();
+}
+
+// Listed colors are tiles, others need fields
+void OpenSpoolTab::showChoice()
+{
+    const QString name = m_color->currentText().trimmed();
+    const QString hex = openspool::normalizeHex(m_hex->text());
+    const int tile = m_board->indexOf(name);
+    const ColorBoard::Tile listed = m_board->tiles().value(tile);
+    const bool same = tile >= 0 && listed.note.isEmpty() && !listed.colors.isEmpty()
+                      && hex == listed.colors.first().name().mid(1).toUpper();
+    const bool filled = !name.isEmpty() || !m_hex->text().trimmed().isEmpty();
+    const bool unlisted = m_board->tiles().isEmpty() && !m_material->currentText().trimmed().isEmpty();
+    const bool own = m_ownOpen || (filled && !same) || unlisted;
+    m_own->setVisible(own);
+    m_hint->setVisible(!own && m_board->tiles().isEmpty());
+    m_board->setCurrent(tile >= 0 ? tile : own ? m_board->extra() : -1);
+    const QString type = m_type->currentText().trimmed();
+    const QString material = m_material->currentText().trimmed();
+    m_card->showSpool(m_brand->currentText().trimmed(), material.isEmpty() ? type : material, name,
+                      hex.isEmpty() ? QList<QColor>() : QList<QColor>{ui::codeColor(hex)});
 }
 
 // ---------------------------------------------------------------------------

@@ -3,8 +3,8 @@
 **Using OmniSpool**
 
 - [Getting started](getting-started.md): wire a reader, flash it, connect
-- [User guide](user-guide.md): all tabs and tools
-- [Supported tags](supported-tags.md): which tag works with which tab
+- [User guide](user-guide.md): all pages and tools
+- [Supported tags](supported-tags.md): which tag works with which page
 - [Hardware](hardware/README.md): boards and reader modules, wiring
   - [Reader modules](hardware/readers.md), [ESP8266 and ESP32](hardware/esp.md),
     [LCDWIKI ES3C40P with a display](hardware/lcdwiki-es3c40p.md),

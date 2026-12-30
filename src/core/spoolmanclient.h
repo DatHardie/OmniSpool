@@ -27,6 +27,7 @@ struct SpoolmanSpool
     QString material;
     QString colorHex;
     std::optional<double> remainingWeight;
+    double fullWeight = 0; // g, 0: unknown
     bool archived = false;
     QStringList tags;
     QString firstColor; // RRGGBB, empty if unknown

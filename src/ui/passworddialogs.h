@@ -5,6 +5,8 @@
 
 #include <QDialog>
 
+#include <functional>
+
 class QCheckBox;
 class QLabel;
 class QLineEdit;
@@ -32,6 +34,10 @@ private:
     QLabel *m_hint;
     QPushButton *m_ok;
 };
+
+// Asks for name and digits; saved on request
+void askNewPassword(PasswordStore *store, QWidget *parent, std::function<void(const QString &name)> created,
+                    std::function<void(const QString &error)> failed);
 
 // Password of the encrypted export or import
 class PassphraseDialog : public QDialog

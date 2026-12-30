@@ -4,33 +4,39 @@
 #include "core/ntag.h"
 #include "core/openspool.h"
 #include "core/readerconnection.h"
+#include "fakespoolman.h"
 #include "loopbackdevice.h"
 #include "mainwindow.h"
 #include "qtcore.h"
 #include "realoriginals.h"
+#include "ui/colorboard.h"
 #include "ui/ntagprotectionbox.h"
-#include "ui/openprinttagtab.h"
 #include "ui/processstatus.h"
+#include "ui/readerpanel.h"
+#include "ui/theme.h"
+#include "ui/wiringview.h"
 
 #include <QApplication>
 #include <QComboBox>
 #include <QDir>
-#include <QGroupBox>
 #include <QImage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
+#include <QLineEdit>
+#include <QLocale>
 #include <QPlainTextEdit>
 #include <QScrollBar>
 #include <QPushButton>
-#include <QRadioButton>
 #include <QRegularExpression>
 #include <QSettings>
-#include <QStyleFactory>
-#include <QTabWidget>
+#include <QStackedWidget>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <QTimer>
 #include <QTranslator>
 
 using namespace Qt::StringLiterals;
@@ -43,13 +49,14 @@ private slots:
     void initTestCase();
     void init();
     void cleanup();
-    void mainWindow();
+    void spoolman();
     void openSpool();
     void openPrintTag();
     void tigerTag();
     void bambu();
-    void diagnostics();
-    void readerWiring();
+    void tools();
+    void settings();
+    void reader();
 
 private:
     template<typename T>
@@ -60,11 +67,13 @@ private:
             qFatal("Widget %s not found", qPrintable(name));
         return w;
     }
-    void selectTab(int index);
-    void fillOpenSpool();
+    // The page's own widget
+    QWidget *show(MainWindow::Page page);
+    static void pick(QWidget *page, const QString &combo, const QString &text); // as a user
+    static void pickTile(QWidget *page, const QString &name);
     // New rows and wrapped texts take several rounds
     static void settle();
-    void save(QWidget *widget, const QString &name);
+    void save(const QString &name);
     // Reply to ntagread, also for page ranges
     static QByteArray ntagLine(const QJsonObject &cmd);
 
@@ -84,9 +93,7 @@ void TestScreenshots::initTestCase()
         QVERIFY(m_german.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
         QCoreApplication::installTranslator(&m_german);
     }
-    // Same look on every platform
-    QApplication::setStyle(QStyleFactory::create(u"Fusion"_s));
-    QApplication::setPalette(QApplication::style()->standardPalette());
+    QLocale::setDefault(QLocale(m_german.isEmpty() ? QLocale::English : QLocale::German));
     // No update notice in the pictures
     qputenv("OMNISPOOL_FIRMWARE_DIR",
             QDir::toNativeSeparators(m_settingsDir.filePath(u"no-firmware"_s)).toUtf8());
@@ -101,10 +108,12 @@ void TestScreenshots::initTestCase()
 void TestScreenshots::init()
 {
     QSettings().clear();
+    theme::setSetting(qEnvironmentVariable("OMNISPOOL_SCREENSHOT_LOOK") == u"light" ? theme::Mode::Light : theme::Mode::Dark);
     m_window = new MainWindow;
     m_device = new LoopbackDevice(m_window);
     // No real ports in the pictures
     auto *port = child<QComboBox>(u"portCombo"_s);
+    m_window->findChild<ReaderPanel *>()->findChild<QTimer *>(u"portTimer"_s)->stop();
     port->clear();
     port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
     m_window->connection()->attachDevice(m_device);
@@ -119,7 +128,7 @@ void TestScreenshots::init()
     QVERIFY(m_window->connection()->isBusy()); // automatic subscription
     m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
-    // Status bar back to idle
+    // Message line back to idle
     auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
     QVERIFY(status);
     QTRY_COMPARE(status->percent(), -1);
@@ -134,25 +143,31 @@ void TestScreenshots::cleanup()
     m_window = nullptr;
 }
 
-void TestScreenshots::selectTab(int index)
+QWidget *TestScreenshots::show(MainWindow::Page page)
 {
-    child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(index);
+    m_window->showPage(page);
+    return child<QStackedWidget>(u"pages"_s)->currentWidget();
 }
 
-void TestScreenshots::fillOpenSpool()
+void TestScreenshots::pick(QWidget *page, const QString &combo, const QString &text)
 {
-    selectTab(1);
-    auto *brand = child<QComboBox>(u"brandCombo"_s);
-    brand->setCurrentIndex(brand->findText(u"Prusament"_s));
-    auto *material = child<QComboBox>(u"materialCombo"_s);
-    material->setCurrentIndex(material->findText(u"PETG"_s));
-    emit material->activated(material->currentIndex()); // as a user pick
-    auto *color = child<QComboBox>(u"colorCombo"_s);
-    color->setCurrentIndex(qMax(0, color->findText(u"Prusa Galaxy Black"_s)));
-    emit color->activated(color->currentIndex());
-    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
-    child<NtagProtectionBox>(u"protectionBox"_s)
-        ->addSessionPassword(NtagPassword::generate(u"Filament shelf"_s));
+    auto *box = page->findChild<QComboBox *>(combo);
+    QVERIFY2(box, qPrintable(combo));
+    const int index = box->findText(text);
+    QVERIFY2(index >= 0, qPrintable(text));
+    box->setCurrentIndex(index);
+    emit box->activated(index);
+}
+
+void TestScreenshots::pickTile(QWidget *page, const QString &name)
+{
+    auto *board = page->findChild<ColorBoard *>();
+    QVERIFY(board);
+    const int index = board->indexOf(name);
+    QVERIFY2(index >= 0, qPrintable(name));
+    board->reveal(index);
+    settle();
+    QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(index).center());
 }
 
 void TestScreenshots::settle()
@@ -161,8 +176,9 @@ void TestScreenshots::settle()
         QCoreApplication::processEvents();
 }
 
-void TestScreenshots::save(QWidget *widget, const QString &name)
+void TestScreenshots::save(const QString &name)
 {
+    QWidget *widget = m_window;
     // No frame around whatever has the focus
     if (QWidget *focus = QApplication::focusWidget())
         focus->clearFocus();
@@ -225,62 +241,91 @@ QByteArray TestScreenshots::ntagLine(const QJsonObject &cmd)
     return QJsonDocument(o).toJson(QJsonDocument::Compact) + '\n';
 }
 
-void TestScreenshots::mainWindow()
+// Colors and weights as in SpoolmanDB
+void TestScreenshots::spoolman()
 {
-    fillOpenSpool();
-    save(m_window, u"main-window"_s);
+    const struct {
+        int id;
+        const char *name;
+        const char *color;
+        double rest;
+        bool tag;
+    } spools[] = {{12, "Jungle Green", "007850", 640, true},   {14, "Prusa Orange", "F25A0C", 1000, false},
+                  {17, "Chalky Blue", "7A9FAE", 215, true},    {18, "Mango Yellow", "F8BC0E", 870, true},
+                  {21, "Lipstick Red", "BE2A33", 90, true},    {22, "Signal White", "ECE9E8", 1000, false},
+                  {23, "Prusa Galaxy Black", "4E4849", 455, true}, {25, "Pistachio Green", "9AAA85", 730, false}};
+    QJsonArray list;
+    for (const auto &s : spools) {
+        QJsonArray tags;
+        if (s.tag)
+            tags.append(QJsonObject{{u"uid"_s, u"04A1B2C3D4E5%1"_s.arg(s.id)}, {u"format"_s, u"ntag"_s}});
+        list.append(QJsonObject{{u"id"_s, s.id},
+                                {u"filament"_s, QJsonObject{{u"id"_s, s.id}, {u"name"_s, QLatin1StringView(s.name)},
+                                                            {u"material"_s, u"PETG"_s}, {u"weight"_s, 1000},
+                                                            {u"color_hex"_s, QLatin1StringView(s.color)},
+                                                            {u"vendor"_s, QJsonObject{{u"id"_s, 1}, {u"name"_s, u"Prusament"_s}}}}},
+                                {u"remaining_weight"_s, s.rest}, {u"tags"_s, tags}});
+    }
+    FakeSpoolman server;
+    server.reply(200, R"({"version":"0.27.1"})");
+    server.reply(200, QJsonDocument(list).toJson(QJsonDocument::Compact));
+    QWidget *page = show(MainWindow::Page::Spoolman);
+    auto *url = page->findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    url->setText(server.url());
+    emit url->editingFinished();
+    page->findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
+    auto *table = page->findChild<QTableWidget *>(u"spoolTable"_s);
+    QTRY_COMPARE(table->rowCount(), int(std::size(spools)));
+    table->selectRow(2);
+    save(u"spoolman"_s);
 }
 
 void TestScreenshots::openSpool()
 {
-    fillOpenSpool();
-    save(child<QTabWidget>(u"formatTabs"_s), u"openspool"_s);
+    QWidget *page = show(MainWindow::Page::OpenSpool);
+    pick(page, u"brandCombo"_s, u"Prusament"_s);
+    pick(page, u"materialCombo"_s, u"PETG"_s);
+    pickTile(page, u"Jungle Green"_s);
+    auto *protection = page->findChild<NtagProtectionBox *>();
+    protection->setMode(TagProtection::Password);
+    protection->addSessionPassword(NtagPassword::generate(u"Filament shelf"_s));
+    save(u"openspool"_s);
 }
 
-// Values from the shipped SpoolmanDB
+// Values from the shipped database
 void TestScreenshots::openPrintTag()
 {
-    selectTab(2);
-    auto *tab = m_window->findChild<OpenPrintTagTab *>();
-    QVERIFY(tab);
-    auto *brand = tab->findChild<QComboBox *>(u"optBrand"_s);
-    brand->setCurrentIndex(brand->findText(u"Prusament"_s));
-    auto *material = tab->findChild<QComboBox *>(u"optDbMaterial"_s);
-    material->setCurrentIndex(material->findText(u"PETG"_s));
-    emit material->activated(material->currentIndex()); // as a user pick
-    auto *name = tab->findChild<QComboBox *>(u"optName"_s);
-    name->setCurrentIndex(qMax(0, name->findText(u"Prusa Galaxy Black"_s)));
-    emit name->activated(name->currentIndex());
-    tab->findChild<QRadioButton *>(u"opt_protectPassword"_s)->setChecked(true);
-    tab->findChild<NtagProtectionBox *>(u"optProtection"_s)
-        ->addSessionPassword(NtagPassword::generate(u"Filament shelf"_s));
-    save(child<QTabWidget>(u"formatTabs"_s), u"openprinttag"_s);
+    QWidget *page = show(MainWindow::Page::OpenPrintTag);
+    pick(page, u"optBrand"_s, u"Prusament"_s);
+    pick(page, u"optDbMaterial"_s, u"PETG"_s);
+    pickTile(page, u"PETG Chalky Blue"_s);
+    save(u"openprinttag"_s);
 }
 
 // A product of the shipped TigerTag data
 void TestScreenshots::tigerTag()
 {
-    selectTab(3);
-    auto *brand = child<QComboBox>(u"tigerBrand"_s);
-    brand->setCurrentIndex(brand->findText(u"Rosa3D"_s));
-    auto *product = child<QComboBox>(u"tigerProduct"_s);
-    product->setCurrentIndex(qMax(0, product->findText(u"PLA"_s, Qt::MatchContains)));
-    save(child<QTabWidget>(u"formatTabs"_s), u"tigertag"_s);
+    QWidget *page = show(MainWindow::Page::TigerTag);
+    pick(page, u"tigerBrand"_s, u"Rosa3D"_s);
+    pick(page, u"tigerSeries"_s, u"PLA Starter"_s);
+    auto *board = page->findChild<ColorBoard *>();
+    QVERIFY(board->tiles().size() > 6);
+    pickTile(page, board->tiles().at(5).name);
+    save(u"tigertag"_s);
 }
 
 void TestScreenshots::bambu()
 {
-    selectTab(4);
-    auto *material = child<QComboBox>(u"bambuMaterial"_s);
-    material->setCurrentIndex(qMax(0, material->findText(u"PLA"_s)));
-    auto *variant = child<QComboBox>(u"bambuVariant"_s);
-    variant->setCurrentIndex(qMax(0, variant->findText(u"PLA Basic / Black"_s, Qt::MatchStartsWith)));
-    save(child<QTabWidget>(u"formatTabs"_s), u"bambu"_s);
+    QWidget *page = show(MainWindow::Page::BambuLab);
+    pick(page, u"bambuMaterial"_s, u"PLA"_s);
+    pick(page, u"bambuType"_s, u"PLA Basic"_s);
+    pickTile(page, u"Pumpkin Orange"_s);
+    save(u"bambu"_s);
 }
 
-void TestScreenshots::diagnostics()
+void TestScreenshots::tools()
 {
-    selectTab(5);
+    show(MainWindow::Page::Tools);
     m_device->takeWritten();
     child<QPushButton>(u"ntagButton"_s)->click();
     // Firmware 19 reads in page ranges
@@ -296,34 +341,28 @@ void TestScreenshots::diagnostics()
         ++reads;
     }
     QVERIFY(reads > 1);
-    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
-    out->verticalScrollBar()->setValue(0);
-    save(child<QTabWidget>(u"formatTabs"_s), u"diagnostics"_s);
+    QTRY_COMPARE(child<ProcessStatus>(u"processStatus"_s)->percent(), -1);
+    child<QPlainTextEdit>(u"toolsOutput"_s)->verticalScrollBar()->setValue(0);
+    save(u"tools"_s);
+}
+
+void TestScreenshots::settings()
+{
+    show(MainWindow::Page::Settings);
+    save(u"settings"_s);
 }
 
 // Another board than in the other pictures
-void TestScreenshots::readerWiring()
+void TestScreenshots::reader()
 {
     m_window->connection()->close();
+    QWidget *page = show(MainWindow::Page::Reader);
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
-    auto *reader = child<QComboBox>(u"readerCombo"_s);
-    reader->setCurrentIndex(reader->findData(u"rc522"_s));
-    auto *box = child<QGroupBox>(u"pinsBox"_s);
-    settle();
-    const auto whole = [box] {
-        int shown = 0;
-        for (const QComboBox *combo : box->findChildren<QComboBox *>()) {
-            if (!combo->isVisible())
-                continue;
-            if (combo->height() < combo->minimumSizeHint().height())
-                return false;
-            ++shown;
-        }
-        return shown == 3; // bus, SDA / SS, RST
-    };
-    QTRY_VERIFY(whole());
-    save(box, u"reader-wiring"_s);
+    auto *chip = child<QComboBox>(u"readerCombo"_s);
+    chip->setCurrentIndex(chip->findData(u"rc522"_s));
+    QCOMPARE(page->findChild<WiringView *>()->wires().size(), 5);
+    save(u"reader"_s);
 }
 
 QTEST_MAIN(TestScreenshots)

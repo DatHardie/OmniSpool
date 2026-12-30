@@ -20,13 +20,15 @@ public:
 
     explicit Databases(QObject *parent = nullptr);
 
-    void load();
+    void load(); // all
+    void load(const QList<Kind> &kinds);
     void load(Kind kind); // again, after an update
+    bool isLoaded(Kind kind) const { return m_newest.contains(kind); } // read, perhaps not there
     void loadChanged(); // those another program replaced
     FilamentDb *openSpool() const { return m_openSpool; }
     FilamentDb *openPrintTag() const { return m_openPrintTag; }
     TigerTagDb *tigerTag() const { return m_tigerTag; }
-    QString date(Kind kind) const; // yyyy-MM-dd; empty: not there
+    QString date(Kind kind) const; // yyyy-MM-dd, also unread; empty: not there
     // Tag types, e.g. "OpenSpool, TigerTag"
     static QString titles(const QList<Kind> &kinds);
 

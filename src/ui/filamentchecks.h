@@ -59,6 +59,7 @@ private:
     void checkMaterial(bool picked);
     bool checkColor(bool picked);
     void checkHex();
+    bool isListedCode(const QString &hex) const;
     void takeColorCode();
     // After mouse release, only on a visible form
     void later(std::function<void()> check);

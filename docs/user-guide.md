@@ -1,22 +1,20 @@
 # User guide
 
-OmniSpool has a sidebar for the reader and one tab per tag system. First time?
-Start with [Getting started](getting-started.md).
+OmniSpool has one page per tag system, one with tools and one with the settings. The reader is at the bottom
+left: a click opens its page. First time? Start with [Getting started](getting-started.md).
 
 ## Basics
 
-- **Every write starts with a check.** If a tab cannot write the tag on the
-  reader, it writes nothing and the log says why. A link in the log leads to
-  [Reset tag](#reset-tag) if that helps.
+- **Every write starts with a check.** If a page cannot write the tag on the
+  reader, it writes nothing and the line at the bottom says why. A link beside it leads to
+  [Reset tag](#reset-tag) if that helps. **History** shows all messages.
 - **One tag at a time**: with several NTAG or MIFARE Classic tags on the reader, OmniSpool says so and uses
-  none of them. Of several NFC-V tags it takes one and names it in the log. An NFC-V tag beside NTAG or
+  none of them. Of several NFC-V tags it takes one and names it in the history. An NFC-V tag beside NTAG or
   MIFARE Classic tags: only one kind is noticed, sometimes the one, sometimes the other.
-- **Keep the tag on the reader** until the status bar shows that the action is
+- **Keep the tag on the reader** until the line at the bottom shows that the action is
   finished. If it slips off, put it back within 5 seconds and the action goes on.
   A MIFARE Classic tag taken away while it is written can lose a sector for good.
-- **Board and reader** are chosen in the sidebar. The search field finds boards
-  by name, e.g. *Uno* or *Pico*.
-- **Language**: English or German, *Language* menu, after a restart.
+- **Colors** are tiles: click one, or choose **Own color** for one that is not there.
 - **Scripts**: `omnispool-cli` does the same from the [command line](CLI.md).
 
 ## Spoolman
@@ -25,45 +23,44 @@ Links tags to spools on your [Spoolman](https://github.com/Donkie/Spoolman)
 server (0.27.0 or newer). Only the tag's UID is used, nothing is written onto
 the tag.
 
-1. Enter the server address, e.g. `http://spoolman.local:7912`, with the base path
+![Page Spoolman](screenshots/spoolman.png)
+
+1. Click **Enter server...** and enter the address, e.g. `http://spoolman.local:7912`, with the base path
    if Spoolman runs behind a reverse proxy. **User name** and **password** are
-   only needed if your proxy asks for them. Click **Refresh**: the list then shows your spools.
-2. Lay the tag on the reader, pick a spool and click **Link the tag on the reader**.
-   If the tag already belongs to another spool, OmniSpool asks before moving it.
-3. **Find the spool of the tag** shows which spool or filament the tag on the reader belongs to,
-   **Unlink the tag on the reader** removes it from its spool. Tag lost or broken? Right-click the
+   only needed if your proxy asks for them. The list then shows your spools; the button beside **Archived spools**
+   loads it again. Later you change the server in the [settings](#settings).
+2. Lay the tag on the reader, pick a spool and click **Link tag**.
+   If the tag already belongs to another spool, OmniSpool asks before moving it. Spools with a tag have a tag symbol.
+3. **Find spool of the tag** shows which spool or filament the tag on the reader belongs to,
+   **Unlink tag** removes it from its spool. Tag lost or broken? Right-click the
    spool and choose **Unlink the tags of this spool...**; this needs no reader.
 
 OmniSpool warns before it sends the password over an unencrypted `http://`
 connection. The password goes only to the server you entered it for: after you change the
 address to another server, enter it again.
 
-**Send server to the display device...** saves address and login on an
-[LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#wi-fi-and-spoolman) connected over USB,
-with its microSD card inserted. Confirm it on its screen.
-
 ## OpenSpool
 
-![OpenSpool tab](screenshots/openspool.png)
+![Page OpenSpool](screenshots/openspool.png)
 
 Writes and reads filament data in the
 [OpenSpool](https://github.com/spuder/OpenSpool) format.
 
-1. Pick or type **brand**, **type**, **material** and **color**. OmniSpool fills
-   in color code and nozzle temperatures from SpoolmanDB; you can change
+1. Pick or type **brand** and **material** and click a color. OmniSpool fills
+   in filament type, color code and nozzle temperatures from SpoolmanDB; you can change
    everything. The field beside a color code opens a color dialog. If neither
-   SpoolmanDB nor the type has temperatures, enter them yourself. For some transparent colors it leaves the color code empty and
-   says so in the log: enter it yourself.
+   SpoolmanDB nor the type has temperatures, enter them yourself. For some transparent colors it leaves the color code
+   empty and says so: enter it yourself.
 2. Below the form you see what is missing or wrong, and which tags are too small for the data.
 3. Choose the [write protection](#write-protection-and-passwords) and click
    **Write tag**. If the tag holds other data, OmniSpool asks before it overwrites them.
 
 **Read tag** fills the form from a tag.
 
-- Printers choose their profile by the **type**. If type and material do not go
+- Printers choose their profile by the **filament type**. If type and material do not go
   together, OmniSpool asks which one to keep.
-- If you change the code of a listed color, OmniSpool asks for a name and saves it
-  as your own color. The trash button deletes it.
+- **Own color** takes a name and a code. If you change the code of a listed color, OmniSpool asks for a name and
+  saves it as your own color. The trash button deletes it.
 - Use NTAG215 or NTAG216. On an NTAG213 the data usually does not fit. MIFARE
   Classic tags work too, but of the known OpenSpool readers only OpenSpool's
   ESPHome firmware reads them.
@@ -72,19 +69,20 @@ Writes and reads filament data in the
 
 ## OpenPrintTag
 
-![OpenPrintTag tab](screenshots/openprinttag.png)
+![Page OpenPrintTag](screenshots/openprinttag.png)
 
 Writes and reads material data in the [OpenPrintTag](https://openprinttag.org) format on NFC-V
 tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/README.md#reader-modules) for ISO 15693.
 
-1. Pick or type **brand**, **material in the database** and **material name**. OmniSpool fills in
-   what the OpenPrintTag database knows: color code, temperatures, density, diameter, weight, empty spool. If the
+1. Pick or type **brand** and **material** and click a color. OmniSpool fills in
+   what the OpenPrintTag database knows: color code, temperatures, density, diameter, weight, empty spool. Below the
+   colors you open a line to see and change its values. If the
    list has several weights, enter the net weight; the empty spool follows. The **material type** is
    the coarse type of the OpenPrintTag list, for example PLA for PLA+ or PLA-CF. If the name does not
    show one, or two as in PC+ABS, it stays "not set": choose it yourself.
 2. Fields that the form does not show: choose one under **Other fields**, click **Add field** and
    type the value; lists separated by commas.
-3. Choose **Change these fields** or **New spool**, the
+3. Under **When writing** choose **Change these fields** or **New spool**, at the right the
    [write protection](#write-protection-and-passwords), and click **Write tag**.
 
 **Read tag** fills the form, other fields included.
@@ -101,13 +99,13 @@ tags (ISO 15693), made for the ICODE SLIX2. Needs a [reader](hardware/README.md#
 
 ## TigerTag
 
-![TigerTag tab](screenshots/tigertag.png)
+![Page TigerTag](screenshots/tigertag.png)
 
 Writes and reads tags compatible with [TigerTag](https://github.com/TigerTag-Project/TigerTag-RFID-Guide) on NTAG213, NTAG215 and NTAG216.
 
-- **TigerTag+**: pick **brand** and **product**. The tag gets the number of the product; its values are
+- **TigerTag+**: pick **brand** and **series** and click a product. The tag gets the number of the product; its values are
   fixed, you add only what is left of the filament, the TD value and a message.
-- **TigerTag**: choose **own values** as the product and enter them. Tag readers show a brand that TigerTag does
+- **TigerTag**: click **Own values** and enter them. Tag readers show a brand that TigerTag does
   not know as "Generic".
 
 **Read tag** fills the form and says whether the tag is certified: only TigerTag can sign tags, so a tag you
@@ -131,19 +129,19 @@ gone when OmniSpool closes, and the tag cannot be written without them.
 On OpenPrintTag tags only ICODE SLIX2 tags can be protected; the first 8 characters of the
 password are used. The password also keeps others from switching the tag off for good.
 
-The **Passwords** menu exports the remembered passwords to an encrypted file and
-imports them again. **For the display device** makes a file the
+The [settings](#settings) list the remembered passwords. **Export** writes them to an encrypted file, **Import**
+reads it again. **For the display device** makes a file the
 [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#tag-passwords) can import. That file is easier to crack than a
 normal export: choose a long export password and delete the file after the import.
-**Send to the display device** saves passwords on this board over USB, without a file.
+**Send to the display → Passwords** saves passwords on this board over USB, without a file.
 
 ## Bambu Lab
 
-![Bambu Lab tab](screenshots/bambu.png)
+![Page Bambu Lab](screenshots/bambu.png)
 
-- **Read Bambu tag** reads an original tag, shows material and color and saves the
+- **Read tag** reads an original tag, shows material, color and print values and saves the
   dump.
-- **Write clone to magic tag** writes a dump of the selected filament and color,
+- **Write clone** writes a dump of the selected filament and color,
   with its UID, onto a magic tag. A tag in use is emptied first, after a question. Some Gen 2/CUID tags with an
   older clone need [Reset tag](#reset-tag) first; the message says so.
 
@@ -164,17 +162,29 @@ filament values do not work in this format.
 
 ## Databases
 
-Brands, products and Bambu Lab dumps are shipped with OmniSpool. **Databases...** in the tabs OpenSpool, OpenPrintTag,
-TigerTag and Bambu Lab shows how new they are.
+Brands, products and Bambu Lab dumps are shipped with OmniSpool. The [settings](#settings) show how new they are.
 
-- **Load from the web** loads what is newer from the original projects. Nothing is loaded without your click.
-- **Send to display** copies what is newer onto the microSD card of an
-  [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#databases), for the tags you use there. It loads newer data first,
-  unless the display has it already. Without internet it sends what OmniSpool has.
+- **Update databases** loads what is newer from the original projects, for the tags you use. Nothing is loaded
+  without your click.
+- **Send to the display → Databases** copies what is newer onto the microSD card of an
+  [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md#databases), for the tags you use here and there. It loads newer data
+  first, unless the display has it already. Without internet it sends what OmniSpool has.
 
-## Diagnostics
+## Settings
 
-![Diagnostics tab](screenshots/diagnostics.png)
+![Settings](screenshots/settings.png)
+
+- **Tags I use**: a tag type that is off has no page, and its database is neither updated nor sent. If you turn one on
+  whose database is missing, OmniSpool asks whether to load it.
+- **Appearance**: dark, light or as your system. **Language**: English or German, after a restart.
+- **Spoolman server**: address and login. **Tag passwords**: see [above](#write-protection-and-passwords).
+- **Send to the display** saves [databases](#databases), the Spoolman server or tag passwords on an
+  [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md), with its microSD card inserted. Server and passwords go over USB only,
+  and you confirm them on its screen.
+
+## Tools
+
+![Tools](screenshots/tools.png)
 
 - **Analyse tag** writes nothing and shows:
   - chip, UID and magic tag type, and NTAG and ICODE SLIX2 tags that are no NXP original
@@ -183,11 +193,11 @@ TigerTag and Bambu Lab shows how new they are.
 - **Sector scan** shows keys and access of every MIFARE Classic sector. It asks first, because it writes the
   first block of each sector back unchanged. With unknown keys it takes more than a minute.
 - **NTAG details** shows type, protection, NDEF records and memory.
-- **Tools → Reset tag**: see [below](#reset-tag).
-- **Tools → Clone tag**: see [below](#clone-tag).
-- **Tools → NFC-V tags** reads the memory and writes single blocks, only with a
+- **Reset tag**: see [below](#reset-tag).
+- **Clone tag**: see [below](#clone-tag).
+- **NFC-V memory** reads the memory and writes single blocks, only with a
   [reader](hardware/README.md#reader-modules) for ISO 15693.
-- **Tools → Derive Bambu keys** shows the keys of a Bambu Lab tag from its UID, without reader and tag.
+- **Bambu keys from UID** shows the keys of a Bambu Lab tag from its UID, without reader and tag.
 - **Raw console** sends [protocol](../firmware/PROTOCOL.md) commands by hand, without any check by OmniSpool.
   - It asks before the first command of a connection.
   - Tag passwords are shown as `***`, except inside `raw` frames.

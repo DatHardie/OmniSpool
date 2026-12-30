@@ -1,67 +1,60 @@
 #include "ntagprotectionbox.h"
 
-#include "dialogasker.h"
 #include "passworddialogs.h"
+#include "uihelpers.h"
+#include "widgets.h"
 
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
-#include <QRadioButton>
 #include <QVBoxLayout>
 
 using namespace Qt::StringLiterals;
 
 NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent, const QString &prefix)
-    : QGroupBox(tr("Write protection"), parent)
+    : QWidget(parent)
     , m_store(store)
 {
     auto *root = new QVBoxLayout(this);
-    m_none = new QRadioButton(tr("None"), this);
-    m_none->setObjectName(prefix + u"protectNone"_s);
-    m_none->setChecked(true);
-    m_password = new QRadioButton(tr("Password (reversible)"), this);
-    m_password->setObjectName(prefix + u"protectPassword"_s);
-    m_lock = new QRadioButton(tr("Lock permanently (can never be changed again)"), this);
-    m_lock->setObjectName(prefix + u"protectLock"_s);
-    root->addWidget(m_none);
-    root->addWidget(m_password);
-    root->addWidget(m_lock);
+    root->setSpacing(8);
+    m_mode = new QComboBox(this);
+    m_mode->setObjectName(prefix + u"protectMode"_s);
+    m_mode->addItem(tr("None"), int(TagProtection::None));
+    m_mode->addItem(tr("Password (reversible)"), int(TagProtection::Password));
+    m_mode->addItem(tr("Lock permanently"), int(TagProtection::Lock));
+    m_mode->setItemData(2, tr("The tag can never be changed again."), Qt::ToolTipRole);
+    root->addWidget(ui::labelled(tr("Write protection"), m_mode, this));
 
     auto *row = new QHBoxLayout;
-    m_combo = new QComboBox(this);
+    row->setSpacing(8);
+    m_combo = ui::cutCombo(this);
     m_combo->setObjectName(prefix + u"passwordCombo"_s);
-    // Keep password names readable
-    m_combo->setMinimumContentsLength(14);
+    m_combo->setPlaceholderText(tr("No password yet"));
     m_combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_combo->setMinimumContentsLength(8);
+    m_combo->setAccessibleName(tr("Password"));
     m_combo->setToolTip(tr("Used to protect the tag and to write already protected tags."));
-    auto *create = new QPushButton(tr("New..."), this);
+    QPushButton *create = ui::iconButton(ui::Icon::Add, tr("New password..."), this);
     create->setObjectName(prefix + u"passwordNew"_s);
-    m_delete = new QPushButton(tr("Delete"), this);
-    m_delete->setObjectName(prefix + u"passwordDelete"_s);
-    row->addWidget(new QLabel(tr("Password:"), this));
     row->addWidget(m_combo, 1);
-    root->addLayout(row);
-    // Own row: leaves the forms more width
-    auto *manage = new QHBoxLayout;
-    manage->addWidget(create);
-    manage->addWidget(m_delete);
-    manage->addStretch(1);
-    root->addLayout(manage);
+    row->addWidget(create);
+    m_row = ui::labelled(tr("Password"), row, this);
+    root->addWidget(m_row);
 
-    m_note = new QLabel(this);
+    m_note = ui::mutedLabel({}, this);
     m_note->setObjectName(prefix + u"protectionNote"_s);
     m_note->setWordWrap(true);
     root->addWidget(m_note);
 
-    m_remove = new QPushButton(tr("Remove password from tag"), this);
+    m_remove = ui::linkButton(tr("Remove password from tag"), this);
     m_remove->setObjectName(prefix + u"removeProtection"_s);
     root->addWidget(m_remove, 0, Qt::AlignLeft);
 
     connect(create, &QPushButton::clicked, this, &NtagProtectionBox::createPassword);
-    connect(m_delete, &QPushButton::clicked, this, &NtagProtectionBox::deletePassword);
     connect(m_remove, &QPushButton::clicked, this, &NtagProtectionBox::removeProtectionRequested);
+    connect(m_mode, &QComboBox::currentIndexChanged, this, &NtagProtectionBox::showSelected);
     connect(m_combo, &QComboBox::currentIndexChanged, this, [this] {
         m_digitsShown = false;
         showSelected();
@@ -77,9 +70,12 @@ NtagProtectionBox::NtagProtectionBox(PasswordStore *store, QWidget *parent, cons
 
 TagProtection NtagProtectionBox::mode() const
 {
-    if (m_password->isChecked())
-        return TagProtection::Password;
-    return m_lock->isChecked() ? TagProtection::Lock : TagProtection::None;
+    return TagProtection(m_mode->currentData().toInt());
+}
+
+void NtagProtectionBox::setMode(TagProtection mode)
+{
+    m_mode->setCurrentIndex(m_mode->findData(int(mode)));
 }
 
 QString NtagProtectionBox::selectedName() const
@@ -149,9 +145,11 @@ void NtagProtectionBox::showSelected()
     const bool saved = isRemembered(name);
     const NtagPassword unsaved = m_store->unsaved(name);
     const bool session = !saved && unsaved.isValid();
-    m_delete->setEnabled(saved);
-    m_delete->setToolTip(saved ? QString() : tr("Only saved passwords can be deleted."));
-    m_note->setVisible(session || !m_store->isPersistent());
+    // Tags already protected need theirs, too
+    const bool needed = mode() == TagProtection::Password || m_combo->count() > 0;
+    m_row->setVisible(needed);
+    m_remove->setVisible(m_combo->count() > 0);
+    m_note->setVisible(needed && (session || !m_store->isPersistent()));
     // A plain note takes no keyboard focus
     m_note->setTextInteractionFlags(session ? Qt::TextBrowserInteraction : Qt::NoTextInteraction);
     if (!session) {
@@ -163,36 +161,19 @@ void NtagProtectionBox::showSelected()
     m_note->setText(tr("This password is only kept until OmniSpool is closed.") + u' ' + digits);
 }
 
-void NtagProtectionBox::createPassword()
+void NtagProtectionBox::changeEvent(QEvent *event)
 {
-    NewPasswordDialog dialog(m_store->takenNames(), m_store->isPersistent(), this);
-    if (dialog.exec() != QDialog::Accepted)
-        return;
-    const NtagPassword pw = dialog.password();
-    if (!dialog.remember()) {
-        addSessionPassword(pw);
-        return;
+    QWidget::changeEvent(event);
+    // The link takes its color only once
+    if (event->type() == QEvent::PaletteChange && m_note) {
+        m_note->clear();
+        showSelected();
     }
-    m_store->add(pw, [this, pw](bool ok, const QString &error) {
-        if (!ok) {
-            emit logMessage(error);
-            return;
-        }
-        selectName(pw.name);
-    });
 }
 
-void NtagProtectionBox::deletePassword()
+void NtagProtectionBox::createPassword()
 {
-    const QString name = selectedName();
-    if (!isRemembered(name))
-        return;
-    DialogAsker(this).ask(PasswordStore::removeQuestion(name), [this, name](bool yes) {
-        if (!yes)
-            return;
-        m_store->remove(name, [this](bool ok, const QString &error) {
-            if (!ok)
-                emit logMessage(error);
-        });
-    });
+    askNewPassword(
+        m_store, this, [this](const QString &name) { selectName(name); },
+        [this](const QString &error) { emit logMessage(error); });
 }

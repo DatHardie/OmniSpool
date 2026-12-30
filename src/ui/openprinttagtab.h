@@ -11,11 +11,13 @@
 #include <QMap>
 #include <QWidget>
 
+class ColorBoard;
 class FilamentChecks;
 class FilamentDb;
 class NtagProtectionBox;
 class OpenPrintTagRead;
 class ReaderConnection;
+class SpoolCard;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -24,6 +26,10 @@ class QPushButton;
 class QRadioButton;
 class QTableWidget;
 struct ColorEntry;
+
+namespace ui {
+class Fold;
+}
 
 // OpenPrintTag data on NFC-V tags
 class OpenPrintTagTab : public QWidget
@@ -41,7 +47,8 @@ public:
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
-    void databasesRequested();
+    void databaseWanted();
+    void finished(bool ok); // a tag was read or written
 
 private:
     void populateBrands();
@@ -56,6 +63,7 @@ private:
     void addOtherField();
     void setOther(const QString &name, const QJsonValue &value);
     void updateStatus();
+    void showChoice(const QJsonObject &main, const QJsonObject &aux);
     void readTag();
     void onReadFinished(bool ok);
     void writeTag();
@@ -69,6 +77,17 @@ private:
     DialogAsker m_asker{this};
     FilamentChecks *m_checks;
 
+    ColorBoard *m_board;
+    QLabel *m_hint;
+    SpoolCard *m_card;
+    // Rows that open to show their fields
+    ui::Fold *m_materialFold;
+    ui::Fold *m_temperatureFold;
+    ui::Fold *m_amountFold;
+    ui::Fold *m_propertyFold;
+    ui::Fold *m_makingFold;
+    ui::Fold *m_otherFold;
+    ui::Fold *m_writingFold;
     QComboBox *m_brand;
     QComboBox *m_dbMaterial; // only to pick from the database
     QComboBox *m_name;

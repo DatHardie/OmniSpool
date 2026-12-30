@@ -100,7 +100,8 @@ For all commands that read a tag:
 
 - `--no-save` (`bambu read`): do not save the dump.
 - `--dump <uid>` (`bambu clone`): this dump. A FUID tag whose clone stopped halfway takes only the dump of its UID.
-- `--material`, `--variant` (`bambu clone`): instead of `--dump`, a random dump of this filament, as in the app.
+- `--material`, `--variant` (`bambu clone`): instead of `--dump`, a random dump of this filament. The variant is type and
+  color as in the app with ` / ` between them, e.g. `--material PLA --variant "PLA Basic / Black"`.
   A FUID tag whose clone stopped halfway gets the dump of its UID.
 - `--brand` (`tigertag products`): name of the brand as in `tigertag lists`, upper or lower case.
 

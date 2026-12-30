@@ -963,7 +963,7 @@ With an access password the first line is an error with what the app needs:
 ## Versioning
 
 - `fw`: firmware version of the respective platform, increment by 1 on every
-  behavior change (the app shows it in the log). An image that sends
+  behavior change (the app shows it in the history). An image that sends
   `board` has its own count, above the general one.
 - `SP_PROTOCOL_VERSION` (`proto`): feature level of the protocol. Increment
   it when commands, keys or status values are added. The app offers the
@@ -1029,5 +1029,5 @@ a newer app with an older firmware (it may then offer fewer functions).
    and `id`. A command that writes checks `uid` first.
 4. `OmniSpoolCore`: check `osc::ReaderInfo::supports()`, build the command
    and read the reply in a flow; app, `omnispool-cli` and display drive it
-   ([layers](../docs/development.md#layers)). A tab builds no command that
+   ([layers](../docs/development.md#layers)). A page builds no command that
    writes.

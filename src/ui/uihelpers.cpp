@@ -61,7 +61,10 @@ protected:
         if (event->type() == QEvent::ToolTip) {
             QStyleOptionComboBox option;
             initStyleOption(&option);
-            setToolTip(option.currentText == currentText() ? QString() : currentText());
+            if (toolTip() != m_cut)
+                m_own = toolTip(); // set from outside
+            m_cut = option.currentText == currentText() ? QString() : currentText();
+            setToolTip(m_cut.isEmpty() ? m_own : m_cut);
         }
         return QComboBox::event(event);
     }
@@ -79,6 +82,10 @@ protected:
                 break; // fits
         }
     }
+
+private:
+    QString m_own; // tooltip while the entry fits
+    QString m_cut;
 };
 
 // The wheel scrolls, it changes no field
@@ -256,6 +263,15 @@ QHBoxLayout *rangeRow(QWidget *from, QWidget *to)
     return row;
 }
 
+QColor codeColor(const QString &text)
+{
+    const QString code = openspool::normalizeHex(text);
+    QColor color = code.isEmpty() ? QColor() : QColor::fromString(u'#' + code.left(6));
+    if (code.size() == 8)
+        color.setAlpha(code.mid(6).toInt(nullptr, 16));
+    return color;
+}
+
 QToolButton *colorButton(QLineEdit *edit, bool alpha)
 {
     const QString title = QCoreApplication::translate("OpenSpoolTab", "Choose a color");
@@ -263,14 +279,7 @@ QToolButton *colorButton(QLineEdit *edit, bool alpha)
     button->setObjectName(edit->objectName() + u"Button"_s);
     button->setToolTip(title);
     button->setAccessibleName(title);
-    // Invalid without a complete code
-    const auto current = [edit] {
-        const QString code = openspool::normalizeHex(edit->text());
-        QColor color = code.isEmpty() ? QColor() : QColor::fromString(u'#' + code.left(6));
-        if (code.size() == 8)
-            color.setAlpha(code.mid(6).toInt(nullptr, 16));
-        return color;
-    };
+    const auto current = [edit] { return codeColor(edit->text()); };
     const auto show = [button, current] {
         const QColor color = current();
         if (!color.isValid()) {
@@ -311,6 +320,10 @@ QPlainTextEdit *outputView(QWidget *parent)
 {
     auto *view = new QPlainTextEdit(parent);
     view->setReadOnly(true);
+    view->setFrameShape(QFrame::NoFrame);
+    QPalette palette; // of the box around it
+    palette.setColor(QPalette::Base, Qt::transparent);
+    view->setPalette(palette);
     view->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
     return view;
 }
@@ -391,7 +404,7 @@ LogLink resetHint(const QString &uid)
         url.setQuery(QUrlQuery{{u"uid"_s, uid}});
     //: %1 = link to the reset
     return linked(QCoreApplication::translate("Hints", "Reset the tag if possible: %1"),
-                  QCoreApplication::translate("Hints", "Diagnostics → Tools → Reset tag"), url);
+                  QCoreApplication::translate("Hints", "Tools → Reset tag"), url);
 }
 
 void whenInputFree(QObject *context, std::function<void()> run)
@@ -428,7 +441,7 @@ LogLink analysisHint()
 {
     //: %1 = link to the analysis
     return linked(QCoreApplication::translate("Hints", "What is on the tag: %1"),
-                  QCoreApplication::translate("Hints", "Diagnostics → Tag analysis → Analyse tag"),
+                  QCoreApplication::translate("Hints", "Tools → Analyse tag"),
                   target(LinkAnalyse));
 }
 

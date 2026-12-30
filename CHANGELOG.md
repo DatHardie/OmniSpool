@@ -36,7 +36,7 @@ What we have tried on real hardware: [test status](docs/test-status.md).
   server
 
 **Programs**
-- App for Windows, Linux and macOS, in English and German
+- App for Windows, Linux and macOS, in English and German, dark or light, with pages only for the tags you use
 - `omnispool-cli` with JSON output for scripts and other programs ([CLI.md](docs/CLI.md))
 - Filament data built in: SpoolmanDB, the OpenPrintTag database, the TigerTag products and Bambu Lab tag dumps, as
   files of the original projects. App and LCDWIKI ES3C40P load newer ones from there, later only what changed; the

@@ -4,12 +4,16 @@
 #include "core/readerconnection.h"
 #include "core/spoolmantransfer.h"
 #include "core/tagidentity.h"
+#include "spoolcard.h"
+#include "theme.h"
 #include "uihelpers.h"
 
 #include <QCheckBox>
 #include <QColor>
 #include <QCoreApplication>
-#include <QFormLayout>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QItemSelectionModel>
@@ -17,12 +21,17 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
+#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QSettings>
 #include <QShowEvent>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
+#include <QToolTip>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 using namespace Qt::StringLiterals;
 
@@ -34,7 +43,157 @@ const QString UrlKey = SpoolmanLink::urlKey();
 const QString UserKey = SpoolmanLink::userKey();
 const QString PasswordKey = SpoolmanLink::passwordKey();
 const QString PasswordServerKey = SpoolmanLink::passwordServerKey();
+
+enum Column { Id, Filament, Material, Color, Remaining, Tags, Columns };
+constexpr int NameRole = Qt::UserRole;      // of Filament: name and what it is
+constexpr int DetailRole = Qt::UserRole + 1;
+constexpr int ColorsRole = Qt::UserRole + 2; // of Color
+constexpr int PartRole = Qt::UserRole + 3;   // of Remaining: 0 to 1, else unknown
+constexpr int Gap = 7;
+constexpr int Circle = 42;
+
+QList<QColor> colorsOf(const SpoolmanSpool &spool)
+{
+    QList<QColor> out;
+    for (const QString &code : spool.colorHex.split(u',', Qt::SkipEmptyParts)) {
+        const QColor color = ui::codeColor(code);
+        if (color.isValid())
+            out << color;
+    }
+    return out;
 }
+
+// Rows as boxes across all columns
+class SpoolDelegate : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const theme::Colors &c = theme::colors();
+        const auto *table = static_cast<const QTableWidget *>(option.widget);
+        const bool chosen = option.state & QStyle::State_Selected;
+        painter->save();
+        painter->setClipRect(option.rect);
+        painter->fillRect(option.rect, c.page); // no marker of the table
+        painter->setRenderHint(QPainter::Antialiasing);
+        const QRectF row(0, option.rect.top(), table->viewport()->width(), option.rect.height() - Gap);
+        painter->setPen(chosen ? QPen(c.accent, 2) : QPen(Qt::NoPen));
+        painter->setBrush(chosen ? c.selected : c.card);
+        painter->drawRoundedRect(chosen ? row.adjusted(1, 1, -1, -1) : row, 11, 11);
+        if (index.row() == table->currentIndex().row() && table->hasFocus()
+            && table->window()->testAttribute(Qt::WA_KeyboardFocusChange))
+            ui::paintRing(painter, chosen ? row.adjusted(4, 4, -4, -4) : row, chosen ? 8 : 11);
+        const QRect box = option.rect.adjusted(0, 0, 0, -Gap);
+        const QFont font = option.font;
+        QFont small = font;
+        small.setPointSizeF(font.pointSizeF() * 0.93);
+        const QString text = index.data().toString();
+        switch (index.column()) {
+        case Id:
+            painter->setFont(small);
+            painter->setPen(c.muted);
+            painter->drawText(box.adjusted(16, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, text);
+            break;
+        case Filament: {
+            const QModelIndex color = index.siblingAtColumn(Color);
+            const QRectF circle(box.left() + 4, box.center().y() - Circle / 2.0, Circle, Circle);
+            ui::paintColors(painter, circle, color.data(ColorsRole).value<QList<QColor>>());
+            QRect lines = box.adjusted(NameLeft, 0, -NameRight, 0);
+            painter->setFont(font);
+            painter->setPen(index.data(Qt::ForegroundRole).isValid() ? c.muted : c.text);
+            const int height = option.fontMetrics.height();
+            lines.setTop(box.center().y() - height);
+            painter->drawText(lines, Qt::AlignLeft | Qt::AlignTop,
+                              option.fontMetrics.elidedText(index.data(NameRole).toString(), Qt::ElideRight, lines.width()));
+            painter->setFont(small);
+            painter->setPen(c.muted);
+            lines.setTop(box.center().y() + 2);
+            painter->drawText(lines, Qt::AlignLeft | Qt::AlignTop,
+                              painter->fontMetrics().elidedText(index.data(DetailRole).toString(), Qt::ElideRight, lines.width()));
+            break;
+        }
+        case Remaining: {
+            const QVariant part = index.data(PartRole);
+            const int room = option.fontMetrics.horizontalAdvance(u"00000 g"_s);
+            if (part.isValid()) {
+                QRectF bar(box.left(), box.center().y() - 3, box.width() - room - 12, 7);
+                painter->setPen(Qt::NoPen);
+                painter->setBrush(chosen ? c.line : c.raised);
+                painter->drawRoundedRect(bar, 3.5, 3.5);
+                bar.setWidth(bar.width() * qBound(0.0, part.toDouble(), 1.0));
+                painter->setBrush(c.accent);
+                if (bar.width() >= 1)
+                    painter->drawRoundedRect(bar, 3.5, 3.5);
+            }
+            painter->setPen(c.text);
+            painter->drawText(box, Qt::AlignRight | Qt::AlignVCenter, text);
+            break;
+        }
+        case Tags:
+            if (!text.isEmpty())
+                ui::paintIcon(painter, ui::Icon::Tag, QRectF(box.left() + 14, box.center().y() - 9, 19, 19), c.accent);
+            break;
+        }
+        painter->restore();
+    }
+
+    // Cut names in full
+    bool helpEvent(QHelpEvent *event, QAbstractItemView *view, const QStyleOptionViewItem &option,
+                   const QModelIndex &index) override
+    {
+        if (event->type() != QEvent::ToolTip || index.column() != Filament)
+            return QStyledItemDelegate::helpEvent(event, view, option, index);
+        const int room = option.rect.width() - NameLeft - NameRight;
+        const QString name = index.data(NameRole).toString(), detail = index.data(DetailRole).toString();
+        if (qMax(option.fontMetrics.horizontalAdvance(name), option.fontMetrics.horizontalAdvance(detail)) > room)
+            QToolTip::showText(event->globalPos(), name + u'\n' + detail, view);
+        else
+            QToolTip::hideText();
+        return true;
+    }
+
+private:
+    static constexpr int NameLeft = Circle + 18, NameRight = 10;
+};
+
+class SpoolTable : public QTableWidget
+{
+public:
+    explicit SpoolTable(QWidget *parent)
+        : QTableWidget(0, Columns, parent)
+    {
+        setObjectName(u"spoolTable"_s);
+        setFrameShape(QFrame::NoFrame);
+        viewport()->setAutoFillBackground(false);
+        setShowGrid(false);
+        setItemDelegate(new SpoolDelegate(this));
+        horizontalHeader()->hide();
+        verticalHeader()->hide();
+        setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setEditTriggers(QAbstractItemView::NoEditTriggers);
+        setSelectionBehavior(QAbstractItemView::SelectRows);
+        setSelectionMode(QAbstractItemView::SingleSelection);
+        setTabKeyNavigation(false);
+        setContextMenuPolicy(Qt::CustomContextMenu);
+        const int text = fontMetrics().height();
+        verticalHeader()->setMinimumSectionSize(20);
+        verticalHeader()->setDefaultSectionSize(qMax(Circle, 2 * text) + 24 + Gap);
+        setColumnHidden(Material, true);
+        setColumnHidden(Color, true);
+        horizontalHeader()->setMinimumSectionSize(20);
+        horizontalHeader()->setSectionResizeMode(Filament, QHeaderView::Stretch);
+        setColumnWidth(Id, fontMetrics().horizontalAdvance(u"0000"_s) + 26);
+        setColumnWidth(Remaining, 170 + fontMetrics().horizontalAdvance(u"00000 g"_s));
+        setColumnWidth(Tags, 48);
+        // The ring goes around the whole row
+        connect(this, &QTableWidget::currentCellChanged, viewport(), qOverload<>(&QWidget::update));
+    }
+};
+
+} // namespace
 
 SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     : QWidget(parent)
@@ -45,75 +204,61 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
 {
     m_spoolman->setCredentials(
         [this](std::function<void()> next) { withCredentials(std::move(next)); });
-    auto *root = new QVBoxLayout(this);
-
-    auto *intro = new QLabel(tr("Links a tag to a spool in Spoolman. Nothing is written onto the tag, so any "
-                                "tag works."),
-                             this);
-    intro->setWordWrap(true);
-    root->addWidget(intro);
-
-    QSettings settings;
-    auto *form = new QFormLayout;
-    m_serverUrl = new QLineEdit(settings.value(UrlKey).toString(), this);
-    m_serverUrl->setObjectName(u"spoolmanUrl"_s);
-    m_serverUrl->setPlaceholderText(tr("e.g. http://spoolman.local:7912"));
-    form->addRow(tr("Spoolman server:"), m_serverUrl);
-
-    m_user = new QLineEdit(settings.value(UserKey).toString(), this);
-    m_user->setObjectName(u"spoolmanUser"_s);
-    m_user->setPlaceholderText(tr("only if the server asks for a login"));
-    m_user->setToolTip(tr("Clearing the user name also deletes the saved password."));
-    m_password = new QLineEdit(this);
-    m_password->setObjectName(u"spoolmanPassword"_s);
-    m_password->setEchoMode(QLineEdit::Password);
-    m_password->setToolTip(m_secrets->isPersistent()
-                               ? tr("Saved in the system keychain and never shown.")
-                               : tr("Kept only until OmniSpool closes (no system keychain)."));
-    auto *loginRow = new QHBoxLayout;
-    loginRow->addWidget(m_user, 1);
-    loginRow->addWidget(new QLabel(tr("Password:"), this));
-    loginRow->addWidget(m_password, 1);
-    form->addRow(tr("User name:"), loginRow);
-    root->addLayout(form);
-
-    auto *listRow = new QHBoxLayout;
-    m_showArchived = new QCheckBox(tr("Show archived spools"), this);
+    const ui::PageLayout page = ui::pageLayout(this, u"Spoolman"_s);
+    m_search = new QLineEdit(this);
+    m_search->setObjectName(u"spoolmanSearch"_s);
+    m_search->setPlaceholderText(tr("Search"));
+    m_search->setClearButtonEnabled(true);
+    m_search->setFixedWidth(220);
+    m_showArchived = new ui::Switch(tr("Archived spools"), this);
     m_showArchived->setObjectName(u"spoolmanShowArchived"_s);
-    m_send = new QPushButton(tr("Send server to the display device..."), this);
-    m_send->setObjectName(u"spoolmanSend"_s);
-    m_refresh = new QPushButton(tr("Refresh"), this);
+    m_refresh = ui::iconButton(ui::Icon::Update, tr("Refresh"), this);
     m_refresh->setObjectName(u"spoolmanRefresh"_s);
-    listRow->addWidget(m_showArchived);
-    listRow->addStretch(1);
-    listRow->addWidget(m_send);
-    listRow->addWidget(m_refresh);
-    root->addLayout(listRow);
+    page.head->addWidget(m_search);
+    page.head->addWidget(m_showArchived);
+    page.head->addWidget(m_refresh);
 
-    m_spools = new QTableWidget(0, 6, this);
-    m_spools->setObjectName(u"spoolTable"_s);
-    m_spools->setHorizontalHeaderLabels({tr("ID"), tr("Filament"), tr("Material"),
-                                         tr("Color"), tr("Remaining"), tr("Tags")});
-    m_spools->horizontalHeader()->setStretchLastSection(true);
-    m_spools->verticalHeader()->setVisible(false);
-    m_spools->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_spools->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_spools->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_spools->setContextMenuPolicy(Qt::CustomContextMenu);
-    root->addWidget(m_spools, 1);
+    auto *columns = new QHBoxLayout;
+    columns->setSpacing(16);
+    auto *left = new QVBoxLayout;
+    auto *noServer = new ui::Card(this);
+    m_noServer = noServer;
+    auto *text = new QLabel(tr("Links a tag to a spool in Spoolman. Nothing is written onto the tag, so any "
+                               "tag works."),
+                            noServer);
+    text->setWordWrap(true);
+    QPushButton *enter = ui::makePrimary(ui::button(tr("Enter server..."), noServer));
+    enter->setObjectName(u"spoolmanEnterServer"_s);
+    auto *noServerRow = new QHBoxLayout(noServer);
+    noServerRow->addWidget(text, 1);
+    noServerRow->addWidget(enter);
+    left->addWidget(noServer);
+    m_spools = new SpoolTable(this);
+    left->addWidget(m_spools, 1);
+    columns->addLayout(left, 1);
 
-    auto *buttons = new QHBoxLayout;
-    m_link = new QPushButton(tr("Link the tag on the reader"), this);
+    m_card = new SpoolCard(this);
+    m_link = new QPushButton(ui::icon(ui::Icon::Link), tr("Link tag"), m_card);
     m_link->setObjectName(u"spoolmanLink"_s);
-    m_unlink = new QPushButton(tr("Unlink the tag on the reader"), this);
+    m_unlink = new QPushButton(tr("Unlink tag"), m_card);
     m_unlink->setObjectName(u"spoolmanUnlink"_s);
-    m_find = new QPushButton(tr("Find the spool of the tag"), this);
+    m_find = new QPushButton(ui::icon(ui::Icon::Search), tr("Find spool of the tag"), m_card);
     m_find->setObjectName(u"spoolmanFind"_s);
-    for (QPushButton *b : {m_link, m_unlink, m_find})
-        buttons->addWidget(b);
-    buttons->addStretch(1);
-    root->addLayout(buttons);
+    m_card->addButton(m_link, true);
+    m_card->addButton(m_unlink);
+    m_card->addButton(m_find);
+    columns->addWidget(m_card);
+    page.content->addLayout(columns, 1);
 
+    buildServerDialog();
+    // Stands in the settings
+    m_send = ui::button(tr("Spoolman server"), ui::Icon::Display, this);
+    m_send->setObjectName(u"spoolmanSend"_s);
+    m_send->hide();
+
+    connect(enter, &QPushButton::clicked, this, &SpoolmanTab::editServer);
+    connect(m_search, &QLineEdit::textChanged, this, &SpoolmanTab::filterSpools);
+    connect(m_spools, &QTableWidget::itemSelectionChanged, this, &SpoolmanTab::showSpool);
     connect(m_serverUrl, &QLineEdit::editingFinished, this, &SpoolmanTab::saveUrl);
     connect(m_serverUrl, &QLineEdit::textChanged, this, &SpoolmanTab::updateButtons);
     connect(m_user, &QLineEdit::editingFinished, this, &SpoolmanTab::onUserEdited);
@@ -140,8 +285,64 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::readerReady, this, &SpoolmanTab::updateButtons);
     connect(m_connection->processes(), &ProcessTracker::changed, this, &SpoolmanTab::updateButtons);
     updateButtons();
+    showSpool();
     connect(m_connection, &ReaderConnection::actionFinished, this,
             &SpoolmanTab::onActionFinished);
+}
+
+void SpoolmanTab::buildServerDialog()
+{
+    m_serverDialog = new QDialog(this);
+    m_serverDialog->setObjectName(u"spoolmanServerDialog"_s);
+    m_serverDialog->setWindowTitle(tr("Spoolman server"));
+    m_serverDialog->setMinimumWidth(460);
+    QSettings settings;
+    m_serverUrl = new QLineEdit(settings.value(UrlKey).toString(), m_serverDialog);
+    m_serverUrl->setObjectName(u"spoolmanUrl"_s);
+    m_serverUrl->setPlaceholderText(tr("e.g. http://spoolman.local:7912"));
+    m_user = new QLineEdit(settings.value(UserKey).toString(), m_serverDialog);
+    m_user->setObjectName(u"spoolmanUser"_s);
+    m_user->setPlaceholderText(tr("only if the server asks for a login"));
+    m_user->setToolTip(tr("Clearing the user name also deletes the saved password."));
+    m_password = new QLineEdit(m_serverDialog);
+    m_password->setObjectName(u"spoolmanPassword"_s);
+    m_password->setEchoMode(QLineEdit::Password);
+    m_password->setToolTip(m_secrets->isPersistent()
+                               ? tr("Saved in the system keychain and never shown.")
+                               : tr("Kept only until OmniSpool closes (no system keychain)."));
+    auto *root = new QVBoxLayout(m_serverDialog);
+    root->setSpacing(14);
+    root->addWidget(ui::labelled(tr("Address"), m_serverUrl, m_serverDialog));
+    QGridLayout *login = ui::fieldGrid(2);
+    login->addWidget(ui::labelled(tr("User name"), m_user, m_serverDialog), 0, 0);
+    login->addWidget(ui::labelled(tr("Password"), m_password, m_serverDialog), 0, 1);
+    root->addLayout(login);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close, m_serverDialog);
+    root->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, m_serverDialog, &QDialog::reject);
+    connect(m_serverDialog, &QDialog::finished, this, [this] {
+        // Escape ends no input; one message is enough
+        QString error;
+        if (server().isEmpty() || SpoolmanClient::serverUrl(server(), &error).isValid())
+            saveUrl();
+        onUserEdited();
+        emit serverChanged();
+        if (m_listServer != m_serverUrl->text())
+            showSpools({}); // other spools have these numbers there
+        if (!m_serverUrl->text().trimmed().isEmpty())
+            loadSpools();
+    });
+}
+
+void SpoolmanTab::editServer()
+{
+    m_serverDialog->open();
+    m_serverUrl->setFocus();
+}
+
+QString SpoolmanTab::server() const
+{
+    return m_serverUrl->text().trimmed();
 }
 
 void SpoolmanTab::showEvent(QShowEvent *event)
@@ -225,19 +426,22 @@ void SpoolmanTab::withCredentials(std::function<void()> next)
     // Use a typed password without focus change
     if (!m_password->text().isEmpty())
         savePassword();
-    m_spoolman->login(m_secrets.get(), {}, tr("Enter the password here if it needs one."), std::move(next));
+    m_spoolman->login(m_secrets.get(), {}, tr("If it needs one, enter it in the settings under Spoolman server."), std::move(next));
 }
 
 void SpoolmanTab::setNetBusy(bool busy)
 {
     m_netBusy = busy;
     updateButtons();
+    if (!busy && std::exchange(m_reload, false))
+        QMetaObject::invokeMethod(this, [this] { loadSpools(); }, Qt::QueuedConnection);
 }
 
 void SpoolmanTab::updateButtons()
 {
     for (QWidget *w : std::initializer_list<QWidget *>{m_refresh, m_showArchived})
         w->setEnabled(!m_netBusy);
+    m_noServer->setVisible(m_serverUrl->text().trimmed().isEmpty());
     const bool free = ui::readerFree(m_connection) && !m_netBusy;
     const bool chosen = selectedRow() >= 0;
     const QString reason = m_connection->inUseMessage(true);
@@ -274,8 +478,10 @@ void SpoolmanTab::sendToDevice()
 // ---------------------------------------------------------------------------
 void SpoolmanTab::loadSpools(std::function<void()> then)
 {
-    if (!beginNet())
+    if (!beginNet()) {
+        m_reload = m_spoolman->server() != m_serverUrl->text();
         return;
+    }
     QPointer<SpoolmanTab> self(this);
     if (m_checkedServer != m_spoolman->server()) {
         // Tells the version once per server
@@ -294,8 +500,9 @@ void SpoolmanTab::loadSpools(std::function<void()> then)
         if (!self)
             return;
         self->setNetBusy(false);
-        if (!r.ok())
+        if (!r.ok() || self->m_spoolman->server() != self->m_serverUrl->text())
             return;
+        self->m_listServer = self->m_spoolman->server();
         self->showSpools(r.spools);
         if (then)
             then();
@@ -304,7 +511,9 @@ void SpoolmanTab::loadSpools(std::function<void()> then)
 
 void SpoolmanTab::showSpools(const QList<SpoolmanSpool> &spools)
 {
+    const int chosen = selectedRow() >= 0 ? m_spoolList.at(selectedRow()).id : 0;
     m_spoolList = spools;
+    m_spools->clearSelection();
     m_spools->clearContents();
     m_spools->setRowCount(int(spools.size()));
     const QLocale locale;
@@ -326,12 +535,54 @@ void SpoolmanTab::showSpools(const QList<SpoolmanSpool> &spools)
             }
             m_spools->setItem(row, col, item);
         }
-        const QColor color = QColor::fromString(u'#' + s.firstColor);
-        if (color.isValid())
-            m_spools->item(row, 3)->setData(Qt::DecorationRole, color);
+        QStringList detail{s.vendor, s.material};
+        detail.removeAll(QString());
+        m_spools->item(row, Filament)->setData(NameRole, s.filament);
+        m_spools->item(row, Filament)->setData(DetailRole, detail.join(u' ') + (s.archived ? u", "_s + tr("archived") : QString()));
+        if (!s.tags.isEmpty())
+            m_spools->item(row, Tags)->setToolTip(s.tags.join(u'\n'));
+        if (s.remainingWeight && s.fullWeight > 0)
+            m_spools->item(row, Remaining)->setData(PartRole, *s.remainingWeight / s.fullWeight);
+        const QList<QColor> colors = colorsOf(s);
+        m_spools->item(row, Color)->setData(ColorsRole, QVariant::fromValue(colors));
+        if (!colors.isEmpty())
+            m_spools->item(row, Color)->setData(Qt::DecorationRole, colors.first());
     }
-    m_spools->resizeColumnsToContents();
+    filterSpools();
+    selectSpool(chosen);
+    showSpool();
     updateButtons();
+}
+
+// Rows with every typed word
+void SpoolmanTab::filterSpools()
+{
+    const QStringList words = m_search->text().split(u' ', Qt::SkipEmptyParts);
+    for (int row = 0; row < int(m_spoolList.size()); ++row) {
+        const SpoolmanSpool &s = m_spoolList.at(row);
+        const QString text = QStringList{QString::number(s.id), s.vendor, s.filament, s.material}.join(u' ');
+        const bool found = std::all_of(words.cbegin(), words.cend(), [&text](const QString &word) {
+            return text.contains(word, Qt::CaseInsensitive);
+        });
+        m_spools->setRowHidden(row, !found);
+        // What is not in view is not linked
+        if (!found && row == selectedRow())
+            m_spools->clearSelection();
+    }
+}
+
+void SpoolmanTab::showSpool()
+{
+    const int row = selectedRow();
+    if (row < 0) {
+        m_card->showSpool({}, {}, {}, {});
+        m_card->showFacts({});
+        return;
+    }
+    const SpoolmanSpool &s = m_spoolList.at(row);
+    m_card->showSpool(s.vendor, s.material, s.filament, colorsOf(s));
+    m_card->showFacts({{tr("Remaining"), m_spools->item(row, Remaining)->text()},
+                       {tr("Tag"), s.tags.isEmpty() ? tr("none") : tr("linked")}});
 }
 
 int SpoolmanTab::selectedRow() const
@@ -346,6 +597,8 @@ bool SpoolmanTab::selectSpool(int id)
 {
     for (int row = 0; row < int(m_spoolList.size()); ++row) {
         if (m_spoolList.at(row).id == id) {
+            if (m_spools->isRowHidden(row))
+                m_search->clear();
             m_spools->selectRow(row);
             m_spools->scrollToItem(m_spools->item(row, 0));
             return true;
@@ -408,6 +661,7 @@ void SpoolmanTab::linkTag(const QString &uid)
         if (!self)
             return;
         self->setNetBusy(false);
+        emit self->finished(r.ok());
         if (!r.ok() && !r.moveTried)
             return;
         self->loadSpools([self, spoolId] {
@@ -443,6 +697,7 @@ void SpoolmanTab::unlinkSpool(const SpoolmanSpool &spool)
         if (!self)
             return;
         self->setNetBusy(false);
+        emit self->finished(r.ok());
         if (r.sent)
             self->loadSpools();
     });
@@ -476,13 +731,14 @@ void SpoolmanTab::findSpool(const QString &uid)
         if (!self)
             return;
         self->setNetBusy(false);
+        emit self->finished(r.ok() && !r.spools.isEmpty());
         if (!r.ok() || r.spools.isEmpty())
             return;
         const SpoolmanSpool spool = r.spools.first();
         if (self->selectSpool(spool.id))
             return;
         if (spool.archived && !self->m_showArchived->isChecked()) {
-            emit self->logMessage(tr("Spool %1 is archived. Tick \"Show archived spools\" "
+            emit self->logMessage(tr("Spool %1 is archived. Turn on \"Archived spools\" "
                                      "to see it.")
                                       .arg(spool.id));
             return;

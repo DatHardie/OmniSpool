@@ -19,27 +19,38 @@
 #include "core/readerconnection.h"
 #include "core/readersearch.h"
 #include "core/spoolmanclient.h"
+#include "core/spoolmanlink.h"
 #include "certifiedtiger.h"
 #include "fakeclassic.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
 #include "fakeoriginals.h"
 #include "fakereaderv.h"
+#include "fakespoolman.h"
 #include "loopbackdevice.h"
 #include "core/tagreport.h"
 #include "core/tigertagdb.h"
 #include "mainwindow.h"
+#include "core/usedtags.h"
 #include "ui/bambutab.h"
+#include "ui/colorboard.h"
 #include "ui/dialogasker.h"
+#include "ui/diagnosticstab.h"
 #include "ui/filamentchecks.h"
+#include "ui/messageline.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openprinttagtab.h"
 #include "ui/openspooltab.h"
 #include "ui/processstatus.h"
 #include "ui/passworddialogs.h"
 #include "ui/readerpanel.h"
+#include "ui/settingspage.h"
+#include "ui/sidebar.h"
+#include "ui/spoolcard.h"
+#include "ui/theme.h"
 #include "ui/tigertagtab.h"
 #include "ui/uihelpers.h"
+#include "ui/wiringview.h"
 
 #include <OscSectorScan.h>
 #include <OscSpoolman.h>
@@ -47,8 +58,8 @@
 
 #include <QAbstractButton>
 #include <QAbstractSpinBox>
-#include <QAction>
 #include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -58,14 +69,15 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QFormLayout>
 #include <QHelpEvent>
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLayout>
 #include <QListWidget>
+#include <QLocale>
 #include <QLockFile>
 #include <QMessageBox>
 #include <QMouseEvent>
@@ -84,10 +96,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardItemModel>
-#include <QStatusBar>
 #include <QStyleOptionComboBox>
-#include <QTabBar>
-#include <QTabWidget>
 #include <QTableWidget>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -129,33 +138,35 @@ public:
     QList<std::function<void()>> waiting;
 };
 
-// The databases dialog, opened as a user does
-struct DatabasesWindow
+// The databases on the settings page
+struct DatabasesPage
 {
-    DatabasesWindow(MainWindow *window, const QString &button)
+    explicit DatabasesPage(MainWindow *window)
     {
         window->show();
-        window->findChild<QPushButton *>(button)->click();
-        dialog = window->findChild<QDialog *>(u"databasesDialog"_s);
-        load = dialog->findChild<QPushButton *>(u"databasesLoad"_s);
-        send = dialog->findChild<QPushButton *>(u"databasesSend"_s);
-        cancel = dialog->findChild<QPushButton *>(u"databasesCancel"_s);
-        bar = dialog->findChild<QProgressBar *>(u"databasesBar"_s);
-        status = dialog->findChild<QLabel *>(u"databasesStatus"_s);
+        window->showPage(MainWindow::Page::Settings);
+        page = window->findChild<SettingsPage *>();
+        load = page->findChild<QPushButton *>(u"databasesLoad"_s);
+        send = page->findChild<QPushButton *>(u"databasesSend"_s);
+        // In the message line, on every page
+        cancel = window->findChild<QPushButton *>(u"cancelButton"_s);
+        bar = window->findChild<QProgressBar *>(u"taskBar"_s);
+        line = window->findChild<ui::ElidedLabel *>(u"lastMessage"_s);
     }
+    QString status() const { return line->fullText(); }
     // OpenSpool, OpenPrintTag, TigerTag, Bambu Lab
     QStringList dates() const
     {
         QStringList out;
         for (const osc::database::Kind kind : osc::database::Kinds)
-            out << dialog->findChild<QLabel *>(u"databaseDate_"_s + QLatin1StringView(osc::database::name(kind)))->text();
+            out << page->findChild<QLabel *>(u"databaseDate_"_s + QLatin1StringView(osc::database::name(kind)))->text();
         return out;
     }
 
-    QPointer<QDialog> dialog;
+    SettingsPage *page;
     QPushButton *load, *send, *cancel;
     QProgressBar *bar;
-    QLabel *status;
+    ui::ElidedLabel *line;
 };
 
 class TestMainWindow : public QObject
@@ -170,8 +181,8 @@ private slots:
     void init();
     void cleanup();
     void cleanupTestCase();
-    void tabOrder();
-    void configurationOutsideTabs();
+    void pageOrder();
+    void readerOnItsPage();
     void plannedEntriesDisabled();
     void vendorListFiltersChips();
     void toolheadBoards();
@@ -262,18 +273,21 @@ private slots:
     void tigerTagTabWriteAndRead();
     void tigerTagTabUpdate();
     void productWithoutColorCode();
-    void databasesDialogOpens();
-    void databasesDialogLoads();
-    void databasesDialogBreaksOff();
-    void databasesDialogLocked();
+    void databasesOpens();
+    void usedTags();
+    void usedTagAsksToLoad();
+    void missingDatabaseLoads();
+    void databasesLoads();
+    void databasesBreaksOff();
+    void databasesLocked();
     void databasesLoadedElsewhere();
     void databasesMissing();
-    void databasesDialogSends();
+    void databasesSends();
     void colorCodeWithTransparency();
     void bambuErrorsPointToReset();
     void bambuCloneUsesSavedPassword();
     void bambuVariantShowsColor();
-    void bambuDumpInfoShowsColor();
+    void bambuCardShowsTag();
     void dataPathOverrides();
     void savedPasswordOfReadTag();
     void filamentDbRefreshKeepsForm();
@@ -361,8 +375,23 @@ private slots:
     void ntagDiagnostics();
     void ntagDiagnosticsRefuses();
     void oldFirmwareWarning();
+    void readerStateIsTold();
+    void wiringOfFoundReader();
+    void downloadBesideReader();
+    void queuedDownloads();
+    void otherServerMeanwhile();
+    void noTilesOfTheWholeBrand();
+    void opaqueCodeIsListed();
+    void spoolmanServer();
+    void appearance();
+    void settingsNewPassword();
+    void toolsShowNewOutput();
+    void readTagShowsItsColors();
+    void openPrintTagRowsTellAll();
+    void tigerTagSameNames();
+    void bambuNextCloneIsAnother();
     void actionsBeforeIdentification();
-    void progressInStatusBar();
+    void progressInMessageLine();
     void processStatusFollowsWriteCheck();
     void passwordMenu();
 
@@ -528,6 +557,18 @@ private:
     static QString said(const char *context, const char *text);
     // Shown and active, like for a user
     void showWindow(int tab);
+    void showPage(MainWindow::Page page) { showWindow(int(page)); }
+    // Clicks the tile whose name holds text
+    static void pickTile(ColorBoard *board, const QString &text);
+    // In any series of the chosen brand
+    static void pickProduct(TigerTagTab *tab, const QString &text);
+    void pickVariant(const QString &variant); // "name / color"
+    static void openFold(const QWidget *window, const QString &name);
+    // The form a field scrolls with
+    static QScrollArea *scrollOf(const QWidget *field);
+    QString variant() const { return m_window->findChild<BambuTab *>()->variant(); }
+    // The log is only open for a while
+    void openLog();
     // Connected reader with firmware 12, idle
     void connectReader();
     // Ends the running tag action: no tag
@@ -585,11 +626,11 @@ QString TestMainWindow::cutText(const QWidget *area)
         if (!c->isVisible() || c->isEditable())
             continue;
         if (shownText(c) != c->currentText()) {
-            // Sidebar: cut on purpose, see longEntries()
-            bool inSidebar = false;
-            for (const QWidget *w = c; w && !inSidebar; w = w->parentWidget())
-                inSidebar = qobject_cast<const ReaderPanel *>(w);
-            if (!inSidebar)
+            // Reader page: cut on purpose, see longEntries()
+            bool onReaderPage = false;
+            for (const QWidget *w = c; w && !onReaderPage; w = w->parentWidget())
+                onReaderPage = qobject_cast<const ReaderPanel *>(w);
+            if (!onReaderPage)
                 return c->objectName() + u": "_s + c->currentText();
         } else if (!showsWholeEntry(c) && c->toolTip() != c->currentText()) {
             return c->currentText();
@@ -598,10 +639,6 @@ QString TestMainWindow::cutText(const QWidget *area)
     for (const QAbstractSpinBox *s : area->findChildren<QAbstractSpinBox *>()) {
         if (s->isVisible() && s->width() < s->minimumSizeHint().width())
             return s->text();
-    }
-    for (const QTabBar *tabs : area->findChildren<QTabBar *>()) {
-        if (tabs->isVisible() && tabs->width() < tabs->sizeHint().width())
-            return tabs->tabText(tabs->count() - 1);
     }
     for (const QAbstractButton *b : area->findChildren<QAbstractButton *>()) {
         if (b->isVisible() && !b->text().isEmpty() && !qobject_cast<const QToolButton *>(b)
@@ -641,6 +678,7 @@ void TestMainWindow::initTestCase()
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationName(u"OmniSpoolTest"_s);
     QCoreApplication::setApplicationVersion(u"0.0.1"_s);
+    QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedKingdom)); // for dates
     // Temporary data keeps the real collection untouched
     QVERIFY(m_dataDir.isValid());
     m_scanDir = m_dataDir.filePath(u"scans/bambu_dumps"_s);
@@ -967,8 +1005,63 @@ void TestMainWindow::selectBambuVariant()
 {
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
     material->setCurrentIndex(material->findText(u"PLA"_s));
-    auto *variant = child<QComboBox>(u"bambuVariant"_s);
-    variant->setCurrentIndex(variant->findText(u"PLA Basic / Black"_s));
+    pickVariant(u"PLA Basic / Black"_s);
+}
+
+void TestMainWindow::pickTile(ColorBoard *board, const QString &text)
+{
+    for (qsizetype i = 0; i < board->tiles().size(); ++i) {
+        if (board->tiles().at(i).name.contains(text))
+            return QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(int(i)).center());
+    }
+    QFAIL(qPrintable(text));
+}
+
+void TestMainWindow::pickProduct(TigerTagTab *tab, const QString &text)
+{
+    auto *series = tab->findChild<QComboBox *>(u"tigerSeries"_s);
+    auto *board = tab->findChild<ColorBoard *>();
+    for (int i = 0; i < series->count(); ++i) {
+        series->setCurrentIndex(i);
+        for (const ColorBoard::Tile &tile : board->tiles()) {
+            if (tile.name.contains(text))
+                return pickTile(board, text);
+        }
+    }
+    QFAIL(qPrintable(text));
+}
+
+void TestMainWindow::pickVariant(const QString &variant)
+{
+    const QStringList parts = variant.split(u" / "_s);
+    auto *type = child<QComboBox>(u"bambuType"_s);
+    type->setCurrentIndex(type->findText(parts.first()));
+    pickTile(child<ColorBoard>(u"bambuBoard"_s), parts.last());
+    QCOMPARE(this->variant(), variant);
+}
+
+void TestMainWindow::openFold(const QWidget *window, const QString &name)
+{
+    auto *fold = qobject_cast<ui::Fold *>(window->findChild<QAbstractButton *>(name)->parentWidget());
+    QVERIFY2(fold, qPrintable(name));
+    fold->setOpen(true);
+    QVERIFY(fold->isOpen() && !fold->body()->isHidden());
+    settle();
+}
+
+QScrollArea *TestMainWindow::scrollOf(const QWidget *field)
+{
+    for (QWidget *w = field->parentWidget(); w; w = w->parentWidget()) {
+        if (auto *area = qobject_cast<QScrollArea *>(w))
+            return area;
+    }
+    return nullptr;
+}
+
+void TestMainWindow::openLog()
+{
+    child<MessageLine>(u"messageLine"_s)->showHistory(true);
+    settle();
 }
 
 QByteArray TestMainWindow::ntagLine(const char *type, const char *cc, int auth0,
@@ -1172,6 +1265,9 @@ void TestMainWindow::fillActionInputs()
 {
     selectBambuVariant();
     child<QLineEdit>(u"nfcVHex"_s)->setText(u"01 02 03 04"_s);
+    // Without a password there is none to remove
+    child<NtagProtectionBox>(u"protectionBox"_s)
+        ->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
 }
 
 void TestMainWindow::reactivate()
@@ -1186,16 +1282,13 @@ void TestMainWindow::reveal(QWidget *widget)
         auto *stack = qobject_cast<QStackedWidget *>(w->parentWidget());
         if (!stack)
             continue;
-        if (auto *tabs = qobject_cast<QTabWidget *>(stack->parentWidget()))
-            tabs->setCurrentWidget(w);
-        else
-            stack->setCurrentWidget(w);
+        stack->setCurrentWidget(w);
     }
 }
 
 void TestMainWindow::showWindow(int tab)
 {
-    child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(tab);
+    m_window->showPage(MainWindow::Page(tab));
     m_window->show();
     QVERIFY(QTest::qWaitForWindowActive(m_window));
 }
@@ -1338,30 +1431,38 @@ bool TestMainWindow::answerUpdateBox(const QString &button)
     return false;
 }
 
-void TestMainWindow::tabOrder()
+void TestMainWindow::pageOrder()
 {
-    auto *tabs = child<QTabWidget>(u"formatTabs"_s);
-    const QStringList expected{u"Spoolman"_s, u"OpenSpool"_s, u"OpenPrintTag"_s,
-                               u"TigerTag"_s, u"Bambu Lab"_s, u"Diagnostics"_s};
-    QStringList actual;
-    for (int i = 0; i < tabs->count(); ++i)
-        actual << tabs->tabText(i);
-    QCOMPARE(actual, expected);
-    QVERIFY(m_window->windowTitle().contains(u"0.0.1"_s));
+    auto *bar = child<SideBar>(u"sideBar"_s);
+    QStringList names;
+    for (const int page : bar->pages()) {
+        QAbstractButton *button = bar->findChild<QButtonGroup *>()->button(page);
+        names << button->text();
+        // Each opens its own page
+        button->click();
+        QCOMPARE(child<QStackedWidget>(u"pages"_s)->currentIndex(), page);
+        QVERIFY(button->isChecked());
+    }
+    QCOMPARE(names, (QStringList{u"Spoolman"_s, u"OpenSpool"_s, u"OpenPrintTag"_s, u"TigerTag"_s, u"Bambu Lab"_s,
+                                 u"Tools"_s, u"Settings"_s, u"Not connected"_s}));
+    QCOMPARE(child<QStackedWidget>(u"pages"_s)->count(), names.size());
+    // By keyboard, in both directions
+    showPage(MainWindow::Page::Reader);
+    QTest::keySequence(m_window, QKeySequence(QKeySequence::NextChild));
+    QCOMPARE(bar->current(), int(MainWindow::Page::Spoolman));
+    QTest::keySequence(m_window, QKeySequence(QKeySequence::PreviousChild));
+    QCOMPARE(bar->current(), int(MainWindow::Page::Reader));
+    QCOMPARE(m_window->windowTitle(), u"OmniSpool 0.0.1"_s);
 }
 
-void TestMainWindow::configurationOutsideTabs()
+void TestMainWindow::readerOnItsPage()
 {
-    auto *tabs = child<QTabWidget>(u"formatTabs"_s);
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
     for (const QString &name : {u"mcuSearch"_s, u"vendorCombo"_s, u"mcuCombo"_s, u"transportCombo"_s, u"portCombo"_s,
                                 u"readerCombo"_s, u"pinsBox"_s, u"flashButton"_s,
-                                u"connectButton"_s}) {
-        QWidget *w = child<QWidget>(name);
-        QVERIFY2(panel->isAncestorOf(w), qPrintable(name));
-        QVERIFY2(!tabs->isAncestorOf(w), qPrintable(name));
-    }
-    QVERIFY(tabs->widget(5)->isAncestorOf(child<QPushButton>(u"scanButton"_s)));
+                                u"connectButton"_s})
+        QVERIFY2(panel->isAncestorOf(child<QWidget>(name)), qPrintable(name));
+    QVERIFY(m_window->findChild<DiagnosticsTab *>()->isAncestorOf(child<QPushButton>(u"scanButton"_s)));
 }
 
 void TestMainWindow::vendorListFiltersChips()
@@ -1544,7 +1645,7 @@ void TestMainWindow::mcuSearch()
 // Enter: the exact name or the only match
 void TestMainWindow::mcuSearchByKeyboard()
 {
-    showWindow(0);
+    showPage(MainWindow::Page::Reader);
     auto *search = child<QLineEdit>(u"mcuSearch"_s);
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
     const QString before = mcu->currentData().toString();
@@ -1686,9 +1787,10 @@ void TestMainWindow::avrPinNote()
     // Fixed pins: plain text, nothing to choose
     QCOMPARE(panel->findChild<QComboBox *>(u"pin_SDA / SS"_s) != nullptr, pins.isEmpty());
     QCOMPARE(panel->findChild<QComboBox *>(u"pin_RST"_s) != nullptr, pins.isEmpty());
+    QCOMPARE(child<QWidget>(u"pinsBox"_s)->isHidden(), !pins.isEmpty());
     QStringList texts;
-    for (const QLabel *label : child<QWidget>(u"pinsBox"_s)->findChildren<QLabel *>())
-        texts << label->text();
+    for (const WiringView::Wire &wire : child<WiringView>(u"wiring"_s)->wires())
+        texts << wire.pin;
     for (const QString &pin : pins.split(u' ', Qt::SkipEmptyParts))
         QVERIFY2(texts.contains(pin), qPrintable(texts.join(u'|')));
 }
@@ -1720,7 +1822,7 @@ void TestMainWindow::openSpoolFormFits()
         QCoreApplication::installTranslator(&translator);
     }
     MainWindow window;
-    window.findChild<QTabWidget *>(u"formatTabs"_s)->setCurrentIndex(1);
+    window.findChild<QStackedWidget *>(u"pages"_s)->setCurrentIndex(1);
     window.show();
     const auto combo = [&window](const QString &name) { return window.findChild<QComboBox *>(name); };
     if (form == u"valid"_s) {
@@ -1749,7 +1851,7 @@ void TestMainWindow::openSpoolFormFits()
                            .arg(text->heightForWidth(text->width()));
     QVERIFY2(text->height() >= text->heightForWidth(text->width()), qPrintable(at));
     for (const QString &name : {u"noteEdit"_s, u"protectionBox"_s, u"openSpoolWrite"_s,
-                                u"openSpoolRead"_s, u"filamentDbInfo"_s, u"filamentDatabases"_s, u"log"_s}) {
+                                u"openSpoolRead"_s, u"messageLine"_s, u"historyButton"_s}) {
         auto *other = window.findChild<QWidget *>(name);
         QVERIFY2(other && other->isVisible(), qPrintable(name));
         for (QScrollArea *form : window.findChildren<QScrollArea *>()) {
@@ -1757,7 +1859,7 @@ void TestMainWindow::openSpoolFormFits()
                 form->ensureWidgetVisible(other);
         }
         QVERIFY2(!area(other).isEmpty(), qPrintable(name + u": "_s + at));
-        QVERIFY2(!area(other).intersects(area(text)), qPrintable(name + u": "_s + at));
+        QVERIFY2(!text->isVisible() || !area(other).intersects(area(text)), qPrintable(name + u": "_s + at));
     }
 }
 
@@ -1781,17 +1883,23 @@ void TestMainWindow::formsShowWholeNames()
         QCoreApplication::installTranslator(&translator);
     }
     MainWindow window;
-    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    auto *tabs = window.findChild<QStackedWidget *>(u"pages"_s);
     window.show();
     window.resize(size);
     const auto fits = [](const QWidget *field, const QString &text) {
         return field->width() >= field->fontMetrics().horizontalAdvance(text);
     };
     tabs->setCurrentIndex(1);
+    auto *board = window.findChild<ColorBoard *>(u"colorBoard"_s);
+    settle();
+    QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(board->extra()).center()); // own color
     settle();
     auto *color = window.findChild<QComboBox *>(u"colorCombo"_s);
+    QVERIFY(color->isVisible());
     QVERIFY2(fits(color->lineEdit(), u"Prusa Galaxy Black"_s), qPrintable(QString::number(color->width())));
     tabs->setCurrentIndex(2);
+    openFold(&window, u"optFoldMaterial"_s);
+    openFold(&window, u"optFoldProperties"_s);
     auto *type = window.findChild<QComboBox *>(u"optType"_s);
     for (const QString &name : {u"PETG"_s, u"PCTG"_s}) { // PCTG: the longest
         type->setCurrentIndex(type->findData(name));
@@ -1800,7 +1908,7 @@ void TestMainWindow::formsShowWholeNames()
         QVERIFY2(showsWholeEntry(type), qPrintable(name + u' ' + QString::number(textRoom(type))));
     }
     // Nothing beyond the right edge
-    const auto *form = window.findChild<OpenPrintTagTab *>()->findChild<QScrollArea *>();
+    const auto *form = scrollOf(type);
     QVERIFY(form && form->widget()->width() <= form->viewport()->width());
     // As light as the other forms
     QVERIFY(!form->widget()->autoFillBackground() && !form->viewport()->autoFillBackground());
@@ -1827,7 +1935,7 @@ void TestMainWindow::formsUseTheWidth()
     MainWindow window;
     window.show();
     window.resize(size);
-    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    auto *tabs = window.findChild<QStackedWidget *>(u"pages"_s);
     const auto show = [tabs](int tab) {
         tabs->setCurrentIndex(tab);
         settle();
@@ -1842,42 +1950,47 @@ void TestMainWindow::formsUseTheWidth()
         const int gap = b.left() - a.right();
         return a.isValid() && a.top() == b.top() && qAbs(a.width() - b.width()) <= 1 && gap > 0 && gap < 40;
     };
+    // The card beside the form
+    const auto beside = [&](const QString &field, const QString &button) {
+        const int gap = rect(button).left() - rect(field).right();
+        return rect(field).isValid() && gap > 0 && gap < 80;
+    };
     show(1);
+    QVERIFY(even(u"brandCombo"_s, u"materialCombo"_s) && even(u"materialCombo"_s, u"typeCombo"_s));
     QVERIFY(even(u"minTemp"_s, u"maxTemp"_s));
-    QCOMPARE(rect(u"maxTemp"_s).right(), rect(u"brandCombo"_s).right());
+    QVERIFY(beside(u"typeCombo"_s, u"openSpoolWrite"_s));
+    QVERIFY(rect(u"openSpoolWrite"_s).top() > rect(u"protectionBox"_s).bottom());
     show(2);
+    openFold(&window, u"optFoldTemperatures"_s);
+    openFold(&window, u"optFoldAmount"_s);
     for (const auto &[from, to] : {std::pair{u"min_print_temperature"_s, u"max_print_temperature"_s},
                                    {u"min_bed_temperature"_s, u"max_bed_temperature"_s},
                                    {u"nominal_netto_full_weight"_s, u"actual_netto_full_weight"_s},
                                    {u"nominal_full_length"_s, u"actual_full_length"_s}})
         QVERIFY2(even(u"opt_"_s + from, u"opt_"_s + to), qPrintable(from));
-    const QRect protection = rect(u"optProtection"_s), form = rect(u"optBrand"_s);
-    QVERIFY(protection.left() > form.right());
-    QVERIFY(rect(u"optWrite"_s).top() > protection.bottom() && rect(u"optWrite"_s).left() > form.right());
-    // From the first row to below the buttons
-    const auto *area = window.findChild<OpenPrintTagTab *>()->findChild<QScrollArea *>();
-    QVERIFY(area && area->mapTo(&window, QPoint(0, area->height())).y() >= rect(u"optWrite"_s).bottom());
+    QVERIFY(beside(u"optDbMaterial"_s, u"optWrite"_s));
+    QVERIFY(rect(u"optWrite"_s).top() > rect(u"optProtection"_s).bottom());
     show(3);
+    auto *board = window.findChild<ColorBoard *>(u"tigerBoard"_s);
+    QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(board->extra()).center());
+    settle();
     QVERIFY(even(u"tigerMinTemp"_s, u"tigerMaxTemp"_s) && even(u"tigerBedMin"_s, u"tigerBedMax"_s)
             && even(u"tigerDryTemp"_s, u"tigerDryTime"_s));
-    // Only margins between the form and the buttons
-    const QRect product = rect(u"tigerProduct"_s);
-    QVERIFY(rect(u"tigerWrite"_s).left() > product.right() && rect(u"tigerWrite"_s).left() - product.right() < 40);
-    auto *products = window.findChild<QComboBox *>(u"tigerProduct"_s);
-    QVERIFY(products->toolTip().isEmpty());
-    auto *brands = window.findChild<QComboBox *>(u"tigerBrand"_s);
-    for (int i = 0; i < brands->count() && products->count() < 2; ++i)
-        brands->setCurrentIndex(i);
-    QVERIFY(products->count() > 1);
-    products->setCurrentIndex(1);
-    QCOMPARE(products->toolTip(), products->currentText());
-    products->setCurrentIndex(0); // own values
-    QVERIFY(products->toolTip().isEmpty());
-    // One row of equal buttons
+    QVERIFY(beside(u"tigerSeries"_s, u"tigerWrite"_s));
+    // No tile beyond the edge
+    for (int i = 0; i < board->tiles().size(); ++i)
+        QVERIFY2(board->tileRect(i).right() < board->width(), qPrintable(board->tiles().at(i).name));
+    // Tools: equally high tiles, buttons in rows
     show(5);
-    const QRect first = rect(u"analyseButton"_s);
-    for (const QString &name : {u"scanButton"_s, u"ntagButton"_s}) {
-        QVERIFY2(rect(name).top() == first.top() && qAbs(rect(name).width() - first.width()) <= 1, qPrintable(name));
+    const auto tileOf = [&window](const QString &button) { return window.findChild<QPushButton *>(button)->parentWidget(); };
+    const QWidget *tile = tileOf(u"analyseButton"_s);
+    for (const QString &name : {u"resetTagButton"_s, u"cloneReadButton"_s}) {
+        QCOMPARE(tileOf(name)->y(), tile->y());
+        QCOMPARE(tileOf(name)->height(), tile->height());
+        QVERIFY2(tileOf(name)->x() > tile->x(), qPrintable(name));
+    }
+    for (const QString &name : {u"analyseButton"_s, u"scanButton"_s, u"ntagButton"_s}) {
+        QCOMPARE(rect(name).top(), rect(u"analyseButton"_s).top());
         const auto *button = window.findChild<QPushButton *>(name);
         QVERIFY2(button->width() >= button->sizeHint().width(), qPrintable(name));
     }
@@ -2054,7 +2167,7 @@ void TestMainWindow::networkNothingFound()
     auto *note = child<QLabel>(u"networkNote"_s), *status = child<QLabel>(u"statusLabel"_s);
     auto *connect = child<QPushButton>(u"connectButton"_s);
     auto *search = child<ReaderPanel>(u"readerPanel"_s)->findChild<ReaderSearch *>(Qt::FindDirectChildrenOnly);
-    m_window->show();
+    showPage(MainWindow::Page::Reader);
     mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
     transport->setCurrentIndex(transport->findData(u"wifi"_s));
     QVERIFY(note->isVisible());
@@ -2291,10 +2404,12 @@ void TestMainWindow::longEntries()
 {
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
     auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    m_window->showPage(MainWindow::Page::Reader);
     m_window->show();
+    m_window->resize(1, 1);
     settle();
     const int width = panel->width();
-    const int most = ui::entryWidth(mcu, {QString(32, u'n')});
+    const int most = child<QLineEdit>(u"mcuSearch"_s)->parentWidget()->parentWidget()->width();
     int usual = 0, shortened = 0;
     for (QComboBox *combo : {child<QComboBox>(u"vendorCombo"_s), mcu, child<QComboBox>(u"readerCombo"_s)}) {
         for (int i = 0; i < combo->count(); ++i) {
@@ -2320,6 +2435,8 @@ void TestMainWindow::longEntries()
         }
     }
     QVERIFY(usual > 10 && shortened > 0);
+    // In a narrow field
+    mcu->setFixedWidth(ui::entryWidth(mcu, {QString(32, u'n')}));
     for (const auto &[id, own] : {std::pair{u"atmega4809"_s, u"ATmega4809 (Arduino Nano Every)"_s},
                                   {u"atmega2560"_s, u"ATmega2560 (Arduino Mega 2560)"_s}}) {
         mcu->setCurrentIndex(mcu->findData(id));
@@ -2744,7 +2861,7 @@ void TestMainWindow::readerSettingEmptyPin()
 // Only while flashing; ends a stuck tool
 void TestMainWindow::cancelFlashButton()
 {
-    auto *cancel = child<QPushButton>(u"cancelFlashButton"_s);
+    auto *cancel = child<QPushButton>(u"cancelButton"_s);
     auto *connect = child<QPushButton>(u"connectButton"_s);
     QVERIFY(cancel->isHidden());
     const std::pair port{u"ttyA"_s, u"ttyA"_s};
@@ -2773,14 +2890,14 @@ void TestMainWindow::diagnosticsEndWithoutReply()
     connectLoopback();
     feedReader();
     m_window->connection()->setTimeout(50);
-    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
     child<QPushButton>(u"ntagButton"_s)->click();
     QVERIFY(out->toPlainText().endsWith(u"Reading NTAG ..."_s));
-    QTRY_VERIFY(out->toPlainText().endsWith(u"No answer from the reader; see the log."_s));
+    QTRY_VERIFY(out->toPlainText().endsWith(u"No answer from the reader; see the history."_s));
     child<QPushButton>(u"ntagButton"_s)->click();
     QVERIFY(out->toPlainText().endsWith(u"Reading NTAG ..."_s));
     m_window->connection()->close();
-    QTRY_VERIFY(out->toPlainText().endsWith(u"No answer from the reader; see the log."_s));
+    QTRY_VERIFY(out->toPlainText().endsWith(u"No answer from the reader; see the history."_s));
     // A reply ends it without the note
     connectLoopback();
     feedReader();
@@ -2828,9 +2945,9 @@ void TestMainWindow::rfid2Pins()
     // Uno R4: the core's pins, fixed
     mcu->setCurrentIndex(mcu->findData(u"ra4m1"_s));
     QVERIFY(!m_window->findChild<QComboBox *>(u"pin_SDA"_s));
-    const QList<QLabel *> labels = child<QGroupBox>(u"pinsBox"_s)->findChildren<QLabel *>();
-    QVERIFY(std::any_of(labels.begin(), labels.end(), [](const QLabel *l) {
-        return l->text() == hw::pinLabel(u"ra4m1"_s, 18);
+    const QList<WiringView::Wire> wires = child<WiringView>(u"wiring"_s)->wires();
+    QVERIFY(std::any_of(wires.begin(), wires.end(), [](const WiringView::Wire &w) {
+        return w.pin == hw::pinLabel(u"ra4m1"_s, 18);
     }));
     // 8-bit AVR firmware has no I2C reader
     mcu->setCurrentIndex(mcu->findData(u"avr"_s));
@@ -2844,7 +2961,6 @@ void TestMainWindow::busNeedsPins()
     auto *reader = child<QComboBox>(u"readerCombo"_s);
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
     auto *bus = child<QComboBox>(u"busCombo"_s);
-    auto *box = child<QGroupBox>(u"pinsBox"_s);
     int oneBus = 0, twoBuses = 0;
     for (const int saved : {int(hw::BusI2c), int(hw::BusSpi)}) {
         for (const hw::Reader &r : hw::readers()) {
@@ -2864,10 +2980,7 @@ void TestMainWindow::busNeedsPins()
                 (spi && i2c ? twoBuses : oneBus) += 1;
                 const int wanted = spi && i2c ? saved : spi ? int(hw::BusSpi) : int(hw::BusI2c);
                 QVERIFY2(panel->selectedBus() == wanted, qPrintable(where));
-                const QList<QLabel *> labels = box->findChildren<QLabel *>();
-                QVERIFY2(std::none_of(labels.begin(), labels.end(), [](const QLabel *l) {
-                    return l->text().contains(u"does not work with this microcontroller"_s);
-                }), qPrintable(where));
+                QVERIFY2(!panel->pinNote().contains(u"does not work with this microcontroller"_s), qPrintable(where));
                 const QString role = wanted == hw::BusSpi ? u"SCK"_s : u"SCL"_s;
                 QVERIFY2(panel->pinGpio(role) >= 0, qPrintable(where));
             }
@@ -3530,7 +3643,7 @@ void TestMainWindow::connectAndDeviceLabel()
     QVERIFY(!child<QComboBox>(u"mcuCombo"_s)->isEnabled());
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":9})" "\n");
     QCOMPARE(device->text(), u"Firmware: v9"_s);
-    QVERIFY(logText().contains(u"Reader ready."_s));
+    QVERIFY(logText().contains(u"Reader connected."_s) && !logText().contains(u"Reader ready."_s));
     m_window->connection()->close();
     QCOMPARE(connectButton->text(), u"Connect"_s);
     QVERIFY(!device->isVisibleTo(m_window));
@@ -3562,7 +3675,7 @@ void TestMainWindow::sectorScanOutput()
     QCOMPARE(asked.size(), 1);
     QVERIFY2(asked.first().contains(u"writes the first block of each sector back unchanged"_s), qPrintable(asked.first()));
     QVERIFY(m_device->takeWritten().isEmpty());
-    QVERIFY(child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText().endsWith(u"\nCancelled."_s));
+    QVERIFY(child<QPlainTextEdit>(u"toolsOutput"_s)->toPlainText().endsWith(u"\nCancelled."_s));
     // Another tag: refused without a question
     FakeNtag ntag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
@@ -3577,7 +3690,7 @@ void TestMainWindow::sectorScanOutput()
     m_device->feedReply(R"({"status":"ok","uid":"AA","type":"MIFARE_1K","sectors":[)"
                    R"({"s":1,"key":"FFFFFFFFFFFF","slot":"A","read":true,"write":true},)"
                    R"({"s":2,"key":"-","slot":"-","read":false,"write":false}]})" "\n");
-    const QString out = child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText();
+    const QString out = child<QPlainTextEdit>(u"toolsOutput"_s)->toPlainText();
     QVERIFY(out.contains(u"Scan of tag UID AA, type MIFARE_1K:"_s));
     QVERIFY(out.contains(u"Sector  1: key FFFFFFFFFFFF (A), read: yes, write: yes"_s));
     QVERIFY(out.contains(u"Sector  2: key            - (-), read: NO, write: NO"_s));
@@ -3652,10 +3765,7 @@ void TestMainWindow::consoleSendsAndShowsLines()
 
 void TestMainWindow::bambuCloneFlow()
 {
-    auto *material = child<QComboBox>(u"bambuMaterial"_s);
-    auto *variant = child<QComboBox>(u"bambuVariant"_s);
-    material->setCurrentIndex(material->findText(u"PLA"_s));
-    variant->setCurrentIndex(variant->findText(u"PLA Basic / Black"_s));
+    selectBambuVariant();
 
     QVERIFY(!child<QPushButton>(u"bambuClone"_s)->isEnabled()); // needs a reader
     // Not identified yet: no check, no write
@@ -4810,7 +4920,7 @@ void TestMainWindow::buttonsWaitForKeychain()
     typeIn(tab.findChild<QComboBox *>(u"typeCombo"_s), u"PLA"_s);
     tab.findChild<QLineEdit *>(u"colorHex"_s)->setText(u"112233"_s);
     QVERIFY(tab.findChild<NtagProtectionBox *>(u"protectionBox"_s)->selectName(u"Shelf"_s));
-    tab.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
+    tab.findChild<NtagProtectionBox *>()->setMode(TagProtection::Password);
     const QList<QPushButton *> buttons{
         tab.findChild<QPushButton *>(u"openSpoolWrite"_s), child<QPushButton>(u"openSpoolRead"_s),
         child<QPushButton>(u"analyseButton"_s), child<QPushButton>(u"spoolmanFind"_s),
@@ -5002,7 +5112,7 @@ void TestMainWindow::openSpoolMfcPasswordAndRemove()
     FakeClassic tag(64);
     auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
     box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
-    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"protectionBox"_s)->setMode(TagProtection::Password);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
     QVERIFY(answerFake(tag).isEmpty());
@@ -5042,6 +5152,7 @@ void TestMainWindow::readerPanelShowsAllText()
             QCoreApplication::installTranslator(&german);
         }
         MainWindow window;
+        window.showPage(MainWindow::Page::Reader);
         window.show();
         window.resize(1, 1);
         auto *panel = window.findChild<ReaderPanel *>(u"readerPanel"_s);
@@ -5065,6 +5176,7 @@ void TestMainWindow::readerPanelShowsAllText()
         }
         for (QComboBox *c : panel->findChildren<QComboBox *>())
             QVERIFY2(whole(c), qPrintable(c->objectName()));
+        window.findChild<QPushButton *>(u"changePins"_s)->click(); // shows the pins
         // Every wiring: note in full, buttons in view
         auto *mcu = window.findChild<QComboBox *>(u"mcuCombo"_s);
         auto *reader = window.findChild<QComboBox *>(u"readerCombo"_s);
@@ -5072,7 +5184,6 @@ void TestMainWindow::readerPanelShowsAllText()
         auto *note = window.findChild<QLabel *>(u"pinNote"_s);
         auto *area = window.findChild<QScrollArea *>(u"readerSettings"_s);
         int scrolled = 0, notes = 0;
-        panel->setMaximumHeight(460); // lower than some settings need
         for (int m = 0; m < mcu->count(); ++m) {
             mcu->setCurrentIndex(m);
             for (int r = 0; r < reader->count(); ++r) {
@@ -5116,7 +5227,6 @@ void TestMainWindow::readerPanelShowsAllText()
             }
         }
         // A high window needs no scroll bar
-        panel->setMaximumHeight(QWIDGETSIZE_MAX);
         window.resize(1480, 1400);
         for (int m = 0; m < mcu->count(); ++m) {
             mcu->setCurrentIndex(m);
@@ -5137,7 +5247,7 @@ void TestMainWindow::tabsShowWrappedTextInFull()
         }
         MainWindow window;
         window.show();
-        auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+        auto *tabs = window.findChild<QStackedWidget *>(u"pages"_s);
         // The note about a password not saved
         const QList<NtagProtectionBox *> boxes = window.findChildren<NtagProtectionBox *>();
         QCOMPARE(boxes.size(), 2);
@@ -5171,21 +5281,28 @@ void TestMainWindow::formsScroll()
     MainWindow window;
     window.show();
     window.resize(1, 1);
-    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    auto *tabs = window.findChild<QStackedWidget *>(u"pages"_s);
     const std::tuple<int, QString, QString> forms[] = {{1, u"noteEdit"_s, u"openSpoolWrite"_s},
                                                        {2, u"optOtherAdd"_s, u"optWrite"_s},
                                                        {3, u"tigerMessage"_s, u"tigerWrite"_s}};
+    openFold(&window, u"optFoldOther"_s);
+    auto *tiles = window.findChild<ColorBoard *>(u"tigerBoard"_s);
+    tabs->setCurrentIndex(3);
+    settle();
+    QTest::mouseClick(tiles, Qt::LeftButton, {}, tiles->tileRect(tiles->extra()).center()); // its fields
     for (const auto &[tab, last, button] : forms) {
         tabs->setCurrentIndex(tab);
         settle();
         auto *field = window.findChild<QWidget *>(last), *write = window.findChild<QWidget *>(button);
         QVERIFY2(!write->visibleRegion().isEmpty(), qPrintable(button));
         QCOMPARE(write->visibleRegion().boundingRect(), write->rect());
-        QScrollArea *form = nullptr;
-        for (QScrollArea *area : tabs->currentWidget()->findChildren<QScrollArea *>()) {
+        for (QScrollArea *area : tabs->currentWidget()->findChildren<QScrollArea *>())
             QVERIFY2(area->widget()->width() <= area->viewport()->width(), qPrintable(last));
-            if (area->isAncestorOf(field))
-                form = area;
+        QScrollArea *form = scrollOf(field);
+        if (tab != 2) { // below the colors, never cut
+            QVERIFY(!form);
+            QCOMPARE(field->visibleRegion().boundingRect(), field->rect());
+            continue;
         }
         QVERIFY2(form && !form->isAncestorOf(write), qPrintable(last));
         QVERIFY2(field->visibleRegion().boundingRect() != field->rect(), qPrintable(last)); // cut off
@@ -5194,6 +5311,7 @@ void TestMainWindow::formsScroll()
     }
 
     // The wheel changes only the field in focus
+    window.findChild<QPushButton *>(u"changePins"_s)->click();
     const auto takesWheel = [](QWidget *field) {
         const QPointF at = field->rect().center();
         QWheelEvent event(at, field->mapToGlobal(at), {}, {0, -120}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
@@ -5205,12 +5323,16 @@ void TestMainWindow::formsScroll()
     window.findChild<QLineEdit *>(u"tigerMessage"_s)->setFocus();
     auto *temp = window.findChild<QSpinBox *>(u"tigerMinTemp"_s);
     temp->setValue(200);
-    for (const QString &name : {u"tigerMinTemp"_s, u"tigerAspect"_s, u"typeCombo"_s, u"optClass"_s, u"mcuCombo"_s, u"pin_RST"_s}) {
+    for (const QString &name : {u"tigerMinTemp"_s, u"tigerAspect"_s, u"typeCombo"_s, u"optClass"_s, u"mcuCombo"_s, u"pin_RST"_s,
+                                u"minTemp"_s, u"weightCombo"_s, u"diameterCombo"_s, u"tigerRemaining"_s, u"tigerTd"_s,
+                                u"languageCombo"_s}) {
         auto *field = window.findChild<QWidget *>(name);
         const auto *combo = qobject_cast<QComboBox *>(field);
-        const int chosen = combo ? combo->currentIndex() : temp->value();
+        const auto *spin = qobject_cast<QAbstractSpinBox *>(field);
+        const auto value = [&] { return combo ? QString::number(combo->currentIndex()) : spin->text(); };
+        const QString chosen = value();
         QVERIFY2(!takesWheel(field), qPrintable(name));
-        QCOMPARE(combo ? combo->currentIndex() : temp->value(), chosen);
+        QCOMPARE(value(), chosen);
         QCOMPARE(field->focusPolicy(), Qt::StrongFocus); // no focus by the wheel
     }
     temp->setFocus();
@@ -5224,7 +5346,7 @@ void TestMainWindow::formsFitAtStart_data()
     fitsFullHd_data();
 }
 
-// Start size: only the OpenPrintTag form scrolls
+// Start size: every page in view as opened
 void TestMainWindow::formsFitAtStart()
 {
     QFETCH(bool, german);
@@ -5236,19 +5358,18 @@ void TestMainWindow::formsFitAtStart()
     MainWindow window;
     window.show();
     window.resize(MainWindow::StartSize);
-    auto *tabs = window.findChild<QTabWidget *>(u"formatTabs"_s);
+    auto *tabs = window.findChild<QStackedWidget *>(u"pages"_s);
     int forms = 0;
     for (int tab = 0; tab < tabs->count(); ++tab) {
         tabs->setCurrentIndex(tab);
         settle();
         QCOMPARE(window.size(), MainWindow::StartSize);
-        const bool isLong = tabs->currentWidget()->findChild<QWidget *>(u"optWrite"_s);
         int hidden = 0;
         for (const QScrollArea *area : tabs->currentWidget()->findChildren<QScrollArea *>()) {
             hidden += area->verticalScrollBar()->maximum();
             ++forms;
         }
-        QVERIFY2((hidden > 0) == isLong, qPrintable(u"%1: %2 pixels hidden"_s.arg(tabs->tabText(tab)).arg(hidden)));
+        QVERIFY2(hidden == 0, qPrintable(u"page %1: %2 pixels hidden"_s.arg(tab).arg(hidden)));
     }
     QVERIFY(forms >= 3);
 }
@@ -5272,7 +5393,7 @@ void TestMainWindow::startSize()
     settle();
     const QSize least = window.minimumSizeHint(), room = window.screen()->availableSize();
     qInfo("start %dx%d, smallest %dx%d, sidebar %d", window.width(), window.height(), least.width(), least.height(),
-          window.findChild<ReaderPanel *>(u"readerPanel"_s)->width());
+          window.findChild<SideBar *>(u"sideBar"_s)->width());
     QCOMPARE(window.size(), MainWindow::StartSize.boundedTo(room).expandedTo(least));
 }
 
@@ -5301,21 +5422,28 @@ void TestMainWindow::fitsFullHd()
     const QSize room = m_window->screen()->availableSize().expandedTo(m_window->minimumSizeHint());
     QVERIFY2(m_window->width() <= room.width() && m_window->height() <= room.height(), qPrintable(sizeText(m_window)));
 
-    auto *tabs = child<QTabWidget>(u"formatTabs"_s), *pages = child<QTabWidget>(u"diagnosticsPages"_s);
+    auto *tabs = child<QStackedWidget>(u"pages"_s);
     auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    // Everything that opens, open
+    const QList<ui::Fold *> folds = m_window->findChildren<ui::Fold *>();
+    QVERIFY(folds.size() >= 7);
+    for (ui::Fold *fold : folds)
+        fold->setOpen(true);
+    child<QPushButton>(u"changePins"_s)->click();
+    m_window->showPage(MainWindow::Page::TigerTag);
+    settle();
+    auto *tiles = child<ColorBoard>(u"tigerBoard"_s);
+    QTest::mouseClick(tiles, Qt::LeftButton, {}, tiles->tileRect(tiles->extra()).center());
     const auto check = [&] {
         for (int tab = 0; tab < tabs->count(); ++tab) {
-            tabs->setCurrentIndex(tab);
-            for (int page = 0; page < (tab == tabs->count() - 1 ? pages->count() : 1); ++page) {
-                pages->setCurrentIndex(page);
-                for (const QSize size : {usableScreen(), MainWindow::StartSize.boundedTo(usableScreen()), QSize(1, 1)}) {
-                    m_window->resize(size);
-                    settle();
-                    const QString at = u"%1 %2, %3"_s.arg(tabs->tabText(tab), pages->tabText(page), sizeText(m_window));
-                    QVERIFY2(onScreen(m_window), qPrintable(at));
-                    const QString cut = cutText(m_window->centralWidget());
-                    QVERIFY2(cut.isEmpty(), qPrintable(at + u": "_s + cut));
-                }
+            m_window->showPage(MainWindow::Page(tab));
+            for (const QSize size : {usableScreen(), MainWindow::StartSize.boundedTo(usableScreen()), QSize(1, 1)}) {
+                m_window->resize(size);
+                settle();
+                const QString at = u"page %1, %2"_s.arg(tab).arg(sizeText(m_window));
+                QVERIFY2(onScreen(m_window), qPrintable(at));
+                const QString cut = cutText(m_window->centralWidget());
+                QVERIFY2(cut.isEmpty(), qPrintable(at + u": "_s + cut));
             }
         }
     };
@@ -5329,7 +5457,6 @@ void TestMainWindow::fitsFullHd()
         }
         combo->setCurrentIndex(longest);
     };
-    const int width = panel->width();
     pickLongest(child<QComboBox>(u"mcuCombo"_s));
     pickLongest(child<QComboBox>(u"readerCombo"_s));
     for (QComboBox *combo : panel->findChildren<QComboBox *>(QRegularExpression(u"^pin_"_s)))
@@ -5349,7 +5476,6 @@ void TestMainWindow::fitsFullHd()
     check();
     if (QTest::currentTestFailed())
         return;
-    QCOMPARE(panel->width(), width);
 
     // Connected: Wi-Fi button and NFC-V tools, too
     connectLoopback();
@@ -5360,12 +5486,9 @@ void TestMainWindow::fitsFullHd()
     commands << u"wifiget"_s;
     ready.insert(u"cmds"_s, commands);
     m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
-    QVERIFY(!child<QGroupBox>(u"nfcVBox"_s)->isHidden());
+    QVERIFY(!child<QWidget>(u"nfcVBox"_s)->isHidden());
     QVERIFY(!child<QPushButton>(u"wifiButton"_s)->isHidden());
     check();
-    if (QTest::currentTestFailed())
-        return;
-    QCOMPARE(panel->width(), width);
 }
 
 void TestMainWindow::dialogsFitFullHd_data()
@@ -5469,9 +5592,9 @@ void TestMainWindow::dialogsFitFullHd()
     QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(longName));
     opens("delete password", [this] { child<QPushButton>(u"passwordDelete"_s)->click(); });
     for (const QString &name : {u"exportPasswords"_s, u"importPasswords"_s}) {
-        auto *action = m_window->findChild<QAction *>(name);
-        QVERIFY(action->isEnabled());
-        opens("file dialog", [action] { action->trigger(); });
+        auto *button = child<QPushButton>(name);
+        QVERIFY(button->isEnabled());
+        opens("file dialog", [button] { button->click(); });
     }
     for (const auto purpose : {PassphraseDialog::Purpose::Export, PassphraseDialog::Purpose::Import}) {
         PassphraseDialog dialog(purpose, m_window);
@@ -5493,12 +5616,13 @@ void TestMainWindow::dialogsFitFullHd()
     child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
     pick(child<QComboBox>(u"materialCombo"_s), u"PLA+"_s);
     pick(color, u"Basic Black"_s);
+    hex->setText(u"000001"_s);
     opens("other color", [color] { pick(color, u"Basic White"_s); });
     opens("color name", [hex] {
         hex->setText(u"112233"_s);
         emit hex->editingFinished();
     }, {u"name:Night"_s});
-    opens("delete color", [this] { child<QToolButton>(u"deleteColor"_s)->click(); });
+    opens("delete color", [this] { child<QPushButton>(u"deleteColor"_s)->click(); });
     opens("type", [type] { pick(type, u"PETG"_s); });
     // Names without a space
     const QString endless(200, u'W');
@@ -5512,7 +5636,7 @@ void TestMainWindow::dialogsFitFullHd()
     QCOMPARE(color->currentText(), endless);
     opens("long color name", [&] { setHex(u"778899"_s); });
     setHex(u"445566"_s);
-    opens("delete long color", [this] { child<QToolButton>(u"deleteColor"_s)->click(); });
+    opens("delete long color", [this] { child<QPushButton>(u"deleteColor"_s)->click(); });
     child<QComboBox>(u"materialCombo"_s)->setEditText(u"PLA "_s + endless);
     opens("long material", [type] { pick(type, u"PETG"_s); });
 
@@ -5540,10 +5664,7 @@ void TestMainWindow::dialogsFitFullHd()
     opens("AMS", [this, &words] { emit m_window->findChild<BambuClone *>()->amsWarning(words); });
 
     // Window: language, closing
-    for (QAction *action : m_window->findChildren<QAction *>()) {
-        if (action->data().toString() == u"en"_s)
-            opens("language", [action] { action->trigger(); });
-    }
+    opens("language", [this] { pick(child<QComboBox>(u"languageCombo"_s), u"English"_s); });
     const int task = m_window->connection()->processes()->begin(u"Other"_s);
     opens("closing", [this] { m_window->close(); });
     m_window->connection()->processes()->end(task);
@@ -5602,7 +5723,7 @@ void TestMainWindow::questionsFitFullHd()
     asks("OpenSpool, protected", u"openSpoolWrite"_s,
          said("OsdMode", "The password “%1” protects this tag. Write protection is set to none: writing removes the "
                          "password, then anyone can change the tag."), on(closed));
-    child<QRadioButton>(u"protectLock"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"protectionBox"_s)->setMode(TagProtection::Lock);
     const QString locks = said("OpenSpoolWrite", "After writing, the tag is locked permanently and can never be changed "
                                                  "again. Continue?");
     asks("OpenSpool, lock", u"openSpoolWrite"_s, locks, on(ntag));
@@ -5659,7 +5780,7 @@ void TestMainWindow::questionsFitFullHd()
     asks("Bambu clone, Gen 4 with data", u"bambuClone"_s,
          said("OsdMode", "The clone replaces all data and the UID of tag %1."), on(filled));
 
-    // Diagnostics
+    // Tools
     asks("sector scan", u"scanButton"_s,
          said("SectorScan", "The scan tries keys on every sector and writes the first block of each sector back "
                             "unchanged to see whether writing works."), on(used));
@@ -5668,8 +5789,7 @@ void TestMainWindow::questionsFitFullHd()
     auto *tiger = m_window->findChild<TigerTagTab *>();
     auto *tigerBrand = tiger->findChild<QComboBox *>(u"tigerBrand"_s);
     tigerBrand->setCurrentIndex(tigerBrand->findText(u"Acme 3D"_s));
-    auto *product = tiger->findChild<QComboBox *>(u"tigerProduct"_s);
-    product->setCurrentIndex(product->findText(u"Three colours"_s, Qt::MatchContains));
+    pickProduct(tiger, u"Three colours"_s);
     FakeNtag small = ntagFake("NTAG213", "E1101200", 255, junk + QByteArray(140, '\0'));
     asks("TigerTag", u"tigerWrite"_s, otherData, on(small));
     asks("TigerTag, certified", u"tigerWrite"_s, isCertified, on(certified));
@@ -5698,11 +5818,11 @@ void TestMainWindow::questionsFitFullHd()
     QVERIFY2(!image.isEmpty(), qPrintable(error));
     for (qsizetype i = 0; i < image.size(); ++i)
         slix2->blocks[size_t(i / 4)][size_t(i % 4)] = uint8_t(image.at(i));
-    child<QRadioButton>(u"opt_protectLock"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"optProtection"_s)->setMode(TagProtection::Lock);
     asks("OpenPrintTag, lock", u"optWrite"_s,
          said("OpenPrintTagWrite", "After writing, the material data can never be changed again. Only usage data such as "
                                    "the used weight stays writable. Continue?"), on(reader));
-    child<QRadioButton>(u"opt_protectNone"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"optProtection"_s)->setMode(TagProtection::None);
     child<QRadioButton>(u"optNewSpool"_s)->setChecked(true);
     asks("OpenPrintTag, new spool", u"optWrite"_s,
          said("OpenPrintTagWrite", "Writing replaces all OpenPrintTag data on the tag. What the new data does not "
@@ -5771,14 +5891,11 @@ void TestMainWindow::openSpoolTypeAndMaterialCheck()
     auto *type = child<QComboBox>(u"typeCombo"_s);
     auto *material = child<QComboBox>(u"materialCombo"_s);
     auto *tab = m_window->findChild<OpenSpoolTab *>();
-    // Type above material
-    auto *form = qobject_cast<QFormLayout *>(type->parentWidget()->layout());
-    QVERIFY(form);
-    int typeRow = -1, materialRow = -1;
-    QFormLayout::ItemRole role;
-    form->getWidgetPosition(type, &typeRow, &role);
-    form->getWidgetPosition(material, &materialRow, &role);
-    QVERIFY(typeRow >= 0 && typeRow < materialRow);
+    // Side by side, the type last
+    showPage(MainWindow::Page::OpenSpool);
+    const auto at = [this](const QWidget *w) { return w->mapTo(m_window, QPoint()); };
+    QCOMPARE(at(type).y(), at(material).y());
+    QVERIFY(at(brand).x() < at(material).x() && at(material).x() < at(type).x());
 
     // Other field empty: filled without a question
     brand->setEditText(u"Acme"_s); // PLA+, PETG, PEEK
@@ -5891,6 +6008,20 @@ void TestMainWindow::openSpoolTypeAndMaterialCheck()
     QCOMPARE(type->currentText(), u"PETG"_s);
     QVERIFY(material->currentText().isEmpty());
     QVERIFY(logText().contains(u"Material PLA left out: it does not fit the filament type PETG."_s));
+    // Its colors go with it
+    d.material = u"PLA+"_s;
+    d.colorName = u"Basic Black"_s;
+    data = ndef::wrapTlv(openspool::toNdefMessage(d));
+    data.resize(504, '\0');
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    answerSelect("04AABBCCDDEEFF", "ULTRALIGHT_NTAG", "00", "[]");
+    m_device->takeWritten();
+    m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, data));
+    settle();
+    QVERIFY(material->currentText().isEmpty());
+    QCOMPARE(child<QComboBox>(u"colorCombo"_s)->currentText(), u"Basic Black"_s);
+    QVERIFY(child<ColorBoard>(u"colorBoard"_s)->tiles().isEmpty());
+    d.colorName.clear();
     // Fitting values stay, no question afterwards
     d.material = u"PETG-CF"_s;
     data = ndef::wrapTlv(openspool::toNdefMessage(d));
@@ -5965,12 +6096,17 @@ void TestMainWindow::openSpoolColorAndCodeCheck()
     // Empty code: filled without a question
     QVERIFY(dialogDuring([this, color] { pick(color, u"Basic Black"_s); }, {}).isEmpty());
     QCOMPARE(hex->text(), u"000000"_s);
-    // Other code: keep both or adjust
-    QCOMPARE(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, u"Keep both"_s),
-             u"The color code 000000 does not fit the color Basic White (FFFFFF)."_s);
-    QCOMPARE(hex->text(), u"000000"_s);
+    // The code follows the picked color
     QVERIFY(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, {}).isEmpty());
-    pick(color, u"Basic Black"_s);
+    QCOMPARE(hex->text(), u"FFFFFF"_s);
+    QVERIFY(dialogDuring([this, color] { pick(color, u"Basic Black"_s); }, {}).isEmpty());
+    // Other code: keep both or adjust
+    hex->setText(u"000001"_s);
+    QCOMPARE(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, u"Keep both"_s),
+             u"The color code 000001 does not fit the color Basic White (FFFFFF)."_s);
+    QCOMPARE(hex->text(), u"000001"_s);
+    QVERIFY(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, {}).isEmpty());
+    QVERIFY(!dialogDuring([this, color] { pick(color, u"Basic Black"_s); }, u"Keep both"_s).isEmpty());
     QVERIFY(!dialogDuring([this, color] { pick(color, u"Basic White"_s); },
                           u"Use color code FFFFFF"_s)
                  .isEmpty());
@@ -6000,11 +6136,14 @@ void TestMainWindow::openSpoolColorAndCodeCheck()
     QVERIFY(color->itemText(own - 1).isEmpty()); // separator
 
     // Own colors are checked like list colors
-    QVERIFY(!dialogDuring([this, color] { pick(color, u"Basic Black"_s); },
-                          u"Use color code 000000"_s)
-                 .isEmpty());
+    QVERIFY(dialogDuring([this, color] { pick(color, u"Basic Black"_s); }, {}).isEmpty());
+    QCOMPARE(hex->text(), u"000000"_s);
+    QVERIFY(dialogDuring([this, color] { pick(color, u"Night"_s); }, {}).isEmpty());
+    QCOMPARE(hex->text(), u"112233"_s);
+    pick(color, u"Basic Black"_s);
+    hex->setText(u"000001"_s);
     QCOMPARE(dialogDuring([this, color] { pick(color, u"Night"_s); }, u"Use color code 112233"_s),
-             u"The color code 000000 does not fit the color Night (112233)."_s);
+             u"The color code 000001 does not fit the color Night (112233)."_s);
     QCOMPARE(hex->text(), u"112233"_s);
     // Keep both: nothing saved
     QCOMPARE(namesDuring([&] { typeHex(u"445566"_s); }, {QString()}).size(), 1);
@@ -6042,6 +6181,8 @@ void TestMainWindow::openSpoolColorAndCodeCheck()
     QCOMPARE(tab->payload(), written);
 
     // Reading: name and code as on the tag
+    pick(color, u"Basic White"_s);
+    hex->setText(u"FEFEFE"_s);
     QVERIFY(dialogDuring([this, color] { pick(color, u"Basic White"_s); }, u"Keep both"_s)
                 .startsWith(u"The color code FEFEFE does not fit"_s));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
@@ -6261,11 +6402,9 @@ void TestMainWindow::openSpoolTypedFieldsThenMouse()
 
     // Focus left to another tab: no question there
     QVERIFY(typeKeys(type->lineEdit(), u"TPU"_s));
-    auto *tabs = child<QTabWidget>(u"formatTabs"_s);
-    const QPoint diagnostics = tabs->tabBar()->tabRect(5).center();
-    seen = dialogsDuring([tabs, diagnostics] {
-        QTest::mouseClick(tabs->tabBar(), Qt::LeftButton, {}, diagnostics);
-    }, {}, 300);
+    auto *tabs = child<QStackedWidget>(u"pages"_s);
+    auto *toolsButton = child<SideBar>(u"sideBar"_s)->findChild<QButtonGroup *>()->button(int(MainWindow::Page::Tools));
+    seen = dialogsDuring([toolsButton] { QTest::mouseClick(toolsButton, Qt::LeftButton); }, {}, 300);
     QCOMPARE(tabs->currentIndex(), 5);
     QVERIFY(seen.isEmpty());
     // Writing still checks it
@@ -6283,7 +6422,7 @@ void TestMainWindow::openSpoolDeleteOwnColor()
     auto *material = child<QComboBox>(u"materialCombo"_s);
     auto *color = child<QComboBox>(u"colorCombo"_s);
     auto *hex = child<QLineEdit>(u"colorHex"_s);
-    auto *remove = child<QToolButton>(u"deleteColor"_s);
+    auto *remove = child<QPushButton>(u"deleteColor"_s);
     QVERIFY(!remove->isEnabled());
     child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
     pick(material, u"PLA+"_s);
@@ -6294,8 +6433,8 @@ void TestMainWindow::openSpoolDeleteOwnColor()
     typeIn(color, u"Free"_s);
     QVERIFY(!remove->isEnabled());
     QCOMPARE(remove->toolTip(), u"Only own colors can be deleted."_s);
-    QVERIFY(!dialogDuring([this, color] { pick(color, u"Night"_s); }, u"Use color code 112233"_s)
-                 .isEmpty());
+    QVERIFY(dialogDuring([this, color] { pick(color, u"Night"_s); }, {}).isEmpty());
+    QCOMPARE(hex->text(), u"112233"_s);
     QVERIFY(remove->isEnabled());
 
     // Cancel and Escape keep it
@@ -6357,13 +6496,13 @@ void TestMainWindow::buttonsWithoutInput()
     QVERIFY(flash->isEnabled() && flash->toolTip().isEmpty());
     QVERIFY(wifi->toolTip().startsWith(u"Network of the reader"_s));
     QVERIFY(!clone->isEnabled());
-    QCOMPARE(clone->toolTip(), u"Select material and filament/color first."_s);
+    QCOMPARE(clone->toolTip(), u"Select material, type and color first."_s);
     material->setCurrentIndex(material->findText(u"PLA"_s));
     QVERIFY(!clone->isEnabled()); // no color yet
     selectBambuVariant();
     QVERIFY(clone->isEnabled());
-    QVERIFY(clone->toolTip().isEmpty());
-    material->setCurrentIndex(0);
+    QCOMPARE(clone->toolTip(), u"Onto a magic tag: an original cannot be changed."_s);
+    material->setCurrentIndex(-1);
     QVERIFY(!clone->isEnabled());
 
     auto *write = child<QPushButton>(u"nfcVWriteButton"_s);
@@ -6469,8 +6608,8 @@ void TestMainWindow::disconnectDuringActions()
 
 void TestMainWindow::openSpoolWriteFailuresPointToReset()
 {
-    const QString hint = u"Reset the tag if possible: Diagnostics → Tools → Reset tag"_s;
-    const QString analysis = u"What is on the tag: Diagnostics → Tag analysis → Analyse tag"_s;
+    const QString hint = u"Reset the tag if possible: Tools → Reset tag"_s;
+    const QString analysis = u"What is on the tag: Tools → Analyse tag"_s;
     const QString toAnalysis = u"omnispool:analyse"_s;
     connectLoopback();
     feedReader();
@@ -6545,7 +6684,7 @@ void TestMainWindow::logLinksStartResetAndAnalysis()
     m_window->show();
     QVERIFY(QTest::qWaitForWindowExposed(m_window));
     auto *log = child<QPlainTextEdit>(u"log"_s);
-    auto *tabs = child<QTabWidget>(u"formatTabs"_s);
+    auto *tabs = child<QStackedWidget>(u"pages"_s);
     auto *tools = child<QPlainTextEdit>(u"toolsOutput"_s);
     connectLoopback();
     feedReader();
@@ -6616,9 +6755,9 @@ void TestMainWindow::logLinksStartResetAndAnalysis()
     QCOMPARE(logLinks().last(), u"omnispool:analyse"_s);
     QTest::mouseClick(log->viewport(), Qt::LeftButton, {}, lastLogLink());
     QCOMPARE(tabs->currentIndex(), 5);
-    QVERIFY(child<QPlainTextEdit>(u"analysisOutput"_s)->isVisible());
+    QVERIFY(child<QPlainTextEdit>(u"toolsOutput"_s)->isVisible());
     QVERIFY(answerFake(foreign).isEmpty());
-    QVERIFY(child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText().contains(u"0       no known key fits"_s));
+    QVERIFY(child<QPlainTextEdit>(u"toolsOutput"_s)->toPlainText().contains(u"0       no known key fits"_s));
     QCOMPARE(foreign.writes, 0);
 
     // Without a reader: only a message
@@ -6657,7 +6796,7 @@ void TestMainWindow::openSpoolSelectRoutesTags()
 
 void TestMainWindow::analysisErrors()
 {
-    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
     connectLoopback();
     feedOldFirmware();
     QTest::mouseClick(child<QPushButton>(u"analyseButton"_s), Qt::LeftButton);
@@ -6673,7 +6812,7 @@ void TestMainWindow::analysisErrors()
 // The same list as "tag info"
 void TestMainWindow::analysisModes()
 {
-    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
     connectLoopback();
     feedReader();
     FakeClassic tag(64);
@@ -6726,7 +6865,8 @@ void TestMainWindow::bambuReadSavesDump()
     QVERIFY(logText().contains(u"Tag saved:"_s));
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
     QVERIFY(material->findText(u"PETG"_s) >= 0);
-    QCOMPARE(child<QLabel>(u"bambuDbInfo"_s)->text(), u"Filament database as of 2026-01-02"_s);
+    // The lists follow the tag
+    QCOMPARE(material->currentText(), u"PETG"_s);
 }
 
 void TestMainWindow::bambuReadKeepsStoredDump()
@@ -6765,7 +6905,7 @@ void TestMainWindow::bambuReadKeepsStoredDump()
     answerBambuRead(u"0E8976BB"_s, blocks("PETG", "PETG HF"));
     QVERIFY(logText().contains(u"Warning: the tag differs from the saved data of tag 0E8976BB"_s));
     QCOMPARE(fileBytes(), before);
-    QVERIFY(child<QLabel>(u"bambuDumpInfo"_s)->text().contains(u"PETG HF"_s));
+    QVERIFY(m_window->findChild<BambuTab *>()->findChild<SpoolCard *>()->text().contains(u"PETG HF"_s));
 
     // Own scan broken: replaced
     m_dumps[Black].removeLast();
@@ -6838,8 +6978,8 @@ void TestMainWindow::resetOpenSpoolCard()
     feedReader();
 
     // Analysis only: nothing written
-    auto *view = child<QPlainTextEdit>(u"analysisOutput"_s);
-    m_window->findChild<QTabWidget *>(u"formatTabs"_s)->setCurrentIndex(5);
+    auto *view = child<QPlainTextEdit>(u"toolsOutput"_s);
+    m_window->showPage(MainWindow::Page::Tools);
     m_window->show();
     view->setFixedHeight(150); // shorter than the analysis
     for (int i = 0; i < 200; ++i)
@@ -6995,7 +7135,7 @@ void TestMainWindow::cloneTag()
 
 void TestMainWindow::nfcVBox()
 {
-    auto *box = child<QGroupBox>(u"nfcVBox"_s);
+    auto *box = child<QWidget>(u"nfcVBox"_s);
     auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
     QVERIFY(box->isHidden());
     connectLoopback();
@@ -7115,7 +7255,7 @@ void TestMainWindow::nfcVOtherTabs()
     QVERIFY2(click(u"bambuRead"_s).contains(u"Not a MIFARE Classic tag"_s), qPrintable(logText()));
     child<QLineEdit>(u"spoolmanUrl"_s)->setText(u"http://127.0.0.1:9"_s);
     QVERIFY2(click(u"spoolmanFind"_s).contains(u"Tag UID read: E0040108662F6FBC"_s), qPrintable(logText()));
-    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
     click(u"analyseButton"_s);
     QVERIFY2(out->toPlainText().contains(u"UID E0040108662F6FBC"_s), qPrintable(out->toPlainText()));
     QVERIFY2(out->toPlainText().contains(u"empty"_s), qPrintable(out->toPlainText()));
@@ -7326,7 +7466,7 @@ void TestMainWindow::openPrintTagTabModes()
     // Password, then removed with the button
     auto *box = tab->findChild<NtagProtectionBox *>();
     box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
-    tab->findChild<QRadioButton *>(u"opt_protectPassword"_s)->setChecked(true);
+    box->setMode(TagProtection::Password);
     QCOMPARE(tab->request().protection, TagProtection::Password);
     write->click();
     answer();
@@ -7338,9 +7478,9 @@ void TestMainWindow::openPrintTagTabModes()
     answer();
     QCOMPARE(tag->conditions, 0);
     QVERIFY2(logText().contains(u"Password protection removed from the tag."_s), qPrintable(logText()));
-    tab->findChild<QRadioButton *>(u"opt_protectLock"_s)->setChecked(true);
+    box->setMode(TagProtection::Lock);
     QCOMPARE(tab->request().protection, TagProtection::Lock);
-    tab->findChild<QRadioButton *>(u"opt_protectNone"_s)->setChecked(true);
+    box->setMode(TagProtection::None);
     QCOMPARE(tab->request().protection, TagProtection::None);
 
     // A known field with an invalid value stays
@@ -7420,8 +7560,7 @@ void TestMainWindow::openPrintTagFromDatabase()
     QCOMPARE(tab->findChild<QLineEdit *>(u"optColor"_s)->text(), u"000000"_s);
     // Another pick: old values go, own edits stay
     tab->findChild<QLineEdit *>(u"opt_density"_s)->setText(u"1.25"_s);
-    QVERIFY(dialogDuring([&] { pick(name, u"Basic White"_s); }, u"Use color code FFFFFF"_s)
-                .contains(u"000000"_s));
+    QVERIFY(dialogDuring([&] { pick(name, u"Basic White"_s); }, {}).isEmpty());
     QCOMPARE(tab->findChild<QLineEdit *>(u"optColor"_s)->text(), u"FFFFFF"_s);
     QCOMPARE(text("min_print_temperature"), u"210"_s);
     QCOMPARE(text("max_print_temperature"), u"210"_s);
@@ -7539,7 +7678,11 @@ void TestMainWindow::colorCodeWithTransparency()
     for (const QString &code : {u"FFFFFF00"_s, u"AA5500"_s}) {
         tab->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Clear"_s},
                         {u"primary_color"_s, QString(u'#' + code.toLower())}}, {});
-        tab->findChild<QComboBox *>(u"optDbMaterial"_s)->setCurrentText(u"PEEK"_s);
+        // Found by its name; chosen again
+        auto *material = tab->findChild<QComboBox *>(u"optDbMaterial"_s);
+        QCOMPARE(material->currentText(), u"PEEK"_s);
+        material->setCurrentText({});
+        material->setCurrentText(u"PEEK"_s);
         const qsizetype before = logText().count(told);
         pick(optName, u"Clear"_s);
         QCOMPARE(optColor->text(), code);
@@ -7632,10 +7775,10 @@ void TestMainWindow::bambuErrorsPointToReset()
                        {u"message"_s, u"Authentication failed"_s}, {u"block"_s, 0}});
     }
     QVERIFY(logText().contains(u"Bambu key not accepted at sector 0"_s));
-    QVERIFY(logText().contains(u"What is on the tag: Diagnostics → Tag analysis → Analyse tag"_s));
+    QVERIFY(logText().contains(u"What is on the tag: Tools → Analyse tag"_s));
 
     selectBambuVariant();
-    const QString hint = u"Diagnostics → Tools → Reset tag"_s;
+    const QString hint = u"Tools → Reset tag"_s;
     // Firmware refuses after the check
     FakeClassic card(64);
     card.uid = u"0E8976BB"_s;
@@ -7762,40 +7905,40 @@ void TestMainWindow::bambuVariantShowsColor()
 
     auto *material = child<QComboBox>(u"bambuMaterial"_s);
     material->setCurrentIndex(material->findText(u"PLA"_s));
-    auto *variant = child<QComboBox>(u"bambuVariant"_s);
-    const auto colorOf = [variant](const QString &name) {
-        return variant->itemData(variant->findText(name), Qt::DecorationRole);
-    };
-    QCOMPARE(colorOf(u"PLA Basic / Black"_s).value<QColor>(), QColor(0, 0, 0, 255));
-    QCOMPARE(colorOf(u"PLA Basic / Clear"_s).value<QColor>(), QColor(255, 255, 255, 128));
-    QVERIFY(!colorOf(u"PLA Basic / Gray"_s).isValid());
-    QVERIFY(!variant->itemData(0, Qt::DecorationRole).isValid());
+    auto *board = child<ColorBoard>(u"bambuBoard"_s);
+    const auto colorsOf = [board](const QString &name) { return board->tiles().value(board->indexOf(name)).colors; };
+    QCOMPARE(board->tiles().size(), 3);
+    QCOMPARE(colorsOf(u"Black"_s), QList<QColor>{QColor(0, 0, 0, 255)});
+    QCOMPARE(colorsOf(u"Clear"_s), QList<QColor>{QColor(255, 255, 255, 128)});
+    QVERIFY(board->indexOf(u"Gray"_s) >= 0 && colorsOf(u"Gray"_s).isEmpty());
 }
 
-void TestMainWindow::bambuDumpInfoShowsColor()
+void TestMainWindow::bambuCardShowsTag()
 {
     connectLoopback();
-    auto *info = child<QLabel>(u"bambuDumpInfo"_s);
+    auto *card = m_window->findChild<BambuTab *>()->findChild<SpoolCard *>();
+    showPage(MainWindow::Page::BambuLab);
+    // Blocks 5 and 6 with print values
+    QJsonArray tag = blocks("PETG", "PETG HF", "12AB34FF");
+    tag[5] = u"12AB34FFE80300000000E03F00000000"_s;
+    tag[6] = u"3700080001002D00E600BE0000000000"_s;
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
-    answerBambuRead(u"C0FFEE02"_s, blocks("PETG", "PETG HF", "12AB34FF"));
-    QVERIFY(info->text().contains(u"<img src=\"data:image/png;base64,"_s));
-    // The rich text really draws the box
-    QLabel probe;
-    probe.setTextFormat(Qt::RichText);
-    probe.setText(info->text());
-    probe.adjustSize();
-    const QImage image = probe.grab().toImage();
-    int boxPixels = 0;
+    answerBambuRead(u"C0FFEE02"_s, tag);
+    QCOMPARE(card->text(), u"Bambu Lab\nPETG HF\n#12AB34FF\nNozzle: 190–230 °C\nDrying: 55 °C, 8 h\n"
+                           "Weight: 1000 g\nDiameter: 1.75 mm"_s);
+    const QImage image = card->grab().toImage();
+    int pixels = 0;
     for (int y = 0; y < image.height(); ++y) {
         for (int x = 0; x < image.width(); ++x)
-            boxPixels += image.pixelColor(x, y) == QColor(0x12, 0xAB, 0x34) ? 1 : 0;
+            pixels += image.pixelColor(x, y) == QColor(0x12, 0xAB, 0x34) ? 1 : 0;
     }
-    QVERIFY2(boxPixels >= 16, qPrintable(QString::number(boxPixels)));
+    QVERIFY2(pixels >= 1000, qPrintable(QString::number(pixels)));
 
     // Markup in tag text is shown, not interpreted
     QTest::mouseClick(child<QPushButton>(u"bambuRead"_s), Qt::LeftButton);
     answerBambuRead(u"C0FFEE03"_s, blocks("PETG", "A<b>&", "12AB34FF"));
-    QVERIFY(info->text().contains(u"A&lt;b&gt;&amp;"_s));
+    QVERIFY2(card->text().contains(u"A<b>&"_s), qPrintable(card->text()));
+    QCOMPARE(card->findChild<QLabel *>(u"spoolMaterial"_s)->textFormat(), Qt::PlainText);
 }
 
 void TestMainWindow::dataPathOverrides()
@@ -8194,7 +8337,7 @@ void TestMainWindow::sendPasswordsDialog()
 
 void TestMainWindow::sendPasswords()
 {
-    auto *action = m_window->findChild<QAction *>(u"sendPasswords"_s);
+    auto *action = child<QPushButton>(u"sendPasswords"_s);
     QVERIFY(!action->isEnabled());
     QVERIFY(action->toolTip().contains(u"display device"_s));
     connectLoopback();
@@ -8213,7 +8356,7 @@ void TestMainWindow::sendPasswords()
             accept ? dialog->accept() : dialog->reject();
         });
         m_device->takeWritten();
-        action->trigger();
+        action->click();
     };
     send(false);
     QCoreApplication::processEvents();
@@ -8339,8 +8482,8 @@ void TestMainWindow::sessionPassword()
     auto *otherNote = child<QLabel>(u"opt_protectionNote"_s);
     emit otherNote->linkActivated(u"digits"_s);
     QTRY_VERIFY(otherNote->text().contains(temp.digits()));
-    QVERIFY(!child<QPushButton>(u"opt_passwordDelete"_s)->isEnabled());
-    QCOMPARE(child<QPushButton>(u"opt_passwordDelete"_s)->toolTip(), u"Only saved passwords can be deleted."_s);
+    // Only saved ones are listed for deleting
+    QVERIFY(!m_window->findChild<QPushButton *>(u"passwordDelete"_s));
     // and must not use the name again
     QVERIFY(store->takenNames().contains(u"Temp"_s));
     QVERIFY(!store->contains(u"Temp"_s));
@@ -8366,17 +8509,19 @@ void TestMainWindow::deletePassword()
     store->add({u"Regal"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")},
                [&added](bool ok, const QString &) { added = ok; });
     QTRY_VERIFY(added);
-    QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(u"Regal"_s));
-    auto *remove = child<QPushButton>(u"passwordDelete"_s);
-    QVERIFY(remove->isEnabled() && remove->toolTip().isEmpty());
+    auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
+    QVERIFY(box->selectName(u"Regal"_s));
+    QCOMPARE(child<ui::ElidedLabel>(u"passwordName"_s)->fullText(), u"Regal"_s);
+    QPointer<QPushButton> remove = child<QPushButton>(u"passwordDelete"_s);
     answerNextMessageBox(QMessageBox::No);
     remove->click();
     QVERIFY(store->contains(u"Regal"_s));
     answerNextMessageBox(QMessageBox::Yes);
     remove->click();
     QTRY_VERIFY(!store->contains(u"Regal"_s));
-    QVERIFY(!remove->isEnabled());
-    QCOMPARE(remove->toolTip(), u"Only saved passwords can be deleted."_s);
+    QTRY_VERIFY(!remove);
+    QVERIFY(!m_window->findChild<QPushButton *>(u"passwordDelete"_s));
+    QVERIFY(!box->selectName(u"Regal"_s));
 }
 
 // No reader setting between two steps
@@ -8388,6 +8533,16 @@ void TestMainWindow::wiringLockedDuringTasks()
     feedReaderSetting(R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}])");
     for (const QJsonObject &line : sentLines())
         reply(line, {{u"status"_s, u"ok"_s}});
+    // It works: nothing to change
+    QVERIFY(!bus->isEnabled());
+    QVERIFY(!ss->isEnabled());
+    feedReaderSetting("[{}]");
+    for (QList<QJsonObject> lines = sentLines(); !lines.isEmpty(); lines = sentLines()) {
+        for (const QJsonObject &line : std::as_const(lines))
+            reply(line, line.value(u"cmd"_s).toString() == u"cfgset"_s
+                            ? QJsonObject{{u"status"_s, u"error"_s}, {u"code"_s, u"no_reader"_s}}
+                            : QJsonObject{{u"status"_s, u"ok"_s}});
+    }
     QVERIFY(bus->isEnabled());
     QVERIFY(ss->isEnabled());
     ProcessTracker *tasks = m_window->connection()->processes();
@@ -8429,7 +8584,7 @@ void TestMainWindow::openSpoolWriteWithSessionPassword()
     fillOpenSpoolForm();
     auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
     box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
-    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"protectionBox"_s)->setMode(TagProtection::Password);
     FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     passNtagCheck(tag);
@@ -8463,7 +8618,7 @@ void TestMainWindow::openSpoolWriteWithSavedPassword()
     feedReader();
     fillOpenSpoolForm();
     QVERIFY(child<NtagProtectionBox>(u"protectionBox"_s)->selectName(u"Werkstatt"_s));
-    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"protectionBox"_s)->setMode(TagProtection::Password);
     FakeNtag tag = ntagFake("NTAG216", "E1106D00", 255, QByteArray(888, '\0'));
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     passNtagCheck(tag);
@@ -8533,7 +8688,7 @@ void TestMainWindow::openSpoolChosenPasswordReads()
     fillOpenSpoolForm();
     auto *box = child<NtagProtectionBox>(u"protectionBox"_s);
     box->addSessionPassword({u"Temp"_s, QByteArray::fromHex("11223344"), QByteArray::fromHex("AABB")});
-    child<QRadioButton>(u"protectPassword"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"protectionBox"_s)->setMode(TagProtection::Password);
     FakeNtag tag = ntagFake("NTAG215", "E1103E00", 2, QByteArray(504, '\0'));
     tag.pwd = QByteArray::fromHex("11223344");
     tag.access = 0x80; // reading needs it, too
@@ -8552,7 +8707,7 @@ void TestMainWindow::openSpoolLockNeedsConfirmation()
     connectLoopback();
     feedReader();
     fillOpenSpoolForm();
-    child<QRadioButton>(u"protectLock"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"protectionBox"_s)->setMode(TagProtection::Lock);
     // Asked after the read-only check; no: nothing more
     FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
     answerNextMessageBox(QMessageBox::No);
@@ -8591,7 +8746,7 @@ void TestMainWindow::openSpoolLockMagicNote()
     connectLoopback();
     feedReader();
     fillOpenSpoolForm();
-    child<QRadioButton>(u"protectLock"_s)->setChecked(true);
+    child<NtagProtectionBox>(u"protectionBox"_s)->setMode(TagProtection::Lock);
     QString question;
     QTimer watch;
     connect(&watch, &QTimer::timeout, this, [&question] {
@@ -8624,14 +8779,18 @@ void TestMainWindow::tigerTagTabForm()
     auto *tab = m_window->findChild<TigerTagTab *>();
     QVERIFY(tab);
     auto *brand = tab->findChild<QComboBox *>(u"tigerBrand"_s);
-    auto *product = tab->findChild<QComboBox *>(u"tigerProduct"_s);
+    auto *series = tab->findChild<QComboBox *>(u"tigerSeries"_s);
+    auto *board = tab->findChild<ColorBoard *>();
     auto *material = tab->findChild<QComboBox *>(u"tigerMaterial"_s);
     auto *aspect = tab->findChild<QComboBox *>(u"tigerAspect"_s);
     auto *state = tab->findChild<QLabel *>(u"tigerState"_s);
     const auto color = [tab](int i) { return tab->findChild<QLineEdit *>(u"tigerColor%1"_s.arg(i)); };
     QVERIFY(state->text().isEmpty());
-    QCOMPARE(tab->findChild<QLabel *>(u"tigerDbInfo"_s)->text(), u"Filament database as of 2026-01-02"_s);
     QCOMPARE(tab->data().kind, osc::tiger::Kind::Standard);
+    // The fields appear with the tile
+    QVERIFY(material->isHidden() || !material->isVisibleTo(tab));
+    QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(board->extra()).center());
+    QVERIFY(material->isVisibleTo(tab));
     // Own values: recommended temperatures, one color
     material->setCurrentIndex(material->findText(u"PLA"_s));
     QVERIFY(tab->data().nozzleMax > 0);
@@ -8665,20 +8824,24 @@ void TestMainWindow::tigerTagTabForm()
     QVERIFY(state->text().isEmpty());
     // A product fixes its values
     brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
-    QVERIFY(product->isEnabled() && product->count() > 1);
-    QCOMPARE(product->currentIndex(), 0);
-    const int three = product->findText(u"Three colours"_s, Qt::MatchContains);
-    QVERIFY(three > 0);
-    product->setCurrentIndex(three);
+    QVERIFY(series->isEnabled() && series->count() >= 1);
+    QCOMPARE(board->current(), board->extra()); // what was entered stays
+    pickProduct(tab, u"Three colours"_s);
     QCOMPARE(tab->data().kind, osc::tiger::Kind::Plus);
     QCOMPARE(tab->data().product, 16U);
     QCOMPARE(tab->data().measure, 1000U);
-    QVERIFY(!material->isEnabled() && !color(1)->isEnabled());
+    QVERIFY(!material->isVisibleTo(tab) && !color(1)->isVisibleTo(tab));
     QCOMPARE(color(3)->text().toUpper(), u"070809"_s);
-    product->setCurrentIndex(0);
+    QCOMPARE(board->tiles().at(board->current()).colors.size(), 3);
+    const QString card = tab->findChild<SpoolCard *>()->text();
+    QVERIFY2(card.startsWith(u"Acme 3D\n"_s) && card.contains(u"Three colours"_s) && card.contains(u"Weight: 1000 g"_s),
+             qPrintable(card));
+    // Own values start with those of the product
+    QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(board->extra()).center());
     QCOMPARE(tab->data().kind, osc::tiger::Kind::Standard);
     QCOMPARE(int(tab->data().brand), 1);
-    QVERIFY(material->isEnabled());
+    QCOMPARE(tab->data().measure, 1000U);
+    QVERIFY(material->isVisibleTo(tab));
 }
 
 void TestMainWindow::tigerTagTabWriteAndRead()
@@ -8687,7 +8850,6 @@ void TestMainWindow::tigerTagTabWriteAndRead()
     feedReader();
     auto *tab = m_window->findChild<TigerTagTab *>();
     auto *brand = tab->findChild<QComboBox *>(u"tigerBrand"_s);
-    auto *product = tab->findChild<QComboBox *>(u"tigerProduct"_s);
     auto *state = tab->findChild<QLabel *>(u"tigerState"_s);
     auto *write = tab->findChild<QPushButton *>(u"tigerWrite"_s);
     auto *read = tab->findChild<QPushButton *>(u"tigerRead"_s);
@@ -8702,7 +8864,7 @@ void TestMainWindow::tigerTagTabWriteAndRead()
     answer();
     QVERIFY2(logText().contains(u"The tag holds no TigerTag data."_s), qPrintable(logText()));
     brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
-    product->setCurrentIndex(product->findText(u"Three colours"_s, Qt::MatchContains));
+    pickProduct(tab, u"Three colours"_s);
     tab->findChild<QLineEdit *>(u"tigerMessage"_s)->setText(u"Shelf 3"_s);
     write->click();
     answer();
@@ -8765,11 +8927,6 @@ void TestMainWindow::tigerTagTabWriteAndRead()
     QCOMPARE(int(tab->data().alpha), 255);
     brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
     QCOMPARE(int(tab->data().tagIndex), 0);
-    // Two products, same text: the chosen one stays
-    product->addItem(product->itemText(2), 3);
-    product->setCurrentIndex(product->count() - 1);
-    emit product->lineEdit()->editingFinished();
-    QCOMPARE(product->currentIndex(), product->count() - 1);
     // With a password: refused, not one write
     tag.auth0 = 4;
     const int writes = tag.writes;
@@ -8782,7 +8939,6 @@ void TestMainWindow::tigerTagTabWriteAndRead()
 void TestMainWindow::tigerTagTabUpdate()
 {
     auto *tab = m_window->findChild<TigerTagTab *>();
-    auto *info = tab->findChild<QLabel *>(u"tigerDbInfo"_s);
     auto *db = m_window->findChild<TigerTagDb *>();
     // A weight alone is no blank form
     auto *weight = tab->findChild<QSpinBox *>(u"tigerWeight"_s);
@@ -8815,9 +8971,9 @@ void TestMainWindow::tigerTagTabUpdate()
     auto *brand = tab->findChild<QComboBox *>(u"tigerBrand"_s);
     const auto isOld = [&] {
         return brand->findText(u"Acme 3D"_s) >= 0 && brand->findText(u"Acme Two"_s) < 0
-               && info->text() == u"Filament database as of 2026-01-02"_s && color->text() == u"12"_s;
+               && db->date() == u"2026-01-02"_s && color->text() == u"12"_s;
     };
-    DatabasesWindow shown(m_window, u"tigerDatabases"_s);
+    DatabasesPage shown(m_window);
     shown.load->click();
     QTRY_VERIFY(web.requests.contains(web.mute));
     shown.cancel->click();
@@ -8826,17 +8982,17 @@ void TestMainWindow::tigerTagTabUpdate()
     web.status = 500;
     shown.load->click();
     QTRY_VERIFY(shown.load->isEnabled());
-    QCOMPARE(shown.status->text(), u"OpenSpool: Download failed: HTTP 500"_s);
+    QCOMPARE(shown.status(), u"OpenSpool: Download failed: HTTP 500"_s);
     QVERIFY(isOld());
     // Whole: they follow, what is typed stays
     web.status = 200;
     shown.load->click();
     QTRY_VERIFY(shown.load->isEnabled());
-    QCOMPARE(shown.status->text(), u"New: TigerTag"_s);
+    QCOMPARE(shown.status(), u"Databases loaded: TigerTag"_s);
     QVERIFY(brand->findText(u"Acme Two"_s) >= 0 && brand->findText(u"Acme 3D"_s) < 0);
     QCOMPARE(color->text(), u"12"_s);
     QCOMPARE(material->currentText(), u"PLA"_s);
-    QCOMPARE(info->text(), u"Filament database as of 2026-12-09"_s);
+    QCOMPARE(db->date(), u"2026-12-09"_s);
 }
 
 // The user enters it
@@ -8888,39 +9044,636 @@ void TestMainWindow::productWithoutColorCode()
     QVERIFY(m_device->takeWritten().isEmpty());
 }
 
-void TestMainWindow::databasesDialogOpens()
+void TestMainWindow::databasesOpens()
 {
-    m_window->show();
-    for (const QString &name : {u"filamentDatabases"_s, u"optDatabases"_s, u"tigerDatabases"_s, u"bambuDatabases"_s}) {
-        child<QPushButton>(name)->click();
-        QPointer<QDialog> dialog = m_window->findChild<QDialog *>(u"databasesDialog"_s);
-        QVERIFY(dialog && dialog->isVisible() && dialog->isModal());
-        QVERIFY(dialog->minimumHeight() >= dialog->layout()->totalMinimumSize().height());
-        const auto date = [&](const char *kind) { return dialog->findChild<QLabel *>(u"databaseDate_"_s + QLatin1StringView(kind))->text(); };
-        QCOMPARE(date("openspool"), u"As of 2026-12-03"_s);
-        QCOMPARE(date("openprinttag"), u"As of 2026-12-03"_s);
-        QCOMPARE(date("tigertag"), u"As of 2026-01-02"_s);
-        QCOMPARE(date("bambu"), u"As of 2026-01-02"_s);
-        QVERIFY(dialog->findChild<QPushButton *>(u"databasesLoad"_s)->isEnabled());
-        auto *send = dialog->findChild<QPushButton *>(u"databasesSend"_s);
-        QVERIFY(!send->isEnabled());
-        QCOMPARE(send->toolTip(), u"Connect a display with current firmware first."_s);
-        for (const QString &hidden : {u"databasesBar"_s, u"databasesCancel"_s})
-            QVERIFY(dialog->findChild<QWidget *>(hidden)->isHidden());
-        dialog->reject();
-        QTRY_VERIFY(!dialog);
-    }
+    DatabasesPage shown(m_window);
+    const QString old = u"Database of 02/01/2026"_s, newer = u"Database of 03/12/2026"_s;
+    QCOMPARE(shown.dates(), (QStringList{newer, newer, old, old}));
+    QVERIFY(shown.load->isEnabled() && !shown.send->isEnabled());
+    QCOMPARE(shown.send->toolTip(), u"Connect a display with current firmware first."_s);
+    QVERIFY(shown.bar->isHidden() && shown.cancel->isHidden());
+    const QStringList missing{u"filamentDbMissing"_s, u"optDbMissing"_s, u"tigerDbMissing"_s, u"bambuDbMissing"_s};
+    for (const QString &name : missing)
+        QVERIFY2(child<QWidget>(name)->isHidden(), qPrintable(name));
     // A reader without screen takes none
     connectReader();
-    child<QPushButton>(u"filamentDatabases"_s)->click();
-    auto *dialog = m_window->findChild<QDialog *>(u"databasesDialog"_s);
-    QVERIFY(!dialog->findChild<QPushButton *>(u"databasesSend"_s)->isEnabled());
-    dialog->reject();
+    QVERIFY(!shown.send->isEnabled());
     // Missing ones
     QVERIFY(QFile::remove(QDir(m_shippedDir).filePath(u"bambu.index"_s)));
     m_window->findChild<Databases *>()->load(Kind::Bambu);
-    QCOMPARE(child<QLabel>(u"bambuDbInfo"_s)->text(), u"Filament database not loaded."_s);
-    QCOMPARE(child<QComboBox>(u"bambuMaterial"_s)->count(), 1); // only the empty one
+    QCOMPARE(shown.dates().last(), u"Database not loaded"_s);
+    for (const QString &name : missing)
+        QCOMPARE(child<QWidget>(name)->isHidden(), name != missing.last());
+    QCOMPARE(child<QComboBox>(u"bambuMaterial"_s)->count(), 0);
+}
+
+// Off: no page, its database is left alone
+void TestMainWindow::usedTags()
+{
+    FakeOriginals web;
+    changeProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    DatabasesPage shown(m_window);
+    auto *bar = child<SideBar>(u"sideBar"_s);
+    const auto use = [this](const QString &id) { return child<QCheckBox>(u"useTag_"_s + id); };
+    const std::pair<QString, MainWindow::Page> tags[] = {{u"spoolman"_s, MainWindow::Page::Spoolman},
+                                                         {u"openspool"_s, MainWindow::Page::OpenSpool},
+                                                         {u"openprinttag"_s, MainWindow::Page::OpenPrintTag},
+                                                         {u"tigertag"_s, MainWindow::Page::TigerTag},
+                                                         {u"bambu"_s, MainWindow::Page::BambuLab}};
+    for (const auto &[id, page] : tags) {
+        QVERIFY2(use(id)->isChecked() && bar->isPageVisible(int(page)), qPrintable(id));
+        QCOMPARE(use(id)->accessibleName(), bar->findChild<QButtonGroup *>()->button(int(page))->text());
+        use(id)->click();
+        QVERIFY2(!use(id)->isChecked() && !bar->isPageVisible(int(page)), qPrintable(id));
+        QCOMPARE(bar->current(), int(MainWindow::Page::Settings));
+    }
+    // None left: nothing to load, no server
+    QVERIFY(!shown.load->isEnabled());
+    QVERIFY(child<QPushButton>(u"spoolmanChange"_s)->parentWidget()->isHidden());
+    QVERIFY(child<QPushButton>(u"spoolmanSend"_s)->isHidden());
+    use(u"openspool"_s)->click();
+    use(u"tigertag"_s)->click();
+    QVERIFY(shown.load->isEnabled());
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status(), u"Databases loaded: OpenSpool, TigerTag"_s);
+    for (const Kind kind : {Kind::OpenPrintTag, Kind::Bambu}) {
+        const QString repository = QString::fromLatin1(FakeProjects::repository(kind));
+        for (const QString &request : web.requests)
+            QVERIFY2(!request.contains(repository), qPrintable(request));
+    }
+    QCOMPARE(changedLists(), (QStringList{u"Spool"_s, u"Gamma"_s}));
+
+    // The next start: the first page in use
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+    bar = child<SideBar>(u"sideBar"_s);
+    QCOMPARE(bar->pages(), (QList<int>{int(MainWindow::Page::OpenSpool), int(MainWindow::Page::TigerTag),
+                                       int(MainWindow::Page::Tools), int(MainWindow::Page::Settings),
+                                       int(MainWindow::Page::Reader)}));
+    QCOMPARE(bar->current(), int(MainWindow::Page::OpenSpool));
+    // Not read at the start, read when wanted
+    QCOMPARE(child<QComboBox>(u"optBrand"_s)->count(), 0);
+    QCOMPARE(DatabasesPage(m_window).dates().at(1), u"Database of 03/12/2026"_s);
+    QVERIFY(dialogDuring([&] { use(u"openprinttag"_s)->click(); }, {}).isEmpty());
+    QVERIFY(child<QComboBox>(u"optBrand"_s)->count() > 0);
+    QVERIFY(bar->isPageVisible(int(MainWindow::Page::OpenPrintTag)));
+}
+
+// Turned on later without a database: asks first
+void TestMainWindow::usedTagAsksToLoad()
+{
+    FakeOriginals web;
+    fillProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    usedtags::setUsed(u"tigertag"_s, false);
+    for (const char *name : {"tigertag.index", "tigertag.data"})
+        QVERIFY(QFile::remove(QDir(m_shippedDir).filePath(QLatin1StringView(name))));
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+    DatabasesPage shown(m_window);
+    auto *use = child<QCheckBox>(u"useTag_tigertag"_s);
+    QCOMPARE(shown.dates().at(2), u"Database not loaded"_s);
+    const auto turnOn = [use] { use->click(); };
+    QCOMPARE(dialogDuring(turnOn, u"Cancel"_s), u"The database of TigerTag is not loaded yet."_s);
+    QVERIFY(use->isChecked() && web.requests.isEmpty() && shown.load->isEnabled());
+    // Its page offers it, too
+    QVERIFY(!child<QWidget>(u"tigerDbMissing"_s)->isHidden());
+    use->click();
+    QCOMPARE(dialogDuring(turnOn, u"Load"_s), u"The database of TigerTag is not loaded yet."_s);
+    QVERIFY(!shown.bar->isHidden() && !shown.cancel->isHidden());
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status(), u"Databases loaded: TigerTag"_s);
+    QCOMPARE(shown.dates().at(2), u"Database of 02/01/2026"_s);
+    QVERIFY(child<QWidget>(u"tigerDbMissing"_s)->isHidden());
+    QVERIFY(child<QComboBox>(u"tigerBrand"_s)->count() > 0);
+    // There already: no question
+    use->click();
+    QVERIFY(dialogDuring(turnOn, {}).isEmpty());
+}
+
+// The button on a tag page
+void TestMainWindow::missingDatabaseLoads()
+{
+    FakeOriginals web;
+    fillProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    QVERIFY(QDir(m_shippedDir).removeRecursively());
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::OpenSpool)) + u"/tar.gz/refs/heads/main"_s;
+    DatabasesPage shown(m_window);
+    child<QPushButton>(u"filamentDbLoad"_s)->click();
+    QTRY_VERIFY2(web.requests.contains(web.mute), qPrintable(web.requests.join(u' ')));
+    // One after the other
+    child<QPushButton>(u"bambuDbLoad"_s)->click();
+    child<QPushButton>(u"bambuDbLoad"_s)->click();
+    shown.cancel->click(); // ends both
+    QTRY_VERIFY(shown.load->isEnabled());
+    QCOMPARE(shown.status(), u"Cancelled."_s);
+    web.mute.clear();
+    child<QPushButton>(u"filamentDbLoad"_s)->click();
+    child<QPushButton>(u"bambuDbLoad"_s)->click();
+    QTRY_COMPARE(shown.status(), u"Databases loaded: Bambu Lab"_s);
+    QCOMPARE(shown.dates(), (QStringList{u"Database of 03/12/2026"_s, u"Database not loaded"_s, u"Database not loaded"_s,
+                                         u"Database of 02/01/2026"_s}));
+    child<QPushButton>(u"optDbLoad"_s)->click();
+    QTRY_COMPARE(shown.status(), u"Databases loaded: OpenPrintTag"_s);
+    child<QPushButton>(u"tigerDbLoad"_s)->click();
+    QTRY_COMPARE(shown.status(), u"Databases loaded: TigerTag"_s);
+}
+
+// What a tag says stays during a download
+void TestMainWindow::downloadBesideReader()
+{
+    FakeOriginals web;
+    fillProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    web.setDate(Kind::Bambu, u"2026-12-09T00:00:00Z"_s);
+    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::Bambu)) + u"/git-upload-pack"_s;
+    connectReader();
+    DatabasesPage shown(m_window);
+    shown.load->click();
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    child<QPushButton>(u"openSpoolRead"_s)->click();
+    QVERIFY(shown.bar->isHidden() && shown.cancel->isHidden());
+    QVERIFY2(shown.status().contains(u"on the reader"_s), qPrintable(shown.status()));
+    noTag();
+    const QString result = shown.status();
+    QVERIFY(!result.startsWith(u"Loading"_s));
+    QTRY_VERIFY(!shown.cancel->isHidden() && !shown.bar->isHidden());
+    QCOMPARE(shown.status(), result);
+    shown.cancel->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+}
+
+// The next download hides no failure before it
+void TestMainWindow::queuedDownloads()
+{
+    FakeOriginals web;
+    fillProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    const auto start = [&] {
+        for (const QString &folder : {m_shippedDir, m_ownDir})
+            QDir(folder).removeRecursively();
+        delete m_window;
+        m_window = new MainWindow;
+        m_device = new LoopbackDevice(m_window);
+    };
+    const QString first = QString::fromLatin1(FakeProjects::repository(Kind::OpenSpool)) + u"/tar.gz/refs/heads/main"_s;
+
+    // A tag fails during the first
+    start();
+    web.mute = first;
+    connectReader();
+    {
+        DatabasesPage shown(m_window);
+        child<QPushButton>(u"filamentDbLoad"_s)->click();
+        QTRY_VERIFY(web.requests.contains(first));
+        child<QPushButton>(u"bambuDbLoad"_s)->click();
+        child<QPushButton>(u"openSpoolRead"_s)->click();
+        noTag();
+        const QString failure = shown.status();
+        QVERIFY(!failure.startsWith(u"Loading"_s));
+        web.answerMuted();
+        QTRY_VERIFY(logText().contains(u"Databases loaded: Bambu Lab"_s));
+        QVERIFY(logText().contains(u"Databases loaded: OpenSpool"_s));
+        QTRY_VERIFY(shown.load->isEnabled() && shown.bar->isHidden());
+        QCOMPARE(shown.status(), failure);
+    }
+
+    // Sending fails, then a download
+    web.mute.clear();
+    start();
+    FakeDataCard card;
+    card.there = false;
+    FakeFwReader reader;
+    reader.card = &card;
+    ReaderDevice device(&reader);
+    m_window->connection()->attachDevice(&device);
+    device.feed(QJsonDocument(reader.identity("ready")).toJson(QJsonDocument::Compact) + '\n');
+    DatabasesPage shown(m_window);
+    QTRY_VERIFY(shown.send->isEnabled());
+    shown.send->click();
+    child<QPushButton>(u"bambuDbLoad"_s)->click();
+    QTRY_VERIFY(logText().contains(u"Databases loaded: Bambu Lab"_s));
+    QTRY_VERIFY(shown.load->isEnabled() && shown.bar->isHidden());
+    QVERIFY2(shown.status().contains(u"microSD"_s), qPrintable(shown.status()));
+    delete m_window; // before its device
+    m_window = nullptr;
+}
+
+// The list belongs to the server entered now
+void TestMainWindow::otherServerMeanwhile()
+{
+    FakeSpoolman slow, fake;
+    QVERIFY(slow.isListening() && fake.isListening());
+    DatabasesPage shown(m_window);
+    auto *dialog = child<QDialog>(u"spoolmanServerDialog"_s);
+    auto *address = child<QLineEdit>(u"spoolmanUrl"_s);
+    auto *table = child<QTableWidget>(u"spoolTable"_s);
+    const auto enter = [&](const FakeSpoolman &server) {
+        child<QPushButton>(u"spoolmanChange"_s)->click();
+        address->setText(server.url());
+        dialog->reject();
+    };
+    // Never answered: dropped with the time limit
+    slow.hang();
+    enter(slow);
+    QTRY_COMPARE(slow.requests.size(), 1);
+    fake.reply(200, R"({"version":"0.27.1"})");
+    fake.reply(200, R"([{"id":3,"archived":false,"remaining_weight":500,"filament":{"id":1,"name":"Sky","material":"PLA"}}])");
+    enter(fake);
+    QVERIFY(fake.requests.isEmpty());
+    QTRY_COMPARE_WITH_TIMEOUT(table->rowCount(), 1, 15000);
+    QCOMPARE(fake.requests.size(), 2);
+    // Another server: its spools have other numbers
+    slow.hang();
+    enter(slow);
+    QCOMPARE(table->rowCount(), 0);
+}
+
+void TestMainWindow::spoolmanServer()
+{
+    FakeSpoolman fake;
+    QVERIFY(fake.isListening());
+    DatabasesPage shown(m_window);
+    auto *dialog = child<QDialog>(u"spoolmanServerDialog"_s);
+    auto *address = child<QLineEdit>(u"spoolmanUrl"_s);
+    auto *told = child<ui::ElidedLabel>(u"spoolmanServer"_s);
+    QCOMPARE(told->fullText(), u"Not entered yet"_s);
+    for (const auto &[button, path] : {std::pair{u"spoolmanEnterServer"_s, QString()}, std::pair{u"spoolmanChange"_s, u"/base"_s}}) {
+        child<QPushButton>(button)->click();
+        QVERIFY(dialog->isVisible());
+        fake.requests.clear();
+        fake.reply(200, R"({"version":"0.27.1"})");
+        fake.reply(200, "[]");
+        address->setText(fake.url(path));
+        dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Close)->click();
+        QVERIFY(!dialog->isVisible());
+        QCOMPARE(told->fullText(), fake.url(path));
+        QCOMPARE(QSettings().value(SpoolmanLink::urlKey()).toString(), fake.url(path));
+        QTRY_COMPARE(fake.requests.size(), 2);
+        QVERIFY2(fake.lines().last().startsWith("GET " + path.toLatin1() + "/api/v1/spool"), fake.lines().last().constData());
+        QTRY_VERIFY(child<QPushButton>(u"spoolmanRefresh"_s)->isEnabled());
+    }
+    // Emptied: nothing is asked for
+    fake.requests.clear();
+    child<QPushButton>(u"spoolmanChange"_s)->click();
+    address->clear();
+    dialog->reject();
+    QCOMPARE(told->fullText(), u"Not entered yet"_s);
+    QCoreApplication::processEvents();
+    QVERIFY(fake.requests.isEmpty());
+}
+
+void TestMainWindow::appearance()
+{
+    const theme::Mode before = theme::setting();
+    const auto restore = qScopeGuard([before] { theme::setSetting(before); });
+    auto *segments = child<ui::Segments>(u"appearance"_s);
+    const QList<QAbstractButton *> buttons = segments->findChildren<QAbstractButton *>();
+    QCOMPARE(buttons.size(), 3);
+    for (const auto &[text, mode] : {std::pair{u"Light"_s, theme::Mode::Light}, std::pair{u"Dark"_s, theme::Mode::Dark},
+                                     std::pair{u"System"_s, theme::Mode::System}}) {
+        for (QAbstractButton *button : buttons) {
+            if (button->text() == text)
+                button->click();
+        }
+        QVERIFY2(theme::setting() == mode, qPrintable(text));
+        if (mode != theme::Mode::System)
+            QTRY_COMPARE(m_window->palette().color(QPalette::Window).lightness() > 128, mode == theme::Mode::Light);
+    }
+}
+
+void TestMainWindow::settingsNewPassword()
+{
+    auto *add = child<QPushButton>(u"addPassword"_s);
+    PasswordStore *store = m_window->passwordStore();
+    const auto names = [this] {
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QStringList out;
+        for (const auto *label : m_window->findChildren<ui::ElidedLabel *>(u"passwordName"_s))
+            out << label->fullText();
+        return out;
+    };
+    const auto enter = [add](const QString &name, bool remember) {
+        QTimer::singleShot(0, add, [name, remember] {
+            auto *dialog = qobject_cast<NewPasswordDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->findChild<QLineEdit *>(u"newPasswordName"_s)->setText(name);
+            dialog->findChild<QCheckBox *>(u"newPasswordRemember"_s)->setChecked(remember);
+            dialog->accept();
+        });
+        add->click();
+    };
+    enter(u"Shelf"_s, true);
+    QTRY_VERIFY(store->contains(u"Shelf"_s));
+    QCOMPARE(names(), QStringList{u"Shelf"_s});
+    // Not saved: listed, too, but nothing to delete
+    enter(u"Box"_s, false);
+    QVERIFY(!store->names().contains(u"Box"_s));
+    QCOMPARE(names(), (QStringList{u"Shelf"_s, u"Box"_s}));
+    QCOMPARE(m_window->findChildren<QPushButton *>(u"passwordDelete"_s).size(), 1);
+}
+
+// After a long report, too
+void TestMainWindow::toolsShowNewOutput()
+{
+    showPage(MainWindow::Page::Tools);
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
+    out->setPlainText(QString(200, u'\n') + u"end"_s);
+    out->moveCursor(QTextCursor::Start);
+    QCOMPARE(out->verticalScrollBar()->value(), 0);
+    child<QLineEdit>(u"kdfUid"_s)->setText(u"4DD364F4"_s);
+    child<QPushButton>(u"kdfButton"_s)->click();
+    QVERIFY(out->toPlainText().size() > 300);
+    QCOMPARE(out->verticalScrollBar()->value(), out->verticalScrollBar()->maximum());
+}
+
+// The tiles belong to brand and material read
+void TestMainWindow::readTagShowsItsColors()
+{
+    const auto names = [](const ColorBoard *board) {
+        QStringList out;
+        for (const ColorBoard::Tile &tile : board->tiles())
+            out << tile.name;
+        out.sort();
+        return out;
+    };
+    auto *open = m_window->findChild<OpenSpoolTab *>();
+    auto *board = child<ColorBoard>(u"colorBoard"_s);
+    child<QComboBox>(u"brandCombo"_s)->setEditText(u"Acme"_s);
+    pick(child<QComboBox>(u"materialCombo"_s), u"PETG"_s);
+    settle();
+    QCOMPARE(names(board), QStringList{u"Plain Red"_s});
+    OpenSpoolData data;
+    data.brand = u"Acme"_s;
+    data.material = u"PLA+"_s;
+    data.colorName = u"Basic White"_s;
+    data.colorHex = u"FFFFFF"_s;
+    open->setData(data);
+    settle();
+    QCOMPARE(names(board), (QStringList{u"Basic Black"_s, u"Basic White"_s}));
+    QCOMPARE(board->current(), board->indexOf(u"Basic White"_s));
+    QCOMPARE(child<QComboBox>(u"materialCombo"_s)->count(), 3);
+    // Unknown brand or no material: no tiles
+    data.material.clear();
+    open->setData(data);
+    settle();
+    QVERIFY(board->tiles().isEmpty());
+    data.brand = u"Nobody"_s;
+    data.material = u"PLA+"_s;
+    open->setData(data);
+    settle();
+    QVERIFY(board->tiles().isEmpty());
+    QCOMPARE(board->current(), board->extra());
+
+    auto *print = m_window->findChild<OpenPrintTagTab *>();
+    auto *printBoard = print->findChild<ColorBoard *>();
+    auto *material = print->findChild<QComboBox *>(u"optDbMaterial"_s);
+    print->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Plain Red"_s}}, {});
+    settle();
+    QCOMPARE(material->currentText(), u"PETG"_s);
+    QCOMPARE(names(printBoard), QStringList{u"Plain Red"_s});
+    print->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Own Blue"_s}}, {});
+    settle();
+    QVERIFY(material->currentText().isEmpty() && printBoard->tiles().isEmpty());
+    QCOMPARE(material->count(), 3);
+}
+
+// Without a material: also after new data
+void TestMainWindow::noTilesOfTheWholeBrand()
+{
+    auto *databases = m_window->findChild<Databases *>();
+    for (const auto &[page, brand, material, db] :
+         {std::tuple{static_cast<QWidget *>(m_window->findChild<OpenSpoolTab *>()), u"brandCombo"_s, u"materialCombo"_s, databases->openSpool()},
+          std::tuple{static_cast<QWidget *>(m_window->findChild<OpenPrintTagTab *>()), u"optBrand"_s, u"optDbMaterial"_s, databases->openPrintTag()}}) {
+        const auto *board = page->findChild<ColorBoard *>();
+        child<QComboBox>(brand)->setEditText(u"Acme"_s);
+        settle();
+        QVERIFY(board->tiles().isEmpty());
+        QVERIFY(db->load());
+        settle();
+        QVERIFY(board->tiles().isEmpty());
+        pick(child<QComboBox>(material), u"PLA+"_s);
+        settle();
+        QCOMPARE(board->tiles().size(), 2);
+        child<QComboBox>(material)->setEditText(QString());
+        settle();
+        QVERIFY(board->tiles().isEmpty());
+    }
+}
+
+// "#ffffffff" is the white of the list
+void TestMainWindow::opaqueCodeIsListed()
+{
+    auto *tab = m_window->findChild<OpenPrintTagTab *>();
+    auto *color = tab->findChild<QLineEdit *>(u"optColor"_s);
+    auto *name = tab->findChild<QComboBox *>(u"optName"_s);
+    auto *material = tab->findChild<QComboBox *>(u"optDbMaterial"_s);
+    auto tag = fake::slix2();
+    FakeReaderV reader({tag});
+    connectLoopback();
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    const auto answer = [&] { answerAllLines([&](const QJsonObject &cmd) { return reader.handle(cmd); }); };
+    answer();
+    for (const auto &[code, listed] : {std::pair{u"#ffffffff"_s, true}, std::pair{u"#ffffff80"_s, false}}) {
+        tab->setFields({{u"brand_name"_s, u"Acme"_s}, {u"material_name"_s, u"Basic White"_s}, {u"material_type"_s, u"PLA"_s},
+                        {u"primary_color"_s, code}}, {});
+        tab->findChild<QPushButton *>(u"optWrite"_s)->click();
+        answer();
+        tab->setFields({}, {});
+        tab->findChild<QPushButton *>(u"optRead"_s)->click();
+        answer();
+        QCOMPARE(color->text(), code.mid(1).toUpper());
+        QCOMPARE(logText().contains(u"the color list has FFFFFF"_s), !listed);
+        const QString asked = dialogDuring([name] { pick(name, u"Basic Black"_s); }, listed ? QString() : u"Keep both"_s);
+        QCOMPARE(asked.isEmpty(), listed);
+        QCOMPARE(color->text(), listed ? u"000000"_s : code.mid(1).toUpper());
+        // Material again, then the same color
+        tab->findChild<QPushButton *>(u"optRead"_s)->click();
+        answer();
+        material->setEditText(QString());
+        pick(material, u"PLA+"_s);
+        QCOMPARE(dialogDuring([name] { pick(name, u"Basic White"_s); }, listed ? QString() : u"Keep both"_s).isEmpty(), listed);
+        QCOMPARE(color->text(), code.mid(1).toUpper());
+    }
+}
+
+// What is written stands in the closed rows
+void TestMainWindow::openPrintTagRowsTellAll()
+{
+    auto *tab = m_window->findChild<OpenPrintTagTab *>();
+    const auto summary = [tab](const char *fold) {
+        auto *head = tab->findChild<QAbstractButton *>(QLatin1StringView(fold));
+        return qobject_cast<ui::Fold *>(head->parentWidget())->summary();
+    };
+    tab->setFields({}, {});
+    QVERIFY2(summary("optFoldAmount").contains(u"not set"_s), qPrintable(summary("optFoldAmount")));
+    for (const auto &[field, told] : {std::pair{u"actual_full_length"_s, u"330000 mm"_s},
+                                      std::pair{u"nominal_full_length"_s, u"330000 mm"_s},
+                                      std::pair{u"empty_container_weight"_s, u"empty spool 330000 g"_s}}) {
+        tab->setFields({{field, 330000}}, {});
+        QVERIFY2(summary("optFoldAmount").contains(told) && !summary("optFoldAmount").contains(u"not set"_s),
+                 qPrintable(summary("optFoldAmount")));
+    }
+    // No code in the list: field shown
+    showPage(MainWindow::Page::OpenPrintTag);
+    tab->findChild<QComboBox *>(u"optBrand"_s)->setCurrentText(u"Acme"_s);
+    tab->findChild<QComboBox *>(u"optDbMaterial"_s)->setCurrentText(u"PEEK"_s);
+    settle();
+    auto *color = tab->findChild<QLineEdit *>(u"optColor"_s);
+    auto *board = tab->findChild<ColorBoard *>();
+    pickTile(board, u"Hot"_s);
+    settle();
+    QVERIFY(!color->isVisible() && !summary("optFoldMaterial").contains(u"missing"_s));
+    pickTile(board, u"Nameless"_s);
+    settle();
+    QVERIFY(color->isVisible());
+    QVERIFY2(summary("optFoldMaterial").contains(u"color code missing"_s), qPrintable(summary("optFoldMaterial")));
+    color->setText(u"112233"_s);
+    QVERIFY(!summary("optFoldMaterial").contains(u"missing"_s));
+}
+
+// Same name: every product has its own tile
+void TestMainWindow::tigerTagSameNames()
+{
+    FakeOriginals web;
+    fillProjects(&web);
+    QByteArray &file = web.git[Kind::TigerTag].files["database/brands/id_acme.json"];
+    QJsonArray products = QJsonDocument::fromJson(file).array();
+    QJsonObject model;
+    for (const QJsonValue &product : std::as_const(products)) {
+        if (product[u"name"_s].toString() == u"Three colours"_s)
+            model = product.toObject();
+    }
+    QVERIFY(!model.isEmpty());
+    const auto add = [&](int id, int grams, int diameter, const QString &sku) {
+        QJsonObject product = model, data = model.value(u"RFID_Data"_s).toObject();
+        data[u"measure"_s] = grams;
+        data[u"data1"_s] = diameter;
+        product[u"RFID_Data"_s] = data;
+        product[u"id"_s] = id;
+        product[u"name"_s] = u"Twin"_s;
+        product[u"series"_s] = id < 910 ? u"Twins"_s : u"Sheep"_s;
+        product[u"sku"_s] = sku;
+        product[u"measure"_s] = u"%1 g"_s.arg(grams);
+        products.append(product);
+    };
+    add(901, 500, osc::tiger::Diameter175, u"T-1"_s);
+    add(902, 1000, osc::tiger::Diameter175, u"T-2"_s);
+    add(903, 1000, osc::tiger::Diameter175, u"T-2-REFILL"_s);
+    add(911, 1000, osc::tiger::Diameter175, u"PLAX-S175-1000-FLSC"_s);
+    add(912, 1000, osc::tiger::Diameter175, u"PLAX-R175-1000-FLSC"_s);
+    add(913, 750, osc::tiger::Diameter175, u"SUB-PLA-SILVER-1.75-1000"_s);
+    add(914, 750, osc::tiger::Diameter175, u"SUB-PLA-SILK-SILVER-1.75-1000"_s);
+    add(918, 600, osc::tiger::Diameter175, u"PETG.S10.100.burgundy"_s);
+    add(919, 600, osc::tiger::Diameter175, u"PETG.S10.100_burgundy"_s);
+    add(915, 250, osc::tiger::Diameter175, u"X1"_s);
+    add(916, 250, osc::tiger::Diameter175, u"Y2-A"_s);
+    add(917, 250, osc::tiger::Diameter175, QString());
+    file = QJsonDocument(products).toJson();
+    web.setDate(Kind::TigerTag, u"2026-12-09T00:00:00Z"_s);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    DatabasesPage shown(m_window);
+    shown.load->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+
+    auto *tab = m_window->findChild<TigerTagTab *>();
+    auto *board = tab->findChild<ColorBoard *>();
+    auto *brand = tab->findChild<QComboBox *>(u"tigerBrand"_s);
+    auto *series = tab->findChild<QComboBox *>(u"tigerSeries"_s);
+    brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
+    series->setCurrentIndex(series->findText(u"Twins"_s));
+    QCOMPARE(board->tiles().size(), 3);
+    const QHash<QString, uint> expected{{u"500 g"_s, 901}, {u"1000 g, T-2"_s, 902}, {u"1000 g, T-2-REFILL"_s, 903}};
+    for (int i = 0; i < 3; ++i) {
+        const ColorBoard::Tile tile = board->tiles().at(i);
+        QCOMPARE(tile.name, u"Twin"_s);
+        QVERIFY2(expected.contains(tile.detail), qPrintable(tile.detail));
+        QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(i).center());
+        QCOMPARE(tab->data().product, expected.value(tile.detail));
+        QCOMPARE(board->current(), i);
+        // The card tells it if nothing else does
+        const QString card = tab->findChild<SpoolCard *>()->text();
+        QCOMPARE(card.contains(u"SKU: "_s), tile.detail.contains(u"T-2"_s));
+    }
+
+    // Long numbers: what differs is drawn
+    const auto shortOf = [board](const QString &sku) {
+        for (const ColorBoard::Tile &tile : board->tiles()) {
+            if (tile.detail.endsWith(sku))
+                return tile.shortDetail;
+        }
+        return QString();
+    };
+    series->setCurrentIndex(series->findText(u"Sheep"_s));
+    QCOMPARE(board->tiles().size(), 9);
+    QCOMPARE(shortOf(u"PLAX-S175-1000-FLSC"_s), u"1000 g, …S175…"_s);
+    QCOMPARE(shortOf(u"PLAX-R175-1000-FLSC"_s), u"1000 g, …R175…"_s);
+    QCOMPARE(shortOf(u"SUB-PLA-SILVER-1.75-1000"_s), u"750 g, …SILVER…"_s);
+    QCOMPARE(shortOf(u"SUB-PLA-SILK-SILVER-1.75-1000"_s), u"750 g, …SILK-SILVER…"_s);
+    QCOMPARE(shortOf(u"PETG.S10.100.burgundy"_s), u"600 g, ….burgundy"_s);
+    QCOMPARE(shortOf(u"PETG.S10.100_burgundy"_s), u"600 g, …_burgundy"_s);
+    QCOMPARE(shortOf(u"X1"_s), u"250 g, X1"_s);
+    QCOMPARE(shortOf(u"Y2-A"_s), u"250 g, Y2-A"_s);
+    series->setCurrentIndex(series->findText(u"Twins"_s));
+
+    // New lists: the series stays, chosen or not
+    brand->setCurrentIndex(brand->findText(u"Generic"_s));
+    brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
+    QVERIFY(series->currentText() != u"Twins"_s);
+    series->setCurrentIndex(series->findText(u"Twins"_s));
+    QVERIFY(m_window->findChild<TigerTagDb *>()->load());
+    QCOMPARE(series->currentText(), u"Twins"_s);
+    QCOMPARE(board->tiles().size(), 3);
+    QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(board->extra()).center());
+    auto *weight = tab->findChild<QSpinBox *>(u"tigerWeight"_s);
+    QVERIFY(!weight->isHidden() && !weight->parentWidget()->parentWidget()->isHidden());
+    QVERIFY(m_window->findChild<TigerTagDb *>()->load());
+    QCOMPARE(board->current(), board->extra());
+
+    // Then a brand without products: no old values
+    pickTile(board, u"Twin"_s);
+    QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(2).center());
+    QVERIFY(tab->data().product >= 901);
+    brand->setCurrentIndex(brand->findText(u"Generic"_s));
+    QCOMPARE(weight->value(), 0);
+    QCOMPARE(board->current(), -1);
+}
+
+// Two spools: two UIDs, also after a click
+void TestMainWindow::bambuNextCloneIsAnother()
+{
+    connectLoopback();
+    feedReader();
+    selectBambuVariant();
+    const auto *cloner = m_window->findChild<BambuClone *>();
+    QString last;
+    for (int i = 0; i < 8; ++i) {
+        FakeClassic card(64);
+        card.block0Writable = true;
+        QTest::mouseClick(child<QPushButton>(u"bambuClone"_s), Qt::LeftButton);
+        answerNextMessageBox(QMessageBox::No);
+        answerCheck(card);
+        QTRY_VERIFY(!cloner->result().dump.uid.isEmpty());
+        QVERIFY2(clonedUid() != last, qPrintable(last));
+        last = clonedUid();
+        pickVariant(u"PLA Basic / Black"_s);
+    }
 }
 
 // Newer than here, all four
@@ -8963,13 +9716,13 @@ QStringList TestMainWindow::formTexts() const
 {
     QStringList texts;
     for (const QString &name : {u"brandCombo"_s, u"materialCombo"_s, u"colorCombo"_s, u"optBrand"_s, u"optName"_s, u"bambuMaterial"_s,
-                                u"bambuVariant"_s, u"tigerProduct"_s, u"tigerMaterial"_s, u"tigerBrand"_s})
+                                u"bambuType"_s, u"tigerSeries"_s, u"tigerMaterial"_s, u"tigerBrand"_s})
         texts << child<QComboBox>(name)->currentText();
     return texts << child<QLineEdit>(u"colorHex"_s)->text() << child<QLineEdit>(u"tigerColor1"_s)->text()
                  << child<QSpinBox>(u"tigerWeight"_s)->text();
 }
 
-void TestMainWindow::databasesDialogLoads()
+void TestMainWindow::databasesLoads()
 {
     FakeOriginals web;
     changeProjects(&web);
@@ -8978,32 +9731,28 @@ void TestMainWindow::databasesDialogLoads()
     qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
     const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
     // The chosen variant stays chosen
-    auto *variant = child<QComboBox>(u"bambuVariant"_s);
-    child<QComboBox>(u"bambuMaterial"_s)->setCurrentText(u"PLA"_s);
-    variant->setCurrentIndex(variant->findText(u"PLA Basic / Black"_s));
+    selectBambuVariant();
     auto *material = child<QComboBox>(u"tigerMaterial"_s);
     material->setCurrentIndex(material->findText(u"PLA"_s));
     const QStringList forms = fillForms();
     QVERIFY(changedLists().isEmpty());
-    DatabasesWindow shown(m_window, u"filamentDatabases"_s);
-    auto &[dialog, load, send, cancel, bar, status] = shown;
-    const QString old = u"As of 2026-01-02"_s, changed = u"As of 2026-12-09"_s;
-    QCOMPARE(shown.dates(), (QStringList{u"As of 2026-12-03"_s, u"As of 2026-12-03"_s, old, old}));
-    const QSize size = dialog->size();
+    DatabasesPage shown(m_window);
+    auto &[page, load, send, cancel, bar, line] = shown;
+    const QString old = u"Database of 02/01/2026"_s, changed = u"Database of 09/12/2026"_s;
+    QCOMPARE(shown.dates(), (QStringList{u"Database of 03/12/2026"_s, u"Database of 03/12/2026"_s, old, old}));
+    const QSize size = m_window->size();
     load->click();
     QVERIFY(!load->isEnabled() && !cancel->isHidden() && !bar->isHidden());
     QTRY_VERIFY(web.requests.contains(web.mute));
-    QCOMPARE(status->text(), u"Loading TigerTag ..."_s);
-    // Closing stops it; what came stays
-    dialog->reject();
-    QVERIFY(dialog && dialog->isVisible());
-    QCOMPARE(status->text(), u"Cancelled."_s);
+    QCOMPARE(shown.status(), u"Loading TigerTag ..."_s);
+    // Stopped; what came stays
+    cancel->click();
+    QCOMPARE(shown.status(), u"Cancelled."_s);
     QVERIFY(load->isEnabled() && cancel->isHidden() && bar->isHidden());
     QCOMPARE(shown.dates(), (QStringList{changed, changed, old, old}));
-    QCOMPARE(dialog->size(), size);
+    QCOMPARE(m_window->size(), size);
     QCOMPARE(changedLists(), (QStringList{u"Spool"_s, u"Print"_s}));
     QVERIFY(child<QComboBox>(u"optBrand"_s)->findText(u"Spool"_s) < 0);
-    QCOMPARE(child<QLabel>(u"filamentDbInfo"_s)->text(), u"Filament database as of 2026-12-09"_s);
     QCOMPARE(formTexts(), forms);
     // The rest; TigerTag is not there
     web.mute.clear();
@@ -9011,34 +9760,30 @@ void TestMainWindow::databasesDialogLoads()
     web.made = [&](const QString &name, const QByteArray &body) { return name == tiger ? QByteArray() : all(name, body); };
     load->click();
     QTRY_VERIFY(load->isEnabled());
-    QCOMPARE(status->text(), u"TigerTag: Download failed: HTTP 404"_s);
+    QCOMPARE(shown.status(), u"TigerTag: Download failed: HTTP 404"_s);
     QVERIFY(logText().contains(u"TigerTag: Download failed: "_s));
     QCOMPARE(shown.dates(), (QStringList{changed, changed, old, changed}));
     QCOMPARE(changedLists(), (QStringList{u"Spool"_s, u"Print"_s, u"PETG"_s}));
-    QCOMPARE(variant->currentText(), u"PLA Basic / Black"_s);
-    QCOMPARE(child<QLabel>(u"bambuDbInfo"_s)->text(), u"Filament database as of 2026-12-09"_s);
-    QCOMPARE(child<QLabel>(u"tigerDbInfo"_s)->text(), u"Filament database as of 2026-01-02"_s);
+    QCOMPARE(variant(), u"PLA Basic / Black"_s);
     QCOMPARE(formTexts(), forms);
     // Everything there
     web.made = all;
     load->click();
     QTRY_VERIFY(load->isEnabled());
-    QCOMPARE(status->text(), u"New: TigerTag"_s);
+    QCOMPARE(shown.status(), u"Databases loaded: TigerTag"_s);
     QCOMPARE(shown.dates(), QStringList(4, changed));
     QCOMPARE(changedLists().size(), 4);
     QCOMPARE(formTexts(), forms);
     load->click();
     QTRY_VERIFY(load->isEnabled());
-    QCOMPARE(status->text(), u"Everything is up to date."_s);
-    dialog->reject();
-    QTRY_VERIFY(!dialog);
+    QCOMPARE(shown.status(), u"The databases are up to date."_s);
     // The next start has them, too
     for (const Kind kind : osc::database::Kinds)
         QCOMPARE(datafiles::sets(kind).value(0).folder, QDir::toNativeSeparators(m_ownDir));
 }
 
 // One file is damaged: the old lists stay
-void TestMainWindow::databasesDialogBreaksOff()
+void TestMainWindow::databasesBreaksOff()
 {
     FakeOriginals web;
     changeProjects(&web);
@@ -9051,14 +9796,20 @@ void TestMainWindow::databasesDialogBreaksOff()
     const auto verifyOld = [this] {
         auto *brand = child<QComboBox>(u"tigerBrand"_s);
         brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
-        QCOMPARE(child<QComboBox>(u"tigerProduct"_s)->count(), 11); // with own values
+        auto *series = child<QComboBox>(u"tigerSeries"_s);
+        qsizetype products = 0;
+        for (int i = 0; i < series->count(); ++i) {
+            series->setCurrentIndex(i);
+            products += child<ColorBoard>(u"tigerBoard"_s)->tiles().size();
+        }
+        QCOMPARE(products, 10);
         QVERIFY(child<QComboBox>(u"tigerMaterial"_s)->findText(u"PLA+"_s) >= 0);
-        QCOMPARE(child<QLabel>(u"tigerDbInfo"_s)->text(), u"Filament database as of 2026-01-02"_s);
+        QCOMPARE(m_window->findChild<TigerTagDb *>()->date(), u"2026-01-02"_s);
     };
-    DatabasesWindow shown(m_window, u"tigerDatabases"_s);
+    DatabasesPage shown(m_window);
     shown.load->click();
     QTRY_VERIFY(shown.load->isEnabled());
-    QCOMPARE(shown.status->text(), u"TigerTag: The data on the internet is incomplete. Try again later."_s);
+    QCOMPARE(shown.status(), u"TigerTag: The data on the internet is incomplete. Try again later."_s);
     QCOMPARE(changedLists(), (QStringList{u"Spool"_s, u"Print"_s, u"PETG"_s}));
     verifyOld();
     // After a restart, too
@@ -9068,16 +9819,16 @@ void TestMainWindow::databasesDialogBreaksOff()
     verifyOld();
     // Later the rest
     web.files.clear();
-    DatabasesWindow again(m_window, u"tigerDatabases"_s);
+    DatabasesPage again(m_window);
     again.load->click();
     QTRY_VERIFY(again.load->isEnabled());
-    QCOMPARE(again.status->text(), u"New: TigerTag"_s);
+    QCOMPARE(again.status(), u"Databases loaded: TigerTag"_s);
     QCOMPARE(changedLists().size(), 4);
     QVERIFY(child<QComboBox>(u"tigerMaterial"_s)->findText(u"PLA Pro"_s) >= 0);
 }
 
 // The command line is at it
-void TestMainWindow::databasesDialogLocked()
+void TestMainWindow::databasesLocked()
 {
     FakeOriginals web;
     changeProjects(&web);
@@ -9092,14 +9843,13 @@ void TestMainWindow::databasesDialogLocked()
     QVERIFY(QDir().mkpath(m_ownDir));
     QLockFile other(QDir(m_ownDir).filePath(u"lock"_s));
     QVERIFY(other.tryLock());
-    DatabasesWindow shown(m_window, u"filamentDatabases"_s);
+    DatabasesPage shown(m_window);
     const QStringList before = shown.dates();
     QTRY_VERIFY(shown.send->isEnabled());
     for (QPushButton *button : {shown.load, shown.send}) {
-        shown.status->clear();
         button->click();
         QTRY_VERIFY(button->isEnabled());
-        QCOMPARE(shown.status->text(), u"Another OmniSpool program is loading or sending databases. Try again later."_s);
+        QCOMPARE(shown.status(), u"Another OmniSpool program is loading or sending databases. Try again later."_s);
         QVERIFY(shown.bar->isHidden() && shown.cancel->isHidden());
         QCOMPARE(shown.dates(), before);
     }
@@ -9107,7 +9857,7 @@ void TestMainWindow::databasesDialogLocked()
     other.unlock();
     shown.load->click();
     QTRY_VERIFY(shown.load->isEnabled());
-    QCOMPARE(shown.status->text(), u"New: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
+    QCOMPARE(shown.status(), u"Databases loaded: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
     QCOMPARE(changedLists().size(), 4);
 }
 
@@ -9118,7 +9868,7 @@ void TestMainWindow::databasesLoadedElsewhere()
     changeProjects(&web);
     qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
     const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
-    DatabasesWindow shown(m_window, u"filamentDatabases"_s);
+    DatabasesPage shown(m_window);
     const QStringList before = shown.dates();
     DatabaseUpdate other;
     QSignalSpy finished(&other, &DatabaseTransfer::finished);
@@ -9129,7 +9879,7 @@ void TestMainWindow::databasesLoadedElsewhere()
     QCOMPARE(shown.dates(), before);
     shown.load->click();
     QTRY_VERIFY(shown.load->isEnabled());
-    QCOMPARE(shown.status->text(), u"Everything is up to date."_s);
+    QCOMPARE(shown.status(), u"The databases are up to date."_s);
     QCOMPARE(changedLists().size(), 4);
     QVERIFY(shown.dates() != before);
 }
@@ -9141,12 +9891,11 @@ void TestMainWindow::databasesMissing()
     delete m_window;
     m_window = new MainWindow;
     m_device = new LoopbackDevice(m_window);
-    const QStringList infos{u"filamentDbInfo"_s, u"optDbInfo"_s, u"tigerDbInfo"_s, u"bambuDbInfo"_s};
-    for (const QString &info : infos)
-        QCOMPARE(child<QLabel>(info)->text(), u"Filament database not loaded."_s);
+    for (const QString &name : {u"filamentDbMissing"_s, u"optDbMissing"_s, u"tigerDbMissing"_s, u"bambuDbMissing"_s})
+        QVERIFY2(!child<QWidget>(name)->isHidden(), qPrintable(name));
     for (const QString &list : {u"brandCombo"_s, u"optBrand"_s, u"tigerMaterial"_s})
         QCOMPARE(child<QComboBox>(list)->count(), 0);
-    QCOMPARE(child<QComboBox>(u"bambuMaterial"_s)->count(), 1); // only the empty one
+    QCOMPARE(child<QComboBox>(u"bambuMaterial"_s)->count(), 0);
     // Own values do without it
     connectReader();
     QStringList forms = fillForms();
@@ -9162,28 +9911,30 @@ void TestMainWindow::databasesMissing()
     fillProjects(&web);
     qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
     const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
-    DatabasesWindow shown(m_window, u"optDatabases"_s);
-    QCOMPARE(shown.dates(), QStringList(4, u"Not loaded."_s));
+    DatabasesPage shown(m_window);
+    QCOMPARE(shown.dates(), QStringList(4, u"Database not loaded"_s));
     // No connection: still nothing
     web.status = 500;
     shown.load->click();
     QTRY_VERIFY(shown.load->isEnabled());
-    QCOMPARE(shown.status->text(), u"OpenSpool: Download failed: HTTP 500"_s);
-    QCOMPARE(shown.dates(), QStringList(4, u"Not loaded."_s));
+    QCOMPARE(shown.status(), u"OpenSpool: Download failed: HTTP 500"_s);
+    QCOMPARE(shown.dates(), QStringList(4, u"Database not loaded"_s));
     web.status = 200;
     shown.load->click();
     QTRY_VERIFY(shown.load->isEnabled());
-    QCOMPARE(shown.status->text(), u"New: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
-    QCOMPARE(shown.dates(), (QStringList{u"As of 2026-12-03"_s, u"As of 2026-12-03"_s, u"As of 2026-01-02"_s, u"As of 2026-01-02"_s}));
+    QCOMPARE(shown.status(), u"Databases loaded: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
+    QCOMPARE(shown.dates(), (QStringList{u"Database of 03/12/2026"_s, u"Database of 03/12/2026"_s, u"Database of 02/01/2026"_s, u"Database of 02/01/2026"_s}));
     for (const QString &list : {u"brandCombo"_s, u"optBrand"_s})
         QCOMPARE(child<QComboBox>(list)->count(), 1);
-    // Only the preset brand of TigerTag is new
-    QVERIFY(forms.at(9).isEmpty());
+    // Only what the lists preset is new
+    QVERIFY(forms.at(5).isEmpty() && forms.at(6).isEmpty() && forms.at(9).isEmpty());
+    forms[5] = u"PLA"_s;
+    forms[6] = u"PLA Basic"_s;
     forms[9] = u"Generic"_s;
     QCOMPARE(formTexts(), forms);
 }
 
-void TestMainWindow::databasesDialogSends()
+void TestMainWindow::databasesSends()
 {
     FakeOriginals web;
     changeProjects(&web);
@@ -9198,25 +9949,25 @@ void TestMainWindow::databasesDialogSends()
     connection->attachDevice(&device);
     device.feed(QJsonDocument(reader.identity("ready")).toJson(QJsonDocument::Compact) + '\n');
     const QStringList forms = fillForms();
-    DatabasesWindow shown(m_window, u"bambuDatabases"_s);
-    auto &[dialog, load, send, cancel, bar, status] = shown;
-    const QString old = u"As of 2026-01-02"_s, changed = u"As of 2026-12-09"_s;
+    DatabasesPage shown(m_window);
+    auto &[page, load, send, cancel, bar, line] = shown;
+    const QString old = u"Database of 02/01/2026"_s, changed = u"Database of 09/12/2026"_s;
     QTRY_VERIFY(send->isEnabled());
     QVERIFY(send->toolTip().isEmpty());
     send->click();
     QVERIFY(!send->isEnabled() && !load->isEnabled());
-    // Closing stops it while it loads, too
+    // Stopped while it loads, too
     QTRY_VERIFY(web.requests.contains(web.mute));
-    QCOMPARE(status->text(), u"Loading TigerTag ..."_s);
-    dialog->reject();
-    QVERIFY(dialog->isVisible() && send->isEnabled());
-    QCOMPARE(status->text(), u"Cancelled."_s);
+    QCOMPARE(shown.status(), u"Loading TigerTag ..."_s);
+    cancel->click();
+    QVERIFY(send->isEnabled());
+    QCOMPARE(shown.status(), u"Cancelled."_s);
     QVERIFY(card.saved.isEmpty());
     QCOMPARE(shown.dates(), (QStringList{changed, changed, old, old}));
     web.mute.clear();
     send->click();
     QTRY_VERIFY(send->isEnabled());
-    QCOMPARE(status->text(), u"Sent: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
+    QCOMPARE(shown.status(), u"Databases sent: OpenSpool, OpenPrintTag, TigerTag, Bambu Lab"_s);
     QCOMPARE(card.saved.size(), 8);
     QCOMPARE(card.saved.last(), u"originals/bambu.index"_s);
     // The app's own databases are the same
@@ -9234,21 +9985,32 @@ void TestMainWindow::databasesDialogSends()
         QVERIFY2(line.size() < 1000, qPrintable(line.left(200)));
     send->click();
     QTRY_VERIFY(send->isEnabled());
-    QCOMPARE(status->text(), u"The display is up to date."_s);
+    QCOMPARE(shown.status(), u"The display is up to date."_s);
+    // Only for the tags used here
+    card.files.clear();
+    card.saved.clear();
+    usedtags::setUsed(u"tigertag"_s, false);
+    usedtags::setUsed(u"bambu"_s, false);
+    send->click();
+    QTRY_VERIFY(send->isEnabled());
+    QCOMPARE(shown.status(), u"Databases sent: OpenSpool, OpenPrintTag"_s);
+    QCOMPARE(card.saved.size(), 4);
+    usedtags::setUsed(u"tigertag"_s, true);
+    usedtags::setUsed(u"bambu"_s, true);
     // Only for the tags the display uses
     card.files.clear();
     card.saved.clear();
     card.unused = {u"openspool"_s, u"openprinttag"_s, u"bambu"_s};
     send->click();
     QTRY_VERIFY(send->isEnabled());
-    QCOMPARE(status->text(), u"Sent: TigerTag"_s);
+    QCOMPARE(shown.status(), u"Databases sent: TigerTag"_s);
     QCOMPARE(card.saved.size(), 2);
     card.unused = {};
     // The index still follows: the click shows
     bool isTaken = false;
     card.files.clear();
     card.saved.clear();
-    const auto once = connect(bar, &QProgressBar::valueChanged, dialog, [&] {
+    const auto once = connect(bar, &QProgressBar::valueChanged, page, [&] {
         if (card.saved.size() != 1 || isTaken)
             return;
         shown.cancel->click();
@@ -9259,13 +10021,13 @@ void TestMainWindow::databasesDialogSends()
     QTRY_VERIFY(send->isEnabled());
     disconnect(once);
     QVERIFY(isTaken);
-    QCOMPARE(status->text(), u"Cancelled."_s);
+    QCOMPARE(shown.status(), u"Cancelled."_s);
     QCOMPARE(card.saved.size(), 2);
     QVERIFY(cancel->isEnabled()); // for the next time
     card.there = false;
     send->click();
     QTRY_VERIFY(send->isEnabled());
-    QCOMPARE(status->text(), u"The display has no usable microSD card."_s);
+    QCOMPARE(shown.status(), u"The display has no usable microSD card."_s);
     // Unplugged
     connection->close();
     QTRY_VERIFY(!send->isEnabled());
@@ -9415,7 +10177,7 @@ void TestMainWindow::ntagDiagnostics()
     QCOMPARE(read.value(u"cmd").toString(), u"ntagread"_s);
     QCOMPARE(read.value(u"uid").toString(), u"04AABBCCDDEEFF"_s);
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 2, data));
-    const QString out = child<QPlainTextEdit>(u"analysisOutput"_s)->toPlainText();
+    const QString out = child<QPlainTextEdit>(u"toolsOutput"_s)->toPlainText();
     QVERIFY2(out.contains(u"NTAG215, UID 04AABBCCDDEEFF"_s), qPrintable(out));
     QVERIFY(out.contains(u"password for writing (from page 2)"_s));
     QVERIFY(out.contains(u"type \"application/json\""_s));
@@ -9428,7 +10190,7 @@ void TestMainWindow::ntagDiagnosticsRefuses()
     connectLoopback();
     feedReader();
     m_device->takeWritten();
-    auto *out = child<QPlainTextEdit>(u"analysisOutput"_s);
+    auto *out = child<QPlainTextEdit>(u"toolsOutput"_s);
     auto *button = child<QPushButton>(u"ntagButton"_s);
     const auto fails = [&](const QJsonObject &cmd, const QString &code, const QString &message) {
         reply(cmd, {{u"status"_s, u"error"_s}, {u"code"_s, code}, {u"message"_s, message}});
@@ -9471,7 +10233,69 @@ void TestMainWindow::oldFirmwareWarning()
     QTRY_VERIFY(m_window->connection()->isBusy());
     m_device->feedReply(R"({"status":"ok","device":"OmniSpool-ESP8266","fw":9})" "\n");
     QCOMPARE(logText().count(u"older than this program"_s), warnings + 1);
-    QCOMPARE(logText().count(u"Reader ready."_s), 1);
+    // Said once, ready only with a chip
+    QCOMPARE(logText().count(u"Reader connected."_s), 1);
+    QCOMPARE(logText().count(u"Reader ready."_s), 0);
+}
+
+void TestMainWindow::readerStateIsTold()
+{
+    const auto *last = child<ui::ElidedLabel>(u"lastMessage"_s);
+    const auto state = [this] {
+        QString title, detail;
+        m_window->findChild<ReaderPanel *>()->state(&title, &detail);
+        // The side bar has the same
+        const auto *button = child<QAbstractButton>(u"readerButton"_s);
+        return button->text() == title && button->toolTip() == detail ? title + u": "_s + detail : button->text();
+    };
+    connectLoopback();
+    m_window->connection()->scheduleGreeting(0, 50);
+    QTRY_VERIFY2(state().startsWith(u"Connecting ...: "_s), qPrintable(state()));
+    // Another firmware, or none
+    QTRY_COMPARE(state(), u"Connected: No answer from the reader"_s);
+    // Without a chip; board without cfgset
+    m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":64,"proto":)" + QByteArray::number(SP_PROTOCOL_VERSION)
+                   + R"(,"mcu":"ESP8266","readers":[{}],"cmds":["ping"]})" "\n");
+    QCOMPARE(state(), u"Connected: No RFID reader found"_s);
+    QCOMPARE(last->fullText(), u"Reader connected."_s);
+    // The app's remark stays after it
+    m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":40,"proto":16,"mcu":"ESP8266","cmds":["ping"],)"
+                   R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"bus":"spi"}]})" "\n");
+    QVERIFY(state().startsWith(u"Reader ready: "_s));
+    QVERIFY(logText().contains(u"Reader ready."_s));
+    QVERIFY(logText().contains(u"The reader firmware is older than this program."_s));
+    QCOMPARE(last->fullText(), u"This program has no firmware for the ESP8266."_s);
+    // Too old for this program
+    m_device->feed(R"({"status":"ready","device":"OmniSpool","fw":31,"proto":15,"mcu":"ESP8266","cmds":["ping"]})" "\n");
+    QCOMPARE(state(), u"Connected: Firmware too old"_s);
+}
+
+// No picture of pins perhaps not used
+void TestMainWindow::wiringOfFoundReader()
+{
+    const QByteArray found = R"([{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"],"bus":"spi"}])";
+    auto *box = child<QWidget>(u"wiringBox"_s);
+    auto *ss = child<QComboBox>(u"pin_SDA / SS"_s);
+    const int usual = ss->currentData().toInt();
+    QVERIFY(!box->isHidden());
+    connectLoopback();
+    feedReaderSetting(found);
+    QVERIFY(!box->isHidden() && child<QWidget>(u"pinsBox"_s)->isHidden());
+    m_window->connection()->close();
+    ss->setCurrentIndex(ss->findData(usual == 4 ? 5 : 4));
+    QVERIFY(!box->isHidden());
+    connectLoopback();
+    feedReaderSetting(found);
+    QVERIFY(box->isHidden());
+    // Sent by the app: these are its pins
+    m_window->connection()->close();
+    connectLoopback();
+    feedReaderSetting("[{}]");
+    QVERIFY(!box->isHidden());
+    for (const QJsonObject &line : sentLines())
+        reply(line, {{u"status"_s, u"ok"_s}});
+    feedReaderSetting(found);
+    QVERIFY(!box->isHidden());
 }
 
 void TestMainWindow::actionsBeforeIdentification()
@@ -9479,9 +10303,10 @@ void TestMainWindow::actionsBeforeIdentification()
     connectLoopback();
     // No "ready" yet: wait, not "old firmware"
     auto *tools = child<QPlainTextEdit>(u"toolsOutput"_s);
-    auto *analysis = child<QPlainTextEdit>(u"analysisOutput"_s);
+    auto *analysis = child<QPlainTextEdit>(u"toolsOutput"_s);
     child<QPushButton>(u"resetTagButton"_s)->click();
     QVERIFY(tools->toPlainText().contains(u"has not identified itself yet"_s));
+    tools->clear();
     child<QPushButton>(u"analyseButton"_s)->click();
     QCOMPARE(analysis->toPlainText().count(u"has not identified itself yet"_s), 1);
     for (const QString &name : {u"tigerRead"_s, u"optRead"_s}) {
@@ -9511,15 +10336,13 @@ void TestMainWindow::actionsBeforeIdentification()
     QCOMPARE(sent().value(u"cmd"_s).toString(), u"select"_s);
 }
 
-void TestMainWindow::progressInStatusBar()
+void TestMainWindow::progressInMessageLine()
 {
-    auto *bar = m_window->findChild<QStatusBar *>(u"statusBar"_s);
-    QVERIFY(bar);
-    auto *status = bar->findChild<ProcessStatus *>(u"processStatus"_s);
+    auto *status = child<MessageLine>(u"messageLine"_s)->findChild<ProcessStatus *>(u"processStatus"_s);
     QVERIFY(status);
     QCOMPARE(status->text(), QString()); // no reader
     QCOMPARE(status->percent(), -1);
-    const int idleHeight = status->sizeHint().height();
+    const int idleHeight = child<MessageLine>(u"messageLine"_s)->sizeHint().height();
     connectLoopback();
     m_device->feed(R"({"status":"ready","device":"D","fw":32,"proto":16,)"
                    R"("cmds":["ping","subscribe","scan","select","mfcread"],"events":["progress"]})" "\n");
@@ -9527,7 +10350,8 @@ void TestMainWindow::progressInStatusBar()
              QByteArray(R"({"cmd":"subscribe","events":["progress"],"id":1})" "\n"));
     m_device->feed(R"({"status":"ok","cmd":"subscribe","id":1,"events":["progress"]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
-    QTRY_COMPARE(status->text(), u"Ready"_s);
+    QTRY_COMPARE(status->text(), QString());
+    QVERIFY(status->isHidden());
 
     QTest::mouseClick(child<QPushButton>(u"scanButton"_s), Qt::LeftButton);
     FakeClassic tag(64);
@@ -9553,11 +10377,12 @@ void TestMainWindow::progressInStatusBar()
     QCOMPARE(status->text(), u"Sector scan"_s);
     QCOMPARE(status->percent(), 20);
     // Same height with the bar shown
-    QCOMPARE(status->sizeHint().height(), idleHeight);
+    QCOMPARE(child<MessageLine>(u"messageLine"_s)->sizeHint().height(), idleHeight);
     m_device->feed(R"({"status":"ok","cmd":"scan","id":)" + id
                    + R"(,"uid":"AA","type":"MIFARE_1K","sectors":[]})" "\n");
     QVERIFY(!m_window->connection()->isBusy());
-    QTRY_COMPARE(status->text(), u"Ready"_s);
+    QTRY_COMPARE(status->text(), QString());
+    QVERIFY(status->isHidden());
     QCOMPARE(status->percent(), -1);
     // Progress without a running action is ignored
     m_device->feed(R"({"status":"event","event":"progress","done":1,"total":15})" "\n");
@@ -9575,9 +10400,10 @@ void TestMainWindow::progressInStatusBar()
     p->end(inner);
     QCOMPARE(status->text(), u"Outer"_s);
     p->end(outer);
-    QTRY_COMPARE(status->text(), u"Ready"_s);
+    QTRY_COMPARE(status->text(), QString());
+    QVERIFY(status->isHidden());
 
-    // Name, step and bar side by side, right-aligned
+    // Name, step, then the bar at the right
     ProcessStatus own(m_window->connection());
     own.resize(900, own.sizeHint().height());
     own.show();
@@ -9610,7 +10436,8 @@ void TestMainWindow::progressInStatusBar()
     QTRY_VERIFY(adjacent());
     QVERIFY(rightAligned());
     QCOMPARE(name->y(), step->y());
-    QVERIFY(name->x() > 0); // free space on the left
+    QCOMPARE(name->x(), 0);
+    QVERIFY(step->width() >= step->sizeHint().width());
     QCOMPARE(step->text(), text);
     QCOMPARE(step->toolTip(), QString());
     // Fractional font sizes: short text stays whole
@@ -9620,12 +10447,12 @@ void TestMainWindow::progressInStatusBar()
         f.setPointSizeF(size);
         f.setHintingPreference(QFont::PreferNoHinting); // fractional advances
         own.setFont(f);
-        QTRY_COMPARE(step->width(), step->sizeHint().width());
+        QTRY_VERIFY(step->width() >= step->sizeHint().width());
         QVERIFY2(step->text() == text, qPrintable(u"%1 pt: %2"_s.arg(size).arg(step->text())));
         QVERIFY(adjacent());
     }
     own.setFont(font);
-    QTRY_COMPARE(step->width(), step->sizeHint().width());
+    QTRY_VERIFY(step->width() >= step->sizeHint().width());
     QCOMPARE(step->text(), text);
     QVERIFY(adjacent());
     const int barWidth = progress->width();
@@ -9633,10 +10460,10 @@ void TestMainWindow::progressInStatusBar()
     const QString longText = u"Sector 3: "_s + u"x"_s.repeated(400);
     p->setStep(job, longText);
     QCOMPARE(own.step(), longText);
-    QTRY_COMPARE(name->x(), 0);
+    QTRY_VERIFY(step->text() != longText);
+    QCOMPARE(name->x(), 0);
     QVERIFY(adjacent());
     QVERIFY(rightAligned());
-    QVERIFY(step->text() != longText);
     QVERIFY(step->text().size() < longText.size());
     QCOMPARE(step->toolTip(), longText);
     QCOMPARE(progress->width(), barWidth);
@@ -9651,7 +10478,7 @@ void TestMainWindow::progressInStatusBar()
     p->setStep(job, text);
     own.resize(900, own.height());
     QTRY_COMPARE(step->text(), text);
-    QTRY_VERIFY(name->x() > 0);
+    QCOMPARE(name->x(), 0);
     QVERIFY(adjacent());
     QVERIFY(rightAligned());
     QCOMPARE(step->toolTip(), QString());
@@ -9662,11 +10489,11 @@ void TestMainWindow::progressInStatusBar()
     // Step gone with the process
     p->setStep(job, text);
     p->end(job);
-    QTRY_COMPARE(own.text(), u"Ready"_s);
+    QTRY_COMPARE(own.text(), QString());
     QCOMPARE(own.step(), QString());
     QVERIFY(step->isHidden());
     QCOMPARE(status->step(), QString());
-    // Not ready without a reader
+    // Nor without a reader
     m_window->connection()->close();
     QTRY_COMPARE(own.text(), QString());
 }
@@ -9681,8 +10508,8 @@ void TestMainWindow::processStatusFollowsWriteCheck()
     FakeClassic card(64);
     child<QPushButton>(u"openSpoolWrite"_s)->click();
     // Visible from every tab
-    child<QTabWidget>(u"formatTabs"_s)->setCurrentIndex(5);
-    QVERIFY(!child<QTabWidget>(u"formatTabs"_s)->isAncestorOf(status));
+    m_window->showPage(MainWindow::Page::Tools);
+    QVERIFY(!child<QStackedWidget>(u"pages"_s)->isAncestorOf(status));
     QCOMPARE(status->text(), u"OpenSpool: checking the tag"_s);
     QCOMPARE(status->step(), u"Identify the tag"_s);
     QCOMPARE(status->percent(), 0);
@@ -9705,14 +10532,13 @@ void TestMainWindow::processStatusFollowsWriteCheck()
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
     QVERIFY(answerFake(card).isEmpty());
     QVERIFY(logText().contains(u"OpenSpool data written"_s));
-    QTRY_COMPARE(status->text(), u"Ready"_s);
+    QTRY_COMPARE(status->text(), QString());
 }
 
 void TestMainWindow::passwordMenu()
 {
-    auto *exportAction = m_window->findChild<QAction *>(u"exportPasswords"_s);
-    auto *importAction = m_window->findChild<QAction *>(u"importPasswords"_s);
-    QVERIFY(exportAction && importAction);
+    auto *exportAction = child<QPushButton>(u"exportPasswords"_s);
+    auto *importAction = child<QPushButton>(u"importPasswords"_s);
     QCOMPARE(importAction->isEnabled(), exportcrypto::available());
     // Nothing saved: nothing to export
     QVERIFY(!exportAction->isEnabled());

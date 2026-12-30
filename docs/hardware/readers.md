@@ -1,8 +1,8 @@
 # Reader modules
 
 The board pages list the SPI and I²C pins of each board ([overview](README.md)).
-Pick the reader in the sidebar; for readers with SPI and I²C also the bus. The
-sidebar then shows every wire.
+Pick the reader on the reader page; for readers with SPI and I²C also the bus. The
+page then shows every wire.
 
 All readers use 3.3 V signals. On 5 V boards (Uno, Nano, Mega, Leonardo, Nano
 Every, Uno R4) put a level shifter in between. What is tested on hardware:
@@ -32,7 +32,7 @@ M5Stack RFID2 and the PN7150 work only over I²C, the PN5180 only over SPI.
 - **CLRC663 (Elechouse V1)**: for SPI both switches OFF, for I²C both ON. 5 V on pin 5V. The I²C address is
   0x2B, with J1 and J2 bridged 0x28 to 0x2A.
 - **CLRC663 with the pins NSS/SDA, SCK/SCL, SD and 3.3V**: only SPI, set as delivered. SD to GND, supply 3.3 V.
-- **MFRC630, MFRC631**: switches as the module says. In the sidebar pick **CLRC663 / MFRC630**.
+- **MFRC630, MFRC631**: switches as the module says. On the reader page pick **CLRC663 / MFRC630**.
 - **PN5180**: the 5 V need up to 250 mA.
 - **PN7150 (Elechouse)**: 3–5 V on VBAT, 3.3 V on PVDD.
 - **PN7160 (Elechouse)**: 3.3 V on VDD, 3.3 V or 5 V on VANT.

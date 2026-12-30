@@ -37,14 +37,19 @@ Databases::Databases(QObject *parent)
 
 void Databases::load()
 {
-    for (const Kind kind : osc::database::Kinds)
+    load({std::begin(osc::database::Kinds), std::end(osc::database::Kinds)});
+}
+
+void Databases::load(const QList<Kind> &kinds)
+{
+    for (const Kind kind : kinds)
         load(kind);
 }
 
 void Databases::loadChanged()
 {
     for (const Kind kind : osc::database::Kinds) {
-        if (newest(kind) != m_newest.value(kind))
+        if (isLoaded(kind) && newest(kind) != m_newest.value(kind))
             load(kind);
     }
 }
@@ -71,6 +76,8 @@ void Databases::load(Kind kind)
 
 QString Databases::date(Kind kind) const
 {
+    if (!isLoaded(kind))
+        return newest(kind).left(10);
     switch (kind) {
     case Kind::OpenSpool:
         return m_openSpool->date();

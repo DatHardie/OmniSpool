@@ -359,7 +359,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ## Bambu Studio
 
-The list of filament types offered in the OpenSpool tab follows the
+The list of filament types offered on the OpenSpool page follows the
 `filament_type` option in Bambu Studio's `src/libslic3r/PrintConfig.cpp`, the
 default nozzle temperature ranges follow the Bambu base filament profiles
 (`resources/profiles/BBL/filament`), both as of 2026-12-03. Only these

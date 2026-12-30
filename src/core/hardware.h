@@ -13,7 +13,7 @@
 // Known controllers, readers and board pins
 namespace hw {
 
-// Maker, first sidebar list
+// Maker, first list of the app
 struct Vendor
 {
     QString id;

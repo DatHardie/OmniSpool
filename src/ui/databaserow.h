@@ -1,12 +1,10 @@
 #ifndef DATABASEROW_H
 #define DATABASEROW_H
 
-#include <QWidget>
+#include "widgets.h"
 
-class QLabel;
-
-// Date of a tab's database, opens the dialog
-class DatabaseRow : public QWidget
+// Shown while a tag type has no database
+class DatabaseRow : public ui::Card
 {
     Q_OBJECT
 
@@ -18,10 +16,7 @@ public:
     void showDate(const QString &date);
 
 signals:
-    void opened();
-
-private:
-    QLabel *m_info;
+    void wanted(); // load it now
 };
 
 #endif // DATABASEROW_H

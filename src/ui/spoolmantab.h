@@ -13,11 +13,13 @@
 #include <memory>
 
 class QCheckBox;
+class QDialog;
 class QLineEdit;
 class QPoint;
 class QPushButton;
 class QTableWidget;
 class ReaderConnection;
+class SpoolCard;
 class SpoolmanTransfer;
 
 // Link tag UIDs to Spoolman spools (native tags)
@@ -28,13 +30,21 @@ class SpoolmanTab : public QWidget
 public:
     explicit SpoolmanTab(ReaderConnection *connection, QWidget *parent = nullptr);
 
+    // For the settings
+    QPushButton *sendButton() const { return m_send; }
+    QString server() const;
+    void editServer();
+
 signals:
     void logMessage(const QString &text);
+    void serverChanged();
+    void finished(bool ok); // a tag was linked, unlinked or found
 
 protected:
     void showEvent(QShowEvent *event) override;
 
 private:
+    void buildServerDialog();
     void saveUrl();
     void onUserEdited();
     void savePassword();
@@ -45,6 +55,8 @@ private:
     void updateButtons();
     void loadSpools(std::function<void()> then = {});
     void showSpools(const QList<SpoolmanSpool> &spools);
+    void filterSpools();
+    void showSpool();
     int selectedRow() const;
     bool selectSpool(int id);
     void readUid(const QString &actionId);
@@ -64,8 +76,14 @@ private:
     std::unique_ptr<SecretBackend> m_secrets;
     bool m_netBusy = false;
     QString m_checkedServer; // answered, version logged
+    QString m_listServer;    // of the spools shown
+    bool m_reload = false;   // after the running request
     int m_linkSpool = 0; // chosen when the tag was read
     QList<SpoolmanSpool> m_spoolList;
+    QDialog *m_serverDialog;
+    QWidget *m_noServer;
+    SpoolCard *m_card;
+    QLineEdit *m_search;
     QLineEdit *m_serverUrl;
     QLineEdit *m_user;
     QLineEdit *m_password;

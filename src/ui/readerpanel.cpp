@@ -11,15 +11,17 @@
 #include "core/readersearch.h"
 #include "core/readerwifi.h"
 #include "uihelpers.h"
+#include "widgets.h"
 #include "wifidialog.h"
+#include "wiringview.h"
 
 #include <QComboBox>
 #include <QCompleter>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
-#include <QFormLayout>
-#include <QGroupBox>
+#include <QGridLayout>
+#include <QHBoxLayout>
 #include <QInputDialog>
 #include <QJsonObject>
 #include <QLabel>
@@ -28,7 +30,6 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QResizeEvent>
 #include <QScopedValueRollback>
 #include <QScrollArea>
 #include <QSerialPortInfo>
@@ -62,7 +63,6 @@ QString portKey(bool wifi)
 
 constexpr int SearchAgainMs = 10000;
 constexpr int PortsMs = 2000;
-constexpr int UsualChars = 32; // of a list entry
 
 ReaderPanel::Ports serialPorts()
 {
@@ -119,118 +119,149 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     : QWidget(parent)
     , m_connection(connection)
 {
-    auto *root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 0, 0, 0);
-
-    // The buttons below stay in view
+    const ui::PageLayout page = ui::pageLayout(this, tr("Reader"));
     auto *content = new QWidget(this);
-    auto *boxes = new QVBoxLayout(content);
-    boxes->setContentsMargins(0, 0, 0, 0);
+    auto *columns = new QHBoxLayout(content);
+    columns->setContentsMargins(0, 0, 0, 0);
+    columns->setSpacing(16);
+    auto *left = new QVBoxLayout;
+    left->setSpacing(12);
 
-    auto *readerBox = new QGroupBox(tr("Reader"), content);
-    auto *form = new QFormLayout(readerBox);
-    m_search = new QLineEdit(readerBox);
+    auto *board = new ui::Card(content);
+    auto *boardRows = new QVBoxLayout(board);
+    boardRows->setSpacing(12);
+    m_search = new QLineEdit(board);
     m_search->setObjectName(u"mcuSearch"_s);
     m_search->setPlaceholderText(tr("e.g. Uno, Pico, D1 mini"));
     m_search->setClearButtonEnabled(true);
-    m_vendor = ui::cutCombo(readerBox);
-    m_vendor->setObjectName(u"vendorCombo"_s);
-    m_mcu = ui::cutCombo(readerBox);
-    m_mcu->setObjectName(u"mcuCombo"_s);
-    m_transport = ui::cutCombo(readerBox);
-    m_transport->setObjectName(u"transportCombo"_s);
-    m_port = ui::cutCombo(readerBox);
-    m_port->setObjectName(u"portCombo"_s);
-    m_reader = ui::cutCombo(readerBox);
-    m_reader->setObjectName(u"readerCombo"_s);
-    // Their width comes from fitWidth()
-    for (QComboBox *combo : {m_vendor, m_mcu, m_transport, m_port, m_reader}) {
-        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        combo->setMinimumContentsLength(12);
-    }
-    form->addRow(tr("Search:"), m_search);
-    form->addRow(tr("Manufacturer:"), m_vendor);
-    form->addRow(tr("Microcontroller:"), m_mcu);
-    form->addRow(tr("Connection:"), m_transport);
-    m_portLabel = new QLabel(tr("Port:"), readerBox);
-    form->addRow(m_portLabel, m_port);
-    m_networkNote = new QLabel(readerBox);
+    const auto combo = [](const QString &name, QWidget *parent) {
+        QComboBox *c = ui::cutCombo(parent);
+        c->setObjectName(name);
+        c->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        c->setMinimumContentsLength(8);
+        return c;
+    };
+    m_vendor = combo(u"vendorCombo"_s, board);
+    m_mcu = combo(u"mcuCombo"_s, board);
+    m_reader = combo(u"readerCombo"_s, board);
+    // Only modules that offer both buses
+    m_bus = combo(u"busCombo"_s, board);
+    m_bus->addItem(u"SPI"_s, hw::BusSpi);
+    m_bus->addItem(u"I\u00B2C"_s, hw::BusI2c);
+    m_i2cAddress = combo(u"i2cAddressCombo"_s, board);
+    QGridLayout *grid = ui::fieldGrid(2);
+    grid->addWidget(ui::labelled(tr("Search"), m_search, board), 0, 0);
+    grid->addWidget(ui::labelled(tr("Manufacturer"), m_vendor, board), 0, 1);
+    // Long names
+    grid->addWidget(ui::labelled(tr("Microcontroller"), m_mcu, board), 1, 0, 1, 2);
+    grid->addWidget(ui::labelled(tr("RFID reader"), m_reader, board), 2, 0, 1, 2);
+    m_busField = ui::labelled(tr("Bus"), m_bus, board);
+    m_addressField = ui::labelled(tr("I\u00B2C address"), m_i2cAddress, board);
+    grid->addWidget(m_busField, 3, 0);
+    grid->addWidget(m_addressField, 3, 1);
+    boardRows->addWidget(ui::headLabel(tr("Board and reader"), board));
+    boardRows->addLayout(grid);
+    left->addWidget(board);
+
+    auto *link = new ui::Card(content);
+    auto *linkRows = new QVBoxLayout(link);
+    linkRows->setSpacing(12);
+    m_transport = combo(u"transportCombo"_s, link);
+    m_port = combo(u"portCombo"_s, link);
+    QGridLayout *linkGrid = ui::fieldGrid(2);
+    linkGrid->addWidget(ui::labelled(tr("Over"), m_transport, link), 0, 0);
+    linkGrid->addWidget(ui::labelled(tr("Port"), m_port, link), 0, 1);
+    m_networkNote = new QLabel(link);
     m_networkNote->setObjectName(u"networkNote"_s);
     m_networkNote->setWordWrap(true);
     m_networkNote->hide();
-    form->addRow(m_networkNote);
+    linkRows->addWidget(ui::headLabel(tr("Connection"), link));
+    linkRows->addLayout(linkGrid);
+    linkRows->addWidget(m_networkNote);
+    left->addWidget(link);
     m_network = new ReaderSearch(this);
     m_searchAgain = new QTimer(this);
     m_searchAgain->setObjectName(u"searchAgain"_s);
     m_searchAgain->setSingleShot(true);
     m_searchAgain->setInterval(SearchAgainMs);
     m_portTimer = new QTimer(this);
+    m_portTimer->setObjectName(u"portTimer"_s);
     m_portTimer->start(PortsMs);
-    form->addRow(tr("RFID reader:"), m_reader);
-    for (QWidget *field : std::initializer_list<QWidget *>{m_search, m_vendor, m_mcu, m_transport, m_port, m_reader})
-        m_labelWidth = qMax(m_labelWidth, form->labelForField(field)->sizeHint().width());
-    boxes->addWidget(readerBox);
 
-    m_pinsBox = new QGroupBox(tr("Reader wiring"), content);
-    m_pinsBox->setObjectName(u"pinsBox"_s);
-    auto *pinsRoot = new QVBoxLayout(m_pinsBox);
-    // Only modules that offer both buses
-    m_bus = new QComboBox(m_pinsBox);
-    m_bus->setObjectName(u"busCombo"_s);
-    m_bus->addItem(u"SPI"_s, hw::BusSpi);
-    m_bus->addItem(u"I\u00B2C"_s, hw::BusI2c);
-    m_i2cAddress = new QComboBox(m_pinsBox);
-    m_i2cAddress->setObjectName(u"i2cAddressCombo"_s);
-    // Rows 0 and 1; the pins follow
-    m_pinsLayout = new QFormLayout;
-    m_pinsLayout->addRow(tr("Bus:"), m_bus);
-    m_pinsLayout->addRow(tr("I\u00B2C address:"), m_i2cAddress);
-    pinsRoot->addLayout(m_pinsLayout);
-    m_pinNote = new QLabel(m_pinsBox);
-    m_pinNote->setObjectName(u"pinNote"_s);
-    m_pinNote->setWordWrap(true);
-    pinsRoot->addWidget(m_pinNote);
-    boxes->addWidget(m_pinsBox);
-    boxes->addStretch(1);
-    auto *settings = ui::scrollArea(content);
-    settings->setObjectName(u"readerSettings"_s);
-    root->addWidget(settings);
-
-    m_flash = new QPushButton(tr("Flash firmware"), this);
+    m_connect = ui::makeBig(ui::button(tr("Connect"), ui::Icon::Usb, content), true);
+    m_connect->setObjectName(u"connectButton"_s);
+    m_flash = ui::makeBig(ui::button(tr("Flash firmware"), ui::Icon::Chip, content));
     m_flash->setObjectName(u"flashButton"_s);
     m_firmware = new FirmwareUpdate(m_connection, nullptr, this);
     m_flasher = m_firmware->flasher();
-    m_cancelFlash = new QPushButton(tr("Cancel flashing"), this);
-    m_cancelFlash->setObjectName(u"cancelFlashButton"_s);
-    m_connect = new QPushButton(tr("Connect"), this);
-    m_connect->setObjectName(u"connectButton"_s);
-    m_status = new QLabel(tr("Not connected"), this);
+    m_wifi = ui::makeBig(ui::button(tr("Wi-Fi..."), ui::Icon::Wifi, content));
+    m_wifi->setObjectName(u"wifiButton"_s);
+    auto *buttons = new QHBoxLayout;
+    buttons->setSpacing(10);
+    buttons->addWidget(m_connect);
+    buttons->addWidget(m_flash);
+    buttons->addWidget(m_wifi);
+    buttons->addStretch(1);
+    left->addLayout(buttons);
+    m_status = new QLabel(tr("Not connected"), content);
+    m_status->hide();
     m_status->setObjectName(u"statusLabel"_s);
     m_status->setWordWrap(true);
-    // Names from outside never widen the sidebar
+    // Names from outside never widen the page
     QSizePolicy narrow = m_status->sizePolicy();
     narrow.setHorizontalPolicy(QSizePolicy::Ignored);
     m_status->setSizePolicy(narrow);
-    m_device = new QLabel(this);
+    m_device = ui::mutedLabel({}, content);
     m_device->setObjectName(u"deviceLabel"_s);
-    m_device->setWordWrap(true);
     m_device->hide();
-    root->addWidget(m_flash);
-    root->addWidget(m_cancelFlash);
-    root->addWidget(m_connect);
-    root->addWidget(m_status);
-    root->addWidget(m_device);
-    m_wifi = new QPushButton(tr("Wi-Fi..."), this);
-    m_wifi->setObjectName(u"wifiButton"_s);
-    root->addWidget(m_wifi);
-    root->addStretch(1);
+    left->addWidget(m_status);
+    left->addWidget(m_device);
+    left->addStretch(1);
+    columns->addLayout(left, 1);
+
+    auto *right = new QVBoxLayout;
+    auto *wiring = new ui::Card(content);
+    wiring->setObjectName(u"wiringBox"_s);
+    auto *wires = new QVBoxLayout(wiring);
+    wires->setSpacing(12);
+    m_wiring = new WiringView(wiring);
+    m_wiring->setObjectName(u"wiring"_s);
+    m_pinNote = new QLabel(wiring);
+    m_pinNote->setObjectName(u"pinNote"_s);
+    m_pinNote->setWordWrap(true);
+    m_pinsBox = new QWidget(wiring);
+    m_pinsBox->setObjectName(u"pinsBox"_s);
+    auto *pinRows = new QVBoxLayout(m_pinsBox);
+    pinRows->setContentsMargins(0, 0, 0, 0);
+    pinRows->setSpacing(12);
+    m_changePins = ui::button(tr("Change pins"), m_pinsBox);
+    m_changePins->setObjectName(u"changePins"_s);
+    m_pinFields = new QWidget(m_pinsBox);
+    m_pinGrid = ui::fieldGrid(2);
+    m_pinFields->setLayout(m_pinGrid);
+    m_pinFields->hide();
+    pinRows->addWidget(m_changePins);
+    pinRows->addWidget(m_pinFields);
+    wires->addWidget(ui::headLabel(tr("Wiring"), wiring));
+    wires->addWidget(m_wiring);
+    wires->addWidget(m_pinNote);
+    wires->addWidget(m_pinsBox);
+    right->addWidget(wiring);
+    right->addStretch(1);
+    columns->addLayout(right, 1);
+    QScrollArea *scroll = ui::pageScroll(content);
+    scroll->setObjectName(u"readerSettings"_s);
+    page.content->addWidget(scroll, 1);
+    connect(m_changePins, &QPushButton::clicked, this, [this] {
+        m_changePins->hide();
+        m_pinFields->show();
+    });
 
     fillVendors();
     fillSearch();
     fillMcus();
     fillReaders();
     fillConnections();
-    fitWidth();
     syncBus();
     rebuildPins();
     refreshPorts();
@@ -276,7 +307,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     });
     connect(m_bus, &QComboBox::currentIndexChanged, this, [this] {
         QSettings().setValue(busKey(), m_bus->currentData());
-        m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
+        m_addressField->setVisible(selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
         rebuildPins();
         if (!m_syncingReader)
             applyReaderSetting(true);
@@ -314,7 +345,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         updateControls();
         if (m_firmware->isRunning())
             return; // it tries again until the reader is back
-        m_status->setText(text);
+        showStatus(text);
         emit logMessage(text);
     });
     connect(m_connection->network(), &NetworkLink::passwordNeeded, this, &ReaderPanel::askPassword);
@@ -332,6 +363,8 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::readerReady, this, &ReaderPanel::onReaderReady);
     // It had the reader when that restarted
     connect(m_firmware, &FirmwareUpdate::finished, this, [this](bool ok) {
+        if (!ok)
+            emit finished(false);
         if (ok && m_firmware->result().readerFw >= 0)
             QTimer::singleShot(0, this, [this] {
                 onReaderReady({{proto::str(SP_KEY_STATUS), proto::str(SP_ST_READY)}});
@@ -363,15 +396,16 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::busyChanged, this, applyPending);
     connect(m_connection->processes(), &ProcessTracker::changed, this, applyPending);
     connect(m_flash, &QPushButton::clicked, this, &ReaderPanel::flashFirmware);
-    connect(m_cancelFlash, &QPushButton::clicked, m_firmware, &FirmwareUpdate::cancel);
     connect(m_wifi, &QPushButton::clicked, this, &ReaderPanel::showWifi);
     connect(m_flasher, &FirmwareFlasher::runningChanged, this, &ReaderPanel::updateControls);
     connect(m_firmware, &FirmwareUpdate::runningChanged, this, &ReaderPanel::updateControls);
     connect(m_firmware, &FirmwareUpdate::progress, this, [this](int percent) {
-        m_status->setText(tr("Flashing: %1 %").arg(percent));
+        m_percent = percent;
+        showStatus(tr("Flashing: %1 %").arg(percent));
+        emit stateChanged();
     });
     connect(m_firmware, &FirmwareUpdate::logMessage, this, &ReaderPanel::logMessage);
-    connect(m_firmware, &FirmwareUpdate::status, m_status, &QLabel::setText);
+    connect(m_firmware, &FirmwareUpdate::status, this, &ReaderPanel::showStatus);
     // Pico: the port name may change
     connect(m_firmware, &FirmwareUpdate::portChanged, this, [this](const QString &port) {
         refreshPorts();
@@ -571,8 +605,8 @@ void ReaderPanel::syncBus()
                               .toInt();
         m_i2cAddress->setCurrentIndex(qMax(0, m_i2cAddress->findData(saved)));
     }
-    m_pinsLayout->setRowVisible(m_bus, both);
-    m_pinsLayout->setRowVisible(m_i2cAddress, selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
+    m_busField->setVisible(both);
+    m_addressField->setVisible(selectedBus() == hw::BusI2c && m_i2cAddress->count() > 1);
 }
 
 void ReaderPanel::fillConnections()
@@ -595,34 +629,25 @@ QString ReaderPanel::pinSettingsKey(const QString &role) const
 
 void ReaderPanel::rebuildPins()
 {
-    while (m_pinsLayout->rowCount() > BusRows)
-        m_pinsLayout->removeRow(BusRows);
+    while (QLayoutItem *item = m_pinGrid->takeAt(0)) {
+        delete item->widget();
+        delete item;
+    }
     m_pinCombos.clear();
 
     const QString mcu = selectedMcu();
     const QList<hw::PinRole> roles = hw::readerPins(mcu, selectedReader(), selectedBus());
-    if (roles.isEmpty()) {
-        auto *info = new QLabel(tr("This reader does not work with this microcontroller yet."), m_pinsBox);
-        info->setWordWrap(true);
-        m_pinsLayout->addRow(info);
-        m_pinNote->clear();
-        return;
-    }
-
     QList<int> fixedPins;
     for (const hw::PinRole &r : roles) {
         if (r.fixed)
             fixedPins << r.defaultGpio;
     }
     for (const hw::PinRole &r : roles) {
-        if (r.fixed || hw::hasFixedPins(mcu)) {
-            m_pinsLayout->addRow(r.role + u':', new QLabel(hw::pinLabel(mcu, r.defaultGpio), m_pinsBox));
+        if (r.fixed || hw::hasFixedPins(mcu))
             continue;
-        }
-        auto *combo = new QComboBox(m_pinsBox);
+        auto *combo = new QComboBox(m_pinFields);
         combo->setObjectName(u"pin_"_s + r.role);
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        combo->setMinimumWidth(m_pinWidth);
         if (r.optional)
             combo->addItem(tr("not used"), -1);
         for (const hw::BoardPin &p : hw::boardPins(mcu)) {
@@ -633,49 +658,19 @@ void ReaderPanel::rebuildPins()
         const int idx = combo->findData(saved);
         combo->setCurrentIndex(idx >= 0 ? idx : combo->findData(r.defaultGpio));
         const QString role = r.role;
-        connect(combo, &QComboBox::currentIndexChanged, this, [this, combo, role] {
+        connect(combo, &QComboBox::currentIndexChanged, this, [this, role] {
             savePin(role, pinGpio(role));
-            updatePinNote();
+            showWiring();
             applyReaderSetting(true);
         });
+        const int place = int(m_pinCombos.size());
         m_pinCombos.insert(r.role, combo);
         combo->setEnabled(m_bus->isEnabled());
-        m_pinsLayout->addRow(r.role + u':', combo);
+        m_pinGrid->addWidget(ui::labelled(r.role, combo, m_pinFields), place / 2, place % 2);
     }
-    // Fields as wide as those above
-    for (int row = 0; row < m_pinsLayout->rowCount(); ++row)
-        m_pinsLayout->itemAt(row, QFormLayout::LabelRole)->widget()->setMinimumWidth(m_labelWidth);
-    updatePinNote();
-}
-
-// Usual entries in full; longer ones are cut
-void ReaderPanel::fitWidth()
-{
-    QStringList entries, pins{tr("not used")};
-    for (const QComboBox *combo : {m_vendor, m_mcu, m_transport, m_reader}) {
-        for (int i = 0; i < combo->count(); ++i)
-            entries << combo->itemText(i);
-    }
-    for (const hw::Mcu &m : hw::mcus()) {
-        for (const hw::BoardPin &p : hw::boardPins(m.id))
-            pins << hw::pinLabel(m.id, p.gpio);
-    }
-    // The scroll bar's room widens the fields
-    const int most = ui::entryWidth(m_mcu, {QString(UsualChars, u'n')}) - style()->pixelMetric(QStyle::PM_ScrollBarExtent);
-    const int width = qMin(ui::entryWidth(m_mcu, entries), most);
-    for (QComboBox *combo : {m_vendor, m_mcu, m_transport, m_port, m_reader})
-        combo->setMinimumWidth(width);
-    m_pinWidth = ui::entryWidth(m_bus, pins);
-    for (QComboBox *combo : {m_bus, m_i2cAddress})
-        combo->setMinimumWidth(m_pinWidth);
-}
-
-bool ReaderPanel::event(QEvent *event)
-{
-    // The same for every choice
-    if (event->type() == QEvent::LayoutRequest)
-        setFixedWidth(qMax(330, minimumSizeHint().width()));
-    return QWidget::event(event);
+    ui::scrollWithWheel(m_pinFields);
+    showWiring();
+    updateControls();
 }
 
 void ReaderPanel::savePin(const QString &role, int gpio)
@@ -683,12 +678,23 @@ void ReaderPanel::savePin(const QString &role, int gpio)
     QSettings().setValue(pinSettingsKey(role), gpio);
 }
 
-void ReaderPanel::updatePinNote()
+void ReaderPanel::showWiring()
 {
+    const QString mcu = selectedMcu();
     QMap<QString, int> pins;
-    for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader(), selectedBus()))
-        pins.insert(r.role, pinGpio(r.role));
-    m_pinNote->setText(hw::wiringNotes(selectedMcu(), selectedReader(), selectedBus(), pins).join(u'\n'));
+    QList<WiringView::Wire> wires;
+    for (const hw::PinRole &r : hw::readerPins(mcu, selectedReader(), selectedBus())) {
+        const int gpio = pinGpio(r.role);
+        pins.insert(r.role, gpio);
+        if (gpio >= 0)
+            wires.append({hw::pinLabel(mcu, gpio), r.role});
+    }
+    const hw::Mcu *board = hw::findMcu(mcu);
+    const hw::Reader *reader = findReader(selectedReader());
+    m_wiring->show(board ? board->name : QString(), reader ? reader->name : QString(), wires);
+    m_pinNote->setText(pins.isEmpty() ? tr("This reader does not work with this microcontroller yet.")
+                                      : hw::wiringNotes(mcu, selectedReader(), selectedBus(), pins).join(u'\n'));
+    m_pinNote->setHidden(m_pinNote->text().isEmpty());
 }
 
 bool ReaderPanel::isWifi() const
@@ -746,7 +752,7 @@ void ReaderPanel::fillNetwork()
 void ReaderPanel::askPassword(const QString &name, bool wrong)
 {
     updateControls();
-    m_status->setText(tr("Not connected"));
+    showStatus(tr("Not connected"));
     auto *box = new QInputDialog(this);
     box->setObjectName(u"accessPasswordBox"_s);
     box->setAttribute(Qt::WA_DeleteOnClose);
@@ -757,7 +763,7 @@ void ReaderPanel::askPassword(const QString &name, bool wrong)
     box->setTextEchoMode(QLineEdit::Password);
     connect(box, &QInputDialog::textValueSelected, this, [this](const QString &password) {
         m_connection->network()->usePassword(password);
-        m_status->setText(tr("Connecting ..."));
+        showStatus(tr("Connecting ..."));
         updateControls();
     });
     connect(box, &QInputDialog::rejected, this, [this] { m_flashNext = false; });
@@ -767,7 +773,7 @@ void ReaderPanel::askPassword(const QString &name, bool wrong)
 void ReaderPanel::refreshPorts()
 {
     m_searchAgain->stop();
-    m_portLabel->setText(isWifi() ? tr("Device:") : tr("Port:"));
+    ui::labelOf(m_port)->setText(isWifi() ? tr("Device") : tr("Port"));
     if (isWifi() || NetworkReader::isPort(m_lostPort))
         m_lostPort.clear();
     if (isWifi()) {
@@ -825,6 +831,13 @@ void ReaderPanel::fillPorts(const Ports &ports)
     }
 }
 
+// The sidebar tells that there is none
+void ReaderPanel::showStatus(const QString &text)
+{
+    m_status->setText(text);
+    m_status->setHidden(text == tr("Not connected"));
+}
+
 QString ReaderPanel::noPortText() const
 {
     if (!isWifi())
@@ -845,7 +858,7 @@ void ReaderPanel::toggleConnect()
     }
     const QString port = m_port->currentData().toString();
     if (port.isEmpty()) {
-        m_status->setText(noPortText());
+        showStatus(noPortText());
         return;
     }
     for (const NetworkReader &reader : std::as_const(m_readers)) {
@@ -856,12 +869,12 @@ void ReaderPanel::toggleConnect()
     m_searchAgain->stop();
     QString error;
     if (!m_connection->open(port, &error)) {
-        m_status->setText(ReaderConnection::openFailedText(port, error));
+        showStatus(ReaderConnection::openFailedText(port, error));
         return;
     }
     QSettings().setValue(portKey(isWifi()), port);
     if (m_connection->isOpening()) {
-        m_status->setText(tr("Connecting ..."));
+        showStatus(tr("Connecting ..."));
         updateControls();
     }
 }
@@ -869,7 +882,7 @@ void ReaderPanel::toggleConnect()
 void ReaderPanel::onConnectionChanged(bool open)
 {
     const QString port = m_port->currentData().toString();
-    m_status->setText(open ? tr("Connected to %1").arg(NetworkReader::shownPort(port))
+    showStatus(open ? tr("Connected to %1").arg(NetworkReader::shownPort(port))
                            : tr("Not connected"));
     m_told.clear();
     if (open) {
@@ -893,8 +906,17 @@ void ReaderPanel::updateControls()
     const bool idle = !open && !opening && !flashing;
     // Wired once the chip answers
     const QList<ReaderInfo::Frontend> fronts = m_connection->readerInfo().readers();
-    m_pinsBox->setVisible(!open || fronts.isEmpty() || fronts.first().chip.isEmpty());
+    const bool answered = open && !fronts.isEmpty() && !fronts.first().chip.isEmpty();
+    m_pinsBox->setVisible(!answered && !m_pinCombos.isEmpty());
+    // Found by itself: perhaps on other pins
+    bool usual = true;
+    for (const hw::PinRole &r : hw::readerPins(selectedMcu(), selectedReader(), selectedBus()))
+        usual = usual && pinGpio(r.role) == r.defaultGpio;
+    m_wiring->parentWidget()->setVisible(!answered || usual || !m_sentSetting.isEmpty());
     m_connect->setText(open ? tr("Disconnect") : opening ? tr("Cancel") : tr("Connect"));
+    m_connect->setIcon(ui::icon(isWifi() ? ui::Icon::Wifi : ui::Icon::Usb));
+    m_connect->setProperty("primary", !open && !opening); // the next step
+    m_connect->update();
     m_search->setEnabled(idle);
     m_vendor->setEnabled(idle);
     m_mcu->setEnabled(idle);
@@ -907,7 +929,10 @@ void ReaderPanel::updateControls()
     const bool noPort = !open && !opening && m_port->currentData().toString().isEmpty();
     m_connect->setEnabled(!flashing && !noPort);
     m_connect->setToolTip(noPort ? noPortText() : QString());
-    m_cancelFlash->setVisible(flashing);
+    if (flashing != std::exchange(m_flashing, flashing)) {
+        m_percent = -1;
+        emit flashingChanged(flashing);
+    }
     const bool free = !flashing && !opening && !m_connection->isTaskRunning();
     const QString busy = m_connection->isTaskRunning() ? m_connection->busyMessage() : QString();
     m_flash->setEnabled(free && FirmwareFlasher::canFlash(selectedMcu()));
@@ -918,11 +943,52 @@ void ReaderPanel::updateControls()
                            ? tr("Network of the reader, its access password and new firmware from the web.")
                            : busy);
     // A change here reaches the reader at once
-    const bool wiring = free;
+    const bool wiring = free && !answered;
     m_bus->setEnabled(wiring);
     m_i2cAddress->setEnabled(wiring && m_i2cAddress->count() > 1); // else fixed
     for (QComboBox *combo : std::as_const(m_pinCombos))
         combo->setEnabled(wiring);
+    emit stateChanged();
+}
+
+ReaderPanel::State ReaderPanel::state(QString *title, QString *detail) const
+{
+    const hw::Mcu *board = hw::findMcu(selectedMcu());
+    const hw::Reader *reader = findReader(selectedReader());
+    const QString hardware = board && reader ? u"%1 · %2"_s.arg(board->name, reader->name) : QString();
+    *detail = hardware;
+    if (m_flashing) {
+        *title = m_percent < 0 ? tr("Flashing ...") : tr("Flashing: %1 %").arg(m_percent);
+        return State::Busy;
+    }
+    if (m_connection->isOpen()) {
+        const ReaderInfo info = m_connection->readerInfo();
+        if (info.isSupported() && info.hasChip()) {
+            *title = tr("Reader ready");
+            return State::Ready;
+        }
+        if (!info.isValid() && (m_connection->isGreetingDue() || m_connection->isBusy())) {
+            *title = tr("Connecting ...");
+            return State::Busy;
+        }
+        *title = tr("Connected");
+        *detail = !info.isValid()     ? tr("No answer from the reader")
+                  : info.isSupported() ? tr("No RFID reader found")
+                                       : tr("Firmware too old");
+        return State::Off;
+    }
+    if (m_connection->isOpening()) {
+        *title = tr("Connecting ...");
+        return State::Busy;
+    }
+    *title = tr("Not connected");
+    *detail = tr("Set up reader");
+    return State::Off;
+}
+
+void ReaderPanel::cancelFlashing()
+{
+    m_firmware->cancel();
 }
 
 void ReaderPanel::flashFirmware()
@@ -990,7 +1056,7 @@ bool ReaderPanel::askForOwnFile(const FirmwareUpdate::Request &request)
     return box.clickedButton() == choose;
 }
 
-// Sidebar choice, shipped firmware, confirmed
+// Choice on this page, shipped firmware, confirmed
 FirmwareUpdate::Request ReaderPanel::flashRequest() const
 {
     const QString mcu = selectedMcu();
@@ -1013,11 +1079,12 @@ void ReaderPanel::onReaderReady(const QJsonObject &message)
         m_sentSetting.clear();
     applyReaderSetting(again);
     checkForUpdate();
+    updateControls();
     if (std::exchange(m_flashNext, false) && !m_updateBox)
         QTimer::singleShot(0, this, &ReaderPanel::flashFirmware); // not from inside a reader signal
 }
 
-// The sidebar follows the reported bus
+// The page follows the reported bus
 void ReaderPanel::selectReportedReader()
 {
     const QList<ReaderInfo::Frontend> fronts = m_connection->readerInfo().readers();
@@ -1072,7 +1139,7 @@ void ReaderPanel::applyReaderSetting(bool changed)
         m_sentSetting.clear();
 }
 
-// The sidebar follows the reported chip
+// The page follows the reported chip
 void ReaderPanel::selectReportedMcu()
 {
     const QStringList ids = FirmwareUpdate::boards(m_connection->readerInfo(), m_port->currentData().toString());
@@ -1132,7 +1199,7 @@ void ReaderPanel::askForUpdate(const FirmwareUpdate::Offer &offer)
         text += u"\n\n"_s
                 + tr("Check the board first: other boards report the same chip. The firmware of "
                      "another board can leave outputs such as a heater switched on. If yours is "
-                     "a different one, choose \"Later\", disconnect and pick it in the sidebar.");
+                     "a different one, choose \"Later\", disconnect and pick it on the reader page.");
     auto *box = new QMessageBox(QMessageBox::Warning, tr("Firmware update needed"), text,
                                 QMessageBox::NoButton, this);
     box->setObjectName(u"updateNeededBox"_s);

@@ -5,23 +5,26 @@
 #include "core/tigertagdb.h"
 #include "core/tigertagread.h"
 #include "core/tigertagwrite.h"
+#include "colorboard.h"
 #include "databaserow.h"
+#include "spoolcard.h"
 #include "uihelpers.h"
 
 #include <OscTigerTagFlow.h>
 
-#include <QAbstractItemView>
 #include <QComboBox>
 #include <QCompleter>
 #include <QCoreApplication>
 #include <QDoubleSpinBox>
-#include <QFormLayout>
-#include <QGroupBox>
+#include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHash>
+#include <QSet>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPushButton>
-#include <QScrollArea>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QToolButton>
@@ -36,6 +39,40 @@ namespace tigerdb = osc::tigerdb;
 
 namespace {
 
+// What differs from the others: "...S175..."
+QString differingPart(const QString &text, const QSet<QString> &all)
+{
+    static const QRegularExpression separator(u"[-._/ ]"_s);
+    const QStringList parts = text.split(separator);
+    qsizetype shortest = parts.size();
+    for (const QString &other : all)
+        shortest = std::min(shortest, other.split(separator).size());
+    // One part stays, also in the shortest
+    qsizetype start = shortest - 1, end = shortest - 1;
+    for (const QString &other : all) {
+        const QStringList with = other.split(separator);
+        qsizetype i = 0;
+        while (i < start && with.at(i) == parts.at(i))
+            ++i;
+        start = i;
+    }
+    end -= start;
+    for (const QString &other : all) {
+        const QStringList with = other.split(separator);
+        qsizetype i = 0;
+        while (i < end && with.at(with.size() - 1 - i) == parts.at(parts.size() - 1 - i))
+            ++i;
+        end = i;
+    }
+    const auto length = [](const QStringList &list) { return list.join(u' ').size() + (list.isEmpty() ? 0 : 1); };
+    qsizetype from = length(parts.first(start)), after = length(parts.last(end));
+    for (const QString &other : all) { // separators count, too
+        from = std::min<qsizetype>(from, std::mismatch(text.begin(), text.end(), other.begin(), other.end()).first - text.begin());
+        after = std::min<qsizetype>(after, std::mismatch(text.rbegin(), text.rend(), other.rbegin(), other.rend()).first - text.rbegin());
+    }
+    return (from ? u"…"_s : QString()) + text.sliced(from, text.size() - from - after) + (after ? u"…"_s : QString());
+}
+
 // Only listed entries; typing searches them
 QComboBox *searchCombo(QWidget *parent, const QString &objectName)
 {
@@ -45,7 +82,7 @@ QComboBox *searchCombo(QWidget *parent, const QString &objectName)
     combo->setInsertPolicy(QComboBox::NoInsert);
     ui::showStart(combo);
     combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    combo->setMinimumContentsLength(20);
+    combo->setMinimumContentsLength(8);
     combo->completer()->setFilterMode(Qt::MatchContains);
     combo->completer()->setCompletionMode(QCompleter::PopupCompletion);
     QObject::connect(combo->lineEdit(), &QLineEdit::editingFinished, combo, [combo] {
@@ -78,19 +115,8 @@ QSpinBox *spin(QWidget *parent, const QString &objectName, int max, const QStrin
     box->setRange(0, max);
     box->setSuffix(suffix);
     box->setSpecialValueText(zero);
+    box->setButtonSymbols(QAbstractSpinBox::NoButtons);
     return box;
-}
-
-QString productText(const tigerdb::Product &p)
-{
-    QString text = corebridge::fromStd(p.series) + u" – "_s + corebridge::fromStd(p.name);
-    if (p.data.measure)
-        text += u", %1 g"_s.arg(p.data.measure);
-    if (const double mm = tigertag::diameter(p.data); mm > 0)
-        text += u", %1 mm"_s.arg(mm);
-    if (!p.sku.empty())
-        text += u", "_s + corebridge::fromStd(p.sku);
-    return text;
 }
 
 void select(QComboBox *combo, int id)
@@ -108,27 +134,45 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     , m_db(database)
 {
     const QString unset = QCoreApplication::translate("OpenSpoolTab", "not set");
-    auto *root = new QVBoxLayout(this);
-    auto *intro = new QLabel(tr("TigerTag stores the filament data on an NTAG213, NTAG215 or NTAG216."), this);
-    intro->setWordWrap(true);
-    root->addWidget(intro);
+    const TagPage page = tagPage(this, u"TigerTag"_s);
+    m_card = page.card;
+    auto *missing = new DatabaseRow(u"tiger"_s, this);
+    page.choice->addWidget(missing);
 
-    auto *columns = new QHBoxLayout;
-    auto *dataBox = new QGroupBox(QCoreApplication::translate("OpenSpoolTab", "Filament data"), this);
-    auto *form = new QFormLayout(dataBox);
-    m_brand = searchCombo(dataBox, u"tigerBrand"_s);
-    m_product = searchCombo(dataBox, u"tigerProduct"_s);
-    m_material = searchCombo(dataBox, u"tigerMaterial"_s);
-    m_aspect = new QComboBox(dataBox);
+    auto *choice = new ui::Card(this);
+    m_brand = searchCombo(choice, u"tigerBrand"_s);
+    m_series = new QComboBox(choice);
+    m_series->setObjectName(u"tigerSeries"_s);
+    m_series->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_series->setMinimumContentsLength(8);
+    QGridLayout *grid = ui::fieldGrid(2);
+    grid->addWidget(ui::labelled(QCoreApplication::translate("OpenSpoolTab", "Brand"), m_brand, choice), 0, 0);
+    grid->addWidget(ui::labelled(tr("Series"), m_series, choice), 0, 1);
+    choice->setLayout(grid);
+    page.choice->addWidget(choice);
+    m_board = new ColorBoard(this);
+    m_board->setObjectName(u"tigerBoard"_s);
+    m_board->setAccessibleName(tr("Product"));
+    m_board->setExtra(tr("Own values"));
+    page.choice->addWidget(m_board);
+    m_hint = ui::mutedLabel(tr("Choose a brand to see its products, or enter your own values."), this);
+    m_hint->setWordWrap(true);
+    page.choice->addWidget(m_hint);
+
+    auto *own = new ui::Card(this);
+    m_own = own;
+    m_material = searchCombo(own, u"tigerMaterial"_s);
+    m_aspect = new QComboBox(own);
     m_aspect->setObjectName(u"tigerAspect"_s);
-    m_aspect2 = new QComboBox(dataBox);
+    m_aspect2 = new QComboBox(own);
     m_aspect2->setObjectName(u"tigerAspect2"_s);
-    auto *aspects = new QHBoxLayout;
-    aspects->addWidget(m_aspect, 1);
-    aspects->addWidget(m_aspect2, 1);
+    for (QComboBox *combo : {m_aspect, m_aspect2}) {
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(6);
+    }
     auto *colors = new QHBoxLayout;
     for (int i = 0; i < 3; ++i) {
-        auto *edit = new QLineEdit(dataBox);
+        auto *edit = new QLineEdit(own);
         edit->setObjectName(u"tigerColor%1"_s.arg(i + 1));
         edit->setPlaceholderText(QCoreApplication::translate("OpenSpoolTab", "e.g. FF8800"));
         edit->setMaxLength(7);
@@ -137,72 +181,76 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
         m_colorButtons << ui::colorButton(edit);
         colors->addWidget(m_colorButtons.last());
     }
-    m_minTemp = spin(dataBox, u"tigerMinTemp"_s, largest(&tiger::Data::nozzleMin), u" °C"_s, unset);
-    m_maxTemp = spin(dataBox, u"tigerMaxTemp"_s, largest(&tiger::Data::nozzleMax), u" °C"_s, unset);
-    m_bedMin = spin(dataBox, u"tigerBedMin"_s, largest(&tiger::Data::bedMin), u" °C"_s, unset);
-    m_bedMax = spin(dataBox, u"tigerBedMax"_s, largest(&tiger::Data::bedMax), u" °C"_s, unset);
-    m_dryTemp = spin(dataBox, u"tigerDryTemp"_s, largest(&tiger::Data::dryTemp), u" °C"_s, unset);
-    m_dryTime = spin(dataBox, u"tigerDryTime"_s, largest(&tiger::Data::dryTime), u" h"_s, unset);
+    m_minTemp = spin(own, u"tigerMinTemp"_s, largest(&tiger::Data::nozzleMin), u" °C"_s, unset);
+    m_maxTemp = spin(own, u"tigerMaxTemp"_s, largest(&tiger::Data::nozzleMax), u" °C"_s, unset);
+    m_bedMin = spin(own, u"tigerBedMin"_s, largest(&tiger::Data::bedMin), u" °C"_s, unset);
+    m_bedMax = spin(own, u"tigerBedMax"_s, largest(&tiger::Data::bedMax), u" °C"_s, unset);
+    m_dryTemp = spin(own, u"tigerDryTemp"_s, largest(&tiger::Data::dryTemp), u" °C"_s, unset);
+    m_dryTime = spin(own, u"tigerDryTime"_s, largest(&tiger::Data::dryTime), u" h"_s, unset);
     auto *drying = new QHBoxLayout;
     drying->addWidget(m_dryTemp, 1);
     drying->addWidget(m_dryTime, 1);
-    m_weight = spin(dataBox, u"tigerWeight"_s, int(tiger::MaxMeasure), u" g"_s, unset);
-    m_remaining = spin(dataBox, u"tigerRemaining"_s, int(tiger::MaxMeasure), u" g"_s, tr("full spool"));
-    m_diameter = new QComboBox(dataBox);
+    m_weight = spin(own, u"tigerWeight"_s, int(tiger::MaxMeasure), u" g"_s, unset);
+    m_diameter = new QComboBox(own);
     m_diameter->setObjectName(u"tigerDiameter"_s);
     for (const quint8 code : tiger::Diameters)
         m_diameter->addItem(QString::fromLatin1(tiger::diameterMm(code)), int(code));
     m_diameter->setCurrentIndex(m_diameter->findData(int(tiger::ownData().diameter)));
-    m_td = new QDoubleSpinBox(dataBox);
+    QGridLayout *values = ui::fieldGrid(6);
+    const auto place = [own, values](const QString &label, auto *field, int row, int column, int span) {
+        values->addWidget(ui::labelled(label, field, own), row, column, 1, span);
+    };
+    place(QCoreApplication::translate("OpenSpoolTab", "Material"), m_material, 0, 0, 2);
+    place(tr("Finish"), m_aspect, 0, 2, 2);
+    place(tr("Second finish"), m_aspect2, 0, 4, 2);
+    place(tr("Color codes"), colors, 1, 0, 6);
+    place(QCoreApplication::translate("OpenSpoolTab", "Nozzle temperature"), ui::rangeRow(m_minTemp, m_maxTemp), 2, 0, 2);
+    place(tr("Bed temperature"), ui::rangeRow(m_bedMin, m_bedMax), 2, 2, 2);
+    place(tr("Drying"), drying, 2, 4, 2);
+    place(tr("Weight"), m_weight, 3, 0, 2);
+    place(tr("Diameter in mm"), m_diameter, 3, 2, 2);
+    own->setLayout(values);
+    page.choice->addWidget(own);
+
+    // Of every spool, own values or not
+    auto *spool = new ui::Card(this);
+    m_remaining = spin(spool, u"tigerRemaining"_s, int(tiger::MaxMeasure), u" g"_s, tr("full spool"));
+    m_td = new QDoubleSpinBox(spool);
     m_td->setObjectName(u"tigerTd"_s);
+    m_td->setButtonSymbols(QAbstractSpinBox::NoButtons);
     m_td->setDecimals(1);
     m_td->setRange(0, tiger::TdMax / 10.0); // 0: not given
     m_td->setSingleStep(0.1);
     m_td->setSpecialValueText(unset);
-    m_message = new QLineEdit(dataBox);
+    m_message = new QLineEdit(spool);
     m_message->setObjectName(u"tigerMessage"_s);
-    form->addRow(QCoreApplication::translate("OpenSpoolTab", "Brand:"), m_brand);
-    form->addRow(tr("Product:"), m_product);
-    form->addRow(QCoreApplication::translate("OpenSpoolTab", "Material:"), m_material);
-    form->addRow(tr("Finish:"), aspects);
-    form->addRow(tr("Color codes:"), colors);
-    form->addRow(QCoreApplication::translate("OpenSpoolTab", "Nozzle temperature:"), ui::rangeRow(m_minTemp, m_maxTemp));
-    form->addRow(tr("Bed temperature:"), ui::rangeRow(m_bedMin, m_bedMax));
-    form->addRow(tr("Drying:"), drying);
-    form->addRow(tr("Diameter in mm:"), m_diameter);
-    form->addRow(tr("Weight:"), m_weight);
-    form->addRow(tr("Remaining:"), m_remaining);
-    form->addRow(tr("Transmission distance (TD):"), m_td);
-    form->addRow(tr("Message (optional):"), m_message);
-    columns->addWidget(ui::scrollArea(dataBox), 1);
-
-    auto *side = new QVBoxLayout;
-    auto *actions = new QHBoxLayout;
-    m_write = new QPushButton(QCoreApplication::translate("OpenSpoolTab", "Write tag"), this);
-    m_write->setObjectName(u"tigerWrite"_s);
-    m_read = new QPushButton(QCoreApplication::translate("OpenSpoolTab", "Read tag"), this);
-    m_read->setObjectName(u"tigerRead"_s);
-    actions->addWidget(m_write);
-    actions->addWidget(m_read);
-    actions->addStretch(1);
-    side->addLayout(actions);
+    m_message->setPlaceholderText(QCoreApplication::translate("OpenSpoolTab", "optional"));
+    QGridLayout *rest = ui::fieldGrid(3);
+    rest->addWidget(ui::labelled(tr("Remaining"), m_remaining, spool), 0, 0);
+    rest->addWidget(ui::labelled(tr("Transmission distance (TD)"), m_td, spool), 0, 1);
+    rest->addWidget(ui::labelled(tr("Message"), m_message, spool), 0, 2);
+    spool->setLayout(rest);
+    page.left->addWidget(spool);
     m_state = new QLabel(this);
     m_state->setObjectName(u"tigerState"_s);
     m_state->setWordWrap(true);
-    // As wide as the buttons
-    QSizePolicy narrow = m_state->sizePolicy();
-    narrow.setHorizontalPolicy(QSizePolicy::Ignored);
-    m_state->setSizePolicy(narrow);
-    side->addWidget(m_state);
-    side->addStretch(1);
-    auto *row = new DatabaseRow(u"tiger"_s, this);
-    side->addWidget(row);
-    columns->addLayout(side);
-    root->addLayout(columns);
-    root->addStretch(1);
+    page.left->addWidget(m_state);
+    page.left->addStretch(1);
 
+    m_write = new QPushButton(ui::icon(ui::Icon::Write), QCoreApplication::translate("OpenSpoolTab", "Write tag"), m_card);
+    m_write->setObjectName(u"tigerWrite"_s);
+    m_write->setToolTip(tr("On NTAG213, NTAG215 or NTAG216."));
+    m_read = new QPushButton(ui::icon(ui::Icon::Read), QCoreApplication::translate("OpenSpoolTab", "Read tag"), m_card);
+    m_read->setObjectName(u"tigerRead"_s);
+    m_card->addButton(m_write, true);
+    m_card->addButton(m_read);
+
+    connect(m_board, &ColorBoard::picked, this, [this](int index) {
+        m_ownOpen = index == m_board->extra();
+        selectProduct(m_ownOpen ? -1 : m_board->tiles().at(index).id);
+    });
     connect(m_brand, &QComboBox::currentIndexChanged, this, &TigerTagTab::onBrandChanged);
-    connect(m_product, &QComboBox::currentIndexChanged, this, &TigerTagTab::onProductChanged);
+    connect(m_series, &QComboBox::currentIndexChanged, this, &TigerTagTab::onSeriesChanged);
     connect(m_material, &QComboBox::currentIndexChanged, this, &TigerTagTab::onMaterialChanged);
     for (QComboBox *combo : {m_aspect, m_aspect2, m_diameter})
         connect(combo, &QComboBox::currentIndexChanged, this, &TigerTagTab::updateStatus);
@@ -227,14 +275,16 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
             emit logMessage(m_reader->result().message);
     });
     connect(m_write, &QPushButton::clicked, this, &TigerTagTab::writeTag);
-    connect(row, &DatabaseRow::opened, this, &TigerTagTab::databasesRequested);
-    connect(m_db, &TigerTagDb::loaded, this, [this, row] {
+    connect(m_reader, &TigerTagRead::finished, this, &TigerTagTab::finished);
+    connect(m_writer, &TigerTagWrite::finished, this, &TigerTagTab::finished);
+    connect(missing, &DatabaseRow::wanted, this, &TigerTagTab::databaseWanted);
+    connect(m_db, &TigerTagDb::loaded, this, [this, missing] {
         refillLists();
-        row->showDate(m_db->date());
+        missing->showDate(m_db->date());
     });
 
     fillLists();
-    row->showDate(m_db->date());
+    missing->showDate(m_db->date());
 }
 
 // ---------------------------------------------------------------------------
@@ -271,7 +321,7 @@ void TigerTagTab::fillLists()
     fill(m_aspect2, aspects);
     {
         const QSignalBlocker blocker(m_aspect2);
-        m_aspect2->insertItem(0, tr("no second finish"), 0);
+        m_aspect2->insertItem(0, tr("none"), 0);
         m_aspect2->setCurrentIndex(0);
     }
     const QSignalBlocker b1(m_material);
@@ -292,6 +342,8 @@ void TigerTagTab::refillLists()
     QStringList typed; // also unfinished ones
     for (const QLineEdit *edit : std::as_const(m_colors))
         typed << edit->text();
+    const QString series = m_series->currentText();
+    const bool ownOpen = m_ownOpen;
     // Entered values are not the new blank form
     if (!blank)
         setData(m_blank);
@@ -300,12 +352,19 @@ void TigerTagTab::refillLists()
         setData(kept);
     for (qsizetype i = 0; i < m_colors.size() && !blank && !product(); ++i)
         m_colors.at(i)->setText(typed.at(i));
+    // The series of a product stands already
+    if (!product() && m_series->findText(series) >= 0) {
+        const QSignalBlocker blocker(m_series);
+        m_series->setCurrentIndex(m_series->findText(series));
+        m_ownOpen = ownOpen;
+        showProducts();
+        updateStatus();
+    }
 }
 
 const tigerdb::Product *TigerTagTab::product() const
 {
-    const int index = m_product->currentData().toInt();
-    return index > 0 && index <= m_products.size() ? &m_products.at(index - 1) : nullptr;
+    return m_product >= 0 && m_product < m_products.size() ? &m_products.at(m_product) : nullptr;
 }
 
 void TigerTagTab::onBrandChanged()
@@ -317,29 +376,86 @@ void TigerTagTab::onBrandChanged()
                            : corebridge::fromStd(a.name).compare(corebridge::fromStd(b.name), Qt::CaseInsensitive) < 0;
     });
     {
-        const QSignalBlocker blocker(m_product);
-        m_product->clear();
-        m_product->addItem(tr("own values"), 0);
-        for (qsizetype i = 0; i < m_products.size(); ++i)
-            m_product->addItem(productText(m_products.at(i)), int(i + 1));
-        m_product->setCurrentIndex(0);
+        const QSignalBlocker blocker(m_series);
+        m_series->clear();
+        for (const tigerdb::Product &p : std::as_const(m_products)) {
+            const QString series = corebridge::fromStd(p.series);
+            if (m_series->findText(series) < 0)
+                m_series->addItem(series);
+        }
+        m_series->setCurrentIndex(m_series->count() ? 0 : -1);
     }
-    m_product->setEnabled(!m_products.isEmpty());
-    m_product->view()->setMinimumWidth(m_product->view()->sizeHintForColumn(0) + 30); // whole names
-    onProductChanged();
+    m_series->setEnabled(m_series->count() > 0);
+    onSeriesChanged();
+}
+
+void TigerTagTab::onSeriesChanged()
+{
+    showProducts();
+    // Values of a product are no own ones
+    if (std::exchange(m_product, -1) >= 0)
+        showValues(m_blank);
+    selectProduct(-1);
+}
+
+// Tiles of the chosen series
+void TigerTagTab::showProducts()
+{
+    QList<ColorBoard::Tile> tiles;
+    const QString series = m_series->currentText();
+    for (qsizetype i = 0; i < m_products.size(); ++i) {
+        const tigerdb::Product &p = m_products.at(i);
+        if (corebridge::fromStd(p.series) != series)
+            continue;
+        QList<QColor> colors;
+        for (const QString &code : tigertag::colors(p.data, *m_db))
+            colors << QColor::fromString(code);
+        tiles.append({corebridge::fromStd(p.name), colors, {}, int(i), {}});
+    }
+    // Same name in other sizes: what differs
+    using Detail = QString (*)(const tigerdb::Product &);
+    const auto distinguish = [this, &tiles](Detail detail) {
+        QHash<std::pair<QString, QString>, QSet<QString>> details; // by what is shown
+        for (const ColorBoard::Tile &tile : std::as_const(tiles))
+            details[{tile.name, tile.detail}] << detail(m_products.at(tile.id));
+        for (ColorBoard::Tile &tile : tiles) {
+            const QString text = detail(m_products.at(tile.id));
+            if (details.value({tile.name, tile.detail}).size() > 1 && !text.isEmpty())
+                tile.detail += (tile.detail.isEmpty() ? QString() : u", "_s) + text;
+        }
+    };
+    distinguish([](const tigerdb::Product &p) { return p.data.measure ? u"%1 g"_s.arg(p.data.measure) : QString(); });
+    distinguish([](const tigerdb::Product &p) {
+        const double mm = tigertag::diameter(p.data);
+        return mm > 0 ? u"%1 mm"_s.arg(QLocale().toString(mm)) : QString();
+    });
+    const QList<ColorBoard::Tile> sizes = tiles;
+    distinguish([](const tigerdb::Product &p) { return corebridge::fromStd(p.sku); });
+    // Long numbers often differ in few characters
+    QHash<std::pair<QString, QString>, QSet<QString>> skus;
+    const auto sku = [this](const ColorBoard::Tile &tile) { return corebridge::fromStd(m_products.at(tile.id).sku); };
+    for (const ColorBoard::Tile &tile : sizes) {
+        if (!sku(tile).isEmpty())
+            skus[{tile.name, tile.detail}] << sku(tile);
+    }
+    for (qsizetype i = 0; i < tiles.size(); ++i) {
+        const QSet<QString> all = skus.value({sizes.at(i).name, sizes.at(i).detail});
+        if (all.size() > 1 && !sku(tiles.at(i)).isEmpty())
+            tiles[i].shortDetail = sizes.at(i).detail + (sizes.at(i).detail.isEmpty() ? QString() : u", "_s)
+                                   + differingPart(sku(tiles.at(i)), all);
+    }
+    m_board->setTiles(tiles);
 }
 
 // The product number stands for these values
-void TigerTagTab::onProductChanged()
+void TigerTagTab::selectProduct(int index)
 {
+    m_product = index;
     m_tagIndex = 0; // another spool
-    const tigerdb::Product *p = product();
-    m_product->setToolTip(p ? m_product->currentText() : QString()); // may be cut
-    if (p)
+    if (const tigerdb::Product *p = product()) {
+        m_ownOpen = false;
         showValues(p->data);
-    for (QWidget *w : std::initializer_list<QWidget *>{m_material, m_aspect, m_aspect2, m_minTemp, m_maxTemp, m_bedMin,
-                                                       m_bedMax, m_dryTemp, m_dryTime, m_weight, m_diameter})
-        w->setEnabled(!p);
+    }
     updateStatus();
 }
 
@@ -425,13 +541,16 @@ void TigerTagTab::setData(const tigertag::Data &d)
         m_brand->addItem(name.isEmpty() ? QString::number(brand) : name, brand);
     }
     select(m_brand, brand);
-    int index = 0;
+    int index = -1;
     for (qsizetype i = 0; i < m_products.size() && d.kind == tiger::Kind::Plus; ++i) {
         if (m_products.at(i).id == d.product)
-            index = int(i + 1);
+            index = int(i);
     }
-    m_product->setCurrentIndex(m_product->findData(index));
-    if (!index)
+    if (index >= 0)
+        m_series->setCurrentIndex(m_series->findText(corebridge::fromStd(m_products.at(index).series)));
+    m_ownOpen = false;
+    selectProduct(index);
+    if (index < 0)
         showValues(d);
     m_tagIndex = d.tagIndex;
     tigertag::Data left = d;
@@ -440,6 +559,58 @@ void TigerTagTab::setData(const tigertag::Data &d)
     m_td->setValue(d.td / 10.0);
     m_message->setText(corebridge::fromStd(d.message));
     updateStatus();
+    m_board->reveal(m_board->current());
+}
+
+bool TigerTagTab::isBlank(const tigertag::Data &data) const
+{
+    tigertag::Data own = data;
+    own.brand = m_blank.brand;
+    own.available = m_blank.available;
+    own.td = m_blank.td;
+    own.message = m_blank.message;
+    return own == m_blank;
+}
+
+void TigerTagTab::showChoice()
+{
+    const tigertag::Data d = data();
+    const tigerdb::Product *p = product();
+    const bool own = !p && (m_ownOpen || !isBlank(d));
+    m_own->setVisible(own);
+    m_hint->setVisible(!own && m_products.isEmpty());
+    int tile = own ? m_board->extra() : -1;
+    for (qsizetype i = 0; i < m_board->tiles().size() && p; ++i) {
+        if (m_board->tiles().at(i).id == m_product)
+            tile = int(i);
+    }
+    m_board->setCurrent(tile);
+    // Only where nothing else tells two apart
+    QString sku = p ? corebridge::fromStd(p->sku) : QString();
+    if (sku.isEmpty() || !m_board->tiles().value(tile).detail.endsWith(sku))
+        sku.clear();
+    QList<QColor> colors;
+    for (const QString &code : p || !m_colors.first()->text().isEmpty() ? tigertag::colors(d, *m_db) : QStringList())
+        colors << QColor::fromString(code);
+    m_card->showSpool(m_brand->currentText().trimmed(),
+                      p ? corebridge::fromStd(p->series) : tigertag::materialName(d, *m_db),
+                      p ? corebridge::fromStd(p->name) : QString(), colors);
+    const auto range = [](int from, int to) {
+        return from && to ? u"%1–%2 °C"_s.arg(from).arg(to) : from || to ? u"%1 °C"_s.arg(from + to) : QString();
+    };
+    const double mm = tigertag::diameter(d);
+    m_card->showFacts({{tr("Nozzle"), range(d.nozzleMin, d.nozzleMax)},
+                       {tr("Bed"), range(d.bedMin, d.bedMax)},
+                       {tr("Drying"), d.dryTemp && d.dryTime ? u"%1 °C, %2 h"_s.arg(d.dryTemp).arg(d.dryTime) : QString()},
+                       {tr("Diameter"), mm > 0 && (p || own) ? u"%1 mm"_s.arg(QLocale().toString(mm)) : QString()},
+                       {tr("Weight"), d.measure ? u"%1 g"_s.arg(tiger::grams(d)) : QString()},
+                       {tr("SKU"), sku}});
+}
+
+void TigerTagTab::showState(const QString &text)
+{
+    m_state->setText(text);
+    m_state->setHidden(text.isEmpty());
 }
 
 QStringList TigerTagTab::errors() const
@@ -463,10 +634,10 @@ void TigerTagTab::updateStatus()
     for (int i = 0; i < m_colors.size(); ++i) {
         for (QWidget *w : std::initializer_list<QWidget *>{m_colors.at(i), m_colorButtons.at(i)}) {
             w->setVisible(i == 0 || i < colors);
-            w->setEnabled(!product());
         }
     }
-    m_state->setText(d == m_blank ? QString() : errors().join(u'\n')); // blank: nothing entered yet
+    showState(isBlank(d) ? QString() : errors().join(u'\n')); // blank: nothing entered yet
+    showChoice();
 }
 
 // ---------------------------------------------------------------------------
@@ -475,7 +646,7 @@ void TigerTagTab::updateStatus()
 void TigerTagTab::writeTag()
 {
     if (const QStringList wrong = errors(); !wrong.isEmpty()) {
-        m_state->setText(wrong.join(u'\n'));
+        showState(wrong.join(u'\n'));
         emit logMessage(wrong.first());
         return;
     }
@@ -491,17 +662,17 @@ void TigerTagTab::onRead(bool ok)
     const tigertag::Data &d = r.tiger;
     if (d.type != tiger::TypeFilament) {
         //: %1 = material, %2 = brand
-        m_state->setText(tr("No filament: %1, %2").arg(tigertag::materialName(d, *m_db), tigertag::brandName(d, *m_db)));
+        showState(tr("No filament: %1, %2").arg(tigertag::materialName(d, *m_db), tigertag::brandName(d, *m_db)));
         return;
     }
     setData(d);
     QStringList lines;
     if (d.kind == tiger::Kind::Init)
-        m_state->setText(tr("The tag is prepared for TigerTag, but holds no data yet."));
+        showState(tr("The tag is prepared for TigerTag, but holds no data yet."));
     else if (d.kind == tiger::Kind::Plus && !product())
-        lines << tr("This product is not in the list. Update the database below.");
+        lines << tr("This product is not in the list. Update the databases in the settings.");
     if (r.tigerSignature == tiger::Signature::Valid)
         lines << tr("Certified by the manufacturer.");
     if (!lines.isEmpty())
-        m_state->setText(lines.join(u'\n'));
+        showState(lines.join(u'\n'));
 }

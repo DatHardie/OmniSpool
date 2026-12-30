@@ -1365,12 +1365,16 @@ void TestDatabases::sendRepeats()
     sender.setTimeout(100);
     QSignalSpy finished(&sender, &DatabaseTransfer::finished);
     QString error;
+    QSignalSpy messages(&link.connection, &ReaderConnection::logMessage);
     QVERIFY(sender.start({Kind::Bambu}, &error));
     QVERIFY(finished.wait(10000));
     QVERIFY2(finished.first().first().toBool(), qPrintable(sender.result().message));
     verifyOnCard(card, Kind::Bambu, web.git[Kind::Bambu].files);
     QCOMPARE(card.starts, starts);
     QCOMPARE(sender.result().changed, QList<Kind>{Kind::Bambu});
+    // Done again: no "Timeout" beside the progress
+    for (const QList<QVariant> &said : std::as_const(messages))
+        QVERIFY2(!said.first().toString().contains(u"Timeout"_s), qPrintable(said.first().toString()));
 }
 
 void TestDatabases::sendUnplugged()

@@ -5,12 +5,15 @@
 #include <QTimer>
 #include <QWidget>
 
-class ElidedLabel;
 class QLabel;
 class QProgressBar;
 class ReaderConnection;
 
-// Status bar view of the running process
+namespace ui {
+class ElidedLabel;
+}
+
+// The running process, hidden without one
 class ProcessStatus : public QWidget
 {
     Q_OBJECT
@@ -25,6 +28,9 @@ public:
     // -1: hidden, 0: busy without length
     int percent() const;
 
+signals:
+    void changed();
+
 private:
     void refresh();
     void showIdle();
@@ -32,7 +38,7 @@ private:
 
     ReaderConnection *m_connection;
     QLabel *m_label;
-    ElidedLabel *m_step;
+    ui::ElidedLabel *m_step;
     QProgressBar *m_bar;
     QTimer m_idle;
     int m_eventDone = -1;

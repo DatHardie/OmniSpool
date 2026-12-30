@@ -3,70 +3,13 @@
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "widgets.h"
 
-#include <QEvent>
-#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QProgressBar>
-#include <QtMath>
 
 using namespace Qt::StringLiterals;
-
-// Elided text, size hint of the full text
-class ElidedLabel : public QLabel
-{
-public:
-    using QLabel::QLabel;
-
-    QString fullText() const { return m_full; }
-
-    void setFullText(const QString &text)
-    {
-        m_full = text;
-        setHidden(text.isEmpty()); // no double gap
-        elide();
-        updateGeometry();
-    }
-
-    QSize sizeHint() const override
-    {
-        const QMargins m = contentsMargins();
-        // Exact width rounded up: no false elision
-        const int advance = qCeil(QFontMetricsF(font()).horizontalAdvance(m_full));
-        return {advance + m.left() + m.right() + 2 * margin(),
-                qMax(QLabel::sizeHint().height(),
-                     fontMetrics().height() + m.top() + m.bottom() + 2 * margin())};
-    }
-
-    // May shrink to nothing, never widens window
-    QSize minimumSizeHint() const override { return {0, sizeHint().height()}; }
-
-protected:
-    void resizeEvent(QResizeEvent *event) override
-    {
-        QLabel::resizeEvent(event);
-        elide();
-    }
-
-    void changeEvent(QEvent *event) override
-    {
-        QLabel::changeEvent(event);
-        if (event->type() == QEvent::FontChange)
-            elide();
-    }
-
-private:
-    void elide()
-    {
-        const QString shown =
-            fontMetrics().elidedText(m_full, Qt::ElideRight, contentsRect().width());
-        setText(shown);
-        setToolTip(shown == m_full ? QString() : m_full);
-    }
-
-    QString m_full;
-};
 
 ProcessStatus::ProcessStatus(ReaderConnection *connection, QWidget *parent)
     : QWidget(parent)
@@ -77,19 +20,12 @@ ProcessStatus::ProcessStatus(ReaderConnection *connection, QWidget *parent)
     row->setContentsMargins(0, 0, 0, 0);
     m_label = new QLabel(this);
     m_label->setObjectName(u"processLabel"_s);
-    m_step = new ElidedLabel(this);
+    m_step = new ui::ElidedLabel(this);
     m_step->setObjectName(u"processStep"_s);
     m_bar = new QProgressBar(this);
     m_bar->setObjectName(u"processBar"_s);
-    m_bar->setMaximumWidth(220);
-    // Constant size: no layout jump
-    QSizePolicy policy = m_bar->sizePolicy();
-    policy.setHorizontalPolicy(QSizePolicy::Fixed);
-    policy.setRetainSizeWhenHidden(true);
-    m_bar->setSizePolicy(policy);
-    // One group at the right end
+    m_bar->setFixedWidth(180);
     row->setSpacing(12);
-    row->addStretch(1);
     row->addWidget(m_label);
     row->addWidget(m_step);
     row->addWidget(m_bar);
@@ -101,10 +37,6 @@ ProcessStatus::ProcessStatus(ReaderConnection *connection, QWidget *parent)
         m_eventDone = -1; // events belong to one command
         m_eventTotal = 0;
         refresh();
-    });
-    connect(m_connection, &ReaderConnection::connectionChanged, this, [this] {
-        if (m_bar->isHidden())
-            showIdle();
     });
     connect(m_connection, &ReaderConnection::readerEvent, this, &ProcessStatus::onEvent);
     showIdle();
@@ -169,14 +101,20 @@ void ProcessStatus::refresh()
     m_idle.stop();
     m_label->setText(text);
     m_step->setFullText(step);
+    m_step->setHidden(step.isEmpty()); // no double gap
     m_bar->setRange(0, total);
     m_bar->setValue(total > 0 ? done : 0);
     m_bar->show();
+    show();
+    emit changed();
 }
 
 void ProcessStatus::showIdle()
 {
-    m_label->setText(m_connection->isOpen() ? tr("Ready") : QString());
+    m_label->clear();
     m_step->setFullText({});
+    m_step->hide();
     m_bar->hide();
+    hide(); // no gap
+    emit changed();
 }

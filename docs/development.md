@@ -7,7 +7,8 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
 
 - `src/core/`: Qt without windows. Wrappers around `OmniSpoolCore`, input and output, what only the PC does.
   Shared by app and command line.
-- `src/ui/`, `src/mainwindow.*`: the app. Sidebar, one class per tab and dialog.
+- `src/ui/`, `src/mainwindow.*`: the app. One class per page and dialog; `theme`, `appstyle`, `widgets`
+  and `icons` make the look, dark and light.
 - `src/cli/`: `omnispool-cli`, [interface](CLI.md).
 - `firmware/OmniSpool/`: reader firmware, one sketch for all boards.
 - `firmware/libraries/`: protocol constants, reader chip drivers and
@@ -226,10 +227,10 @@ FreeRTOS and Arduino (`tests/fakeesp.h`), on Linux and macOS. They show errors i
 them, with an emulated reader.
 `OMNISPOOL_DEVICE_SCREENSHOT_DIR=<folder>` writes every screen as PNG.
 
-`tst_screenshots` draws the pictures of `docs/screenshots`. German ones in another folder:
+`tst_screenshots` draws the pictures of `docs/screenshots`. German ones, light, in another folder:
 
 ```bash
-OMNISPOOL_UPDATE_SCREENSHOTS=1 OMNISPOOL_SCREENSHOT_LANG=de OMNISPOOL_SCREENSHOT_DIR=<folder> ctest --test-dir build -R tst_screenshots
+OMNISPOOL_UPDATE_SCREENSHOTS=1 OMNISPOOL_SCREENSHOT_LANG=de OMNISPOOL_SCREENSHOT_LOOK=light OMNISPOOL_SCREENSHOT_DIR=<folder> ctest --test-dir build -R tst_screenshots
 ```
 
 `tst_openprinttag` compares OmniSpool's OpenPrintTag data byte for byte with the test data of the

@@ -3,6 +3,7 @@
 
 #include <QByteArray>
 #include <QMap>
+#include <QPointer>
 #include <QStringList>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -42,7 +43,22 @@ public:
 
     QString url() const { return QStringLiteral("http://127.0.0.1:%1/database/").arg(serverPort()); }
 
+    // Late, after all
+    void answerMuted()
+    {
+        mute.clear();
+        if (m_held.socket)
+            answer(m_held.socket, m_held.request, m_held.bodyAt);
+    }
+
 private:
+    struct Held
+    {
+        QPointer<QTcpSocket> socket;
+        QByteArray request;
+        qsizetype bodyAt = 0;
+    } m_held;
+
     static qsizetype lengthIn(const QByteArray &head)
     {
         const QByteArray key = "\r\ncontent-length:";
@@ -55,8 +71,10 @@ private:
         const QByteArray path = request.split(' ').value(1);
         const QString name = QString::fromUtf8(path).section(QStringLiteral("/database/"), 1);
         requests << name;
-        if (silent || name == mute)
+        if (silent || name == mute) {
+            m_held = {s, request, bodyAt};
             return;
+        }
         if (endless) {
             s->write("HTTP/1.1 500 x\r\nContent-Length: 1000000000\r\n\r\n" + QByteArray(2 * 1024 * 1024, 'x'));
             return;

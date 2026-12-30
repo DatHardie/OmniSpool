@@ -731,8 +731,9 @@ void ReaderConnection::onTimeout()
 {
     if (!isBusy())
         return;
-    emit logMessage(tr("Timeout: %1 (is the reader responding, is the firmware flashed?)")
-                        .arg(m_actionDescription));
+    if (!m_actionQuietErrors.contains(proto::str(osc::code::NoAnswer)))
+        emit logMessage(tr("Timeout: %1 (is the reader responding, is the firmware flashed?)")
+                            .arg(m_actionDescription));
     const QString id = m_actionId;
     finishAction();
     emit timedOut(id);

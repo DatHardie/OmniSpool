@@ -3,6 +3,8 @@
 #include "OscStrings.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 
 namespace osc::bambu {
 
@@ -49,6 +51,30 @@ std::string Dump::text(int block) const
 std::string Dump::variantId() const
 {
     return printable(slice(data, BlockSize, 8));
+}
+
+Values Dump::values() const
+{
+    Values out;
+    if (!isValid())
+        return out;
+    const auto number = [this](int block, int byte) {
+        const std::size_t at = std::size_t(block * BlockSize + byte);
+        return int(std::uint8_t(data[at])) | int(std::uint8_t(data[at + 1])) << 8;
+    };
+    out.weight = number(5, 4);
+    float diameter = 0;
+    static_assert(sizeof diameter == 4);
+    std::uint32_t bits = std::uint32_t(number(5, 8)) | std::uint32_t(number(5, 10)) << 16;
+    std::memcpy(&diameter, &bits, sizeof diameter);
+    // Also false for "not a number"
+    if (diameter > 0 && diameter < 10)
+        out.diameter = std::round(diameter * 100) / 100;
+    out.dryTemp = number(6, 0);
+    out.dryTime = number(6, 2);
+    out.nozzleMax = number(6, 8);
+    out.nozzleMin = number(6, 10);
+    return out;
 }
 #endif // OSC_FEATURE_PC_EXTRAS
 

@@ -189,7 +189,7 @@ target_compile_definitions(tst_firmwareflasher PRIVATE
 omnispool_use_originals(tst_firmwareflasher) # numbers in the README
 # Firmware reader drivers against chip models
 target_sources(tst_mainwindow PRIVATE fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakenetreader.h fakenfcv.h
-    fakeoriginals.h fakeprojects.h fakereaderv.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
+    fakeoriginals.h fakeprojects.h fakereaderv.h fakespoolman.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_mainwindow PRIVATE ${_osr})
 target_compile_definitions(tst_mainwindow PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_readers)
@@ -312,6 +312,7 @@ foreach(test tst_mainwindow tst_firmwareflasher tst_firmwareupdate)
 endforeach()
 omnispool_add_test(tst_translations)
 omnispool_add_test(tst_dialogasker)
+omnispool_add_test(tst_widgets)
 omnispool_add_test(tst_cli)
 target_sources(tst_cli PRIVATE certifiedtiger.h fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakenetreader.h
     fakenfcv.h fakeoriginals.h fakeprojects.h fakereaderv.h fakespoolman.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
@@ -328,6 +329,7 @@ target_compile_definitions(tst_translations PRIVATE OMNISPOOL_SOURCE_DIR="${PROJ
 
 # README screenshots: needs the databases next to it
 omnispool_add_test(tst_screenshots)
+target_sources(tst_screenshots PRIVATE fakespoolman.h)
 omnispool_use_originals(tst_screenshots)
 set_target_properties(tst_screenshots PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 add_dependencies(tst_screenshots omnispool_data_copy release_translations)

@@ -43,6 +43,30 @@ void LogView::appendLine(const QString &text, qsizetype linkStart, qsizetype lin
     link.setCharFormat(format);
 }
 
+// The links have their color in the text
+void LogView::changeEvent(QEvent *event)
+{
+    QPlainTextEdit::changeEvent(event);
+    if (event->type() != QEvent::PaletteChange)
+        return;
+    for (QTextBlock block = document()->begin(); block.isValid(); block = block.next()) {
+        // First collected: the change ends the iteration
+        QList<QTextFragment> links;
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            if (it.fragment().charFormat().isAnchor())
+                links << it.fragment();
+        }
+        for (const QTextFragment &part : std::as_const(links)) {
+            QTextCursor link(block);
+            link.setPosition(part.position());
+            link.setPosition(part.position() + part.length(), QTextCursor::KeepAnchor);
+            QTextCharFormat format;
+            format.setForeground(palette().link());
+            link.mergeCharFormat(format);
+        }
+    }
+}
+
 void LogView::mousePressEvent(QMouseEvent *event)
 {
     m_pressed = event->button() == Qt::LeftButton ? anchorAt(event->position().toPoint())

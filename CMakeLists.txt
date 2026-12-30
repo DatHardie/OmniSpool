@@ -121,26 +121,36 @@ qt_add_library(omnispool_core STATIC
     src/core/tigertagwrite.cpp src/core/tigertagwrite.h
     src/core/type5.cpp src/core/type5.h
     src/core/type5write.cpp src/core/type5write.h
+    src/core/usedtags.cpp src/core/usedtags.h
     src/core/webfetch.cpp src/core/webfetch.h
 )
 # Field tables of the OpenPrintTag specification
 qt_add_resources(omnispool_core "openprinttag_data" PREFIX "/" FILES data/openprinttag.json)
 # User interface as a library, for the tests
 qt_add_library(omnispool_lib STATIC
+    src/ui/appstyle.cpp src/ui/appstyle.h
     src/ui/bambutab.cpp src/ui/bambutab.h
+    src/ui/colorboard.cpp src/ui/colorboard.h
     src/ui/databaserow.cpp src/ui/databaserow.h
-    src/ui/databasesdialog.cpp src/ui/databasesdialog.h
     src/ui/diagnosticstab.cpp src/ui/diagnosticstab.h
     src/ui/filamentchecks.cpp src/ui/filamentchecks.h
+    src/ui/icons.cpp src/ui/icons.h
     src/ui/logview.cpp src/ui/logview.h
+    src/ui/messageline.cpp src/ui/messageline.h
     src/ui/ntagprotectionbox.cpp src/ui/ntagprotectionbox.h
     src/ui/openprinttagtab.cpp src/ui/openprinttagtab.h
     src/ui/openspooltab.cpp src/ui/openspooltab.h
     src/ui/passworddialogs.cpp src/ui/passworddialogs.h
     src/ui/processstatus.cpp src/ui/processstatus.h
     src/ui/readerpanel.cpp src/ui/readerpanel.h
+    src/ui/settingspage.cpp src/ui/settingspage.h
+    src/ui/sidebar.cpp src/ui/sidebar.h
+    src/ui/spoolcard.cpp src/ui/spoolcard.h
+    src/ui/theme.cpp src/ui/theme.h
     src/ui/tigertagtab.cpp src/ui/tigertagtab.h
     src/ui/wifidialog.cpp src/ui/wifidialog.h
+    src/ui/widgets.cpp src/ui/widgets.h
+    src/ui/wiringview.cpp src/ui/wiringview.h
     src/ui/spoolmantab.cpp src/ui/spoolmantab.h
     src/ui/uihelpers.cpp src/ui/uihelpers.h
     src/ui/dialogasker.cpp src/ui/dialogasker.h

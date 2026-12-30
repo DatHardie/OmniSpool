@@ -40,7 +40,7 @@ picked them in OmniSpool, and forgets that at every restart.
 - Connect RST of an RC522 to 3.3 V.
 - The PN5180 does not fit this board, and the PN7160 fits only over I²C.
 
-Then flash it as in [Getting started](../getting-started.md#3-flash-the-firmware). In the sidebar pick
+Then flash it as in [Getting started](../getting-started.md#3-flash-the-firmware). On the reader page pick
 *ESP32-S3 (LCDWIKI ES3C40P)*, **never** *ESP32-S3*: the general firmware would drive pins of the display and
 the audio codec. OmniSpool refuses it only when the board already runs its own firmware.
 
@@ -94,7 +94,7 @@ later **Update**. The display loads nothing on its own; when you turn on a tile 
 asks. The first time takes about 2 minutes for all four, later only changed files are loaded.
 **incomplete** means that loading was interrupted: load it again to get the rest.
 
-From a PC, over USB or Wi-Fi: click **Databases...** in a tab of OmniSpool, then **Send to display**. It
+From a PC, over USB or Wi-Fi: open the **Settings** of OmniSpool and click **Send to the display → Databases**. It
 sends only those for the tags you use.
 
 | Database | Without it |
@@ -109,7 +109,7 @@ Without the TigerTag database the start screen shows brand and material of a Tig
 ### Wi-Fi and Spoolman
 
 Wi-Fi: 2.4 GHz, open or with WPA2 or WPA3. Spoolman: version 0.27.0 or newer. With the microSD card in the board,
-connect it over USB, click **Send server to the display device...** in the **Spoolman** tab of OmniSpool and confirm on the display. The
+connect it over USB, click **Send to the display → Spoolman server** in the **Settings** of OmniSpool and confirm on the display. The
 password goes over the cable in clear text: confirm only what you have just started yourself.
 
 Without a PC, enter the server under gear → **Spoolman**, the address with `http://` or `https://` and port, for example
@@ -145,11 +145,11 @@ read-only for good.
 - **Export** (gear → **Tag passwords**) writes `OmniSpool/passwords/omnispool-passwords-001.json` (then 002
   and so on), which OmniSpool and other boards can import. The export password needs 12 characters; the
   display can suggest one.
-- **Import**: in OmniSpool choose **Passwords → Export tag passwords**, tick **For the display device** and
+- **Import**: in the **Settings** of OmniSpool click **Tag passwords → Export**, tick **For the display device** and
   copy the file to `OmniSpool/passwords` on the card. On the display tap gear → **Tag passwords** →
   **Import**, choose the file and enter its export password. Then delete the file, on the display or the PC.
-- **From the PC over USB**: in OmniSpool choose **Passwords → Send to the display device**, then confirm on
-  the display. The passwords go over the cable in clear text: confirm only what you have just started
+- **From the PC over USB**: in the **Settings** of OmniSpool click **Send to the display → Passwords**, then
+  confirm on the display. The passwords go over the cable in clear text: confirm only what you have just started
   yourself.
 
 There is room for 47 passwords with one tag each, more with short names.

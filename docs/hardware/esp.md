@@ -41,7 +41,7 @@ and G).
 On the ESP32 leave the pins CMD, CLK and SD0 to SD3 (D0 to D3) free. They belong to the flash
 chip: with a wire on them the board does not start (`flash read err`). CMD is next to 5V.
 
-The sidebar also lets you choose other pins and warns about boot pins. ESP32-C2 and
+The reader page also lets you choose other pins and warns about boot pins. ESP32-C2 and
 ESP32-C61 are not supported.
 
 ## Flashing

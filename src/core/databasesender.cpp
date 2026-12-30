@@ -129,7 +129,8 @@ void DatabaseSender::send(Step step)
     const QStringList quiet{proto::str(SP_ERR_INVALID_JSON),     proto::str(SP_ERR_LINE_TOO_LONG),
                             proto::str(SP_ERR_INVALID_ARGUMENT), proto::str(SP_ERR_MISSING_ARGUMENT),
                             proto::str(SP_ERR_NO_STORAGE),       proto::str(SP_ERR_WRITE_FAILED),
-                            proto::str(SP_ERR_VERIFY_FAILED),    proto::str(SP_ERR_BUSY)};
+                            proto::str(SP_ERR_VERIFY_FAILED),    proto::str(SP_ERR_BUSY),
+                            proto::str(osc::code::NoAnswer)}; // tried again
     if (m_action->start(tr("Send databases"), command, m_timeoutMs ? m_timeoutMs : timeout, quiet) || !isRunning())
         return;
     if (m_connection->isOpen())

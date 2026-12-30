@@ -129,7 +129,7 @@ To check on real modules:
    magic tags, for Bambu Lab clones and for the AMS check.
 4. **Build & flash**: see [Building](../docs/building.md#build-the-firmware-with-arduino-cli).
 
-   For the sidebar, add the board to `mcus()` and its pins to `chipPins()`
+   For the reader page, add the board to `mcus()` and its pins to `chipPins()`
    or `arduinoPins()` in `OscHardware.cpp` of `OmniSpoolCore`. For **Flash firmware** in
    the app, add it to `cmake/firmware.cmake` (id and FQBN;
    `cmake/build_firmware.cmake` builds the shipped `.bin`, for `rp2040:`
@@ -141,7 +141,7 @@ To check on real modules:
    and supply notes in `connectorBoards()`.
 
 5. **Document the board** on its page in [docs/hardware](../docs/hardware/README.md).
-6. **Verify**: Connect in the app; the log must show "Reader ready" with
+6. **Verify**: Connect in the app; the history must show "Reader ready" with
    device and firmware version (from `ready` or the automatic `ping`), then
    `select` and `scan` against a MIFARE Classic tag and `ntagread` against
    an NTAG215/216. The hardware test `tests/tst_hardware.cpp` covers the

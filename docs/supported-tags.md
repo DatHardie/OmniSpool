@@ -1,11 +1,11 @@
 # Supported tags
 
-**Diagnostics → Analyse tag** shows which tag is on your reader. A tag that does not fit is
+**Tools → Analyse tag** shows which tag is on your reader. A tag that does not fit is
 left untouched, and OmniSpool says why.
 
 ✅ [tested on hardware](test-status.md) · ☑️ implemented, not tested · ❌ not possible · ⏳ planned
 
-**Spoolman** and the diagnostics work with every tag on this page. Spoolman only uses the UID; tested with
+**Spoolman** and the tools work with every tag on this page. Spoolman only uses the UID; tested with
 NTAG and Gen 2/CUID.
 
 ## NTAG and other Type 2 tags

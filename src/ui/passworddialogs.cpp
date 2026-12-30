@@ -10,6 +10,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QRegularExpressionValidator>
@@ -96,6 +97,26 @@ void NewPasswordDialog::validate()
     else
         m_hint->setText(tr("Not remembered: write down all digits. Without them a protected "
                            "tag cannot be changed any more."));
+}
+
+void askNewPassword(PasswordStore *store, QWidget *parent, std::function<void(const QString &)> created,
+                    std::function<void(const QString &)> failed)
+{
+    NewPasswordDialog dialog(store->takenNames(), store->isPersistent(), parent);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    const NtagPassword password = dialog.password();
+    if (!dialog.remember()) {
+        store->addUnsaved(password);
+        created(password.name);
+        return;
+    }
+    // The parent may be gone by then
+    const QPointer<QWidget> alive(parent);
+    store->add(password, [alive, name = password.name, created, failed](bool ok, const QString &error) {
+        if (alive)
+            ok ? created(name) : failed(error);
+    });
 }
 
 PassphraseDialog::PassphraseDialog(Purpose purpose, QWidget *parent)

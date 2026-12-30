@@ -21,7 +21,6 @@
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QRadioButton>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSettings>
@@ -261,7 +260,7 @@ void TestHardware::appWriteProtectReadUnprotect()
     auto *box = window.findChild<NtagProtectionBox *>(u"protectionBox"_s);
     box->addSessionPassword({u"HW"_s, QByteArray::fromHex(TestPwd.data()),
                              QByteArray::fromHex(TestPack.data())});
-    window.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
+    box->setMode(TagProtection::Password);
 
     write(window);
     QVERIFY2(waitLog(u"Tag protected with password \"HW\""_s), qPrintable(log->toPlainText()));
@@ -282,7 +281,7 @@ void TestHardware::appWriteProtectReadUnprotect()
     QCOMPARE(window.findChild<QSpinBox *>(u"maxTemp"_s)->value(), 260);
 
     // Protection "none": write with password, then remove it
-    window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
+    box->setMode(TagProtection::None);
     acceptQuestion();
     write(window);
     QVERIFY2(waitLog(u"Password protection removed from the tag."_s), qPrintable(log->toPlainText()));
@@ -317,7 +316,7 @@ void TestHardware::appMfcWriteProtectRead()
     const QString locked = u"Protected with a password."_s;
 
     // Blank or NDEF tag, no protection
-    window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
+    box->setMode(TagProtection::None);
     write(window);
     QVERIFY2(waitLog(written, 1), qPrintable(log->toPlainText()));
     hex->clear();
@@ -335,7 +334,7 @@ void TestHardware::appMfcWriteProtectRead()
     QCOMPARE(window.findChild<QSpinBox *>(u"maxTemp"_s)->value(), 260);
 
     // Password: key B is PWD plus PACK
-    window.findChild<QRadioButton *>(u"protectPassword"_s)->setChecked(true);
+    box->setMode(TagProtection::Password);
     write(window);
     QVERIFY2(waitLog(u"Tag protected with password \"HW\""_s, 1), qPrintable(log->toPlainText()));
     read->click();
@@ -343,7 +342,7 @@ void TestHardware::appMfcWriteProtectRead()
     QCOMPARE(log->toPlainText().count(locked), 1);
 
     // None again: key B back to FFFFFFFFFFFF
-    window.findChild<QRadioButton *>(u"protectNone"_s)->setChecked(true);
+    box->setMode(TagProtection::None);
     acceptQuestion();
     write(window);
     QVERIFY2(waitLog(written, 3), qPrintable(log->toPlainText()));

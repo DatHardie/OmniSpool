@@ -254,6 +254,9 @@ private slots:
 
     void tabButtonsNeedReader();
     void tabNeedsFirmware();
+    void tabSearch();
+    void fullWeight_data();
+    void fullWeight();
     void tabReadUidInvalid();
     void tabServerVersion();
     void tabLinkNeedsNewServer();
@@ -1789,6 +1792,72 @@ void TestSpoolman::tabNeedsFirmware()
     QCOMPARE(log.size(), 2);
     QVERIFY(log.at(0).at(0).toString().contains(u"OmniSpool needs version 32 or newer"_s));
     QVERIFY(!m_reader->isBusy());
+}
+
+// Finds in all columns, every word
+void TestSpoolman::tabSearch()
+{
+    SpoolmanTab tab(m_reader);
+    loadListInTab(&tab);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *search = tab.findChild<QLineEdit *>(u"spoolmanSearch"_s);
+    const auto found = [&](const QString &text) {
+        search->setText(text);
+        QStringList ids;
+        for (int row = 0; row < table->rowCount(); ++row) {
+            if (!table->isRowHidden(row))
+                ids << table->item(row, 0)->text();
+        }
+        ids.sort();
+        return ids;
+    };
+    QCOMPARE(found({}), (QStringList{u"5"_s, u"6"_s}));
+    QCOMPARE(found(u"silk"_s), QStringList{u"6"_s});
+    QCOMPARE(found(u" vendor  pla "_s), QStringList{u"5"_s});
+    QCOMPARE(found(u"vendor silk"_s), QStringList());
+    QCOMPARE(found(u"(["_s), QStringList()); // no pattern
+    // Kept for a new list
+    found(u"silk"_s);
+    m_fake->reply(200, SpoolList);
+    tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
+    QCOMPARE(table->rowCount(), 2);
+    QCOMPARE(found(search->text()), QStringList{u"6"_s});
+    // Chosen and hidden: nothing to link
+    found({});
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (table->item(row, 0)->text() == u"5"_s)
+            table->selectRow(row);
+    }
+    QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+    found(u"vendor"_s);
+    QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+    found(u"silk"_s);
+    QVERIFY(!table->selectionModel()->hasSelection());
+    QVERIFY(!tab.findChild<QPushButton *>(u"spoolmanLink"_s)->isEnabled());
+}
+
+void TestSpoolman::fullWeight_data()
+{
+    QTest::addColumn<QByteArray>("spool");
+    QTest::addColumn<double>("weight");
+    QTest::newRow("own") << R"("initial_weight":750,"filament":{"id":2,"weight":1000})"_ba << 750.0;
+    QTest::newRow("filament") << R"("filament":{"id":2,"weight":1000})"_ba << 1000.0;
+    QTest::newRow("null") << R"("initial_weight":null,"filament":{"id":2,"weight":500.5})"_ba << 500.5;
+    QTest::newRow("none") << R"("filament":{"id":2})"_ba << 0.0;
+    QTest::newRow("negative") << R"("initial_weight":-1,"filament":{"id":2,"weight":-2})"_ba << 0.0;
+    QTest::newRow("text") << R"("initial_weight":"much","filament":{"id":2,"weight":250})"_ba << 250.0;
+}
+
+void TestSpoolman::fullWeight()
+{
+    QFETCH(QByteArray, spool);
+    QFETCH(double, weight);
+    bool ok = false;
+    const QList<SpoolmanSpool> spools = SpoolmanJobs::parseSpools("[{\"id\":5,\"tags\":[]," + spool + "}]", &ok);
+    QVERIFY(ok);
+    QCOMPARE(spools.size(), 1);
+    QCOMPARE(spools.first().fullWeight, weight);
 }
 
 void TestSpoolman::tabReadUidInvalid()

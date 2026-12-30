@@ -19,6 +19,17 @@
 
 using namespace Qt::StringLiterals;
 
+namespace {
+
+// Full opacity like the lists: 6 digits
+QString opaqueHex(const QString &text)
+{
+    const QString hex = openspool::normalizeHex(text);
+    return hex.size() == 8 && hex.endsWith("FF"_L1) ? hex.first(6) : hex;
+}
+
+} // namespace
+
 FilamentChecks::FilamentChecks(FilamentDb *db, const Fields &fields, QWidget *dialogParent)
     : QObject(dialogParent), m_db(db), m_fields(fields), m_dialogParent(dialogParent),
       m_hexPause(new QTimer(this))
@@ -110,8 +121,11 @@ void FilamentChecks::fillColors(const QString &shown)
     };
     const QString brand = text(m_fields.brand);
     const QString material = text(m_fields.material);
-    for (const ColorEntry &c : m_db->colorsFor(brand, material))
-        add(c, {});
+    // Without a material not all of the brand
+    if (!m_fields.material || !material.isEmpty()) {
+        for (const ColorEntry &c : m_db->colorsFor(brand, material))
+            add(c, {});
+    }
     const QList<ColorEntry> own = filamentcolors::ownColors(brand, material);
     if (!own.isEmpty() && combo->count() > 0)
         combo->insertSeparator(combo->count());
@@ -164,6 +178,7 @@ void FilamentChecks::checkRead()
             const QSignalBlocker blocker(m_fields.material);
             m_fields.material->setEditText(QString());
         }
+        fillColors(text(m_fields.color));
         emit formChanged();
         //: %1 = material, %2 = filament type
         emit logMessage(tr("Material %1 left out: it does not fit the filament type %2.")
@@ -171,7 +186,7 @@ void FilamentChecks::checkRead()
     }
     if (m_fields.color && m_fields.hex) {
         const QString color = text(m_fields.color);
-        const QString hex = openspool::normalizeHex(m_fields.hex->text());
+        const QString hex = opaqueHex(m_fields.hex->text());
         const std::optional<ColorEntry> known = knownColor(color);
         const QString knownHex = known ? known->rgb() : QString();
         if (!hex.isEmpty() && !knownHex.isEmpty() && hex != knownHex) {
@@ -250,6 +265,14 @@ void FilamentChecks::checkMaterial(bool picked)
     m_checking = false;
 }
 
+// Code of the color picked before, not typed
+bool FilamentChecks::isListedCode(const QString &hex) const
+{
+    const std::optional<ColorEntry> before = knownColor(m_checkedColor);
+    return (hex == m_filledHex && m_readColor.isEmpty())
+           || (before && !before->rgb().isEmpty() && before->rgb() == opaqueHex(hex));
+}
+
 // False if it cleared the color code
 bool FilamentChecks::checkColor(bool picked)
 {
@@ -287,11 +310,11 @@ bool FilamentChecks::checkColor(bool picked)
                                    "transparency.")
                                     .arg(color, known->hex));
         }
-    } else if (!knownHex.isEmpty() && hexText.isEmpty()) {
+    } else if (!knownHex.isEmpty() && (hexText.isEmpty() || isListedCode(hexText))) {
         m_fields.hex->setText(knownHex);
         m_filledHex = knownHex;
         m_readColor.clear();
-    } else if (!knownHex.isEmpty() && !decided && openspool::normalizeHex(hexText) != knownHex) {
+    } else if (!knownHex.isEmpty() && !decided && opaqueHex(hexText) != knownHex) {
         if (!keepBoth(tr("Color and color code"), filamentcheck::colorHint(hexText, color, knownHex),
                       tr("Use color code %1").arg(knownHex))) {
             m_fields.hex->setText(knownHex);

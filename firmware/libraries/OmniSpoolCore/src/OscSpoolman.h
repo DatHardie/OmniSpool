@@ -2,6 +2,7 @@
 #define OSC_SPOOLMAN_H
 
 #include "OscBytes.h"
+#include "OscFeatures.h"
 #include "OscJson.h"
 #include "OscQuestion.h"
 #include "OscText.h"
@@ -34,6 +35,9 @@ struct Spool
     std::string material;
     std::string colorHex; // several: comma separated
     std::optional<double> remainingWeight;
+#if OSC_FEATURE_PC_EXTRAS
+    double fullWeight = 0; // g, 0: unknown
+#endif
     bool archived = false;
     std::vector<std::string> tags;
     Values values;

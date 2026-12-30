@@ -9,17 +9,18 @@
 
 #include <QWidget>
 
+class ColorBoard;
 class FilamentChecks;
 class FilamentDb;
 class OpenSpoolRead;
 class OpenSpoolWrite;
 class ReaderConnection;
+class SpoolCard;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class QSpinBox;
-class QToolButton;
 struct ColorEntry;
 
 // OpenSpool data (NDEF on NTAG or MIFARE Classic)
@@ -38,15 +39,18 @@ public:
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
-    void databasesRequested();
+    void databaseWanted();
+    void finished(bool ok); // a tag was read or written
 
 private:
     void populateBrands();
+    void fillLists(const QString &material, const QString &color);
     void onBrandChanged();
     void onMaterialChanged();
     void onColorChanged();
     void onTypeChanged();
     void updateStatus();
+    void showChoice();
     const ColorEntry *selectedEntry() const;
 
     void readTag();
@@ -62,11 +66,16 @@ private:
     DialogAsker m_asker{this};
     FilamentChecks *m_checks;
 
+    ColorBoard *m_board;
+    QLabel *m_hint;
+    QWidget *m_own; // name and code of a color
+    bool m_ownOpen = false;
+    SpoolCard *m_card;
     QComboBox *m_brand;
     QComboBox *m_material;
     QComboBox *m_type;
     QComboBox *m_color;
-    QToolButton *m_deleteColor;
+    QPushButton *m_deleteColor;
     QLineEdit *m_hex;
     QSpinBox *m_minTemp;
     QSpinBox *m_maxTemp;

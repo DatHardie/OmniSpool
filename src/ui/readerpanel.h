@@ -14,8 +14,7 @@
 #include <QWidget>
 
 class QComboBox;
-class QFormLayout;
-class QGroupBox;
+class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QModelIndex;
@@ -24,8 +23,9 @@ class QPushButton;
 class QTimer;
 class ReaderConnection;
 class ReaderSearch;
+class WiringView;
 
-// Sidebar: controller, connection, reader, pins, flashing, connecting
+// Page: board, connection, reader, wiring, flashing, connecting
 class ReaderPanel : public QWidget
 {
     Q_OBJECT
@@ -42,11 +42,16 @@ public:
     using Ports = QList<QPair<QString, QString>>;
     void showPorts(const Ports &ports);
 
+    // State of the reader in two short texts
+    enum class State { Off, Busy, Ready };
+    State state(QString *title, QString *detail) const;
+    void cancelFlashing();
+
 signals:
     void logMessage(const QString &text);
-
-protected:
-    bool event(QEvent *event) override;
+    void finished(bool ok); // only failed flashing
+    void stateChanged();
+    void flashingChanged(bool running);
 
 private:
     void fillVendors();
@@ -70,9 +75,9 @@ private:
     QString readerKey() const; // per chip
     QString busKey() const;    // per chip and reader
     void rebuildPins();
-    void fitWidth();
-    void updatePinNote();
+    void showWiring();
     void savePin(const QString &role, int gpio);
+    void showStatus(const QString &text);
     QString noPortText() const;
     void toggleConnect();
     void onConnectionChanged(bool open);
@@ -97,22 +102,22 @@ private:
     QComboBox *m_mcu;
     QComboBox *m_transport;
     QComboBox *m_port;
-    QLabel *m_portLabel = nullptr;
     Ports m_serialPorts; // last seen
     QString m_lostPort;  // chosen, then unplugged or not found
     QTimer *m_portTimer;
     QComboBox *m_reader;
     QComboBox *m_bus;
     QComboBox *m_i2cAddress;
-    static constexpr int BusRows = 2; // bus and address, before the pins
-    QGroupBox *m_pinsBox;
-    QFormLayout *m_pinsLayout;
-    QMap<QString, QComboBox *> m_pinCombos;
-    int m_pinWidth = 0; // of the longest pin name
-    int m_labelWidth = 0; // of the longest label
+    QWidget *m_busField; // with its label
+    QWidget *m_addressField;
+    WiringView *m_wiring;
     QLabel *m_pinNote;
+    QWidget *m_pinsBox; // changes the pins
+    QPushButton *m_changePins;
+    QWidget *m_pinFields;
+    QGridLayout *m_pinGrid;
+    QMap<QString, QComboBox *> m_pinCombos;
     QPushButton *m_flash; // names a newer firmware
-    QPushButton *m_cancelFlash; // only while flashing
     QPushButton *m_connect;
     ReaderSearch *m_network;
     QList<NetworkReader> m_readers; // shown, also during the next search
@@ -120,6 +125,8 @@ private:
     QTimer *m_searchAgain;
     bool m_searched = false; // one search has ended
     bool m_flashNext = false; // once connected
+    bool m_flashing = false;
+    int m_percent = -1;
     QLabel *m_status;
     QLabel *m_device;
     QPushButton *m_wifi; // readers that load updates themselves

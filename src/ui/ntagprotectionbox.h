@@ -4,15 +4,14 @@
 #include "core/passwordstore.h"
 #include "core/tagprotection.h"
 
-#include <QGroupBox>
+#include <QWidget>
 
 class QComboBox;
 class QLabel;
 class QPushButton;
-class QRadioButton;
 
 // Protection per write and choice of password
-class NtagProtectionBox : public QGroupBox
+class NtagProtectionBox : public QWidget
 {
     Q_OBJECT
 
@@ -22,6 +21,7 @@ public:
                                const QString &prefix = {});
 
     TagProtection mode() const;
+    void setMode(TagProtection mode);
     QString selectedName() const;
     bool selectName(const QString &name);
     // Saved password of a tag just read
@@ -36,20 +36,20 @@ signals:
     void removeProtectionRequested();
     void logMessage(const QString &text);
 
+protected:
+    void changeEvent(QEvent *event) override;
+
 private:
     void refresh();
     void showSelected();
     void createPassword();
-    void deletePassword();
 
     PasswordStore *m_store;
-    QRadioButton *m_none;
-    QRadioButton *m_password;
-    QRadioButton *m_lock;
+    QComboBox *m_mode;
+    QWidget *m_row;
     QComboBox *m_combo;
     QPushButton *m_remove;
-    QPushButton *m_delete;
-    QLabel *m_note;
+    QLabel *m_note = nullptr;
     bool m_digitsShown = false; // of the chosen session password
 };
 

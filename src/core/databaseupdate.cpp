@@ -68,7 +68,6 @@ DatabaseUpdate::DatabaseUpdate(QObject *parent)
     , m_network(new QNetworkAccessManager(this))
     , m_fetch(new WebFetch(m_network, this))
     , m_work(new QTimer(this))
-    , m_baseUrl(qEnvironmentVariable("OMNISPOOL_PROJECTS_URL")) // tests
 {
     m_work->setSingleShot(true);
     connect(m_work, &QTimer::timeout, this, &DatabaseUpdate::step);
@@ -116,6 +115,8 @@ bool DatabaseUpdate::start(const QMap<Kind, QString> &have, QString *error)
         *error = tr("Another OmniSpool program is loading or sending databases. Try again later.");
         return false;
     }
+    if (m_baseUrl.isEmpty())
+        m_baseUrl = qEnvironmentVariable("OMNISPOOL_PROJECTS_URL"); // tests
     m_lock = std::move(lock);
     m_have = have;
     m_waiting = have.keys();

@@ -18,7 +18,7 @@ namespace osc::hw {
 // GPIO by role, e.g. "SDA / SS"
 using Pins = std::map<std::string, int>;
 
-// Maker, first sidebar list
+// Maker, first list of the app
 struct Vendor
 {
     std::string id;

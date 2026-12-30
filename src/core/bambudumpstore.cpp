@@ -135,6 +135,11 @@ QString BambuDump::colorRgba() const
     return QString::fromLatin1(toCore(*this).colorRgba());
 }
 
+osc::bambu::Values BambuDump::values() const
+{
+    return toCore(*this).values();
+}
+
 BambuDump BambuDump::fromJsonBlocks(const QString &uid, const QJsonArray &blocks)
 {
     std::vector<std::string> hex;
@@ -391,6 +396,18 @@ bool BambuDumpStore::addScan(const BambuDump &dump, const QList<First> &firsts)
     }
     addEntry(dump.uid, {material, variantKey(name, color)});
     addToIndex(m_scanIndex, dump.uid, material, name, color);
+    return true;
+}
+
+bool BambuDumpStore::place(const BambuDump &dump, QString *material, QString *variant) const
+{
+    auto entry = m_entries.constFind(dump.uid);
+    if (entry == m_entries.constEnd())
+        entry = m_entries.constFind(matchingDump(dump, firstDumps()));
+    if (entry == m_entries.constEnd())
+        return false;
+    *material = entry->material;
+    *variant = entry->variant;
     return true;
 }
 

@@ -29,6 +29,7 @@ struct BambuDump
     QString variantId() const; // block 1 bytes 0-7, RFID Tag Guide
     QString productionDate() const;
     QString colorRgba() const;
+    osc::bambu::Values values() const;
     int addDerivedKeys();
 
     static BambuDump fromJsonBlocks(const QString &uid, const QJsonArray &blocks);
@@ -52,6 +53,8 @@ public:
     QStringList variants(const QString &material) const;
     QStringList uids(const QString &material, const QString &variant) const;
     int totalDumps() const;
+    // Where its filament is listed; false: nowhere
+    bool place(const BambuDump &dump, QString *material, QString *variant) const;
 
     // Collection first, then own scans
     osc::bambu::Found find(const QString &uid, BambuDump *dump) const;

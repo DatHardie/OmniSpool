@@ -7,7 +7,6 @@
 #include "uihelpers.h"
 
 #include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -28,7 +27,7 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     , m_request(request)
 {
     setWindowTitle(tr("Wi-Fi of the reader"));
-    setMinimumWidth(480);
+    setMinimumWidth(620); // low enough for small screens
     auto *root = new QVBoxLayout(this);
     const auto label = [](QWidget *owner, const QString &name, const QString &text = {}) {
         auto *l = new QLabel(text, owner);
@@ -48,15 +47,19 @@ WifiDialog::WifiDialog(ReaderConnection *connection, FirmwareUpdate *update, con
     network->addWidget(m_entry);
     auto *entry = new QVBoxLayout(m_entry);
     entry->setContentsMargins(0, 0, 0, 0);
-    auto *form = new QFormLayout;
+    auto *form = new QHBoxLayout;
     m_ssid = new QLineEdit(networkBox);
     m_ssid->setObjectName(u"wifiSsid"_s);
     m_password = new QLineEdit(networkBox);
     m_password->setObjectName(u"wifiPassword"_s);
     m_password->setEchoMode(QLineEdit::Password);
     m_password->setPlaceholderText(tr("empty for an open network"));
-    form->addRow(tr("Name:"), m_ssid);
-    form->addRow(tr("Password:"), m_password);
+    for (const auto &[text, field] : {std::pair{tr("Name:"), m_ssid}, std::pair{tr("Password:"), m_password}}) {
+        auto *name = new QLabel(text, networkBox);
+        name->setBuddy(field);
+        form->addWidget(name);
+        form->addWidget(field, 1);
+    }
     entry->addLayout(form);
     entry->addWidget(label(networkBox, u"wifiNote"_s,
                              tr("The reader stores the password unencrypted: anyone who has the board can read "

@@ -10,22 +10,22 @@ There are no prebuilt binaries yet: [build OmniSpool](building.md), then start `
 
 ## 2. Wire the reader
 
-Start OmniSpool and pick **Manufacturer**, **Microcontroller** and **RFID reader** in the sidebar, or type the
-name of the board into **Search**. The
-box **Reader wiring** then shows the board pin for every signal of the reader and
+Start OmniSpool and open the reader page: click **Not connected** at the bottom left. Pick **Manufacturer**,
+**Microcontroller** and **RFID reader**, or type the name of the board into **Search**. The
+box **Wiring** then shows the board pin for every signal of the reader and
 what to watch out for with this board and module, e.g. switch positions. Here for an
 ESP32 with an RC522:
 
-![Reader wiring in the sidebar](screenshots/reader-wiring.png)
+![Reader page with the wiring](screenshots/reader.png)
 
-1. If the box offers a **Bus**, choose SPI or I²C.
+1. If there is a **Bus** to choose, choose SPI or I²C.
 2. Unplug the board and connect every signal of the box. SDA / SS is called SDA, SS
    or NSS on the modules.
 3. Connect GND and the supply voltage of the module
    ([table](hardware/readers.md)). An RC522 takes 3.3 V, **never 5 V**.
 
-To use another pin for a signal with a list, choose it there; the reader gets it when
-OmniSpool connects. Signals without a list always use the pin shown. On the Arduino Uno,
+**Change pins** lets you choose another pin for some signals; the reader gets it when
+OmniSpool connects. The others always use the pin shown. On the Arduino Uno,
 Nano, Mega 2560, Leonardo and Nano Every all pins are fixed.
 
 The pins of all boards are also on the [hardware pages](hardware/README.md#boards),
@@ -35,7 +35,7 @@ with everything special about a board, e.g. level shifters for 5 V boards.
 
 On Linux your user needs access to the serial port first: [Serial port on Linux](#serial-port-on-linux).
 
-Plug the board in, pick its serial port in the sidebar and click
+Plug the board in, pick its serial port and click
 **Flash firmware**. OmniSpool closes the connection, writes the firmware, connects
 again and checks that the reader reports the new version.
 
@@ -44,13 +44,13 @@ again and checks that the reader reports the new version.
   update right away.
 - **Other file...** writes your own file instead, e.g. from arduino-cli; its
   version is not checked.
-- If no firmware for the board is shipped, the log and a message name the
+- If no firmware for the board is shipped, the history and a message name the
   missing files, and you can choose a file. Boards without a shipped image:
   [Building](building.md#reader-firmware).
 - If a board does not enter its boot loader by itself, the error message describes the buttons to press.
   If the reader has not reported about 5 s after flashing, the app reminds you to press EN/RST.
   More on ESP boards: [Flashing](hardware/esp.md#flashing).
-- **Cancel flashing** appears while flashing and ends a flash tool that hangs
+- **Cancel** in the line at the bottom ends the flashing, also a flash tool that hangs
   or the wait for the board. The board may then have no working firmware;
   flash it again.
 
@@ -61,10 +61,9 @@ yourself, see [Building](building.md#build-the-firmware-with-arduino-cli).
 ## 4. Connect
 
 After flashing OmniSpool is already connected. At later starts pick the serial port and click
-**Connect**. A moment later OmniSpool logs *Reader ready*, and the sidebar shows the firmware version and the chip
-the reader reports.
+**Connect**. A moment later the reader at the bottom left turns green and reads *Reader ready*.
 
-Then lay one tag on the reader and open **Diagnostics → Analyse tag**: it shows
+Then lay one tag on the reader and open **Tools → Analyse tag**: it shows
 the chip and what is on the tag. All functions are explained in the
 [user guide](user-guide.md).
 
@@ -87,7 +86,7 @@ For boards with an ESP8266 or ESP32 (except ESP32-H2), firmware 42 or newer and 
 
 1. Connect the reader over USB once and click **Wi-Fi...**. Enter your network and click **Connect and save**.
    On the LCDWIKI ES3C40P choose it on the display instead: gear → **Wi-Fi**.
-2. Click **Disconnect** and choose the connection **Wi-Fi** in the sidebar. OmniSpool finds the reader by itself; click **Connect**.
+2. Click **Disconnect** and choose **Over: Wi-Fi**. OmniSpool finds the reader by itself; click **Connect**.
 
 Everything works as over USB, also **Flash firmware** with your own file. The USB cable then only supplies the
 board.
@@ -112,6 +111,6 @@ board.
 - ***The board does not start***: unplug USB, remove the wires of the reader and plug in again. On an ESP32 no wire
   may be on CMD, CLK or SD0 to SD3.
 - **Firmware too old**: tag functions are refused below firmware 32; click **Update firmware**.
-- **Reader buttons are disabled**: no reader is connected, or another action is running (status bar).
+- **Reader buttons are disabled**: no reader is connected, or another action is running (line at the bottom).
 - ***No reader chip found (check the wiring)***: the board answers, the reader chip does not. Check the wiring,
-  3.3 V and the reader chosen in the sidebar.
+  3.3 V and the reader chosen on the reader page.

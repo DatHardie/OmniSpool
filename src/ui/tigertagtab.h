@@ -8,8 +8,10 @@
 #include <QList>
 #include <QWidget>
 
+class ColorBoard;
 class PasswordStore;
 class ReaderConnection;
+class SpoolCard;
 class TigerTagDb;
 class TigerTagRead;
 class TigerTagWrite;
@@ -36,13 +38,16 @@ public:
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
-    void databasesRequested();
+    void databaseWanted();
+    void finished(bool ok); // a tag was read or written
 
 private:
     void fillLists();
     void refillLists();
     void onBrandChanged();
-    void onProductChanged();
+    void onSeriesChanged();
+    void showProducts();
+    void selectProduct(int index); // in m_products, -1: own values
     void onMaterialChanged();
     QStringList errors() const;
     void updateStatus();
@@ -51,19 +56,28 @@ private:
     const osc::tigerdb::Product *product() const; // nullptr: own values
     void showValues(const tigertag::Data &data);
     void showTemperatures(const tigertag::Data &data);
+    void showChoice();
+    bool isBlank(const tigertag::Data &data) const; // no own value yet
+    void showState(const QString &text);
 
     TigerTagDb *m_db;
     TigerTagRead *m_reader;
     TigerTagWrite *m_writer;
     DialogAsker m_asker{this};
     QList<osc::tigerdb::Product> m_products; // of the brand
+    int m_product = -1;                      // the chosen one of them
+    bool m_ownOpen = false;
     tigertag::Data m_blank;
     // Read from the tag, not shown
     quint8 m_alpha = 255;
     quint8 m_tagIndex = 0;
 
     QComboBox *m_brand;
-    QComboBox *m_product;
+    QComboBox *m_series;
+    ColorBoard *m_board;
+    QLabel *m_hint;
+    QWidget *m_own; // fields for own values
+    SpoolCard *m_card;
     QComboBox *m_material;
     QComboBox *m_aspect;
     QComboBox *m_aspect2;

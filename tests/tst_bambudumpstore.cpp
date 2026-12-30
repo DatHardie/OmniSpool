@@ -68,6 +68,8 @@ private slots:
     void readsValidDump();
     void unusableCollection();
     void dumpFieldsFromBlocks();
+    void printValues();
+    void placeOfDump();
     void savesScanUnderCollectionKey();
     void scanFallsBackToColorCode();
     void variantIdBeatsNameAndColor();
@@ -275,6 +277,60 @@ void TestBambuDumpStore::dumpFieldsFromBlocks()
     QCOMPARE(BambuDump::fromJsonBlocks(u"AB"_s, blocks("PLA", "PLA Basic", "11223344", block1))
                  .variantId(),
              u"ABCDEFGH"_s);
+}
+
+// Blocks 5 and 6, RFID Tag Guide
+void TestBambuDumpStore::printValues()
+{
+    const auto of = [](const char *block5, const char *block6) {
+        QJsonArray data = blocks("PLA", "PLA Basic", "11223344");
+        data[5] = QString::fromLatin1(block5);
+        data[6] = QString::fromLatin1(block6);
+        const BambuDump dump = BambuDump::fromJsonBlocks(u"AB"_s, data);
+        QTest::qCompare(dump.isValid(), true, "valid", "true", __FILE__, __LINE__);
+        return dump.values();
+    };
+    osc::bambu::Values v = of("11223344E80300000000E03F00000000", "3700080001002D00E600BE0000000000");
+    QCOMPARE(v.weight, 1000);
+    QCOMPARE(v.diameter, 1.75);
+    QCOMPARE(v.dryTemp, 55);
+    QCOMPARE(v.dryTime, 8);
+    QCOMPARE(v.nozzleMin, 190);
+    QCOMPARE(v.nozzleMax, 230);
+    // Rounded; not a number, negative, huge: none
+    v = of("11223344FA0000005AA3E03F00000000", "00000000000000000000000000000000");
+    QCOMPARE(v.weight, 250);
+    QCOMPARE(v.diameter, 1.75);
+    QCOMPARE(v.nozzleMax, 0);
+    for (const char *diameter : {"0000C07F", "0000E0BF", "00007A44", "00000000", "0000807F"})
+        QCOMPARE(of((QByteArray("1122334400000000") + diameter + "00000000").constData(),
+                    "00000000000000000000000000000000").diameter, 0.0);
+    QCOMPARE(BambuDump().values().weight, 0);
+}
+
+// Where the lists have a scanned filament
+void TestBambuDumpStore::placeOfDump()
+{
+    BambuDumpStore store(m_folder, m_scanDir);
+    store.load();
+    QString material = u"old"_s, variant = u"old"_s;
+    BambuDump known;
+    known.uid = u"0A000001"_s;
+    QVERIFY(store.place(known, &material, &variant));
+    QCOMPARE(material, u"PLA"_s);
+    QCOMPARE(variant, u"PLA Basic / Black"_s);
+    // Another spool of the same filament
+    material.clear();
+    variant.clear();
+    QVERIFY(store.place(BambuDump::fromJsonBlocks(u"C0FFEE01"_s, blocks("PLA", "PLA Basic", "000000FF")), &material, &variant));
+    QCOMPARE(material, u"PLA"_s);
+    QCOMPARE(variant, u"PLA Basic / Black"_s);
+    // Not in the lists: nothing is changed
+    for (const BambuDump &other : {BambuDump::fromJsonBlocks(u"C0FFEE02"_s, blocks("ABS", "ABS", "12345678")), BambuDump()}) {
+        QVERIFY(!store.place(other, &material, &variant));
+        QCOMPARE(material, u"PLA"_s);
+        QCOMPARE(variant, u"PLA Basic / Black"_s);
+    }
 }
 
 void TestBambuDumpStore::savesScanUnderCollectionKey()

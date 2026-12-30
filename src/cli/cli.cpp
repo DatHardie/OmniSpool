@@ -838,7 +838,7 @@ int Runner::run(const QStringList &arguments)
         {u"note"_s, tr("Note.")},
         {u"protect"_s, tr("keep (default), none, password or lock.")},
         {u"password"_s, tr("Name of a saved password.")},
-        {u"variant"_s, tr("Bambu filament/color as listed in the app.")},
+        {u"variant"_s, tr("Bambu type and color as in the app, e.g. \"PLA Basic / Black\".")},
         {u"dump"_s, tr("UID of the Bambu dump to clone.")},
         {u"server"_s, tr("Spoolman server; default: as saved by the app.")},
         {u"user"_s, tr("Spoolman user name; default: as saved by the app.")},

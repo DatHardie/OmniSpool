@@ -168,7 +168,8 @@ void FirmwareSender::send(Step step)
                             proto::str(SP_ERR_INVALID_ARGUMENT), proto::str(SP_ERR_MISSING_ARGUMENT),
                             proto::str(SP_ERR_NO_STORAGE),       proto::str(SP_ERR_WRITE_FAILED),
                             proto::str(SP_ERR_VERIFY_FAILED),    proto::str(SP_ERR_UNKNOWN_COMMAND),
-                            proto::str(SP_ERR_NOT_SUPPORTED)};
+                            proto::str(SP_ERR_NOT_SUPPORTED),
+                            proto::str(osc::code::NoAnswer)}; // tried again
     if (!m_connection->startAction(ActionId, tr("Flash firmware"), command, timeout, quiet) && isRunning())
         finish(false, m_error.isEmpty() ? tr("The reader does not take the firmware.") : m_error);
 }

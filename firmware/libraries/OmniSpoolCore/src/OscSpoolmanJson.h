@@ -114,6 +114,11 @@ bool readSpool(const Value &value, Spool *spool)
         return false;
     if (remaining.isNumber())
         spool->remainingWeight = remaining.number();
+#if OSC_FEATURE_PC_EXTRAS
+    // Of this spool, else of its filament
+    const double initial = positive(value.at("initial_weight"));
+    spool->fullWeight = initial > 0 ? initial : spool->values.weight;
+#endif
     spool->archived = archived.isBool() && archived.boolean();
     return readTags(value.at("tags"), &spool->tags);
 }

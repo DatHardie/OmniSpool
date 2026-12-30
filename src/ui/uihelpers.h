@@ -3,6 +3,7 @@
 
 #include "core/frontend.h"
 
+#include <QColor>
 #include <QString>
 #include <QStringList>
 
@@ -58,6 +59,8 @@ QHBoxLayout *rangeRow(QWidget *from, QWidget *to);
 // Shows the code of edit, opens a dialog
 // alpha: the code may have 8 digits
 QToolButton *colorButton(QLineEdit *edit, bool alpha = false);
+// Color of a typed code; invalid if incomplete
+QColor codeColor(const QString &code);
 QPlainTextEdit *outputView(QWidget *parent);
 // Log after every tag that cannot be written
 LogLink resetHint(const QString &uid);

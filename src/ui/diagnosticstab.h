@@ -4,27 +4,29 @@
 #include "core/tagreset.h"
 #include "dialogasker.h"
 #include "uihelpers.h"
+#include "widgets.h"
 
 #include <QJsonObject>
 #include <QWidget>
 
 class PasswordStore;
-class QGroupBox;
+class QGridLayout;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
 class QSpinBox;
-class QTabWidget;
+class QVBoxLayout;
 class ReaderConnection;
 class SectorScan;
+class QStackedLayout;
 class TagAnalyzer;
 class NtagRead;
 class TagResetFlow;
 class TagCloneFlow;
 class Type5Write;
 
-// Diagnostics: tag analysis, tools, raw console
+// Tools for every tag, and the raw console
 class DiagnosticsTab : public QWidget
 {
     Q_OBJECT
@@ -42,11 +44,17 @@ public:
 signals:
     void logMessage(const QString &text);
     void logLink(const ui::LogLink &link);
+    void finished(bool ok); // a tool ended
 
 private:
-    QWidget *buildAnalysisPage();
-    QWidget *buildToolsPage();
-    QWidget *buildConsolePage();
+    // A box with its fields and buttons
+    QVBoxLayout *addTile(ui::Icon icon, const QString &title);
+    void buildTiles();
+    void buildCloneTile();
+    void buildNfcVTile();
+    void placeTiles();
+    void showConsole(bool show);
+    void showNewest();
     void scanSectors();
     void onScanFinished(bool ok);
     void ntagDetails();
@@ -60,13 +68,9 @@ private:
     bool startAnalysis();
     void onAnalysisFinished(bool ok, const QString &error);
     // Analysis text, summary in view, log line
-    void showAnalysis(QPlainTextEdit *out, const taganalysis::Report &report,
-                      const std::vector<osc::tagreport::Field> &extra);
+    void showAnalysis(const taganalysis::Report &report, const std::vector<osc::tagreport::Field> &extra);
     void onResetFinished();
-    QGroupBox *buildCloneBox(QWidget *page);
     void onCloneFinished();
-    QGroupBox *buildNfcVBox(QWidget *page);
-    void updateNfcVBox();
     void readNfcV();
     void onNfcVRead(bool ok, const QString &error);
     void writeNfcVBlock();
@@ -74,7 +78,10 @@ private:
 
     DialogAsker m_asker{this};
     ReaderConnection *m_connection;
-    QTabWidget *m_pages;
+    QGridLayout *m_grid;
+    QList<QWidget *> m_tiles;
+    QStackedLayout *m_outputs; // results, console
+    ui::Segments *m_chooser;
     QPushButton *m_scan;
     QPushButton *m_ntag;
     QPushButton *m_kdf;
@@ -84,17 +91,16 @@ private:
     QPushButton *m_cloneRead;
     QPushButton *m_cloneWrite;
     QLabel *m_cloneSource; // tag kept in memory
-    QGroupBox *m_nfcVBox; // only with a suitable reader
+    QWidget *m_nfcVBox; // only with a suitable reader
     QPushButton *m_nfcVRead;
     QPushButton *m_nfcVWrite;
     QSpinBox *m_nfcVBlock;
     QLineEdit *m_nfcVHex;
     QLineEdit *m_kdfUid;
     QLineEdit *m_consoleInput;
-    QPlainTextEdit *m_analysisOut;
+    QPlainTextEdit *m_out;
     QPlainTextEdit *m_consoleOut;
     bool m_rawAllowed = false; // yes, for this connection
-    QPlainTextEdit *m_toolsOut;
     TagAnalyzer *m_analyzer;
     SectorScan *m_sectorScan;
     NtagRead *m_ntagRead;

@@ -4,7 +4,7 @@ OmniSpool reads and writes the RFID/NFC tags on 3D-printing filament spools: a d
 for Windows, Linux and macOS ([tested](docs/test-status.md#computers) on Linux, partly on Windows), plus firmware for a small USB reader you build from a
 microcontroller board and an RFID module, or for one with a touch display that works without a PC.
 
-![OmniSpool main window](docs/screenshots/main-window.png)
+![OmniSpool: page OpenSpool](docs/screenshots/openspool.png)
 
 The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display works without a PC:
 
@@ -62,9 +62,9 @@ reader modules: [hardware](docs/hardware/README.md), [tested so far](docs/test-s
 ## Quick start
 
 1. Build OmniSpool as [below](#building) and start it.
-2. Pick your board and reader module in the sidebar and [wire](docs/getting-started.md#2-wire-the-reader) them as it shows. An RC522 takes 3.3 V, never 5 V.
+2. Open the reader page at the bottom left, pick your board and reader module and [wire](docs/getting-started.md#2-wire-the-reader) them as it shows. An RC522 takes 3.3 V, never 5 V.
 3. Pick the port and click **Flash firmware**; OmniSpool connects afterwards.
-4. Lay a tag on the reader and open **Diagnostics → Analyse tag**.
+4. Lay a tag on the reader and open **Tools → Analyse tag**.
 
 Step by step: [Getting started](docs/getting-started.md).
 
@@ -84,7 +84,7 @@ The build downloads everything else, the databases included. Options: [Building]
 | You want to | Read |
 |---|---|
 | get a reader running | [Getting started](docs/getting-started.md) |
-| know what each tab does | [User guide](docs/user-guide.md) |
+| know what each page does | [User guide](docs/user-guide.md) |
 | choose tags, a board or a reader module | [Supported tags](docs/supported-tags.md), [Hardware](docs/hardware/README.md) |
 | use OmniSpool in scripts | [Command line](docs/CLI.md) |
 | change OmniSpool or add a board | [Development](docs/development.md), [Firmware](firmware/README.md) |
