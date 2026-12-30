@@ -89,6 +89,7 @@ qt_add_library(omnispool_core STATIC
     src/core/ndef.cpp src/core/ndef.h
     src/core/networklink.cpp src/core/networklink.h
     src/core/networkreader.cpp src/core/networkreader.h
+    src/core/usbreader.cpp src/core/usbreader.h
     src/core/ntag.cpp src/core/ntag.h
     src/core/ntagread.cpp src/core/ntagread.h
     src/core/openprinttag.cpp src/core/openprinttag.h

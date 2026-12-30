@@ -31,6 +31,7 @@
 #include "core/tagreport.h"
 #include "core/tigertagdb.h"
 #include "mainwindow.h"
+#include "core/usbreader.h"
 #include "core/usedtags.h"
 #include "ui/bambutab.h"
 #include "ui/colorboard.h"
@@ -208,6 +209,8 @@ private slots:
     void networkKeepsShownReader();
     void networkKeepsLostReader();
     void portsFollowPlugging();
+    void portsNameReaders();
+    void portForgetsReader();
     void portAfterWifi();
     void longPortNames();
     void longEntries();
@@ -2333,6 +2336,144 @@ void TestMainWindow::portsFollowPlugging()
     emit port->activated(port->currentIndex());
     panel->showPorts({b, d, e, f});
     QCOMPARE(now(), b.first);
+}
+
+static QByteArray readyFrom(const char *mcu, const char *readers)
+{
+    return QByteArray(R"({"status":"ready","device":"OmniSpool","fw":64,"proto":)") + QByteArray::number(SP_PROTOCOL_VERSION)
+           + R"(,"mcu":")" + mcu + R"(","cmds":["ping"],"readers":[)" + readers + "]}\n";
+}
+
+using DescribedPorts = QList<QPair<FirmwareFlasher::Port, QString>>;
+
+static QStringList portTexts(const DescribedPorts &ports)
+{
+    QStringList out;
+    for (const auto &[name, text] : ReaderPanel::portEntries(ports))
+        out << text;
+    return out;
+}
+
+// Named once it has answered
+void TestMainWindow::portsNameReaders()
+{
+    using Port = FirmwareFlasher::Port;
+    const Port board{u"ttyT0"_s, u"/dev/ttyT0"_s, 0, 0, {}}, bridge{u"ttyT1"_s, u"/dev/ttyT1"_s, 0x10c4, 0xea60, u"0001"_s},
+        pico{u"ttyT2"_s, u"/dev/ttyT2"_s, 0x2e8a, 0x000a, u"0123456789ABCDEF"_s},
+        toolhead{u"ttyT3"_s, u"/dev/ttyT3"_s, 0x2e8a, 0xf00a, u"FEDCBA9876543210"_s};
+    FirmwareFlasher::setPortSource([=] { return QList<Port>{board, bridge, pico, toolhead}; });
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    const DescribedPorts all{{board, {}}, {bridge, u"CP2102"_s}, {pico, u"Pico"_s}, {toolhead, u"Head"_s}};
+    const QString plainBridge = u"ttyT1 - CP2102"_s, plainPico = u"ttyT2 - Pico"_s, plainHead = u"ttyT3 - Head"_s;
+    QCOMPARE(portTexts(all), (QStringList{plainBridge, plainPico, plainHead, u"ttyT0"_s}));
+
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    child<QTimer>(u"portTimer"_s)->stop(); // it lists the real ports
+    auto *port = child<QComboBox>(u"portCombo"_s);
+    panel->showPorts(ReaderPanel::portEntries(all));
+    QSignalSpy removed(port->model(), &QAbstractItemModel::rowsRemoved), reset(port->model(), &QAbstractItemModel::modelReset);
+    const auto answer = [&](const Port &on, const QByteArray &ready) {
+        m_window->connection()->close();
+        panel->showPorts(ReaderPanel::portEntries(all)); // as the timer does
+        port->setCurrentIndex(port->findData(on.name));
+        connectLoopback();
+        m_device->feed(ready);
+        return port->currentText();
+    };
+    const char *pn532 = R"({"chip":"PN532","rf":["14a"],"bus":"i2c"})", *spi = R"({"chip":"MFRC522","rf":["14a"],"bus":"spi"})",
+               *i2c = R"({"chip":"MFRC522","rf":["14a"],"bus":"i2c"})";
+    const QString picoText = u"RP2040 (Pico / Pico W) · MFRC522 - ttyT2"_s;
+    QCOMPARE(answer(pico, readyFrom("RP2040", spi)), picoText);
+    QCOMPARE(port->currentData(Qt::ToolTipRole).toString(), picoText);
+    QCOMPARE(answer(bridge, readyFrom("ESP32", pn532)), u"ESP32 · PN532 - ttyT1"_s);
+    // Rows stay; a new list starts with them
+    QCOMPARE(removed.size() + reset.size(), 0);
+    QCOMPARE(port->findText(picoText), 1);
+    QCOMPARE(portTexts(all), (QStringList{u"ESP32 · PN532 - ttyT1"_s, picoText, plainHead, u"ttyT0"_s}));
+    // Whatever module the page has
+    auto *module = child<QComboBox>(u"readerCombo"_s);
+    for (const QString &id : {u"rfid2"_s, u"rc522"_s}) {
+        m_window->connection()->close();
+        module->setCurrentIndex(module->findData(id));
+        QCOMPARE(answer(bridge, readyFrom("ESP32", i2c)), u"ESP32 · MFRC522 - ttyT1"_s);
+    }
+#ifdef Q_OS_LINUX
+    // Own serial number: known on every port
+    Port moved = pico;
+    moved.name = u"ttyT9"_s;
+    QCOMPARE(portTexts({{moved, u"Pico"_s}}), QStringList{u"RP2040 (Pico / Pico W) · MFRC522 - ttyT9"_s});
+    Port second = pico;
+    second.serial = u"0123456789ABCDE0"_s;
+    QCOMPARE(portTexts({{second, u"Pico"_s}}), QStringList{plainPico});
+#endif
+    // Without one: only where it was
+    Port other = bridge;
+    other.name = u"ttyT9"_s;
+    QCOMPARE(portTexts({{other, u"CP2102"_s}}), QStringList{u"ttyT9 - CP2102"_s});
+    // Another board there, without a reader chip
+    QCOMPARE(answer(bridge, readyFrom("ESP32-C3", R"({"chip":""})")), u"ESP32-C3 - ttyT1"_s);
+    // No USB device; an unknown controller
+    QCOMPARE(answer(board, readyFrom("ESP32", pn532)), u"ttyT0"_s);
+    QCOMPARE(answer(toolhead, readyFrom("XY99", spi)), plainHead);
+    // Six boards fit, chosen or not
+    QCOMPARE(answer(toolhead, readyFrom("RP2040", spi)), plainHead);
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
+    m_window->connection()->close();
+    mcu->setCurrentIndex(mcu->findData(u"rp2040_mks_thr"_s));
+    QCOMPARE(answer(toolhead, readyFrom("RP2040", spi)), plainHead);
+    QCOMPARE(answer(toolhead, readyFrom(R"(RP2040","board":"rp2040_btt_sb2209_usb)", spi)),
+             u"RP2040 (BTT EBB SB2209 USB) · MFRC522 - ttyT3"_s);
+    QCOMPARE(removed.size() + reset.size(), 0);
+    // Settings of another program version
+    m_window->connection()->close();
+    QSettings settings;
+    settings.beginGroup(u"reader/usb"_s);
+    const QStringList keys = settings.childKeys();
+    QCOMPARE(keys.size(), 3);
+    for (const QVariant &value : {QVariant(QStringList{u"nothing"_s, u"PN532"_s}), QVariant(u"esp32"_s), QVariant()}) {
+        for (const QString &key : keys)
+            settings.setValue(key, value);
+        QCOMPARE(portTexts(all), (QStringList{plainBridge, plainPico, plainHead, u"ttyT0"_s}));
+    }
+}
+
+// Something else is plugged in there now
+void TestMainWindow::portForgetsReader()
+{
+    const FirmwareFlasher::Port bridge{u"ttyT0"_s, u"/dev/ttyT0"_s, 0x1a86, 0x7523, {}};
+    FirmwareFlasher::setPortSource([=] { return QList<FirmwareFlasher::Port>{bridge}; });
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    auto *port = child<QComboBox>(u"portCombo"_s);
+    child<QTimer>(u"portTimer"_s)->stop();
+    const QString plain = u"ttyT0 - USB Serial"_s, named = u"ATmega328P (Arduino Uno / Nano) · MFRC522 - ttyT0"_s;
+    const auto list = [&] {
+        panel->showPorts(ReaderPanel::portEntries({{bridge, u"USB Serial"_s}}));
+        return port->currentText();
+    };
+    QCOMPARE(list(), plain);
+    connectLoopback();
+    const QByteArray ready = readyFrom("ATMEGA328P", R"({"chip":"MFRC522","rf":["14a"],"bus":"spi"})");
+    m_device->feed(ready);
+    QCOMPARE(port->currentText(), named);
+    // A command without reply later on
+    QVERIFY(m_window->connection()->startAction(u"test"_s, u"Test"_s, {{u"cmd"_s, u"ping"_s}}, 20));
+    QTRY_VERIFY(!m_window->connection()->isBusy());
+    m_window->connection()->close();
+    QCOMPARE(list(), named);
+    // Disconnected before an answer was due
+    connectLoopback();
+    m_window->connection()->scheduleGreeting(0);
+    QTRY_VERIFY(m_window->connection()->isBusy());
+    m_window->connection()->close();
+    QCOMPARE(list(), named);
+    // No answer at all
+    connectLoopback();
+    m_window->connection()->scheduleGreeting(0, 50);
+    QTRY_VERIFY(m_window->connection()->isBusy());
+    QTRY_VERIFY(!m_window->connection()->isBusy());
+    m_window->connection()->close();
+    QCOMPARE(list(), plain);
 }
 
 // Wi-Fi in between: USB starts afresh

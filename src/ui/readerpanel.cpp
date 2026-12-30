@@ -10,6 +10,7 @@
 #include "core/readerconnection.h"
 #include "core/readersearch.h"
 #include "core/readerwifi.h"
+#include "core/usbreader.h"
 #include "uihelpers.h"
 #include "widgets.h"
 #include "wifidialog.h"
@@ -66,13 +67,18 @@ constexpr int PortsMs = 2000;
 
 ReaderPanel::Ports serialPorts()
 {
-    ReaderPanel::Ports ports;
+    QList<QPair<FirmwareFlasher::Port, QString>> described;
     for (const QSerialPortInfo &info : ReaderConnection::usablePorts()) {
-        ports.append({info.portName(), info.description().isEmpty()
-                                           ? info.portName()
-                                           : u"%1 - %2"_s.arg(info.portName(), info.description())});
+        described.append({{info.portName(), info.systemLocation(), info.vendorIdentifier(), info.productIdentifier(),
+                           info.serialNumber()},
+                          info.description()});
     }
-    return ports;
+    return ReaderPanel::portEntries(described);
+}
+
+QString portText(const QString &first, const QString &second)
+{
+    return second.isEmpty() ? first : u"%1 - %2"_s.arg(first, second);
 }
 
 bool hasPort(const ReaderPanel::Ports &ports, const QString &name)
@@ -170,7 +176,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     m_port = combo(u"portCombo"_s, link);
     QGridLayout *linkGrid = ui::fieldGrid(2);
     linkGrid->addWidget(ui::labelled(tr("Over"), m_transport, link), 0, 0);
-    linkGrid->addWidget(ui::labelled(tr("Port"), m_port, link), 0, 1);
+    linkGrid->addWidget(ui::labelled(tr("Port"), m_port, link), 1, 0, 1, 2); // long names
     m_networkNote = new QLabel(link);
     m_networkNote->setObjectName(u"networkNote"_s);
     m_networkNote->setWordWrap(true);
@@ -383,6 +389,9 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
     connect(m_connection, &ReaderConnection::timedOut, this, [this](const QString &id) {
         if (id == u"readerSetting"_s)
             m_sentSetting.clear();
+        // Something else is plugged in there now
+        if (!m_connection->readerInfo().isValid() && !m_firmware->isRunning())
+            UsbReader::forget(FirmwareFlasher::usbPort(m_port->currentData().toString()));
     });
     connect(m_connection, &ReaderConnection::busyChanged, this, &ReaderPanel::updateControls);
     connect(m_connection->processes(), &ProcessTracker::changed, this, &ReaderPanel::updateControls);
@@ -788,8 +797,39 @@ void ReaderPanel::refreshPorts()
     showPorts(serialPorts());
 }
 
+ReaderPanel::Ports ReaderPanel::portEntries(const QList<QPair<FirmwareFlasher::Port, QString>> &described)
+{
+    Ports known, usb, others;
+    for (const auto &[port, description] : described) {
+        if (const QString name = UsbReader::known(port).name(); !name.isEmpty())
+            known.append({port.name, portText(name, port.name)});
+        else
+            (port.vid ? usb : others).append({port.name, portText(port.name, description)});
+    }
+    return known + usb + others;
+}
+
+// Rows stay: the list may be open
+bool ReaderPanel::renamePorts(const Ports &ports)
+{
+    if (ports.isEmpty() || ports.size() != m_port->count()
+        || std::any_of(ports.cbegin(), ports.cend(), [this](const auto &port) { return m_port->findData(port.first) < 0; }))
+        return false;
+    m_serialPorts = ports;
+    for (const auto &[name, text] : ports) {
+        const int row = m_port->findData(name);
+        if (m_port->itemText(row) == text)
+            continue;
+        m_port->setItemText(row, text);
+        m_port->setItemData(row, text, Qt::ToolTipRole);
+    }
+    return true;
+}
+
 void ReaderPanel::showPorts(const Ports &ports)
 {
+    if (renamePorts(ports))
+        return;
     QStringList added;
     for (const auto &port : ports) {
         if (!hasPort(m_serialPorts, port.first))
@@ -1073,6 +1113,7 @@ void ReaderPanel::onReaderReady(const QJsonObject &message)
         return; // the update has the reader
     selectReportedMcu();
     selectReportedReader();
+    rememberReader();
     // Restarted: setting forgotten; unanswered: perhaps its cause
     const bool again = m_settingAnswered
                        && message.value(proto::str(SP_KEY_STATUS)).toString() == proto::str(SP_ST_READY);
@@ -1107,6 +1148,24 @@ void ReaderPanel::selectReportedReader()
     if (selectedBus() != bus && m_bus->findData(bus) >= 0)
         m_bus->setCurrentIndex(m_bus->findData(bus));
     m_syncingReader = false;
+}
+
+void ReaderPanel::rememberReader()
+{
+    const ReaderInfo info = m_connection->readerInfo();
+    const QString port = m_port->currentData().toString();
+    const FirmwareFlasher::Port usb = FirmwareFlasher::usbPort(port);
+    const QStringList boards = FirmwareUpdate::boards(info, port);
+    if (usb.vid == 0 || boards.size() != 1)
+        return;
+    const UsbReader reader{boards.first(), info.hasChip() ? info.readers().first().chip : QString()};
+    reader.remember(usb);
+    Ports ports = m_serialPorts;
+    for (auto &[name, text] : ports) {
+        if (name == port)
+            text = portText(reader.name(), port);
+    }
+    renamePorts(ports);
 }
 
 // cfgset: no chip found, or the choice changed

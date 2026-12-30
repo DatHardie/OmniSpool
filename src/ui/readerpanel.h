@@ -41,6 +41,8 @@ public:
     // Name and text of every serial port
     using Ports = QList<QPair<QString, QString>>;
     void showPorts(const Ports &ports);
+    // Known readers first, then the other USB devices
+    static Ports portEntries(const QList<QPair<FirmwareFlasher::Port, QString>> &described);
 
     // State of the reader in two short texts
     enum class State { Off, Busy, Ready };
@@ -61,12 +63,14 @@ private:
     void syncVendor();
     void selectReportedMcu();
     void selectReportedReader();
+    void rememberReader(); // names its port
     void applyReaderSetting(bool changed);
     bool hasBus(int bus) const; // the board has pins for it
     void fillConnections();
     bool isWifi() const; // the chosen connection
     void refreshPorts();
     void fillPorts(const Ports &ports);
+    bool renamePorts(const Ports &ports); // false: other ports
     void fillNetwork();
     void askPassword(const QString &name, bool wrong);
     void fillReaders();

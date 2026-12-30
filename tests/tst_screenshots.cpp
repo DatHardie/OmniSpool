@@ -1,5 +1,6 @@
 // Renders the README screenshots (docs/screenshots).
 // Saves only with OMNISPOOL_UPDATE_SCREENSHOTS=1, see CONTRIBUTING.md.
+#include "core/firmwareflasher.h"
 #include "core/ndef.h"
 #include "core/ntag.h"
 #include "core/openspool.h"
@@ -115,7 +116,10 @@ void TestScreenshots::init()
     auto *port = child<QComboBox>(u"portCombo"_s);
     m_window->findChild<ReaderPanel *>()->findChild<QTimer *>(u"portTimer"_s)->stop();
     port->clear();
-    port->addItem(u"ttyUSB0 - USB Serial"_s, u"ttyUSB0"_s);
+    child<ReaderPanel>(u"readerPanel"_s)->showPorts({std::pair{u"ttyUSB0"_s, u"ttyUSB0 - USB Serial"_s}});
+    FirmwareFlasher::setPortSource([] {
+        return QList<FirmwareFlasher::Port>{{u"ttyUSB0"_s, u"/dev/ttyUSB0"_s, 0x1a86, 0x7523, {}}};
+    });
     m_window->connection()->attachDevice(m_device);
     // Same identification as firmware 42
     m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP8266","fw":42,"proto":)"
@@ -355,12 +359,12 @@ void TestScreenshots::settings()
 // Another board than in the other pictures
 void TestScreenshots::reader()
 {
+    m_device->feed(R"({"status":"ready","device":"OmniSpool-ESP32","fw":42,"proto":)"
+                   + QByteArray::number(SP_PROTOCOL_VERSION) + R"(,"mcu":"ESP32","cmds":["ping"],)"
+                   R"("readers":[{"chip":"MFRC522","rf":["14a"],"bus":"spi"}]})" "\n");
     m_window->connection()->close();
     QWidget *page = show(MainWindow::Page::Reader);
-    auto *mcu = child<QComboBox>(u"mcuCombo"_s);
-    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
-    auto *chip = child<QComboBox>(u"readerCombo"_s);
-    chip->setCurrentIndex(chip->findData(u"rc522"_s));
+    QCOMPARE(child<QComboBox>(u"portCombo"_s)->currentText(), u"ESP32 · MFRC522 - ttyUSB0"_s);
     QCOMPARE(page->findChild<WiringView *>()->wires().size(), 5);
     save(u"reader"_s);
 }

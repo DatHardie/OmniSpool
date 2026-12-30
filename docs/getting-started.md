@@ -62,6 +62,9 @@ yourself, see [Building](building.md#build-the-firmware-with-arduino-cli).
 After flashing OmniSpool is already connected. At later starts pick the serial port and click
 **Connect**. A moment later the reader at the bottom left turns green and reads *Reader ready*.
 
+From then on the list names the reader, e.g. *ESP32 · PN532 - ttyUSB0*. In another USB socket some boards need one more
+connection for that, e.g. those with a CH340 or CP2102.
+
 Then lay one tag on the reader and open **Tools → Analyse tag**: it shows
 the chip and what is on the tag. All functions are explained in the
 [user guide](user-guide.md).
