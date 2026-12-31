@@ -1239,7 +1239,7 @@ v2.3.0.
 
 ### CLRC663: measured settings (2026-12)
 
-Measured on a CLRC66301/02 at 3.3 V: with TxAmp, DrvCon and RxThreshold of Tables 278 and 288 noise broke every MIFARE Classic login; carrier 1000 mV below TVDD, CwMax off and MinLevel C: 400 of 400 logins, 187 of 188 answers to a write (MinLevel 8: 389 and 42 of 47; a tag disturbs the receiver while it saves). ISO 15693, measured with an ICODE SLIX2: transmitter of Table 288, gain 51 dB, MinLevel C; collision detection off, because it reported collisions for a single tag. On the ES3C40P, with 3.3 V and GND from another board, the field garbles SPI: of 174000 register accesses 59 at 4 MHz, 0 at 6.7 MHz, 1 at 8 MHz, 357 at 10 MHz; with Table 278 1686, 8, 8 and 5914; none with the field off. The values above were measured at 4 MHz.
+Measured on a CLRC66301/02 at 3.3 V: with TxAmp, DrvCon and RxThreshold of Tables 278 and 288 noise broke every MIFARE Classic login; carrier 1000 mV below TVDD, CwMax off and MinLevel C: 400 of 400 logins, 187 of 188 answers to a write (MinLevel 8: 389 and 42 of 47; a tag disturbs the receiver while it saves). ISO 15693, measured with an ICODE SLIX2: transmitter of Table 288, gain 51 dB, MinLevel C; collision detection off, because it reported collisions for a single tag. Wi-Fi traffic of the ES3C40P disturbs the carrier of Table 288: reading 32 blocks worked in 1 of 70 tries; with the carrier 1000 mV below TVDD and CwMax off in 65 of 70, without traffic 69 of 80 both ways. On the ES3C40P, with 3.3 V and GND from another board, the field garbles SPI: of 174000 register accesses 59 at 4 MHz, 0 at 6.7 MHz, 1 at 8 MHz, 357 at 10 MHz; with Table 278 1686, 8, 8 and 5914; none with the field off. The values above were measured at 4 MHz.
 
 ## Serial link
 

@@ -717,7 +717,7 @@ private slots:
         QCOMPARE(m_bus.chip.rxProto, 10); // Tables 47, 48
         QCOMPARE(m_bus.chip.txProto, 10);
         // Table 288, measured receiver, no chip CRC
-        const Bytes expected{0x89, 0x10, 0x09, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
+        const Bytes expected{0x89, 0xD0, 0x01, 0x0A, 0x7A, 0xFA, 0x08, 0x00, 0x00,
                              0x88, 0xA9, 0x0F, 0x00, 0x02, 0x9C, 0xC4, 0x13, 0x02};
         for (int i = 0; i < 18; i++)
             QCOMPARE(int(m_bus.chip.regValue(uint8_t(0x28 + i))), int(expected[size_t(i)]));
