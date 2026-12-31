@@ -140,8 +140,44 @@ public:
                                        {u"done"_s, 3},
                                        {u"total"_s, 7}}),
                              now);
+        else
+            count(cmd, answer);
         session.received(incoming(answer), now);
+        checkBar();
         return true;
+    }
+    // While it writes: never back or away
+    void checkBar()
+    {
+        const osd::View &v = session.view();
+        const bool same = v.state == osd::View::State::Write && v.shown == m_shown;
+        if (same && m_total > 0 && (v.total == 0 || v.done * m_total < m_done * v.total))
+            QTest::qFail(qPrintable(u"bar went from %1/%2 to %3/%4"_s.arg(m_done).arg(m_total).arg(v.done).arg(v.total)),
+                         __FILE__, __LINE__);
+        if (v.state == osd::View::State::Write && !same)
+            steps.clear();
+        m_shown = v.shown;
+        m_done = v.done;
+        m_total = v.total;
+        if (v.state == osd::View::State::Write && v.total > 0 && (steps.isEmpty() || steps.last() != v.done * 100 / v.total))
+            steps << v.done * 100 / v.total;
+    }
+    // As the firmware: one event per sector
+    void count(const QJsonObject &cmd, const QJsonObject &answer)
+    {
+        const QString name = cmd.value(u"cmd"_s).toString();
+        const int blocks = name == "mfcread"_L1    ? cmd.value(u"count"_s).toInt()
+                           : name == "mfcwrite"_L1 ? int(cmd.value(u"data"_s).toString().size() / 32)
+                                                   : 0;
+        const int first = cmd.value(u"block"_s).toInt();
+        if (blocks < 1)
+            return;
+        const int from = mfc::sectorOf(first), total = mfc::sectorOf(first + blocks - 1) - from + 1;
+        const int done = answer.value(u"status"_s) == "ok"_L1 ? total : mfc::sectorOf(answer.value(u"block"_s).toInt(first)) - from;
+        for (int i = 1; total > 1 && i <= done; ++i) {
+            session.received(incoming({{u"status"_s, u"event"_s}, {u"id"_s, cmd.value(u"id"_s)}, {u"done"_s, i}, {u"total"_s, total}}), now);
+            checkBar();
+        }
     }
     bool until(const std::function<bool()> &reached, int turns = 5000)
     {
@@ -177,10 +213,14 @@ public:
     bool pc = false;
     int claims = 0;
     int releases = 0;
+    QList<int> steps; // of the bar while it writes, percent
     std::shared_ptr<const osd::Dumps> dumps; // null: no card slot
     osd::Passwords *passwords = nullptr;
 
 private:
+    unsigned m_shown = 0;
+    int m_done = 0;
+    int m_total = 0;
     int m_limit;
     const osd::TigerData *m_tiger; // null: no names
 

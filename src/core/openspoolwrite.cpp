@@ -2,6 +2,7 @@
 
 #include "corebridge.h"
 #include "mfcndefjob.h"
+#include "processbar.h"
 #include "readeraction.h"
 #include "readerconnection.h"
 #include "writegate.h"
@@ -20,6 +21,7 @@ OpenSpoolWrite::OpenSpoolWrite(ReaderConnection *connection, PasswordStore *stor
     , m_gate(new WriteGate(connection, store, this))
     , m_mfc(new MfcNdefJob(connection, this))
     , m_action(new ReaderAction(connection, u"openspool-write"_s, this))
+    , m_bar(new ProcessBar(connection, this))
     , m_flow(&m_names)
 {
     m_fetch = [this](const QString &name, PasswordStore::Fetched done) {
@@ -64,6 +66,7 @@ bool OpenSpoolWrite::start(const Request &request)
     // The keychain may answer late, e.g. while locked
     m_task = m_connection->processes()->begin(
         request.removeOnly ? tr("Remove tag password") : tr("Write OpenSpool tag"), false);
+    m_bar->start(m_task);
     const auto check = [this](const taganalysis::Report &report) {
         return m_flow.check(taganalysis::toCore(report));
     };
@@ -87,12 +90,16 @@ void OpenSpoolWrite::proceed(const osc::FlowNext &next)
     show(next.log);
     QPointer<OpenSpoolWrite> self(this);
     switch (next.kind) {
-    case Kind::Send:
-        if (m_action->start(corebridge::toQString(next.description), corebridge::toQJsonObject(next.command)))
+    case Kind::Send: {
+        const QString step = corebridge::toQString(next.description);
+        m_connection->processes()->setStep(m_task, step);
+        m_bar->step(next.done, next.total, next.part);
+        if (m_action->start(step, corebridge::toQJsonObject(next.command)))
             show(next.logStarted);
         else
             proceed(m_flow.notSent()); // the connection logged why
         return;
+    }
     case Kind::Ask:
         m_asker->ask(corebridge::toQuestion(next.question), [self](bool yes) {
             if (self)

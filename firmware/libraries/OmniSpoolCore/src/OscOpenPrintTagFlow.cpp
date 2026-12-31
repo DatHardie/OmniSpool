@@ -482,6 +482,8 @@ FlowNext WriteFlow::nextStep()
             continue;
         FlowNext out = next(Kind::Send);
         out.description = stageText(s);
+        out.done = int(m_step) - 1;
+        out.total = int(m_steps.size());
         out.quiet = tagErrors(); // failStep() names them
         if (s.fieldOff) {
             out.command = {{SP_KEY_CMD, jsonString(SP_CMD_FIELD)}, {SP_KEY_ON, jsonBool(false)}};

@@ -1,6 +1,7 @@
 #include "mfcndefjob.h"
 
 #include "corebridge.h"
+#include "processbar.h"
 #include "readerconnection.h"
 
 #include <QTimer>
@@ -13,6 +14,7 @@ const QString ActionId = QStringLiteral("mfcndef");
 MfcNdefJob::MfcNdefJob(ReaderConnection *connection, QObject *parent)
     : QObject(parent)
     , m_connection(connection)
+    , m_bar(new ProcessBar(connection, this))
 {
     connect(m_connection, &ReaderConnection::actionFinished, this, &MfcNdefJob::onActionFinished);
     connect(m_connection, &ReaderConnection::busyChanged, this, &MfcNdefJob::onBusyChanged);
@@ -32,6 +34,7 @@ bool MfcNdefJob::start(const osc::mfcndef::Request &request, QString *error)
     }
     m_running = true;
     m_process = m_connection->processes()->begin(description());
+    m_bar->start(m_process);
     if (!send(first)) {
         m_running = false;
         m_connection->processes()->end(m_process);
@@ -59,6 +62,7 @@ bool MfcNdefJob::send(const osc::JobNext &next)
     ++m_step;
     m_answered = false;
     m_connection->processes()->setStep(m_process, corebridge::toQString(next.step));
+    m_bar->step(next.done, next.total, next.part);
     return m_connection->startAction(ActionId, description(), corebridge::toQJsonObject(next.command),
                                      next.timeoutMs, corebridge::toQStringList(next.quiet));
 }

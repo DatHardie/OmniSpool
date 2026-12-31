@@ -10,6 +10,7 @@
 #include "core/tagreport.h"
 #include "core/tagreset.h"
 #include "core/tagresetflow.h"
+#include "barcheck.h"
 #include "fakereaderv.h"
 #include "loopbackdevice.h"
 #include "qtcore.h"
@@ -100,6 +101,8 @@ private:
     std::unique_ptr<FakeReaderV> m_reader;
     std::unique_ptr<PasswordStore> m_store;
     TestAsker m_asker;
+    QList<int> m_bar; // of the last process, percent
+    QString m_barName;
     // A wrong password: error 0Fh, or lost answer
     static void errorOrSilent()
     {
@@ -158,23 +161,29 @@ private:
                const QString &password = {})
     {
         OpenPrintTagWrite flow(m_conn.get(), m_store.get(), &m_asker);
+        BarCheck bar(m_conn->processes());
         bool ok = false;
         connect(&flow, &OpenPrintTagWrite::finished, this, [&ok](bool o) { ok = o; });
         if (flow.start(request, password))
             answer();
         *result = flow.result();
+        m_bar = bar.steps;
+        m_barName = bar.last;
         return ok;
     }
     // Runs a reset; false: failed, see result
     bool reset(TagResetFlow::Result *result)
     {
         TagResetFlow flow(m_conn.get(), m_store.get(), &m_asker);
+        BarCheck bar(m_conn->processes());
         bool ok = false;
         connect(&flow, &TagResetFlow::finished, this, [&ok](bool o) { ok = o; });
         QString error;
         if (flow.start({}, &error))
             answer();
         *result = flow.result();
+        m_bar = bar.steps;
+        m_barName = bar.last;
         return ok;
     }
     static bool isBlank(const fake::TagV &tag)
@@ -336,6 +345,9 @@ void TestOpenPrintTag::resetTag()
     QCOMPARE(r.plan.steps, password ? QStringList({erases, u"Removes the password."_s}) : QStringList(erases));
     QCOMPARE(m_asker.text, r.plan.steps.join(u'\n') + u"\n\nThe UID stays."_s);
     QCOMPARE(r.message, u"Tag reset."_s);
+    // A blank tag: only AFI and DSFID
+    QVERIFY2(m_bar.size() > (kind == u"blank"_s ? 1 : 10), qPrintable(QString::number(m_bar.size())));
+    QVERIFY(m_bar.first() == 0);
     QVERIFY(isBlank(*tag));
     QVERIFY(hasFactoryPasswords(*tag));
     if (tag->kind == fake::TagV::Kind::Slix2)
@@ -1077,6 +1089,9 @@ void TestOpenPrintTag::writeEmptyThenRead()
     QVERIFY(m_asker.asked.isEmpty());
     QVERIFY(r.initialized);
     QCOMPARE(r.protection, TagProtection::None);
+    // The bar counts the whole write
+    QCOMPARE(m_barName, u"Write OpenPrintTag tag"_s);
+    QVERIFY(m_bar.size() > 10 && m_bar.first() == 0 && m_bar.last() >= 90);
     QCOMPARE(tag->others, 0); // no password, lock or AFI command
     // Reference layout; a new tag gets no instance_uuid
     const opt::Record record = opt::parseTag(memory(*tag, 79));

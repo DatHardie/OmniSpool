@@ -114,6 +114,8 @@ private slots:
     void tooLongCommand();
     void unansweredQuestion();
     void writeTags_data();
+    void writeBar_data();
+    void writeBar();
     void writeTags();
     void writeRefused_data();
     void writeRefused();
@@ -1612,6 +1614,68 @@ void TestDevice::writeTags()
     QCOMPARE(d.session.view().card.content, Content::OpenSpool);
     QCOMPARE(d.session.view().card.brand, data.brand);
     QCOMPARE(ntag.data.size(), size);
+}
+
+void TestDevice::writeBar_data()
+{
+    QTest::addColumn<QString>("type");
+    QTest::addColumn<bool>("used");
+    QTest::addColumn<int>("protection");
+    QTest::addColumn<int>("steps");
+    for (const bool used : {false, true}) {
+        const char *state = used ? "used" : "new";
+        QTest::addRow("NTAG215 %s", state) << u"NTAG215"_s << used << int(osc::TagProtection::None) << 5;
+        QTest::addRow("1K %s", state) << u"1K"_s << used << int(osc::TagProtection::None) << 16;
+        QTest::addRow("4K %s", state) << u"4K"_s << used << int(osc::TagProtection::None) << 30;
+    }
+    QTest::newRow("NTAG215 password") << u"NTAG215"_s << false << int(osc::TagProtection::Password) << 6;
+    QTest::newRow("1K password") << u"1K"_s << false << int(osc::TagProtection::Password) << 16;
+    QTest::newRow("NTAG215 lock") << u"NTAG215"_s << false << int(osc::TagProtection::Lock) << 6;
+    QTest::newRow("1K lock") << u"1K"_s << false << int(osc::TagProtection::Lock) << 30;
+    QTest::newRow("NTAG215 factory password") << u"NTAG215 factory"_s << false << int(osc::TagProtection::None) << 6;
+}
+
+// Device::checkBar() refuses every step back
+void TestDevice::writeBar()
+{
+    QFETCH(QString, type);
+    QFETCH(bool, used);
+    QFETCH(int, protection);
+    QFETCH(int, steps);
+    Device d;
+    Saved saved(&d);
+    FakeNtag ntag(u"NTAG215"_s);
+    FakeClassic classic(type == "4K"_L1 ? 256 : 64);
+    const bool isNtag = type.startsWith("NTAG"_L1);
+    if (type.endsWith("factory"_L1))
+        ntag.auth0 = 4;
+    if (used && isNtag)
+        writeOpenSpool(&ntag);
+    else if (used)
+        writeOpenSpool(&classic);
+    if (isNtag)
+        d.place(&ntag);
+    else
+        d.place(&classic);
+    const auto wanted = osc::TagProtection(protection);
+    d.session.begin(osd::openSpoolMode(openSpoolData(), wanted, d.passwords,
+                                       wanted == osc::TagProtection::Password ? "Shelf" : ""), d.now);
+    QVERIFY(d.until([&] { return d.session.view().state == State::Ask || d.session.view().state == State::Done; }));
+    d.session.answer(true, d.now);
+    QVERIFY(d.until(State::Done));
+    QCOMPARE(d.session.view().total, 0); // no bar at the end
+    QStringList all;
+    for (const int percent : d.steps)
+        all << QString::number(percent);
+    const QByteArray course = all.join(u' ').toUtf8();
+    QVERIFY2(d.steps.size() >= steps, course);
+    QCOMPARE(d.steps.first(), 0);
+    // NTAG: the last command is a third
+    const bool changes = isNtag && (wanted != osc::TagProtection::None || type.endsWith("factory"_L1));
+    QVERIFY2(d.steps.last() >= (isNtag ? 65 : 80) && d.steps.last() <= (changes ? 67 : 100), course);
+    // No long stop at one place
+    for (qsizetype i = 1; i < d.steps.size(); ++i)
+        QVERIFY2(d.steps.at(i) - d.steps.at(i - 1) <= 35, course);
 }
 
 void TestDevice::writeRefused_data()
@@ -3630,6 +3694,9 @@ void TestDevice::cloneMagic()
     const osd::View &v = d.session.view();
     QVERIFY2(v.state == State::Done, v.message.render().c_str());
     QCOMPARE(corebridge::toBytes(tag.memory), dump.data);
+    // Writing and comparing share one bar
+    QVERIFY(d.steps.first() < 10);
+    QVERIFY2(d.steps.size() > 25 && d.steps.last() >= 65, qPrintable(QString::number(d.steps.size())));
     // Only what nobody knows yet
     QCOMPARE(v.message.render(), std::string(caution ? "" : "The AMS cannot overwrite this tag."));
     QVERIFY(v.message.render().find("written") == std::string::npos);
@@ -4383,6 +4450,7 @@ void TestDevice::cardTellsRest()
     d.session.begin(osd::openPrintTagMode(osd::openPrintTagRequest(f, osc::TagProtection::None), fakeRandom, d.passwords), d.now);
     QVERIFY(d.until([&] { return ended(d); }));
     QCOMPARE(d.session.view().state, State::Done);
+    QVERIFY(d.steps.size() > 10 && d.steps.first() == 0 && d.steps.last() >= 90);
     d.session.leave(d.now);
     QVERIFY(d.until(Tag::Present));
     QCOMPARE(d.session.view().card.weight, "1000");

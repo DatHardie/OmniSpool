@@ -14,6 +14,7 @@
 
 class CommandSequence;
 class PasswordStore;
+class ProcessBar;
 class ReaderAction;
 class ReaderConnection;
 class WriteGate;
@@ -64,10 +65,12 @@ private:
     WriteGate *m_gate;
     CommandSequence *m_sequence;
     ReaderAction *m_action;
+    ProcessBar *m_bar;
     PasswordNames m_names;
     osc::bambu::CloneFlow m_flow;
     Result m_result;
     bool m_running = false;
+    int m_task = 0; // status bar token, from the first write
 };
 
 #endif // BAMBUCLONE_H

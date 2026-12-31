@@ -80,6 +80,8 @@ private:
     };
 
     JobNext send(State state, JsonObject command);
+    // Counts sectors: checked, logged in, written, locked
+    void count(JobNext *next) const;
     Text stepText(State state, const JsonObject &command) const;
     JobNext read(State state, int block, int count, const Bytes &key, bool keyB = false);
     JobNext afterMad();
@@ -103,6 +105,7 @@ private:
     JobNext keysFound();
     void splitAtBlankSectors();
     JobNext startWrites(const std::vector<Key> &keys);
+    bool locks() const; // for good, after the data
     JobNext startLock();
     JobNext writeNext();
     // Part of the current write
@@ -141,6 +144,7 @@ private:
     Bytes m_passwordKey; // first one that is no transport key
     std::vector<mfc::Write> m_writes;
     size_t m_write = 0;
+    int m_sectors = 0; // to write, before the lock
     std::vector<Key> m_keys;
     size_t m_key = 0;
     size_t m_tried = 0;           // keys refused by the current sector

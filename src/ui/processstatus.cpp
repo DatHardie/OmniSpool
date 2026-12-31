@@ -83,7 +83,7 @@ void ProcessStatus::refresh()
     int total = 0;
     if (p->isShown()) {
         text = p->name();
-        step = p->step();
+        step = p->step() == text ? QString() : p->step();
         done = p->done();
         total = p->total();
     } else if (m_connection->isBusy()) {

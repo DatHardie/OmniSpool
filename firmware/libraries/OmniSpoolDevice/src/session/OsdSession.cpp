@@ -62,33 +62,33 @@ void Session::idle(View::Tag tag, long long nextMs)
         if (tag != View::Tag::Checking)
             m_view.uid.clear();
     }
-    step(0, 0);
+    restartBar();
     if (m_view.tag != tag) {
         m_view.tag = tag;
         changed();
     }
 }
 
-void Session::step(int done, int total)
+void Session::restartBar()
 {
-    if (m_view.done != done || m_view.total != total)
-        ++m_stepRevision;
-    m_view.done = done;
-    m_view.total = total;
+    m_bar = {};
+    showBar();
 }
 
-// Without a count the last one stays
-void Session::ownStep(int done, int total)
+void Session::showBar()
 {
-    m_ownProgress = m_ownProgress || total > 0;
-    if (total > 0 || !m_ownProgress)
-        step(done, total);
+    if (m_view.done != m_bar.done() || m_view.total != m_bar.total())
+        ++m_stepRevision;
+    m_view.done = m_bar.done();
+    m_view.total = m_bar.total();
 }
 
 void Session::progress(int done, int total)
 {
-    if (!m_ownProgress && m_doing != Doing::Ping && m_doing != Doing::Watch)
-        step(done, total);
+    if (m_doing == Doing::Ping || m_doing == Doing::Watch)
+        return;
+    m_bar.command(done, total);
+    showBar();
 }
 
 // ---- Tag on the reader
@@ -256,7 +256,7 @@ void Session::fail(const osc::Text &error, long long nextMs)
 void Session::analyse(long long nowMs)
 {
     m_doing = Doing::Analyse;
-    m_ownProgress = false;
+    restartBar();
     m_outdated = false;
     m_passwordProblem = {};
     m_hasPasswords = false;
@@ -278,7 +278,8 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
                 m_endMs = nowMs + WaitMs; // it may slip away
                 show(View::State::Check);
             }
-            ownStep(next.done, next.total);
+            m_bar.step(next.done, next.total);
+            showBar();
             // Else the reader waits 10 s
             if (osc::stringAt(next.command, SP_KEY_CMD) != SP_CMD_SELECT)
                 osc::jsonInsert(&next.command, SP_KEY_TIMEOUT, osc::jsonNumber(ReadMs));
@@ -435,7 +436,7 @@ void Session::show(View::State state)
         m_view.last = {}; // no longer true
     ++m_view.shown;
     m_searched = false;
-    step(0, 0);
+    restartBar();
     changed();
 }
 
@@ -650,8 +651,9 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
         case Kind::Send: {
             if (m_view.state != View::State::Write)
                 show(View::State::Write);
-            step(next.done, next.total);
-            m_ownProgress = next.total > 0;
+            m_bar.stage(next.stage, next.stages);
+            m_bar.step(next.done, next.total, next.part);
+            showBar();
             m_doing = Doing::Flow;
             osc::Text error;
             if (m_reader.start(next.command, ReturnMs, nowMs, &error))
@@ -673,7 +675,7 @@ void Session::proceed(osc::FlowNext next, long long nowMs)
             if (m_view.state != View::State::Write)
                 show(View::State::Write);
             m_doing = Doing::Job;
-            m_ownProgress = false;
+            m_bar.stage(next.stage, next.stages);
             runJob(m_mode->startJob(), nowMs);
             return;
         case Kind::Finished:
@@ -690,7 +692,8 @@ void Session::runJob(osc::JobNext next, long long nowMs)
 {
     using Kind = osc::JobNext::Kind;
     while (next.kind == Kind::Send) {
-        ownStep(next.done, next.total);
+        m_bar.step(next.done, next.total, next.part);
+        showBar();
         osc::Text error;
         if (m_reader.start(next.command, ReturnMs, nowMs, &error))
             return;
@@ -737,7 +740,7 @@ void Session::end(const osc::FlowNext &next)
 void Session::received(const Incoming &message, long long nowMs)
 {
     if (message.kind == Incoming::Kind::Progress) {
-        if (m_reader.isCurrent(message.id))
+        if (m_reader.isCurrent(message.id) && !m_reader.isSplit())
             progress(message.done, message.total);
         return;
     }

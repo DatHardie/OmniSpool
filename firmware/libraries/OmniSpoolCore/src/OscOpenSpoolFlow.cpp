@@ -413,6 +413,15 @@ FlowNext WriteFlow::send(State state, const Text &description, JsonObject comman
     m_sent.kind = Kind::Send;
     m_sent.description = description;
     m_sent.command = std::move(command);
+    if (state != State::Select) {
+        // Read, write, change the protection
+        const bool changes = m_request.removeOnly || m_request.protection == TagProtection::Password
+                             || m_request.protection == TagProtection::Lock || m_removes
+                             || (m_request.protection == TagProtection::None && !m_verified.empty());
+        m_sent.total = 1 + (m_request.removeOnly ? 0 : 1) + (changes ? 1 : 0);
+        m_sent.done = state == State::Inspect ? 0 : state == State::Write ? 1 : m_sent.total - 1;
+        m_sent.part = 1;
+    }
     FlowNext out = m_sent;
     out.log = std::exchange(m_log, {});
     return out;

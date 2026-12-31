@@ -168,9 +168,10 @@ private:
     void analysed(long long nowMs);
     void analysisFailed(const osc::Analyzer::Next &next, long long nowMs);
     void show(View::State state);
-    void step(int done, int total);
-    void ownStep(int done, int total);
-    // Of one command, unless the step counts itself
+    // Bar of a new analysis or process
+    void restartBar();
+    void showBar();
+    // Of one command, never of a watch
     void progress(int done, int total);
     void end(const osc::FlowNext &next);
     void noAnswer(long long nowMs);
@@ -202,7 +203,7 @@ private:
     int m_lost = 0;   // analyses in a row without end
     long long m_againMs = 0;   // Failed: of the next analysis
     long long m_worksFrom = 0; // of Check or Write
-    bool m_ownProgress = false; // the step counts itself
+    osc::Bar m_bar;            // of the analysis or the process
     long long m_nextMs = 0; // of the next watch
     long long m_endMs = 0; // of waiting for a tag or an answer
 };

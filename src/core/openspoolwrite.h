@@ -15,6 +15,7 @@
 #include <functional>
 
 class MfcNdefJob;
+class ProcessBar;
 class ReaderAction;
 class ReaderConnection;
 class WriteGate;
@@ -72,6 +73,7 @@ private:
     WriteGate *m_gate;
     MfcNdefJob *m_mfc;
     ReaderAction *m_action;
+    ProcessBar *m_bar;
     Fetch m_fetch;
     osc::openspool::WriteFlow m_flow;
     Result m_result;

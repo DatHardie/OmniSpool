@@ -20,6 +20,7 @@ void ProcessTracker::progress(int token, int done, int total)
         if (e.token == token) {
             e.done = done;
             e.total = total;
+            e.shown = e.shown || total > 0;
             emit changed();
             return;
         }

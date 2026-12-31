@@ -69,7 +69,8 @@ wrapper has a caller in `src`; what only tests need is in `tests/qtcore.h`. The 
 library as `osc::opt::Spec`.
 
 Flows in the library do no input or output. A flow asks its host for the next step (`OscFlow.h`): send a command, ask a
-question, fetch a saved password, run a job. In the app and the command line a Qt class drives it: `TigerTagWrite`
+question, fetch a saved password, run a job. With each command it tells how much of the whole is done; `osc::Bar` makes
+one progress bar of that and the counts of the reader. In the app and the command line a Qt class drives it: `TigerTagWrite`
 drives `osc::tigertag::WriteFlow`. `ReaderConnection` sends the commands and receives the replies, `SpoolmanClient` does
 the same for the HTTP requests of `osc::spoolman::Flow`. Before a write, `WriteGate` runs the tag analysis
 (`TagAnalyzer` around `osc::Analyzer`) and lets `osc::gate` decide whether the mode may write.

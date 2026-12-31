@@ -25,6 +25,7 @@ struct JobNext
     Text step;                      // for the status bar
     int done = 0;                   // progress, unless total is 0
     int total = 0;
+    int part = 0; // steps this command does, see osc::Bar
     Text error;
     std::string code; // the reader's, may be empty
 };

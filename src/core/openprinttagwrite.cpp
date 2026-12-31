@@ -1,6 +1,7 @@
 #include "openprinttagwrite.h"
 
 #include "corebridge.h"
+#include "processbar.h"
 #include "protocol.h"
 #include "readeraction.h"
 #include "readerconnection.h"
@@ -45,6 +46,7 @@ OpenPrintTagWrite::OpenPrintTagWrite(ReaderConnection *connection, PasswordStore
     , m_asker(asker)
     , m_gate(new WriteGate(connection, store, this))
     , m_action(new ReaderAction(connection, u"openprinttag-write"_s, this))
+    , m_bar(new ProcessBar(connection, this))
     , m_flow(&opt::Spec::shipped().core(), &m_names)
 {
     m_fetch = [this](const QString &name, PasswordStore::Fetched done) {
@@ -87,6 +89,7 @@ bool OpenPrintTagWrite::start(const opt::Request &request, const QString &passwo
     m_running = true;
     m_task = m_connection->processes()->begin(
         request.unprotectOnly ? tr("Remove tag password") : tr("Write OpenPrintTag tag"), false);
+    m_bar->start(m_task);
     const WriteGate::Check check = [this](const taganalysis::Report &report) {
         return m_flow.check(taganalysis::toCore(report));
     };
@@ -111,6 +114,7 @@ void OpenPrintTagWrite::proceed(const osc::FlowNext &next)
     case Kind::Send: {
         const QString step = corebridge::toQString(next.description);
         m_connection->processes()->setStep(m_task, step);
+        m_bar->step(next.done, next.total, next.part);
         if (!m_action->start(step, corebridge::toQJsonObject(next.command), 0, corebridge::toQStringList(next.quiet)))
             proceed(m_flow.notSent()); // the connection logged why
         return;

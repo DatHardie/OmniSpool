@@ -33,6 +33,9 @@ struct FlowNext
     std::vector<std::string> quiet; // error codes the flow shows itself
     int done = 0;                   // progress, unless total is 0
     int total = 0;
+    int part = 0;                   // steps this command does, see osc::Bar
+    int stage = 0;                  // of stages, if it has several
+    int stages = 0;
     Hint hint = Hint::None;
     bool uidMayDiffer = false; // Reset: writing may have changed it
     std::string code;

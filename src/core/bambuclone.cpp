@@ -2,11 +2,14 @@
 
 #include "commandsequence.h"
 #include "corebridge.h"
+#include "processbar.h"
 #include "readeraction.h"
 #include "readerconnection.h"
 #include "writegate.h"
 
 #include <QPointer>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -26,6 +29,7 @@ BambuClone::BambuClone(ReaderConnection *connection, PasswordStore *passwords, A
     , m_gate(new WriteGate(connection, passwords, this))
     , m_sequence(new CommandSequence(connection, this))
     , m_action(new ReaderAction(connection, u"bambu-clone"_s, this))
+    , m_bar(new ProcessBar(connection, this))
     , m_names(passwords)
     , m_flow({[this] { return m_connection->readerInfo().core(); }, [this] { return blocked(); },
               corebridge::hmacSha256}, passwords ? &m_names : nullptr)
@@ -112,9 +116,20 @@ void BambuClone::proceed(const osc::FlowNext &next)
     };
     show(next.log);
     QPointer<BambuClone> self(this);
+    const QString step = corebridge::toQString(next.description);
+    if (next.stages > 0 && !m_task) {
+        m_task = m_connection->processes()->begin(tr("Write Bambu clone"));
+        m_bar->start(m_task);
+    }
+    if (m_task) {
+        m_connection->processes()->setStep(m_task, step);
+        m_bar->stage(next.stage, next.stages);
+    }
     switch (next.kind) {
     case Kind::Send:
-        if (m_action->start(corebridge::toQString(next.description), corebridge::toQJsonObject(next.command), 0,
+        if (m_task)
+            m_bar->step(next.done, next.total, next.part);
+        if (m_action->start(step, corebridge::toQJsonObject(next.command), 0,
                             corebridge::toQStringList(next.quiet)))
             show(next.logStarted);
         else
@@ -127,7 +142,7 @@ void BambuClone::proceed(const osc::FlowNext &next)
         });
         return;
     case Kind::Run:
-        if (m_sequence->start(corebridge::toQString(next.description), fromCore(m_flow.steps())))
+        if (m_sequence->start(step, fromCore(m_flow.steps()), m_bar))
             show(next.logStarted);
         else
             proceed(m_flow.notStarted());
@@ -150,5 +165,7 @@ void BambuClone::proceed(const osc::FlowNext &next)
     if (next.hint == osc::FlowNext::Hint::Reset)
         emit hint({Hint::Kind::Reset, next.uidMayDiffer ? QString() : m_result.card.uid});
     m_running = false;
+    if (m_task)
+        m_connection->processes()->end(std::exchange(m_task, 0));
     emit finished(next.kind == Kind::Finished);
 }

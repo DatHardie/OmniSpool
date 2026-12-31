@@ -11,6 +11,7 @@
 #include <QObject>
 
 class PasswordStore;
+class ProcessBar;
 class ReaderAction;
 class ReaderConnection;
 class TagResetJob;
@@ -57,6 +58,7 @@ private:
     WriteGate *m_gate;
     TagResetJob *m_job;
     ReaderAction *m_action; // commands of the flow
+    ProcessBar *m_bar;      // of them
     Asker *m_asker;
     osc::tagreset::Flow m_flow;
     QString m_gateText; // last line of the gate

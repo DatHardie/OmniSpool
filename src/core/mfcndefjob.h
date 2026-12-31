@@ -7,6 +7,7 @@
 #include <QList>
 #include <QObject>
 
+class ProcessBar;
 class ReaderConnection;
 
 // NDEF on MIFARE Classic via mfcread/mfcwrite
@@ -38,6 +39,7 @@ private:
     QString description() const;
 
     ReaderConnection *m_connection;
+    ProcessBar *m_bar;
     osc::mfcndef::Job m_job;
     Kind m_kind = Kind::Read;
     int m_process = 0; // status bar token

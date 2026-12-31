@@ -14,6 +14,7 @@
 #include "core/tagresetflow.h"
 #include "core/tigertagwrite.h"
 #include "core/type5write.h"
+#include "barcheck.h"
 #include "fakeclassic.h"
 #include "fakentag.h"
 #include "fakereaderv.h"
@@ -954,6 +955,26 @@ private slots:
         FakeClassic want = card("A1B2C3D4");
         writeOpenSpool(want, mfc::Protection::None, u"PETG"_s);
         QCOMPARE(to.memory, want.memory);
+    }
+
+    // Reading, writing and protecting share one bar
+    void openSpoolBar()
+    {
+        FakeNtag tag(u"NTAG215"_s);
+        place(tag);
+        OpenSpoolWrite flow(m_conn.get(), m_store.get(), &m_asker);
+        BarCheck bar(m_conn->processes());
+        OpenSpoolWrite::Request request;
+        request.data = openSpoolData(u"PLA"_s);
+        request.protection = TagProtection::None;
+        QVERIFY(flow.start(request));
+        serve();
+        QVERIFY2(flow.result().code.isEmpty(), qPrintable(flow.result().message));
+        QCOMPARE(bar.last, u"Write OpenSpool tag"_s);
+        QVERIFY(bar.steps.size() >= 4);
+        QCOMPARE(bar.steps.first(), 0);
+        QVERIFY(bar.steps.last() >= 75);
+        QVERIFY(!m_conn->processes()->isActive());
     }
 
     // Another tag with the same content proves nothing

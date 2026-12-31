@@ -127,6 +127,8 @@ private:
     FlowNext send(State state, const Text &description, JsonObject command);
     FlowNext ask(Question question);
     FlowNext run(State state, const Text &description, std::vector<Step> steps, std::vector<Text> logStarted);
+    // Empties, writes, compares, seals
+    void count(FlowNext *next) const;
     FlowNext handle(const Reply &reply, bool answer);
     FlowNext chosen();
     // A tag in use: reset, then the clone

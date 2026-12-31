@@ -21,6 +21,7 @@
 #include "core/spoolmanclient.h"
 #include "core/spoolmanlink.h"
 #include "certifiedtiger.h"
+#include "barcheck.h"
 #include "fakeclassic.h"
 #include "fakenetreader.h"
 #include "fakentag.h"
@@ -4097,11 +4098,16 @@ void TestMainWindow::bambuCloneGen4()
     answerCheck(card);
     m_cardUid = u"3A1C6DAE"_s;
     int steps = 0;
+    BarCheck bar(m_window->connection()->processes());
     const QJsonObject verify = answerMagicSteps(&steps);
     QCOMPARE(steps, 65);
+    // Writing and comparing share one bar
+    QVERIFY(bar.steps.size() > 25 && bar.steps.last() == 50);
     const QString uid = clonedUid();
     QVERIFY(!uid.isEmpty());
     answerBambuRead(uid, storedBlocks("PLA", uid), verify);
+    QCOMPARE(bar.last, u"Write Bambu clone"_s);
+    QVERIFY(bar.steps.size() > 40 && bar.steps.last() >= 95);
     QVERIFY(logText().contains(u"Bambu clone written and checked."_s));
     answerAmsCheck(false);
     QVERIFY(m_device->takeWritten().isEmpty());
@@ -5265,10 +5271,10 @@ void TestMainWindow::buttonsWaitForKeychain()
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagread"_s);
     m_device->feedReply(ntagLine("NTAG215", "E1103E00", 255, QByteArray(504, '\0')));
     QCOMPARE(sent().value(u"cmd").toString(), u"ntagwrite"_s);
-    // The status bar shows the command's own progress
+    // Read, a quarter written, the protection to come
     auto *status = m_window->findChild<ProcessStatus *>(u"processStatus"_s);
     m_device->feed(R"({"status":"event","event":"progress","cmd":"ntagwrite","done":1,"total":4})" "\n");
-    QCOMPARE(status->percent(), 25);
+    QCOMPARE(status->percent(), (4 + 1) * 100 / 12);
     secrets->hold = true;
     m_device->feedReply(R"({"status":"ok","uid":"04AABBCCDDEEFF","type":"ULTRALIGHT_NTAG","model":"NTAG215","bytes":140})" "\n");
     QCOMPARE(secrets->waiting.size(), 1);
@@ -11717,8 +11723,26 @@ void TestMainWindow::processStatusFollowsWriteCheck()
     // The write flow follows
     QVERIFY(status->text() != u"OpenSpool: checking the tag"_s);
     answerSelect("3A1C6DAE", "MIFARE_1K", "08", "[]");
+    QCOMPARE(status->text(), u"Write MIFARE Classic tag"_s);
+    BarCheck bar(m_window->connection()->processes());
     QVERIFY(answerFake(card).isEmpty());
+    QVERIFY(bar.steps.size() >= 3 && bar.steps.last() >= 80);
     QVERIFY(logText().contains(u"OpenSpool data written"_s));
+    QTRY_COMPARE(status->text(), QString());
+
+    // NTAG: one bar, no text twice
+    FakeNtag ntag(u"NTAG215"_s);
+    m_window->showPage(MainWindow::Page::OpenSpool);
+    child<QPushButton>(u"openSpoolWrite"_s)->click();
+    answerCheck(ntag);
+    m_device->feed(QJsonDocument(ntag.handle(sent())).toJson(QJsonDocument::Compact) + '\n');
+    for (int before = 0; m_window->connection()->isBusy(); before = status->percent()) {
+        QCOMPARE(status->text(), u"Write OpenSpool tag"_s);
+        QCOMPARE(status->step(), QString());
+        QVERIFY(status->percent() >= before);
+        m_device->feed(QJsonDocument(ntag.handle(sent())).toJson(QJsonDocument::Compact) + '\n');
+    }
+    QCOMPARE(logText().count(u"OpenSpool data written"_s), 2);
     QTRY_COMPARE(status->text(), QString());
 }
 

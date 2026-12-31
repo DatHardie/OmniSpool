@@ -278,7 +278,23 @@ FlowNext CloneFlow::send(State state, const Text &description, JsonObject comman
     FlowNext out = next(Kind::Send);
     out.description = description;
     out.command = std::move(command);
+    count(&out);
     return out;
+}
+
+void CloneFlow::count(FlowNext *next) const
+{
+    const bool seals = m_result.path == tagid::ClonePath::Ufuid;
+    const int written = m_isInUse ? 1 : 0;
+    if (m_state == State::Write)
+        next->stage = written;
+    else if (m_state == State::Verify)
+        next->stage = written + 1;
+    else if (m_state == State::Seal || m_state == State::SealCheck)
+        next->stage = written + 2;
+    else if (m_state != State::Empty)
+        return; // one quick command
+    next->stages = written + (seals ? 3 : 2);
 }
 
 FlowNext CloneFlow::ask(Question question)
@@ -296,6 +312,7 @@ FlowNext CloneFlow::run(State state, const Text &description, std::vector<Step> 
     FlowNext out = next(Kind::Run);
     out.description = description;
     out.logStarted = std::move(logStarted);
+    count(&out);
     return out;
 }
 

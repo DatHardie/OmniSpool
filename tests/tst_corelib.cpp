@@ -235,6 +235,10 @@ private slots:
     void tigerWriteCheck();
     void tigerWriteFlow();
     void tigerOwnValues();
+    void barLevels();
+    void barNeverBack();
+    void barInvalid_data();
+    void barInvalid();
     void tigerRead();
     void readerWithoutNfcV();
     void openPrintTagFullWeight();
@@ -1734,6 +1738,90 @@ void TestCoreLib::stringsUtf8()
     QVERIFY(osc::isUtf8("a\xC3\xA4\xE2\x82\xAC\xF0\x9F\x98\x80"));
     for (const char *bad : {"\x80", "\xC3", "\xC0\x80", "\xE2\x82", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xFF", "a\xC3(", "\xE0\x80\x80"})
         QVERIFY2(!osc::isUtf8(bad), qPrintable(QString::fromLatin1(QByteArray(bad).toHex())));
+}
+
+void TestCoreLib::barLevels()
+{
+    osc::Bar bar;
+    QCOMPARE(bar.total(), 0); // nothing counted yet
+    const auto at = [&](int done, int total) { return bar.total() > 0 && bar.done() * total == done * bar.total(); };
+    // One command alone
+    bar.step(0, 0);
+    QCOMPARE(bar.total(), 0);
+    bar.command(1, 4);
+    QVERIFY(at(1, 4));
+    // Steps of different size, one counts itself
+    bar = {};
+    bar.step(0, 10);
+    QVERIFY(at(0, 10));
+    bar.command(3, 4); // part 0: not asked for
+    QVERIFY(at(0, 10));
+    bar.step(1, 10, 6);
+    QVERIFY(at(1, 10));
+    bar.command(1, 2);
+    QVERIFY(at(4, 10));
+    bar.command(2, 2);
+    QVERIFY(at(7, 10));
+    bar.step(7, 10, 3);
+    QVERIFY(at(7, 10));
+    bar.step(0, 0); // no count: the last one stays
+    QVERIFY(at(7, 10));
+    // Stages: the second begins at the half
+    bar = {};
+    bar.stage(0, 2);
+    QVERIFY(at(0, 2));
+    bar.step(1, 2, 1);
+    QVERIFY(at(1, 4));
+    bar.command(1, 2);
+    QVERIFY(at(3, 8));
+    bar.stage(1, 2);
+    QVERIFY(at(1, 2));
+    bar.command(1, 4); // no steps: the command alone
+    QVERIFY(at(5, 8));
+    bar.stage(1, 2); // the same one goes on
+    bar.command(2, 4);
+    QVERIFY(at(6, 8));
+}
+
+void TestCoreLib::barNeverBack()
+{
+    osc::Bar bar;
+    bar.step(5, 10, 1);
+    for (const auto &[done, total] : {std::pair(4, 10), std::pair(5, 12), std::pair(0, 1), std::pair(49, 100)}) {
+        bar.step(done, total, 1);
+        QCOMPARE(bar.done(), 5);
+        QCOMPARE(bar.total(), 10);
+    }
+    bar.step(51, 100, 1);
+    QCOMPARE(bar.done(), 51);
+    // More than all steps
+    bar.step(12, 10, 3);
+    bar.command(1, 1);
+    QCOMPARE(bar.done(), bar.total());
+}
+
+void TestCoreLib::barInvalid_data()
+{
+    QTest::addColumn<int>("done");
+    QTest::addColumn<int>("total");
+    QTest::newRow("no total") << 1 << 0;
+    QTest::newRow("negative total") << 1 << -4;
+    QTest::newRow("negative") << -1 << 4;
+    QTest::newRow("beyond the end") << 5 << 4;
+}
+
+// What a reader may send
+void TestCoreLib::barInvalid()
+{
+    QFETCH(int, done);
+    QFETCH(int, total);
+    osc::Bar bar;
+    bar.command(done, total);
+    QCOMPARE(bar.total(), 0);
+    bar.step(1, 4, 1);
+    bar.command(done, total);
+    QCOMPARE(bar.done(), 1);
+    QCOMPARE(bar.total(), 4);
 }
 
 void TestCoreLib::tigerOwnValues()

@@ -6,6 +6,7 @@
 #include "OscBambu.h"
 #include "OscBambuFlow.h"
 #include "OscBambuTree.h"
+#include "OscBar.h"
 #include "OscBytes.h"
 #include "OscCbor.h"
 #include "OscDataLoader.h"

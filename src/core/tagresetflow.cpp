@@ -1,6 +1,7 @@
 #include "tagresetflow.h"
 
 #include "corebridge.h"
+#include "processbar.h"
 #include "readeraction.h"
 #include "readerconnection.h"
 #include "writegate.h"
@@ -20,6 +21,7 @@ TagResetFlow::TagResetFlow(ReaderConnection *connection, PasswordStore *password
     , m_gate(new WriteGate(connection, passwords, this))
     , m_job(new TagResetJob(connection, this))
     , m_action(new ReaderAction(connection, u"tag-reset-nfcv"_s, this))
+    , m_bar(new ProcessBar(connection, this))
     , m_asker(asker)
     , m_flow(passwords ? &m_names : nullptr)
 {
@@ -96,10 +98,13 @@ void TagResetFlow::proceed(const osc::FlowNext &next)
         return;
     }
     if (next.kind == Kind::Send) {
-        if (!m_task)
+        if (!m_task) {
             m_task = m_connection->processes()->begin(TagResetJob::processName());
+            m_bar->start(m_task);
+        }
         const QString step = corebridge::toQString(next.description);
         m_connection->processes()->setStep(m_task, step);
+        m_bar->step(next.done, next.total, next.part);
         if (!m_action->start(step, corebridge::toQJsonObject(next.command), 0, corebridge::toQStringList(next.quiet)))
             proceed(m_flow.notSent());
         return;

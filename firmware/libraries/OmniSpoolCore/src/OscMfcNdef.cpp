@@ -18,6 +18,19 @@ bool contains(const std::vector<T> &list, const T &value)
     return std::find(list.begin(), list.end(), value) != list.end();
 }
 
+int sectorsIn(int block, size_t count)
+{
+    return count == 0 ? 0 : mfc::sectorOf(block + int(count) - 1) - mfc::sectorOf(block) + 1;
+}
+
+int sectorsFrom(const std::vector<mfc::Write> &writes, size_t from)
+{
+    int sectors = 0;
+    for (; from < writes.size(); ++from)
+        sectors += sectorsIn(writes[from].block, writes[from].data.size() / 16);
+    return sectors;
+}
+
 // Access bits of a trailer
 Bytes accessOf(const Bytes &blocks, size_t at = 0)
 {
@@ -57,6 +70,7 @@ JobNext Job::start(Request request)
         if (m_writes.empty())
             return invalid(OSC_TR("MfcNdefJob", "Key B must have 6 bytes."));
     }
+    m_sectors = sectorsFrom(m_writes, 0);
     return read(State::ReadMad, 1, 2, mfc::madKeyA());
 }
 
@@ -76,7 +90,39 @@ JobNext Job::send(State state, JsonObject command)
         next.quiet.push_back(SP_ERR_READ_FAILED); // read again
     if (state == State::Write && !m_locking && !m_repeated)
         next.quiet.insert(next.quiet.end(), {SP_ERR_WRITE_FAILED, SP_ERR_VERIFY_FAILED, SP_ERR_TAG_LOST});
+    count(&next);
     return next;
+}
+
+void Job::count(JobNext *next) const
+{
+    int checks = 0, checked = 0;
+    for (size_t i = 0; i < m_ranges.size(); ++i) {
+        const int sectors = sectorsIn(m_ranges[i].block, size_t(m_ranges[i].count));
+        checks += sectors;
+        checked += i < m_range ? sectors : 0;
+    }
+    const int locked = locks() ? int(m_layout.sectors.size()) + (m_request.tagBlocks == 256 ? 2 : 1) : 0;
+    const int total = checks + int(m_keySectors.size()) + m_sectors + locked;
+    next->part = 1;
+    switch (m_state) {
+    case State::CheckBlank:
+    case State::CheckFormatted:
+    case State::ReadNdef:
+        next->done = checked;
+        next->part = sectorsIn(m_ranges[m_range].block, size_t(m_ranges[m_range].count));
+        break;
+    case State::FindKeyB:
+        next->done = checks + int(m_keySector);
+        break;
+    case State::Write:
+        next->done = total - sectorsFrom(m_writes, m_write) - (m_locking ? 0 : locked);
+        next->part = sectorsIn(m_writes[m_write].block, m_writes[m_write].data.size() / 16);
+        break;
+    default:
+        return; // one block each
+    }
+    next->total = total;
 }
 
 Text Job::stepText(State state, const JsonObject &command) const
@@ -415,9 +461,7 @@ JobNext Job::checkWritable(const Bytes &trailer)
     const Bytes access = accessOf(trailer);
     mfc::Protection current;
     if (mfc::protectionOf(access, &current) && current == mfc::Protection::Lock) {
-        const bool locks = m_request.kind == Kind::Write && !m_request.keepProtection
-                           && m_request.protection == mfc::Protection::Lock;
-        return locks ? resumeLock() : fail(lockedForGood(), "not_possible");
+        return locks() ? resumeLock() : fail(lockedForGood(), "not_possible");
     }
     if (!mfc::writableWithKeyB(access))
         return fail(OSC_TR("MfcNdefJob", "This tag is write-protected and cannot be written."),
@@ -434,6 +478,7 @@ JobNext Job::resumeLock()
 {
     m_resume = true;
     m_writes.clear();
+    m_sectors = 0;
     m_area.clear();
     ndefRanges(m_layout.sectors);
     return readNextRange();
@@ -575,6 +620,11 @@ JobNext Job::startWrites(const std::vector<Key> &keys)
     return writeNext();
 }
 
+bool Job::locks() const
+{
+    return m_request.kind == Kind::Write && !m_request.keepProtection && m_request.protection == mfc::Protection::Lock;
+}
+
 // Data is written and read back by now
 JobNext Job::startLock()
 {
@@ -598,8 +648,7 @@ JobNext Job::startLock()
 JobNext Job::writeNext()
 {
     if (m_write >= m_writes.size()) {
-        if (m_request.kind == Kind::Write && !m_request.keepProtection
-            && m_request.protection == mfc::Protection::Lock && !m_locking)
+        if (locks() && !m_locking)
             return startLock();
         if (!m_request.keepProtection)
             m_out.protection = m_request.protection;

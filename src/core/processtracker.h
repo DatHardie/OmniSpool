@@ -14,7 +14,7 @@ public:
     explicit ProcessTracker(QObject *parent = nullptr);
 
     // Returns a token for progress() and end()
-    // shown false: only keeps other actions away
+    // shown false: until its first progress()
     int begin(const QString &name, bool shown = true);
     // total 0: unknown length
     void progress(int token, int done, int total);

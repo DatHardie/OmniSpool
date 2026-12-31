@@ -1519,7 +1519,8 @@ void TestDeviceUi::bambuCloneScreens()
     QVERIFY(s.contains(cuid.uid.toLatin1().constData()));
     shot("cuid-used");
     s.tap(160, 368);
-    QVERIFY(s.until([&] { return state() == State::Write && s.device->session.view().total == 16
+    // Half of the first of three stages
+    QVERIFY(s.until([&] { return state() == State::Write && s.device->session.view().total == 3 * 16
                               && s.device->session.view().done == 8; }));
     shot("emptying");
     QVERIFY(s.until(ended));

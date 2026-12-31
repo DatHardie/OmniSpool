@@ -16,6 +16,7 @@
 #include <functional>
 #include <optional>
 
+class ProcessBar;
 class ReaderAction;
 class ReaderConnection;
 class WriteGate;
@@ -90,6 +91,7 @@ private:
     Asker *m_asker;
     WriteGate *m_gate;
     ReaderAction *m_action;
+    ProcessBar *m_bar;
     Fetch m_fetch;
     osc::opt::WriteFlow m_flow;
     Result m_result;

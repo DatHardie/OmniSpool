@@ -5,6 +5,7 @@
 #include "core/processtracker.h"
 #include "core/protocol.h"
 #include "core/readerconnection.h"
+#include "barcheck.h"
 #include "fakeclassic.h"
 #include "loopbackdevice.h"
 
@@ -131,6 +132,7 @@ private:
     TagResetJob *m_reset = nullptr;
     QSignalSpy *m_resetFinished = nullptr;
     QList<int> m_resetProgress; // status bar counts, no repeats
+    QList<int> m_bar;           // of the last job, percent
     QStringList m_steps; // status bar steps, no repeats
 };
 
@@ -217,14 +219,19 @@ int TestMfc::readerErrors() const
 
 void TestMfc::run(FakeClassic &tag)
 {
+    BarCheck bar(m_conn->processes());
     for (int guard = 0; guard < 400 && m_job->isRunning(); ++guard) {
         const QByteArray line = m_device->takeWritten();
         QVERIFY2(!line.isEmpty(), "job waits without a command");
         const QJsonObject cmd = QJsonDocument::fromJson(line).object();
         const QJsonObject reply = tag.handle(cmd);
+        // As the firmware: one event per sector
+        for (int i = 1; i < 4; ++i)
+            m_device->feed(R"({"status":"event","event":"progress","done":)" + QByteArray::number(i) + ",\"total\":4}\n");
         m_device->feed(QJsonDocument(reply).toJson(QJsonDocument::Compact) + '\n');
     }
     QVERIFY(!m_job->isRunning());
+    m_bar = bar.steps;
 }
 
 QList<QVariant> TestMfc::start(const mfcndef::Request &req, FakeClassic &tag)
@@ -528,6 +535,8 @@ void TestMfc::jobWritesBlankTagAndReadsBack()
     w.message = QByteArray(700, 'm');
     QList<QVariant> result = start(w, tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    // run() refuses every step back
+    QVERIFY(m_bar.size() > 4 && m_bar.first() == 0 && m_bar.last() >= 95);
     QCOMPARE(tag.block(0), block0);
     QCOMPARE(tag.block(1), h("140103E103E103E103E103E103E103E1"));
     QCOMPARE(tag.block(7), h("D3F7D3F7D3F77F078840FFFFFFFFFFFF"));
@@ -540,6 +549,7 @@ void TestMfc::jobWritesBlankTagAndReadsBack()
     result = start(request(MfcNdefJob::Kind::Read, tag), tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
     QCOMPARE(result.at(2).toByteArray(), w.message);
+    QVERIFY(m_bar.size() > 2 && m_bar.first() == 0);
     QVERIFY(m_job->outcome().protectionKnown);
     QCOMPARE(m_job->outcome().protection, mfc::Protection::None);
 
@@ -547,6 +557,7 @@ void TestMfc::jobWritesBlankTagAndReadsBack()
     w.message = h("D00000");
     result = start(w, tag);
     QVERIFY2(result.at(0).toBool(), qPrintable(result.at(1).toString()));
+    QVERIFY(m_bar.size() > 16 && m_bar.first() == 0 && m_bar.last() >= 95);
     result = start(request(MfcNdefJob::Kind::Read, tag), tag);
     QCOMPARE(result.at(2).toByteArray(), h("D00000"));
 }

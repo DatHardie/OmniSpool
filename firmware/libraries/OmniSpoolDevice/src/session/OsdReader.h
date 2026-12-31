@@ -47,6 +47,8 @@ public:
     std::string takeLine();
     // The whole reply, once it is complete
     std::optional<osc::Reply> received(const Incoming &message, long long nowMs);
+    // Several parts: they count, not the reader
+    bool isSplit() const { return m_splitter.isActive(); }
     // Progress of a command in several parts
     int done() const { return m_done; }
     int total() const { return m_total; }

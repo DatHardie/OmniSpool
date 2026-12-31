@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QStringList>
 
+class ProcessBar;
 class ReaderConnection;
 
 // Runs reader commands, stops at first failure
@@ -29,7 +30,8 @@ public:
 
     explicit CommandSequence(ReaderConnection *connection, QObject *parent = nullptr);
 
-    bool start(const QString &description, const QList<Step> &steps);
+    // bar: the caller's; null: an own one
+    bool start(const QString &description, const QList<Step> &steps, ProcessBar *bar = nullptr);
     bool isRunning() const { return m_running; }
     // After a failure: step, reader code
     int failedStep() const { return m_failedStep; }
@@ -41,11 +43,13 @@ signals:
 private:
     bool send(const osc::JobNext &next);
     void proceed(const osc::JobNext &next);
+    void end();
     void onActionFinished(const QString &actionId, const QJsonObject &response);
     void onBusyChanged(bool busy);
 
     ReaderConnection *m_connection;
-    int m_process = 0; // status bar token
+    ProcessBar *m_ownBar;
+    ProcessBar *m_bar = nullptr;
     QString m_description;
     QList<Step> m_steps; // commands as given
     osc::Sequence m_sequence;
