@@ -290,6 +290,10 @@ void Session::proceed(osc::Analyzer::Next next, long long nowMs)
             break;
         }
         case Kind::Passwords: {
+            // Not even a password: some tags count them
+            if (const std::string uid = osc::tagid::cleanUid(m_analyzer.report().identity.uid);
+                m_mode && !m_reread && isKept(uid))
+                return waitForOther(uid, nowMs);
             std::vector<osc::Bytes> saved = passwords();
             // Unasked never if the tag counts wrong ones
             next = m_analyzer.passwords(saved, m_mode && !m_reread);
@@ -367,7 +371,7 @@ void Session::analysed(long long nowMs)
     m_view.last = m_view.card = cardOf(report, m_hooks.parseJson, false, m_hooks.tiger);
     m_lastByMode = true;
     const std::string uid = osc::tagid::cleanUid(report.identity.uid);
-    if (!uid.empty() && uid == m_writtenUid) {
+    if (isKept(uid)) {
         waitForOther(uid, nowMs);
         return;
     }
@@ -434,6 +438,7 @@ void Session::show(View::State state)
     m_view.state = state;
     if (state == View::State::Write && m_view.writes)
         m_view.last = {}; // no longer true
+    m_view.sparedTag = !m_sparedUid.empty() && m_refusedUid == m_sparedUid;
     ++m_view.shown;
     m_searched = false;
     restartBar();
@@ -450,12 +455,25 @@ void Session::searches(int waitedMs, long long nowMs)
         changed();
 }
 
+void Session::spare(const std::string &uid)
+{
+    if (!m_mode)
+        m_sparedUid = osc::tagid::cleanUid(uid);
+}
+
+bool Session::isKept(const std::string &uid) const
+{
+    return !uid.empty() && (uid == m_writtenUid || uid == m_sparedUid);
+}
+
 void Session::begin(std::shared_ptr<Mode> mode, long long nowMs, const std::string &otherThan)
 {
     if (!mode || m_mode)
         return;
     if (!otherThan.empty())
         m_refusedUid = osc::tagid::cleanUid(otherThan);
+    else if (m_lyingKnown && !m_sparedUid.empty() && m_lyingUid == m_sparedUid)
+        m_refusedUid = m_sparedUid;
     m_reader.abandon();
     m_doing = Doing::Nothing;
     m_reread = false;
@@ -552,7 +570,7 @@ void Session::searchAny(long long nowMs)
 {
     m_refusedUid.clear();
     if (m_view.otherTag) {
-        m_view.otherTag = false;
+        m_view.otherTag = m_view.sparedTag = false;
         changed();
     }
     analyse(nowMs);
@@ -562,7 +580,7 @@ void Session::searchAny(long long nowMs)
 void Session::waitForOther(const std::string &uid, long long nowMs)
 {
     if (nowMs >= m_endMs) {
-        if (uid == m_writtenUid)
+        if (isKept(uid))
             leave(nowMs);
         else
             searchAny(nowMs);
@@ -613,6 +631,7 @@ void Session::leave(long long nowMs)
     m_analyzer.wipePasswords();
     m_refusedUid.clear();
     m_writtenUid.clear();
+    m_sparedUid.clear();
     m_reread = false;
     m_view.otherTag = false;
     m_view.lifted = m_lyingKnown && m_lyingUid.empty() && !m_view.last.uid.empty();

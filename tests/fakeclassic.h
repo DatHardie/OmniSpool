@@ -143,6 +143,7 @@ public:
         }
         if (name == QStringLiteral("mfcwrite")) {
             ++writes;
+            ++blockWrites;
             const QByteArray data = QByteArray::fromHex(cmd.value(QStringLiteral("data")).toString().toLatin1());
             const int count = int(data.size() / 16);
             const auto fails = [this](int b) {
@@ -241,7 +242,8 @@ public:
     QStringList extraMagic;      // e.g. "uscuid"
     bool probesMagic = true;     // false: reader without magic probes
     int reads = 0;
-    int writes = 0;
+    int writes = 0;      // raw frames, too
+    int blockWrites = 0; // mfcwrite only
     // Writes of this block: failCode so often
     int failBlock = -1;
     int failTimes = 0;

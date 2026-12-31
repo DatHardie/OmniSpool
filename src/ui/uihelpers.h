@@ -10,6 +10,7 @@
 #include <functional>
 
 class QComboBox;
+class QDate;
 class QDialog;
 class QHBoxLayout;
 class QLineEdit;
@@ -52,6 +53,8 @@ void showStart(QComboBox *editable);
 int entryWidth(const QComboBox *combo, const QStringList &entries);
 // Text of a dialog: long words can wrap
 QString breakable(QString text);
+// Short, but with the whole year
+QString dateText(const QDate &date);
 // Room for texts that wrap, as they change
 void fitHeight(QDialog *dialog);
 // "from – to", both equally wide

@@ -208,6 +208,13 @@ bool parseFilament(const std::string &json, osc::spoolman::Filament *filament)
     return osc::spoolman::json::readFilament(Value(root.get()), filament);
 }
 
+bool parseScan(const osc::Bytes &json, std::vector<osc::spoolman::Spool> *spools,
+               std::vector<osc::spoolman::Filament> *filaments)
+{
+    const Tree root = parse(json);
+    return osc::spoolman::json::readScan(Value(root.get()), spools, filaments);
+}
+
 osc::pwexport::State parsePasswords(const osc::Bytes &json, osc::pwexport::Content *content)
 {
     const ListMemory memory; // up to 42 KB in small blocks

@@ -7,11 +7,15 @@
 #include "fakeserial.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
+#include "ui/locationdialog.h"
+#include "ui/spoolcard.h"
 #include "ui/spoolmantab.h"
 #include "ui/weighdialog.h"
 
+#include <QAbstractButton>
 #include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QHash>
@@ -20,10 +24,12 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QQueue>
+#include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTableWidget>
@@ -34,6 +40,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <functional>
 #include <tuple>
 #include <utility>
 
@@ -55,6 +62,29 @@ const QByteArray SpoolList = R"([
   "tags":[{"uid":"04A1B2C3D4E5F6","format":"ntag","added":"2026-01-02T00:00:00Z"}]},
  {"id":6,"filament":{"id":3,"name":"Test Silk","multi_color_hexes":"FF0000,00FF00"},
   "archived":true,"extra":{},"tags":[]}
+])"_ba;
+
+// Two have a tag, two a location
+const QByteArray Shelves = R"([
+ {"id":13,"location":"Shelf 1","last_used":"2026-12-28T12:00:00Z","remaining_weight":640,
+  "filament":{"id":2,"name":"Jungle Green","material":"PETG","vendor":{"id":1,"name":"Acme"}},
+  "tags":[{"uid":"04A1B2C3D4E513"}]},
+ {"id":14,"remaining_weight":1000,"tags":null,
+  "filament":{"id":3,"name":"Orange","material":"ABS","vendor":{"id":2,"name":"Zeta"}}},
+ {"id":17,"location":"Shelf 2","last_used":"2026-12-30T12:00:00Z","remaining_weight":215,
+  "filament":{"id":4,"name":"Chalky Blue","material":"PETG","vendor":{"id":1,"name":"Acme"}},
+  "tags":[{"uid":"04A1B2C3D4E517"}]},
+ {"id":18,"archived":true,"remaining_weight":870,
+  "filament":{"id":5,"name":"Mango Yellow","material":"ABS","vendor":{"id":1,"name":"Acme"}}}
+])"_ba;
+const QByteArray Places = "{\"value\":\"[\\\"Dry box\\\"]\"}"_ba; // moc: not raw
+
+// Of the same filament
+const QByteArray Twins = R"([
+ {"id":21,"remaining_weight":500,
+  "filament":{"id":2,"name":"Sky","material":"PLA","vendor":{"id":1,"name":"Acme"}}},
+ {"id":22,"remaining_weight":500,
+  "filament":{"id":2,"name":"Sky","material":"PLA","vendor":{"id":1,"name":"Acme"}}}
 ])"_ba;
 
 // Linked filament first, unrelated one second
@@ -294,6 +324,14 @@ private slots:
     void tabButtonsNeedReader();
     void tabNeedsFirmware();
     void tabSearch();
+    void tabWithoutTag();
+    void tabWithoutTagLink();
+    void tabWithoutTagFind();
+    void tabOrder();
+    void tabOrderStored();
+    void tabLocation();
+    void tabLocationFails();
+    void locationDialog();
     void fullWeight_data();
     void fullWeight();
     void tabReadUidInvalid();
@@ -303,6 +341,12 @@ private slots:
     void tabLinkAndRefresh();
     void tabMoveAfterConflict();
     void tabMoveDeclined();
+    void tabMarkLink();
+    void tabMarkNoTag();
+    void tabMarkUnlink();
+    void tabMarkChangeFails();
+    void tabMarkGoes();
+    void tabWrittenNotLinked();
     void tabUnlink();
     void tabUnlinkNotLinked();
     void tabUnlinkFilament();
@@ -340,6 +384,12 @@ private:
     // Clicks button; the reader answers with uid
     void readInTab(SpoolmanTab *tab, const QString &button, const QByteArray &uid = "04A1B2C3D4E5F6");
     void loadListInTab(SpoolmanTab *tab);
+    // Loads this list, from the same server
+    void showInTab(SpoolmanTab *tab, const QByteArray &list);
+    // Numbers of the rows, top to bottom
+    static QStringList inView(SpoolmanTab *tab);
+    static QString chosenIn(SpoolmanTab *tab);
+    static ui::Outcome markIn(SpoolmanTab *tab);
 
     QTemporaryDir m_settingsDir;
     FakeSpoolman *m_fake = nullptr;
@@ -2547,6 +2597,42 @@ void TestSpoolman::loadListInTab(SpoolmanTab *tab)
     QTRY_VERIFY(tab->findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
 }
 
+void TestSpoolman::showInTab(SpoolmanTab *tab, const QByteArray &list)
+{
+    auto *url = tab->findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    if (url->text() != m_fake->url()) {
+        url->setText(m_fake->url());
+        m_fake->reply(200, Info027);
+    }
+    m_fake->reply(200, list);
+    auto *refresh = tab->findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    refresh->click();
+    QTRY_VERIFY(refresh->isEnabled());
+}
+
+QStringList TestSpoolman::inView(SpoolmanTab *tab)
+{
+    const auto *table = tab->findChild<QTableWidget *>(u"spoolTable"_s);
+    QStringList out;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        if (!table->isRowHidden(row))
+            out << table->item(row, 0)->text();
+    }
+    return out;
+}
+
+QString TestSpoolman::chosenIn(SpoolmanTab *tab)
+{
+    const auto *table = tab->findChild<QTableWidget *>(u"spoolTable"_s);
+    const QModelIndexList rows = table->selectionModel()->selectedRows();
+    return rows.isEmpty() ? QString() : rows.first().data().toString();
+}
+
+ui::Outcome TestSpoolman::markIn(SpoolmanTab *tab)
+{
+    return tab->findChild<SpoolCard *>()->findChild<ui::OutcomeMark *>()->outcome();
+}
+
 void TestSpoolman::tabButtonsNeedReader()
 {
     SpoolmanTab tab(m_reader);
@@ -2629,6 +2715,389 @@ void TestSpoolman::tabSearch()
     found(u"silk"_s);
     QVERIFY(!table->selectionModel()->hasSelection());
     QVERIFY(!tab.findChild<QPushButton *>(u"spoolmanLink"_s)->isEnabled());
+    // Also where it is
+    search->clear();
+    showInTab(&tab, Shelves);
+    QCOMPARE(found(u"shelf"_s), (QStringList{u"13"_s, u"17"_s}));
+    QCOMPARE(found(u"acme SHELF 2"_s), QStringList{u"17"_s});
+    // As on the display
+    QCOMPARE(found(u"#17"_s), QStringList{u"17"_s});
+    showInTab(&tab, QByteArray(Shelves).replace("Shelf 1", "K\xC3\xBC" "che"));
+    QCOMPARE(found(u"kuche"_s), QStringList{u"13"_s});
+    QCOMPARE(found(u"K\u00fcche"_s), QStringList{u"13"_s});
+}
+
+void TestSpoolman::tabWithoutTag()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *search = tab.findChild<QLineEdit *>(u"spoolmanSearch"_s);
+    auto *without = tab.findChild<QCheckBox *>(u"spoolmanWithoutTag"_s);
+    auto *link = tab.findChild<QPushButton *>(u"spoolmanLink"_s);
+    auto *nothing = tab.findChild<QLabel *>(u"spoolmanNothing"_s);
+    QVERIFY(!without->isChecked());
+    // Nothing loaded: nothing to tell
+    without->setChecked(true);
+    QVERIFY(nothing->isHidden());
+    without->setChecked(false);
+    showInTab(&tab, Shelves);
+    QCOMPARE(inView(&tab), (QStringList{u"13"_s, u"14"_s, u"17"_s, u"18"_s}));
+    const qsizetype asked = m_fake->requests.size();
+    table->selectRow(2);
+    QVERIFY(link->isEnabled());
+    without->setChecked(true);
+    QCOMPARE(inView(&tab), (QStringList{u"14"_s, u"18"_s}));
+    QCOMPARE(chosenIn(&tab), QString());
+    QVERIFY(!link->isEnabled());
+    QCOMPARE(tab.findChild<SpoolCard *>()->text(), QString());
+    // Together with the search
+    search->setText(u"zeta"_s);
+    QCOMPARE(inView(&tab), QStringList{u"14"_s});
+    QVERIFY(nothing->isHidden());
+    search->setText(u"shelf"_s);
+    QCOMPARE(inView(&tab), QStringList());
+    QVERIFY(!nothing->isHidden());
+    QCOMPARE(nothing->text(), u"No spool without tag found"_s);
+    without->setChecked(false);
+    QCOMPARE(inView(&tab), (QStringList{u"13"_s, u"17"_s}));
+    QVERIFY(nothing->isHidden());
+    search->setText(u"(["_s);
+    QVERIFY(!nothing->isHidden());
+    QCOMPARE(nothing->text(), u"No spool found"_s);
+    search->clear();
+    QTest::qWait(50);
+    QCOMPARE(m_fake->requests.size(), asked);
+
+    without->setChecked(true);
+    showInTab(&tab, R"([{"id":5,"filament":{"id":2},"tags":[{"uid":"AABB"}]}])"_ba);
+    QCOMPARE(inView(&tab), QStringList());
+    QVERIFY(!nothing->isHidden());
+    QCOMPARE(nothing->text(), u"Every spool has a tag"_s);
+    showInTab(&tab, "[]"_ba);
+    QVERIFY(!nothing->isHidden());
+    QCOMPARE(nothing->text(), u"No spool found"_s);
+
+    // Another server: its list is not there yet
+    m_fake->hang();
+    auto *dialog = tab.findChild<QDialog *>(u"spoolmanServerDialog"_s);
+    dialog->open();
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(m_fake->url(u"/other"_s));
+    dialog->reject();
+    QVERIFY(nothing->isHidden());
+    without->setChecked(false);
+    search->setText(u"x"_s);
+    QVERIFY(nothing->isHidden());
+
+    SpoolmanTab next(m_reader); // not remembered
+    QVERIFY(!next.findChild<QCheckBox *>(u"spoolmanWithoutTag"_s)->isChecked());
+}
+
+// Linked just now: stays until another is chosen
+void TestSpoolman::tabWithoutTagLink()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    showInTab(&tab, Shelves);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *search = tab.findChild<QLineEdit *>(u"spoolmanSearch"_s);
+    auto *without = tab.findChild<QCheckBox *>(u"spoolmanWithoutTag"_s);
+    without->setChecked(true);
+    search->setText(u"o"_s);
+    QCOMPARE(inView(&tab), (QStringList{u"14"_s, u"18"_s}));
+    table->selectRow(1);
+    const QByteArray linked = QByteArray(Shelves).replace("null", R"([{"uid":"04A1B2C3D4E5F6"}])");
+    m_fake->reply(200, Info027);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, linked);
+    readInTab(&tab, u"spoolmanLink"_s);
+    QTRY_COMPARE(m_fake->requests.size(), 5);
+    QTRY_COMPARE(table->item(1, 5)->text(), QString(Uid));
+    QCOMPARE(inView(&tab), (QStringList{u"14"_s, u"18"_s}));
+    QCOMPARE(chosenIn(&tab), u"14"_s);
+    QCOMPARE(search->text(), u"o"_s);
+    QVERIFY(without->isChecked());
+    QVERIFY(tab.findChild<SpoolCard *>()->text().contains(u"Tag: linked"_s));
+    table->selectRow(3);
+    QCOMPARE(inView(&tab), (QStringList{u"14"_s, u"18"_s})); // no jump while clicking
+    showInTab(&tab, linked);
+    QCOMPARE(inView(&tab), QStringList{u"18"_s});
+    QCOMPARE(chosenIn(&tab), u"18"_s);
+}
+
+// Shown although neither filter nor search fit
+void TestSpoolman::tabWithoutTagFind()
+{
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    showInTab(&tab, Shelves);
+    auto *search = tab.findChild<QLineEdit *>(u"spoolmanSearch"_s);
+    auto *without = tab.findChild<QCheckBox *>(u"spoolmanWithoutTag"_s);
+    without->setChecked(true);
+    search->setText(u"zeta"_s);
+    const auto find = [&] {
+        m_fake->reply(200, Info027);
+        m_fake->reply(200, R"([{"id":17,"filament":{"id":4},"tags":[{"uid":"04A1B2C3D4E517"}]}])"_ba);
+        readInTab(&tab, u"spoolmanFind"_s, "04A1B2C3D4E517");
+        QTRY_COMPARE(chosenIn(&tab), u"17"_s);
+        QCOMPARE(inView(&tab), (QStringList{u"14"_s, u"17"_s}));
+        QVERIFY(without->isChecked());
+        QCOMPARE(search->text(), u"zeta"_s);
+    };
+    find();
+    if (QTest::currentTestFailed())
+        return;
+    without->setChecked(false);
+    QCOMPARE(inView(&tab), QStringList{u"14"_s});
+    QCOMPARE(chosenIn(&tab), QString());
+    without->setChecked(true);
+    find();
+    if (QTest::currentTestFailed())
+        return;
+    search->clear(); // searched anew
+    QCOMPARE(inView(&tab), (QStringList{u"14"_s, u"18"_s}));
+    QCOMPARE(chosenIn(&tab), QString());
+}
+
+void TestSpoolman::tabOrder()
+{
+    const QLocale before;
+    QLocale::setDefault(QLocale(QLocale::German, QLocale::Germany)); // for dates
+    const auto restore = qScopeGuard([&before] { QLocale::setDefault(before); });
+    SpoolmanTab tab(m_reader);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *order = tab.findChild<QComboBox *>(u"spoolmanOrder"_s);
+    const auto details = [table] {
+        QStringList out;
+        for (int row = 0; row < table->rowCount(); ++row)
+            out << table->item(row, 1)->data(Qt::UserRole + 1).toString();
+        return out;
+    };
+    QCOMPARE(order->currentText(), u"By number"_s);
+    order->setCurrentIndex(1); // without a list, too
+    order->setCurrentIndex(0);
+    showInTab(&tab, Shelves);
+    const qsizetype asked = m_fake->requests.size();
+    table->selectRow(2);
+    const QList<std::tuple<QString, QString, QStringList>> orders{
+        {u"Newest first"_s, u"newest"_s, {u"18"_s, u"17"_s, u"14"_s, u"13"_s}},
+        {u"Last used first"_s, u"last_used"_s, {u"17"_s, u"13"_s, u"18"_s, u"14"_s}},
+        {u"By brand"_s, u"brand"_s, {u"18"_s, u"17"_s, u"13"_s, u"14"_s}},
+        {u"By material"_s, u"material"_s, {u"18"_s, u"14"_s, u"17"_s, u"13"_s}},
+        {u"By location"_s, u"location"_s, {u"13"_s, u"17"_s, u"14"_s, u"18"_s}},
+        {u"Least left first"_s, u"left"_s, {u"17"_s, u"13"_s, u"18"_s, u"14"_s}},
+        {u"By number"_s, u"number"_s, {u"13"_s, u"14"_s, u"17"_s, u"18"_s}}};
+    QCOMPARE(order->count(), int(orders.size()));
+    for (const auto &[entry, id, numbers] : orders) {
+        order->setCurrentIndex(order->findText(entry));
+        QCOMPARE(inView(&tab), numbers);
+        QCOMPARE(chosenIn(&tab), u"17"_s);
+        QCOMPARE(QSettings().value(u"spoolman/order"_s).toString(), id);
+        const bool dated = id == u"last_used"_s;
+        QCOMPARE(details().filter(u"used"_s).size(), dated ? 2 : 0);
+        if (dated)
+            QCOMPARE(details(), (QStringList{u"Acme PETG, Shelf 2, used 30.12.2026"_s,
+                                             u"Acme PETG, Shelf 1, used 28.12.2026"_s, u"Acme ABS, archived"_s,
+                                             u"Zeta ABS"_s}));
+    }
+    // With search and filter
+    tab.findChild<QLineEdit *>(u"spoolmanSearch"_s)->setText(u"acme"_s);
+    order->setCurrentIndex(order->findText(u"Newest first"_s));
+    QCOMPARE(inView(&tab), (QStringList{u"18"_s, u"17"_s, u"13"_s}));
+    tab.findChild<QCheckBox *>(u"spoolmanWithoutTag"_s)->setChecked(true);
+    order->setCurrentIndex(order->findText(u"By number"_s));
+    QCOMPARE(inView(&tab), QStringList{u"18"_s});
+    QTest::qWait(50);
+    QCOMPARE(m_fake->requests.size(), asked);
+    // Chosen while the list loads
+    tab.findChild<QCheckBox *>(u"spoolmanWithoutTag"_s)->setChecked(false);
+    m_fake->reply(200, Shelves);
+    auto *refresh = tab.findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    refresh->click();
+    QVERIFY(!refresh->isEnabled() && order->isEnabled());
+    order->setCurrentIndex(order->findText(u"Least left first"_s));
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(inView(&tab), (QStringList{u"17"_s, u"13"_s, u"18"_s}));
+}
+
+void TestSpoolman::tabOrderStored()
+{
+    const auto shown = [this] {
+        SpoolmanTab tab(m_reader);
+        return tab.findChild<QComboBox *>(u"spoolmanOrder"_s)->currentText();
+    };
+    QCOMPARE(shown(), u"By number"_s);
+    QVERIFY(!QSettings().contains(u"spoolman/order"_s));
+    QSettings().setValue(u"spoolman/order"_s, u"left"_s);
+    QCOMPARE(shown(), u"Least left first"_s);
+    // Of a newer version: not overwritten
+    QSettings().setValue(u"spoolman/order"_s, u"price"_s);
+    QCOMPARE(shown(), u"By number"_s);
+    QCOMPARE(QSettings().value(u"spoolman/order"_s).toString(), u"price"_s);
+}
+
+void TestSpoolman::tabLocation()
+{
+    SpoolmanTab tab(m_reader); // needs no reader
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *change = tab.findChild<QPushButton *>(u"spoolmanLocation"_s);
+    auto *search = tab.findChild<QLineEdit *>(u"spoolmanSearch"_s);
+    auto *card = tab.findChild<SpoolCard *>();
+    showInTab(&tab, Shelves);
+    QVERIFY(!change->isVisibleTo(&tab));
+    table->selectRow(1);
+    QVERIFY2(card->text().contains(u"Location: none"_s), qPrintable(card->text()));
+    QVERIFY(change->isVisibleTo(&tab) && change->isEnabled());
+    table->selectRow(2);
+    QVERIFY2(card->text().contains(u"Location: Shelf 2"_s), qPrintable(card->text()));
+    QVERIFY(change->isVisibleTo(&tab) && change->isEnabled());
+
+    // Those of Spoolman, then those of the spools
+    QPointer<LocationDialog> dialog;
+    QComboBox *place = nullptr;
+    const auto open = [&] {
+        m_fake->reply(200, Places);
+        change->click();
+        QVERIFY(!change->isEnabled()); // one at a time
+        QTRY_VERIFY(!(dialog = tab.findChild<LocationDialog *>()).isNull());
+        QVERIFY(change->isEnabled());
+        place = dialog->findChild<QComboBox *>(u"locationPlace"_s);
+    };
+    open();
+    QVERIFY(place);
+    QCOMPARE(place->currentText(), u"Shelf 2"_s);
+    QStringList places;
+    for (int i = 0; i < place->count(); ++i)
+        places << place->itemText(i);
+    QCOMPARE(places, (QStringList{u"Dry box"_s, u"Shelf 1"_s, u"Shelf 2"_s}));
+    dialog->reject();
+    QTRY_VERIFY(!dialog);
+    QCOMPARE(m_fake->requests.size(), 3);
+    QCOMPARE(finished.count(), 0);
+
+    // It stays in view, whatever is searched for
+    search->setText(u"shelf 2"_s);
+    open();
+    QVERIFY(dialog);
+    place->setCurrentText(u" K\u00fcche "_s);
+    m_fake->reply(200, "{}"_ba);
+    m_fake->reply(200, QByteArray(Shelves).replace("Shelf 2", "K\xC3\xBC" "che"));
+    dialog->accept();
+    QTRY_COMPARE(m_fake->requests.size(), 6);
+    QCOMPARE(m_fake->lines().sliced(3), (QByteArrayList{"GET /api/v1/setting/locations"_ba, "PATCH /api/v1/spool/17"_ba,
+                                                        "GET /api/v1/spool"_ba}));
+    QCOMPARE(m_fake->requests.at(4).body, QByteArray(R"({"location":"K)" "\xC3\xBC" R"(che"})"));
+    QVERIFY(logContains(log, u"Location of spool 17: K\u00fcche"_s));
+    QCOMPARE(finished.value(0), QVariantList{true});
+    QTRY_VERIFY2(card->text().contains(u"Location: K\u00fcche"_s), qPrintable(card->text()));
+    QCOMPARE(chosenIn(&tab), u"17"_s);
+    QCOMPARE(markIn(&tab), ui::Outcome::Done);
+    QCOMPARE(inView(&tab), QStringList{u"17"_s});
+    QCOMPARE(search->text(), u"shelf 2"_s);
+
+    // Emptied: nowhere
+    QTRY_VERIFY(!dialog);
+    open();
+    QVERIFY(dialog);
+    place->clearEditText();
+    m_fake->reply(200, "{}"_ba);
+    m_fake->reply(200, QByteArray(Shelves).replace(R"("location":"Shelf 2",)", ""));
+    dialog->accept();
+    QTRY_COMPARE(m_fake->requests.size(), 9);
+    QCOMPARE(m_fake->requests.at(7).body, R"({"location":""})"_ba);
+    QVERIFY(logContains(log, u"Spool 17 has no location now."_s));
+    QTRY_VERIFY2(card->text().contains(u"Location: none"_s), qPrintable(card->text()));
+}
+
+void TestSpoolman::tabLocationFails()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *change = tab.findChild<QPushButton *>(u"spoolmanLocation"_s);
+    auto *url = tab.findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    showInTab(&tab, Shelves);
+    table->selectRow(2);
+    // The server knows none: those of the spools
+    m_fake->reply(404, "{}"_ba);
+    change->click();
+    QPointer<LocationDialog> dialog;
+    QTRY_VERIFY(!(dialog = tab.findChild<LocationDialog *>()).isNull());
+    QCOMPARE(dialog->findChild<QComboBox *>(u"locationPlace"_s)->count(), 2);
+    QCOMPARE(finished.count(), 0);
+    // Deleted meanwhile: the list loads again
+    log.clear();
+    m_fake->reply(404, R"({"message":"No spool with ID 17 found."})"_ba);
+    m_fake->reply(200, "[]"_ba);
+    dialog->accept();
+    QTRY_COMPARE(table->rowCount(), 0);
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+    QVERIFY(logContains(log, u"No spool with ID 17 found."_s));
+    QTRY_VERIFY(!dialog);
+
+    // Other spools have these numbers there
+    showInTab(&tab, Shelves);
+    table->selectRow(2);
+    m_fake->reply(200, Places);
+    const qsizetype asked = m_fake->requests.size();
+    change->click();
+    url->setText(m_fake->url(u"/other"_s));
+    QTRY_VERIFY(change->isEnabled());
+    QCOMPARE(m_fake->requests.size(), asked + 1);
+    QVERIFY(!tab.findChild<LocationDialog *>());
+    // Another one chosen meanwhile
+    showInTab(&tab, Shelves);
+    table->selectRow(2);
+    m_fake->reply(200, Places);
+    change->click();
+    table->selectRow(1);
+    QTRY_VERIFY(change->isEnabled());
+    QTest::qWait(20);
+    QVERIFY(!tab.findChild<LocationDialog *>());
+    QCOMPARE(finished.count(), 0);
+    // Not reachable: told, no dialog
+    log.clear();
+    url->setText(u"http://127.0.0.1:9"_s);
+    change->click();
+    QTRY_VERIFY(change->isEnabled());
+    QVERIFY(!log.isEmpty());
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+    QVERIFY(!tab.findChild<LocationDialog *>());
+    QCOMPARE(markIn(&tab), ui::Outcome::None); // the list is of the other server
+}
+
+void TestSpoolman::locationDialog()
+{
+    SpoolmanSpool spool;
+    spool.id = 17;
+    spool.core.location = "Shelf 2";
+    const QStringList places{u"Shelf 1"_s, u"Shelf 2"_s};
+    LocationDialog dialog(spool, places, nullptr);
+    dialog.show();
+    auto *place = dialog.findChild<QComboBox *>(u"locationPlace"_s);
+    QCOMPARE(dialog.windowTitle(), u"Location of spool 17"_s);
+    QCOMPARE(dialog.location(), u"Shelf 2"_s);
+    QCOMPARE(place->currentIndex(), 1);
+    // Typing replaces it; nothing is added
+    QTest::keyClicks(place->lineEdit(), u"Shelf"_s);
+    QCOMPARE(dialog.location(), u"Shelf"_s);
+    place->setCurrentIndex(0);
+    QCOMPARE(dialog.location(), u"Shelf 1"_s);
+    place->clearEditText();
+    QCOMPARE(dialog.location(), QString());
+    QCOMPARE(place->lineEdit()->placeholderText(), u"none"_s);
+    // As many letters as Spoolman saves
+    QTest::keyClicks(place->lineEdit(), QString(70, u'x'));
+    QCOMPARE(dialog.location(), QString(64, u'x'));
+    QVERIFY(dialog.findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->isEnabled());
+
+    spool.core.location.clear();
+    LocationDialog bare(spool, places, nullptr);
+    QCOMPARE(bare.location(), QString());
+    LocationDialog first(spool, {}, nullptr);
+    QTest::keyClicks(first.findChild<QComboBox *>(u"locationPlace"_s)->lineEdit(), u"Shelf 1"_s);
+    QCOMPARE(first.location(), u"Shelf 1"_s);
 }
 
 void TestSpoolman::fullWeight_data()
@@ -2658,7 +3127,7 @@ void TestSpoolman::tabReadUidInvalid()
 {
     attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
-    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
     loadListInTab(&tab);
     tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(1);
     const qsizetype before = m_fake->requests.size();
@@ -2666,6 +3135,9 @@ void TestSpoolman::tabReadUidInvalid()
         log.clear();
         readInTab(&tab, name, "XYZ");
         QVERIFY(logContains(log, u"Unexpected answer from the reader (UID)."_s));
+        QCOMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst(), QVariantList{false});
+        QCOMPARE(markIn(&tab), name == u"spoolmanFind"_s ? ui::Outcome::None : ui::Outcome::Failed);
     }
     QTest::qWait(50);
     QCOMPARE(m_fake->requests.size(), before);
@@ -2746,7 +3218,10 @@ void TestSpoolman::tabLinkAndRefresh()
     QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool"_ba, "GET /api/v1/info"_ba,
                                               "POST /api/v1/spool/6/tag"_ba,
                                               "GET /api/v1/spool"_ba}));
-    QTRY_COMPARE(table->selectionModel()->selectedRows().value(0).row(), 1);
+    // The one chosen meanwhile stays
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
+    QTest::qWait(20);
+    QCOMPARE(table->selectionModel()->selectedRows().value(0).row(), 0);
 }
 
 void TestSpoolman::tabMoveAfterConflict()
@@ -2781,7 +3256,7 @@ void TestSpoolman::tabMoveDeclined()
 {
     attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
-    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
     loadListInTab(&tab);
     tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(1);
     m_fake->reply(200, Info027);
@@ -2797,6 +3272,318 @@ void TestSpoolman::tabMoveDeclined()
     QTest::qWait(300);
     QCOMPARE(m_fake->requests.size(), 5);
     QVERIFY(!QApplication::activeModalWidget());
+    QCOMPARE(finished.count(), 0);
+    QCOMPARE(markIn(&tab), ui::Outcome::None);
+}
+
+// Only on its spool, after reloading too
+void TestSpoolman::tabMarkLink()
+{
+    using ui::Outcome;
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy finished(&tab, &SpoolmanTab::finished);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    showInTab(&tab, Twins);
+    table->selectRow(0);
+    QCOMPARE(markIn(&tab), Outcome::None);
+    m_fake->reply(200, Info027);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, Twins);
+    readInTab(&tab, u"spoolmanLink"_s);
+    QTRY_COMPARE(m_fake->requests.size(), 5);
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->isEnabled());
+    QCOMPARE(markIn(&tab), Outcome::Done);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{true});
+    table->selectRow(1); // looks the same
+    QCOMPARE(markIn(&tab), Outcome::None);
+    table->selectRow(0);
+    QCOMPARE(markIn(&tab), Outcome::Done);
+    showInTab(&tab, Twins);
+    QCOMPARE(markIn(&tab), Outcome::Done);
+    // The next action takes it away at once
+    m_fake->reply(200, Info027);
+    m_fake->reply(500, R"({"message":"boom"})"_ba);
+    readInTab(&tab, u"spoolmanLink"_s);
+    QCOMPARE(markIn(&tab), Outcome::None);
+    QTRY_COMPARE(markIn(&tab), Outcome::Failed);
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+}
+
+// No tag, no answer: a cross where clicked
+void TestSpoolman::tabMarkNoTag()
+{
+    using ui::Outcome;
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy finished(&tab, &SpoolmanTab::finished);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    showInTab(&tab, Twins);
+    m_reader->setTimeout(50);
+    const QList<std::function<void()>> endings{
+        [this] { m_device->feedReply(R"({"status":"error","code":"no_tag","message":"No tag detected"})"_ba); },
+        [] {}, // timeout
+        [this] { m_device->feed(ReadyWithSelect + '\n'); }, // restarted
+        [this] { m_reader->close(); }};
+    for (const QString &name : {u"spoolmanLink"_s, u"spoolmanUnlink"_s, u"spoolmanFind"_s}) {
+        for (qsizetype i = 0; i < endings.size(); ++i) {
+            const QByteArray at = name.toUtf8() + ' ' + QByteArray::number(i);
+            table->selectRow(0);
+            auto *button = tab.findChild<QPushButton *>(name);
+            QVERIFY2(button->isEnabled(), at);
+            button->click();
+            QCOMPARE(markIn(&tab), Outcome::None);
+            table->selectRow(1);
+            endings.at(i)();
+            QTRY_COMPARE(finished.count(), 1);
+            QCOMPARE(finished.takeFirst(), QVariantList{false});
+            QCOMPARE(markIn(&tab), Outcome::None);
+            table->selectRow(0);
+            QVERIFY2(markIn(&tab) == (name == u"spoolmanFind"_s ? Outcome::None : Outcome::Failed), at);
+        }
+        attachReader(ReadyWithSelect);
+    }
+    QCOMPARE(m_fake->requests.size(), 2); // only the list
+}
+
+// On the spool that had the tag
+void TestSpoolman::tabMarkUnlink()
+{
+    using ui::Outcome;
+    attachReader(ReadyWithSelect);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy finished(&tab, &SpoolmanTab::finished);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *unlink = tab.findChild<QPushButton *>(u"spoolmanUnlink"_s);
+    showInTab(&tab, Twins);
+    table->selectRow(0);
+    const QByteArray other = R"([{"id":22,"filament":{"id":2},"tags":[{"uid":"04A1B2C3D4E5F6"}]}])"_ba;
+    // Declined: no result
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, other);
+    {
+        DialogGuard no(QMessageBox::No);
+        readInTab(&tab, u"spoolmanUnlink"_s);
+        QTRY_COMPARE(no.count, 1);
+        QTRY_VERIFY(unlink->isEnabled());
+    }
+    QCOMPARE(finished.count(), 0);
+    for (const int row : {1, 0}) {
+        table->selectRow(row);
+        QCOMPARE(markIn(&tab), Outcome::None);
+    }
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, other);
+    m_fake->reply(200, Info027);
+    m_fake->reply(204);
+    m_fake->reply(200, Twins);
+    {
+        DialogGuard yes(QMessageBox::Yes);
+        readInTab(&tab, u"spoolmanUnlink"_s);
+        QTRY_COMPARE(finished.count(), 1);
+    }
+    QCOMPARE(finished.takeFirst(), QVariantList{true});
+    QTRY_VERIFY(unlink->isEnabled());
+    QCOMPARE(chosenIn(&tab), u"21"_s);
+    QCOMPARE(markIn(&tab), Outcome::None);
+    table->selectRow(1);
+    QCOMPARE(markIn(&tab), Outcome::Done);
+    // Of no spool, of a filament, server silent
+    for (const QByteArray &filaments : {"[]"_ba, FilamentList, QByteArray()}) {
+        m_fake->reply(200, Info027);
+        m_fake->reply(200, "[]"_ba);
+        m_fake->reply(200, Info027);
+        m_fake->reply(filaments.isEmpty() ? 500 : 200, filaments);
+        readInTab(&tab, u"spoolmanUnlink"_s);
+        QCOMPARE(markIn(&tab), Outcome::None);
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst(), QVariantList{false});
+        QCOMPARE(markIn(&tab), Outcome::Failed);
+    }
+}
+
+void TestSpoolman::tabMarkChangeFails()
+{
+    using ui::Outcome;
+    SpoolmanTab tab(m_reader);
+    QSignalSpy finished(&tab, &SpoolmanTab::finished);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *refresh = tab.findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    showInTab(&tab, Twins);
+    table->selectRow(0);
+    const auto fails = [&] {
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst(), QVariantList{false});
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(chosenIn(&tab), u"21"_s);
+        QCOMPARE(markIn(&tab), Outcome::Failed);
+    };
+    tab.findChild<QPushButton *>(u"spoolmanWeigh"_s)->click();
+    auto *weigh = tab.findChild<WeighDialog *>();
+    weigh->findChild<QDoubleSpinBox *>(u"weighScale"_s)->setValue(408);
+    weigh->findChild<QDoubleSpinBox *>(u"weighEmpty"_s)->setValue(193);
+    m_fake->reply(500, R"({"message":"boom"})"_ba);
+    m_fake->reply(200, Twins);
+    weigh->accept();
+    fails();
+
+    // Emptied: asked first
+    auto *retire = tab.findChild<QPushButton *>(u"spoolmanEmpty"_s);
+    const auto press = [](QMessageBox::ButtonRole role) {
+        auto *timer = new QTimer(qApp);
+        QObject::connect(timer, &QTimer::timeout, timer, [timer, role] {
+            auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!box)
+                return;
+            timer->stop();
+            timer->deleteLater();
+            for (QAbstractButton *b : box->buttons()) {
+                if (box->buttonRole(b) == role)
+                    return b->click();
+            }
+            box->reject();
+            QFAIL("no such button");
+        });
+        timer->start(20);
+    };
+    press(QMessageBox::RejectRole);
+    retire->click();
+    QCOMPARE(markIn(&tab), Outcome::None);
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(markIn(&tab), Outcome::None);
+    QCOMPARE(finished.count(), 0);
+    m_fake->reply(500, R"({"message":"boom"})"_ba);
+    m_fake->reply(200, Twins);
+    press(QMessageBox::AcceptRole);
+    retire->click();
+    fails();
+
+    // No password over http: nothing asked, no result
+    tab.findChild<QLineEdit *>(u"spoolmanUser"_s)->setText(u"alice"_s);
+    tab.findChild<QLineEdit *>(u"spoolmanPassword"_s)->setText(u"s3cret"_s);
+    const qsizetype asked = m_fake->requests.size();
+    DialogGuard no(QMessageBox::No);
+    tab.findChild<QPushButton *>(u"spoolmanLocation"_s)->click();
+    QTRY_COMPARE(no.count, 1);
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(m_fake->requests.size(), asked);
+    QCOMPARE(finished.count(), 0);
+    QCOMPARE(markIn(&tab), Outcome::None);
+}
+
+void TestSpoolman::tabMarkGoes()
+{
+    using ui::Outcome;
+    SpoolmanTab tab(m_reader);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *refresh = tab.findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    showInTab(&tab, Twins);
+    table->selectRow(0);
+    const auto show = [&] {
+        m_fake->reply(200, Twins);
+        tab.show(); // loads the list again
+        QTRY_VERIFY(refresh->isEnabled());
+    };
+    const auto link = [&] {
+        m_fake->reply(200, Info027);
+        m_fake->reply(201, "{}"_ba);
+        m_fake->reply(200, Twins);
+        tab.linkWritten(21, Uid);
+        QTRY_COMPARE(markIn(&tab), Outcome::Done);
+        QTRY_VERIFY(refresh->isEnabled());
+    };
+    show();
+    link();
+    // Another page
+    tab.hide();
+    QCOMPARE(markIn(&tab), Outcome::None);
+    show();
+    QCOMPARE(chosenIn(&tab), u"21"_s);
+    QCOMPARE(markIn(&tab), Outcome::None);
+    link();
+    // Other spools have these numbers there
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, Twins);
+    auto *dialog = tab.findChild<QDialog *>(u"spoolmanServerDialog"_s);
+    dialog->open();
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(m_fake->url(u"/other"_s));
+    dialog->reject();
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(table->rowCount(), 2);
+    table->selectRow(0);
+    QCOMPARE(markIn(&tab), Outcome::None);
+}
+
+// The tag has the data, but no link
+void TestSpoolman::tabWrittenNotLinked()
+{
+    using ui::Outcome;
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
+    auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+    auto *refresh = tab.findChild<QPushButton *>(u"spoolmanRefresh"_s);
+    showInTab(&tab, Twins);
+    const auto fails = [&] {
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst(), QVariantList{false});
+        QCOMPARE(log.last().first().toString(), u"The tag is written, but not linked to spool 21."_s);
+        QCOMPARE(chosenIn(&tab), u"21"_s);
+        QCOMPARE(markIn(&tab), Outcome::Failed);
+    };
+    table->selectRow(1);
+    m_fake->reply(200, Info027);
+    m_fake->reply(500, R"({"message":"boom"})"_ba);
+    m_fake->reply(200, Twins);
+    tab.linkWritten(21, Uid);
+    fails();
+    QVERIFY(logContains(log, u"boom"_s)); // the reason before it
+    QTRY_VERIFY(refresh->isEnabled());
+    // It stays with its former spool
+    m_fake->reply(200, Info027);
+    m_fake->reply(409, R"({"message":"m","spool_id":22,"filament_id":null})"_ba);
+    m_fake->reply(200, Twins);
+    {
+        DialogGuard no(QMessageBox::No);
+        tab.linkWritten(21, Uid);
+        fails();
+        QCOMPARE(no.count, 1);
+    }
+    // After a running request
+    QTRY_VERIFY(refresh->isEnabled());
+    m_fake->reply(200, Twins);
+    refresh->click();
+    m_fake->reply(200, Info027);
+    m_fake->reply(404, R"({"message":"No spool with ID 21 found."})"_ba);
+    m_fake->reply(200, Twins);
+    tab.linkWritten(21, Uid);
+    fails();
+    QTRY_VERIFY(refresh->isEnabled());
+    log.clear();
+    m_fake->reply(200, Info027);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, Twins);
+    tab.linkWritten(21, Uid);
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{true});
+    QTRY_VERIFY(refresh->isEnabled());
+    QCOMPARE(markIn(&tab), Outcome::Done);
+    QVERIFY(!logContains(log, u"not linked"_s));
+    // No answer: the list tells
+    auto *client = tab.findChild<SpoolmanClient *>();
+    QVERIFY(client);
+    client->setTimeout(300);
+    m_fake->reply(200, Info027);
+    m_fake->hang();
+    m_fake->reply(200, Twins);
+    const qsizetype asked = m_fake->requests.size();
+    tab.linkWritten(21, Uid);
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+    QTRY_COMPARE(m_fake->requests.size(), asked + 3);
+    QCOMPARE(m_fake->lines().last(), "GET /api/v1/spool"_ba);
+    QVERIFY(!logContains(log, u"not linked"_s));
 }
 
 void TestSpoolman::tabUnlinkNeedsNewServer()
@@ -3008,7 +3795,7 @@ void TestSpoolman::tabFindWhileBusy()
 {
     attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
-    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
     loadListInTab(&tab);
     tab.findChild<QPushButton *>(u"spoolmanFind"_s)->click();
     const QJsonObject cmd = QJsonDocument::fromJson(m_device->takeWritten()).object();
@@ -3022,6 +3809,7 @@ void TestSpoolman::tabFindWhileBusy()
                    + R"(,"uid":"04A1B2C3D4E5F6"})" + '\n');
     QVERIFY(logContains(log, u"Tag UID read: 04A1B2C3D4E5F6"_s));
     QVERIFY(logContains(log, u"Another Spoolman request is still running"_s));
+    QCOMPARE(finished.value(0), QVariantList{false});
     QCOMPARE(m_fake->requests.size(), 3);
 }
 
@@ -3029,7 +3817,7 @@ void TestSpoolman::tabFindSpool()
 {
     attachReader(ReadyWithSelect);
     SpoolmanTab tab(m_reader);
-    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
     loadListInTab(&tab);
     auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
     table->clearSelection();
@@ -3043,6 +3831,8 @@ void TestSpoolman::tabFindSpool()
                    + R"(,"uid":"04A1B2C3D4E5F6"})" + '\n');
     QTRY_VERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 belongs to spool 5."_s));
     QCOMPARE(table->selectionModel()->selectedRows().value(0).row(), 0);
+    QCOMPARE(finished.value(0), QVariantList{true});
+    QCOMPARE(markIn(&tab), ui::Outcome::None); // only in the message line
     QCOMPARE(m_fake->lines().last(),
              "GET /api/v1/spool?tag=04A1B2C3D4E5F6&allow_archived=true"_ba);
 }
@@ -3162,12 +3952,15 @@ void TestSpoolman::tabWeigh()
     QVERIFY(logContains(log, u"Spool 5: 215 g left."_s));
     QCOMPARE(finished.value(0), QVariantList{true});
     QTRY_COMPARE(tab.findChild<QTableWidget *>(u"spoolTable"_s)->item(0, 4)->text(), u"215 g"_s);
+    QCOMPARE(markIn(&tab), ui::Outcome::Done);
+    weigh->click(); // the next action
+    QCOMPARE(markIn(&tab), ui::Outcome::None);
 }
 
 void TestSpoolman::tabRetire()
 {
     SpoolmanTab tab(m_reader);
-    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
     loadListInTab(&tab);
     auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
     auto *retire = tab.findChild<QPushButton *>(u"spoolmanEmpty"_s);
@@ -3207,6 +4000,9 @@ void TestSpoolman::tabRetire()
     QCOMPARE(m_fake->lines().sliced(2), (QByteArrayList{"DELETE /api/v1/spool/5/tag/04A1B2C3D4E5F6"_ba,
                                                         "PATCH /api/v1/spool/5"_ba, "GET /api/v1/spool"_ba}));
     QVERIFY(logContains(log, u"Spool 5 is in the archive."_s));
+    QCOMPARE(finished.count(), 1); // not for "Cancel"
+    QCOMPARE(finished.takeFirst(), QVariantList{true});
+    QCOMPARE(markIn(&tab), ui::Outcome::None); // the spool is gone
 }
 
 void TestSpoolman::tabFindFilament()

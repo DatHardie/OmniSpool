@@ -277,13 +277,17 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     connect(m_writer, &TigerTagWrite::logMessage, this, &TigerTagTab::logMessage);
     connect(m_writer, &TigerTagWrite::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
     connect(m_read, &QPushButton::clicked, this, [this] {
+        m_card->beginAction();
         if (!m_reader->start())
             emit logMessage(m_reader->result().message);
     });
     connect(m_write, &QPushButton::clicked, this, &TigerTagTab::writeTag);
     connect(m_reader, &TigerTagRead::finished, this, &TigerTagTab::finished);
     connect(m_writer, &TigerTagWrite::finished, this, [this](bool ok) {
-        emit finished(ok);
+        const ui::Outcome outcome = ui::outcomeOf(ok, m_writer->result().code);
+        m_card->setOutcome(outcome);
+        if (outcome != ui::Outcome::None)
+            emit finished(ok);
         if (const int spool = m_banner->writeEnded(ok))
             emit written(spool, m_writer->result().identity.uid);
     });
@@ -580,6 +584,7 @@ void TigerTagTab::setData(const tigertag::Data &d)
 
 void TigerTagTab::fillFrom(const SpoolmanSpool &spool)
 {
+    m_card->startOver();
     const tigertag::Data d = spooltag::tigerTag(spool, *m_db);
     setData(d);
     // Missing values are asked for
@@ -699,6 +704,7 @@ void TigerTagTab::updateStatus()
 // ---------------------------------------------------------------------------
 void TigerTagTab::writeTag()
 {
+    m_card->beginAction();
     if (const QStringList wrong = errors(); !wrong.isEmpty()) {
         showState(wrong.join(u'\n'));
         emit logMessage(wrong.first());

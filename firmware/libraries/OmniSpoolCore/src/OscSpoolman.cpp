@@ -87,6 +87,93 @@ JsonValue number(double value)
     return {JsonValue::Kind::Number, exactNumberText(value)};
 }
 
+// 0: out of range, not given
+double within(double value, double least, double most)
+{
+    return value >= least && value <= most ? value : 0;
+}
+
+double within(const std::string &text, double least, double most)
+{
+    double value = 0;
+    return toDouble(text, &value) ? within(value, least, most) : 0;
+}
+
+double packedWeight(const filamenttag::TagValues &tag)
+{
+    return within(tag.packed(), MinWeight, MaxWeight);
+}
+
+double diameterOf(const filamenttag::TagValues &tag)
+{
+    return within(tag.diameter, 0.5, 5);
+}
+
+bool sameSizes(double weight, double diameter, const Values &values)
+{
+    return filamenttag::samePackage(weight, diameter, values.weight, values.diameter);
+}
+
+// Nothing known tells them apart
+bool sameFilament(const Filament &a, const Filament &b)
+{
+    return filamenttag::sameBrand(a.vendor, b.vendor) && fold(a.material) == fold(b.material)
+        && fold(a.name) == fold(b.name) && sameSizes(a.values.weight, a.values.diameter, b.values)
+        && (a.colorHex.empty() || b.colorHex.empty() || upperAscii(a.colorHex) == upperAscii(b.colorHex));
+}
+
+filamenttag::Match matchOf(const filamenttag::TagValues &tag, const Filament &f, bool withSizes = true)
+{
+    return filamenttag::match(tag, {f.vendor, f.material, f.name, f.colorHex, withSizes ? f.values.diameter : 0,
+                                    withSizes ? f.values.weight : 0});
+}
+
+// How well an entry of SpoolmanDB fits
+enum Rank { NoFit, Proposal, OtherSize, Certain };
+
+Rank rankOf(const filamenttag::TagValues &tag, const Filament &entry)
+{
+    using filamenttag::Match;
+    const Match match = matchOf(tag, entry);
+    if (match != Match::Proposal)
+        return match == Match::Certain ? Certain : NoFit;
+    return matchOf(tag, entry, false) == Match::Certain ? OtherSize : Proposal;
+}
+
+double gramsOf(const Choice &c)
+{
+    return c.kind == Choice::Kind::Spool && c.spool.fullWeight > 0 ? c.spool.fullWeight : c.filament.values.weight;
+}
+
+// Only where rows of one name differ
+void nameSizes(std::vector<Choice> *choices)
+{
+    for (Choice &c : *choices) {
+        const auto differs = [&](const std::function<double(const Choice &)> &size) {
+            return size(c) > 0 && std::any_of(choices->begin(), choices->end(), [&](const Choice &other) {
+                const Filament &a = c.filament, &b = other.filament;
+                return size(c) != size(other)
+                    && fold(productName(a.vendor, a.material, a.name)) == fold(productName(b.vendor, b.material, b.name));
+            });
+        };
+        if (differs(gramsOf))
+            c.size = numberText(std::round(gramsOf(c))) + " g";
+        if (differs([](const Choice &one) { return one.filament.values.diameter; }))
+            c.size += (c.size.empty() ? "" : ", ") + numberText(c.filament.values.diameter) + " mm";
+    }
+}
+
+// Column size in Spoolman, in letters
+std::string shortened(const std::string &utf8)
+{
+    std::size_t letters = 0, end = 0;
+    for (; end < utf8.size(); ++end) {
+        if ((static_cast<unsigned char>(utf8[end]) & 0xC0) != 0x80 && ++letters > 64)
+            break;
+    }
+    return trimmed(utf8.substr(0, end));
+}
+
 } // namespace
 
 std::string Spool::firstColor() const
@@ -103,6 +190,30 @@ std::string productName(const std::string &vendor, const std::string &material, 
             out += (out.empty() ? "" : " ") + part;
     }
     return out;
+}
+
+std::string choiceName(const Choice &choice, bool withMaker)
+{
+    const Filament &f = choice.filament;
+    const std::string name = withMaker || f.name.empty() ? productName(f.vendor, f.material, f.name) : f.name;
+    return name + (name.empty() || choice.size.empty() ? "" : ", ") + choice.size;
+}
+
+std::vector<Choice> choicesOf(const Offer &offer, const Filament &filament)
+{
+    std::vector<Choice> out{{Choice::Kind::Filament, filament, {}, {}}};
+    for (const Spool &s : offer.spools) {
+        if (s.filamentId == filament.id)
+            out.push_back({Choice::Kind::Spool, filament, s, {}});
+    }
+    nameSizes(&out);
+    return out;
+}
+
+double startWeight(const Offer &offer, const Choice &choice)
+{
+    const double own = within(offer.tag.weight, MinWeight, MaxWeight); // as weighed
+    return own > 0 ? own : choice.filament.values.weight;
 }
 
 Text weighProblem(const Spool &spool, double scale, double emptySpool)
@@ -147,6 +258,32 @@ Text orderText(Order order)
     case Order::Left: return OSC_TR("SpoolmanLink", "Least left first");
     }
     return {};
+}
+
+std::vector<int> searchSpools(const std::vector<Spool> &spools, const std::string &text, bool withoutTag)
+{
+    std::vector<std::string> words;
+    const std::string wanted = fold(text);
+    for (std::size_t from = 0; from < wanted.size();) {
+        const std::size_t to = std::min(wanted.find(' ', from), wanted.size());
+        if (to > from)
+            words.push_back(wanted.substr(from, to - from));
+        from = to + 1;
+    }
+    std::vector<int> found;
+    for (std::size_t i = 0; i < spools.size(); ++i) {
+        const Spool &s = spools[i];
+        if (withoutTag && s.isTagged())
+            continue;
+        const std::string all = words.empty()
+            ? std::string()
+            : fold("#" + std::to_string(s.id) + ' ' + s.vendor + ' ' + s.material + ' ' + s.filament + ' '
+                              + s.location);
+        if (std::all_of(words.begin(), words.end(),
+                        [&all](const std::string &word) { return all.find(word) != std::string::npos; }))
+            found.push_back(static_cast<int>(i));
+    }
+    return found;
 }
 
 void sortSpools(std::vector<Spool> *spools, Order order)
@@ -547,8 +684,14 @@ Job::Next Job::begin(Kind kind, const std::vector<std::string> &uids, int spoolI
     m_filaments.clear();
     m_locations.clear();
     m_log.clear();
+    m_offer = {};
+    m_catalog.clear();
+    m_page = 0;
+    m_rank = NoFit;
+    m_density = 0;
     m_changed = m_byScale = false;
-    const bool find = kind == Kind::FindSpools || kind == Kind::FindFilaments || kind == Kind::Scan;
+    const bool find = kind == Kind::FindSpools || kind == Kind::FindFilaments || kind == Kind::Scan
+        || kind == Kind::Offer || kind == Kind::Create;
     const bool change = kind == Kind::Link || kind == Kind::Move || kind == Kind::Unlink;
     for (const std::string &uid : uids) {
         const std::string normalized = normalizeUid(uid);
@@ -646,6 +789,20 @@ Job::Next Job::answered(const Response &response)
             readLocations(response.body);
         }
         break;
+    case State::Filaments:
+        return onFilaments(response.body);
+    case State::Catalog:
+        return onCatalog(response.body);
+    case State::Materials:
+        if (m_result.ok())
+            readDensity(response.body);
+        return finishOffer();
+    case State::Vendors:
+        return m_result.ok() ? onVendors(response.body) : finish();
+    case State::NewVendor:
+    case State::NewFilament:
+    case State::NewSpool:
+        return m_result.ok() ? onCreated(response.body) : finish();
     case State::Delete:
         return onDeleted();
     case State::Post:
@@ -696,6 +853,8 @@ Job::Next Job::afterInfo()
     case Kind::Move:
     case Kind::Unlink:
         return deleteTag();
+    case Kind::Offer:
+        return listSpools();
     case Kind::Scan: // new enough, but refused
         m_result.httpStatus = 404;
         return fail(Error::Http, OSC_TR("SpoolmanClient", "The Spoolman server answered with HTTP %1.").arg(404));
@@ -705,6 +864,7 @@ Job::Next Job::afterInfo()
     case Kind::Retire:
     case Kind::Locations:
     case Kind::Relocate:
+    case Kind::Create:
         break;
     }
     return finish();
@@ -727,6 +887,8 @@ Job::Next Job::onList(const Bytes &body)
         m_filaments.clear();
         return fail(Error::BadReply, badReply());
     }
+    if (m_kind == Kind::Offer || m_kind == Kind::Create)
+        return onSpools();
     // Do not trust the filter alone
     if (m_kind != Kind::Spools) {
         m_spools = withTag(m_spools, m_uids.front());
@@ -793,28 +955,426 @@ Job::Next Job::postTag()
     return send(State::Post, "POST", "/spool/" + std::to_string(m_spoolId) + "/tag", {}, compactJson(body));
 }
 
-Job::Next Job::onPosted(const Bytes &body)
+void Job::setHolder(const Holder &holder)
 {
     const std::string &uid = m_uids.front();
+    m_result.error = Error::Conflict;
+    m_result.holder = holder;
+    if (holder.spoolId > 0)
+        m_result.message = OSC_TR("SpoolmanClient", "Tag %1 is already linked to spool %2.")
+                               .arg(uid).arg(holder.spoolId);
+    else if (holder.filamentId > 0)
+        m_result.message = OSC_TR("SpoolmanClient", "Tag %1 is already linked to filament %2.")
+                               .arg(uid).arg(holder.filamentId);
+}
+
+Job::Next Job::onPosted(const Bytes &body)
+{
     if (m_result.httpStatus == 409) {
         JsonObject object;
-        m_result.error = Error::Conflict;
-        if (m_parser.object(body, &object))
-            m_result.holder = {std::max(intAt(object, "spool_id"), 0), std::max(intAt(object, "filament_id"), 0)};
-        const Holder &holder = m_result.holder;
-        if (holder.spoolId > 0)
-            m_result.message = OSC_TR("SpoolmanClient", "Tag %1 is already linked to spool %2.")
-                                   .arg(uid).arg(holder.spoolId);
-        else if (holder.filamentId > 0)
-            m_result.message = OSC_TR("SpoolmanClient", "Tag %1 is already linked to filament %2.")
-                                   .arg(uid).arg(holder.filamentId);
+        m_parser.object(body, &object);
+        setHolder({std::max(intAt(object, "spool_id"), 0), std::max(intAt(object, "filament_id"), 0)});
     }
     if (m_kind == Kind::Move) {
         if (!m_result.ok())
             m_result.message = OSC_TR("SpoolmanClient", "Tag %1 is now not linked to anything: %2")
-                                   .arg(uid).arg(m_result.message);
+                                   .arg(m_uids.front()).arg(m_result.message);
     }
     return finish();
+}
+
+// ---- Job: new spool
+
+namespace {
+
+constexpr std::size_t CatalogPage = 100; // Spoolman gives no more
+constexpr int CatalogPages = 10;         // enough for any maker
+
+} // namespace
+
+Job::Next Job::offer(const std::string &uid, const filamenttag::TagValues &tag)
+{
+    Next next = begin(Kind::Offer, {uid}, 0, {});
+    if (!next.finished) {
+        m_offer.uid = m_uids.front();
+        m_offer.tag = tag;
+    }
+    return next;
+}
+
+Job::Next Job::create(const std::string &uid, const NewSpool &spool)
+{
+    if (Next invalid = begin(Kind::Create, {uid}, 0, {}); invalid.finished)
+        return invalid;
+    m_new = spool;
+    // A try before may have made some
+    return m_new.filament.id > 0 ? listSpools() : send(State::Filaments, "GET", "/filament");
+}
+
+Job::Next Job::listSpools()
+{
+    return send(State::List, "GET", "/spool", "allow_archived=true");
+}
+
+Job::Next Job::onSpools()
+{
+    std::vector<Spool> spools = std::move(m_spools);
+    m_spools = withTag(spools, m_uids.front());
+    if (m_kind == Kind::Offer) {
+        if (!m_spools.empty())
+            return finish();
+        for (const Spool &s : spools)
+            m_offer.lastSpool = std::max(m_offer.lastSpool, s.id);
+        std::copy_if(std::make_move_iterator(spools.begin()), std::make_move_iterator(spools.end()),
+                     std::back_inserter(m_spools), [](const Spool &s) { return !s.isTagged() && !s.archived; });
+        return send(State::Filaments, "GET", "/filament");
+    }
+    const std::vector<Spool> owners = std::move(m_spools);
+    m_spools.clear();
+    // Made by a try before, unused since
+    const auto isOurs = [this](const Spool &s) {
+        return m_new.again && s.id > m_new.lastSpool && s.filamentId > 0 && s.filamentId == m_new.filament.id
+            && filamenttag::samePackage(m_new.weight, 0, s.fullWeight, 0) && s.lastUsed.empty() && s.location.empty();
+    };
+    if (!owners.empty() && isOurs(owners.front())) {
+        m_spoolId = owners.front().id;
+        return finish();
+    }
+    for (const Spool &s : spools) {
+        if (isOurs(s) && !s.isTagged() && !s.archived)
+            m_spoolId = s.id;
+    }
+    if (m_spoolId > 0)
+        return postTag();
+    if (!owners.empty()) {
+        setHolder({owners.front().id, 0});
+        return finish();
+    }
+    if (m_new.filament.id > 0)
+        return postSpool();
+    return m_new.filament.vendorId > 0 || m_new.filament.vendor.empty() ? postFilament()
+                                                                         : send(State::Vendors, "GET", "/vendor");
+}
+
+Job::Next Job::onFilaments(const Bytes &body)
+{
+    if (!m_result.ok() || !m_parser.filaments(body, &m_filaments)) {
+        m_spools.clear();
+        m_filaments.clear();
+        return m_result.ok() ? fail(Error::BadReply, badReply()) : finish();
+    }
+    std::vector<Filament> owners = withTag(m_filaments, m_uids.front());
+    if (m_kind == Kind::Create) {
+        const std::vector<Filament> filaments = std::move(m_filaments);
+        m_filaments.clear();
+        if (!owners.empty()) {
+            setHolder({0, owners.front().id});
+            return finish();
+        }
+        Filament &wanted = m_new.filament;
+        for (const Filament &f : filaments) {
+            if (wanted.vendorId <= 0 && !wanted.vendor.empty() && filamenttag::sameBrand(f.vendor, wanted.vendor))
+                wanted.vendorId = f.vendorId;
+            if (f.id > m_new.lastFilament && sameFilament(f, wanted))
+                wanted.id = f.id;
+        }
+        return listSpools();
+    }
+    if (!owners.empty()) {
+        m_spools.clear();
+        m_filaments = std::move(owners);
+        return finish();
+    }
+    for (const Filament &f : m_filaments)
+        m_offer.lastFilament = std::max(m_offer.lastFilament, f.id);
+    // Its entries always name maker and material
+    const filamenttag::TagValues &tag = m_offer.tag;
+    return filamenttag::sameBrand(tag.brand, {}) || tag.product().empty() ? onCatalog({}) : searchCatalog();
+}
+
+Job::Next Job::searchCatalog()
+{
+    // Single words: "BambuLab" finds "Bambu Lab"
+    const filamenttag::TagValues &tag = m_offer.tag;
+    std::string words;
+    for (const char c : trimmed(tag.brand) + ' ' + (tag.material.empty() ? tag.detail : tag.material)) {
+        if (c >= 'A' && c <= 'Z' && !words.empty() && words.back() >= 'a' && words.back() <= 'z')
+            words += ' ';
+        words += c == '-' ? ' ' : c;
+    }
+    return send(State::Catalog, "GET", "/external/filament/search",
+                "query=" + percentEncoded(words) + "&limit=" + std::to_string(CatalogPage)
+                    + "&offset=" + std::to_string(m_page * CatalogPage));
+}
+
+Job::Next Job::onCatalog(const Bytes &body)
+{
+    const filamenttag::TagValues &tag = m_offer.tag;
+    std::vector<Filament> page;
+    // Without it, the tag's own values are left
+    if (m_state != State::Catalog || !m_result.ok() || !m_parser.catalog(body, &page))
+        page.clear();
+    for (Filament &entry : page) {
+        const Rank rank = rankOf(tag, entry);
+        if (rank > m_rank) {
+            m_rank = rank;
+            m_catalog.clear();
+        }
+        if (rank == m_rank && rank != NoFit)
+            m_catalog.push_back(std::move(entry));
+    }
+    if (page.size() >= CatalogPage && ++m_page < CatalogPages)
+        return searchCatalog();
+    const bool needsDensity =
+        m_rank < OtherSize && certainFilament() < 0 && newFilament(nullptr).values.density <= 0;
+    if (needsDensity && diameterOf(tag) > 0 && !tag.product().empty())
+        return send(State::Materials, "GET", "/external/material");
+    return finishOffer();
+}
+
+// By its exact name; "Flexible (TPU)" is TPU
+void Job::readDensity(const Bytes &body)
+{
+    bool exact = false;
+    JsonList materials(body.size(), [this, &exact](const std::string &json) {
+        JsonObject one;
+        if (exact || !m_parser.object(json, &one))
+            return true;
+        const std::string name = fold(stringAt(one, "material"));
+        const auto is = [&name](const std::string &wanted) {
+            const std::string inBrackets = '(' + fold(wanted) + ')';
+            return !wanted.empty()
+                && (name == fold(wanted)
+                    || (name.size() > inBrackets.size()
+                        && name.compare(name.size() - inBrackets.size(), inBrackets.size(), inBrackets) == 0));
+        };
+        exact = is(m_offer.tag.detail);
+        if (exact || is(m_offer.tag.material))
+            toDouble(jsonValue(one, "density").text, &m_density);
+        return true;
+    });
+    materials.feed(body.data(), body.size());
+}
+
+int Job::certainFilament() const
+{
+    filamenttag::OnlyCertain only;
+    for (const Filament &f : m_filaments)
+        only.add(f.id, matchOf(m_offer.tag, f));
+    return only.id();
+}
+
+// entry: of SpoolmanDB; none: the tag alone
+Filament Job::newFilament(const Filament *entry) const
+{
+    const filamenttag::TagValues &tag = m_offer.tag;
+    const double weight = packedWeight(tag), diameter = diameterOf(tag), density = within(tag.density, 0.3, 10);
+    Filament f;
+    Values &v = f.values;
+    if (entry) {
+        f = *entry;
+        // The entry is of another package
+        if (!sameSizes(weight, diameter, v)) {
+            f.externalId.clear();
+            v.emptySpool.reset();
+        }
+    } else {
+        f.vendor = filamenttag::sameBrand(tag.brand, {}) ? std::string() : tag.brand;
+        f.material = tag.material.empty() ? tag.detail : tag.material;
+        f.name = tag.color.empty() ? tag.detail : tag.color;
+        f.colorHex = tag.rgb();
+        // So that the next such tag finds it
+        if (matchOf(tag, f) == filamenttag::Match::Proposal) {
+            if (fold(tag.detail).find(fold(tag.material)) != std::string::npos)
+                f.material = tag.detail;
+            else if (f.name != tag.detail) // a series
+                f.name = tag.detail + ' ' + f.name;
+        }
+        v.density = m_density;
+    }
+    f.vendor = shortened(f.vendor);
+    f.material = shortened(f.material);
+    f.name = shortened(f.name);
+    v.weight = weight > 0 ? weight : within(v.weight, MinWeight, MaxWeight);
+    v.diameter = diameter > 0 ? diameter : within(v.diameter, 0.5, 5);
+    v.density = density > 0 ? density : within(v.density, 0.3, 10);
+    if (v.extruderTemp <= 0)
+        v.extruderTemp = tag.nozzleMax > 0 ? tag.nozzleMax : tag.nozzleMin;
+    if (v.bedTemp <= 0)
+        v.bedTemp = tag.bedMax > 0 ? tag.bedMax : tag.bedMin;
+    if (tag.emptySpool && *tag.emptySpool >= 0 && *tag.emptySpool <= MaxWeight)
+        v.emptySpool = tag.emptySpool;
+    return f;
+}
+
+Job::Next Job::finishOffer()
+{
+    using filamenttag::Match;
+    m_result = {}; // of the catalog
+    Offer &offer = m_offer;
+    int chosen = certainFilament();
+    std::vector<const Filament *> known;
+    for (const Match wanted : {Match::Certain, Match::Proposal}) {
+        for (const Filament &f : m_filaments) {
+            if (matchOf(offer.tag, f) == wanted)
+                known.push_back(&f);
+        }
+    }
+    std::vector<Filament> made;
+    // One in Spoolman already stands for it
+    const auto add = [&](Filament f, bool hasReel) {
+        if (f.values.density <= 0 || f.values.diameter <= 0)
+            return;
+        auto same = std::find_if(m_filaments.begin(), m_filaments.end(), [&f](const Filament &one) {
+            return !f.externalId.empty() && one.externalId == f.externalId;
+        });
+        if (same != m_filaments.end() && m_rank == Certain && m_catalog.size() == 1 && chosen < 0)
+            chosen = same->id;
+        if (same == m_filaments.end())
+            same = std::find_if(m_filaments.begin(), m_filaments.end(), [&](const Filament &one) {
+                // By its name: the shade may differ
+                return sameFilament(one, f)
+                    || (!offer.tag.color.empty() && matchOf(offer.tag, one) == Match::Certain
+                        && matchOf(offer.tag, f) == Match::Certain
+                        && sameSizes(f.values.weight, f.values.diameter, one.values));
+            });
+        if (same != m_filaments.end()) {
+            if (std::find(known.begin(), known.end(), &*same) == known.end())
+                known.push_back(&*same);
+            return;
+        }
+        const auto twin = std::find_if(made.begin(), made.end(),
+                                       [&f](const Filament &one) { return sameFilament(one, f); });
+        if (twin == made.end()) {
+            made.push_back(std::move(f));
+        } else if (hasReel && twin->externalId != f.externalId) {
+            // Only the reel differs: which one is unknown
+            twin->externalId.clear();
+            if (twin->values.emptySpool != f.values.emptySpool)
+                twin->values.emptySpool.reset();
+        }
+    };
+    const double weight = packedWeight(offer.tag), diameter = diameterOf(offer.tag);
+    for (const bool sizesFit : {true, false}) {
+        for (const Filament &entry : m_catalog) {
+            if (sameSizes(weight, diameter, entry.values) == sizesFit)
+                add(newFilament(&entry), sizesFit);
+        }
+    }
+    if (m_rank < OtherSize && chosen < 0) {
+        const Filament own = newFilament(nullptr);
+        add(own, false);
+        if (made.empty() && (own.values.density <= 0 || own.values.diameter <= 0))
+            offer.problem = OSC_TR("SpoolmanLink", "Spoolman needs the density and the diameter of a new filament, and "
+                                                   "this tag does not have them. Choose another filament or create it "
+                                                   "in Spoolman first.");
+    }
+
+    for (const Filament *f : known) {
+        if (f->id == chosen)
+            offer.chosen = static_cast<int>(offer.choices.size());
+        offer.choices.push_back({Choice::Kind::Filament, *f, {}, {}});
+    }
+    // Those of the chosen one first
+    for (const bool ofChosen : {true, false}) {
+        for (Spool &s : m_spools) {
+            if (s.id <= 0 || (s.filamentId == chosen) != ofChosen)
+                continue;
+            const auto of = std::find_if(known.begin(), known.end(),
+                                         [&s](const Filament *f) { return f->id == s.filamentId; });
+            if (of != known.end())
+                offer.choices.push_back({Choice::Kind::Spool, **of, std::move(s), {}});
+            else
+                offer.spools.push_back(std::move(s));
+            s.id = 0; // moved
+        }
+    }
+    if (offer.choices.empty() && made.size() == 1 && m_rank != Proposal)
+        offer.chosen = 0;
+    for (Filament &f : made)
+        offer.choices.push_back({Choice::Kind::New, std::move(f), {}, {}});
+    nameSizes(&offer.choices);
+    offer.filaments = std::move(m_filaments);
+    m_filaments.clear();
+    m_spools.clear();
+    m_catalog.clear();
+    return finish();
+}
+
+Job::Next Job::onVendors(const Bytes &body)
+{
+    Filament &wanted = m_new.filament;
+    JsonList vendors(body.size(), [this, &wanted](const std::string &json) {
+        JsonObject one;
+        if (wanted.vendorId <= 0 && m_parser.object(json, &one)
+            && filamenttag::sameBrand(stringAt(one, "name"), wanted.vendor))
+            wanted.vendorId = intAt(one, "id");
+        return true;
+    });
+    // Not all read: it could come twice
+    if (!vendors.feed(body.data(), body.size()) || !vendors.isComplete())
+        return fail(Error::BadReply, badReply());
+    return wanted.vendorId > 0 ? postFilament()
+                               : send(State::NewVendor, "POST", "/vendor", {},
+                                      compactJson({{"name", jsonString(wanted.vendor)}}));
+}
+
+Job::Next Job::postFilament()
+{
+    const Filament &f = m_new.filament;
+    JsonObject fields{{"density", number(f.values.density)}, {"diameter", number(f.values.diameter)}};
+    const auto text = [&fields](const char *key, const std::string &value) {
+        if (!value.empty())
+            jsonInsert(&fields, key, jsonString(value));
+    };
+    const auto size = [&fields](const char *key, double value) {
+        if (value > 0)
+            jsonInsert(&fields, key, number(value));
+    };
+    text("name", f.name);
+    text("material", f.material);
+    text("external_id", f.externalId);
+    text(f.colorDirection.empty() ? "color_hex" : "multi_color_hexes", f.colorHex);
+    text("multi_color_direction", f.colorDirection);
+    size("vendor_id", f.vendorId);
+    size("weight", f.values.weight);
+    size("settings_extruder_temp", f.values.extruderTemp);
+    size("settings_bed_temp", f.values.bedTemp);
+    if (f.values.emptySpool)
+        jsonInsert(&fields, "spool_weight", number(*f.values.emptySpool));
+    return send(State::NewFilament, "POST", "/filament", {}, compactJson(fields));
+}
+
+Job::Next Job::postSpool()
+{
+    JsonObject fields{{"filament_id", jsonNumber(m_new.filament.id)}};
+    // Without its own, Spoolman tells a wrong rest
+    if (m_new.weight > 0) {
+        jsonInsert(&fields, "initial_weight", number(m_new.weight));
+        if (m_new.remaining && *m_new.remaining < m_new.weight)
+            jsonInsert(&fields, "remaining_weight", number(std::max(*m_new.remaining, 0.0)));
+    }
+    if (m_new.emptySpool && *m_new.emptySpool >= 0 && *m_new.emptySpool <= MaxWeight)
+        jsonInsert(&fields, "spool_weight", number(*m_new.emptySpool));
+    return send(State::NewSpool, "POST", "/spool", {}, compactJson(fields));
+}
+
+Job::Next Job::onCreated(const Bytes &body)
+{
+    JsonObject object;
+    const int id = m_parser.object(body, &object) ? intAt(object, "id") : 0;
+    if (id <= 0)
+        return fail(Error::BadReply, badReply());
+    if (m_state == State::NewVendor) {
+        m_new.filament.vendorId = id;
+        return postFilament();
+    }
+    if (m_state == State::NewFilament) {
+        m_new.filament.id = id;
+        return postSpool();
+    }
+    m_spoolId = id;
+    return postTag();
 }
 
 // ---- Flow
@@ -892,16 +1452,43 @@ void Flow::relocate(int spoolId, const std::string &location)
     m_location = trimmed(location);
 }
 
+void Flow::offer(const std::string &uid, const filamenttag::TagValues &tag)
+{
+    const std::string normalized = normalizeUid(uid);
+    m_action = Action::Offer;
+    m_uids = {normalized.empty() ? uid : normalized};
+    m_tag = tag;
+}
+
+void Flow::create(Offer &offer, const Choice &choice, double weight)
+{
+    const Filament &f = choice.filament;
+    const std::string name = productName(f.vendor, f.material, f.name);
+    if (choice.kind == Choice::Kind::Spool)
+        return link(choice.spool.id, offer.uid, name);
+    m_action = Action::Create;
+    m_uids = {offer.uid};
+    m_name = name;
+    m_new = {f, within(weight, MinWeight, MaxWeight), offer.tag.remaining, offer.tag.emptySpool, offer.lastSpool,
+             offer.lastFilament, std::exchange(offer.tried, true)};
+}
+
 Flow::Next Flow::begin(const std::string &plainServer)
 {
     // Used before: from the start again
     if (m_action == Action::Move || m_action == Action::Holder)
-        m_action = Action::Link;
+        m_action = m_creating ? Action::Create : Action::Link;
     else if (m_action == Action::FindFilaments)
         m_action = Action::FindSpools;
+    m_creating = m_action == Action::Create;
     m_outcome = {};
     m_log.clear();
     m_plainServer = plainServer;
+    if (m_action == Action::Offer && !m_tag.usable()) {
+        m_outcome.code = errorCode(Error::Input);
+        return finish(m_tag.problem.isEmpty() ? OSC_TR("SpoolmanLink", "There is no filament data on this tag.")
+                                              : m_tag.problem);
+    }
     if (m_action == Action::Retire)
         return askRetire();
     if (m_action != Action::Unlink)
@@ -985,6 +1572,8 @@ Flow::Next Flow::answer(bool yes)
     }
     if (m_asked == "spoolman-unlink" || m_asked == "spoolman-empty")
         return yes ? login() : declined({});
+    if (!yes && m_creating) // the spool is there
+        return finish(notLinked(m_outcome.message));
     if (!yes) {
         const Holder holder = m_outcome.holder;
         m_outcome = {};
@@ -1040,6 +1629,13 @@ Flow::Next Flow::run(Action action)
         return advance(m_job.fetchLocations());
     case Action::Relocate:
         return advance(m_job.relocate(m_spoolId, m_location));
+    case Action::Offer:
+        return advance(m_job.offer(uid(), m_tag));
+    case Action::Create: {
+        Job::Next first = m_job.create(uid(), m_new);
+        m_new.again = true; // at the next begin()
+        return advance(std::move(first));
+    }
     }
     return advance(m_job.check());
 }
@@ -1082,6 +1678,12 @@ Flow::Next Flow::askMove(const std::string &holderName)
     return ask(std::move(question));
 }
 
+Text Flow::notLinked(const Text &reason) const
+{
+    //: %1 = spool number, %2 = reason
+    return OSC_TR("SpoolmanLink", "Spool #%1 was created, but the tag is not linked: %2").arg(m_spoolId).arg(reason);
+}
+
 // The text is shown, too
 Flow::Next Flow::finish(const Text &message)
 {
@@ -1117,13 +1719,21 @@ Flow::Next Flow::ended()
     m_outcome.filaments = m_job.takeFilaments();
     m_outcome.locations = m_job.locations();
     m_outcome.remaining = m_job.remaining();
-    if (m_action == Action::Move)
+    m_outcome.offer = m_job.takeOffer();
+    if (m_action == Action::Create)
+        m_spoolId = m_job.spoolId();
+    const bool isMove = m_action == Action::Move;
+    if (m_creating || (r.ok() && (isMove || m_action == Action::Link)))
+        m_outcome.spoolId = m_spoolId;
+    if (isMove)
         m_outcome.moveTried = true; // holder: the former owner
     else
         m_outcome.holder = r.holder;
     if (!r.ok()) {
-        if (m_action != Action::Link || r.error != Error::Conflict || !r.holder.isValid())
-            return finish(r.message);
+        const bool isMade = m_creating && m_spoolId > 0;
+        if (isMove || (m_action != Action::Link && !isMade) || r.error != Error::Conflict || !r.holder.isValid())
+            return finish(isMade ? notLinked(r.message) : r.message);
+        m_outcome.message = r.message;
         return run(Action::Holder);
     }
     switch (m_action) {
@@ -1134,10 +1744,18 @@ Flow::Next Flow::ended()
                                              "%2 or newer.").arg(m_outcome.version).arg(minimumVersion()));
     case Action::Link:
     case Action::Move:
+    case Action::Create:
+        if (m_creating)
+            return finish(OSC_TR("SpoolmanLink", "Spool #%1 created and linked to the tag.").arg(m_spoolId));
         return finish(OSC_TR("SpoolmanLink", "Tag %1 linked to spool %2.").arg(uid()).arg(m_spoolId));
+    case Action::Offer:
     case Action::FindSpools:
-        return finish(OSC_TR("SpoolmanLink", "Tag %1 belongs to spool %2.")
-                          .arg(uid()).arg(m_outcome.spools.front().id));
+        if (!m_outcome.spools.empty())
+            return finish(OSC_TR("SpoolmanLink", "Tag %1 belongs to spool %2.")
+                              .arg(uid()).arg(m_outcome.spools.front().id));
+        if (m_outcome.filaments.empty())
+            break; // the offer says it
+        [[fallthrough]];
     case Action::FindFilaments: {
         if (m_outcome.filaments.empty())
             return finish(OSC_TR("SpoolmanLink", "No spool or filament is linked to tag %1.").arg(uid()));

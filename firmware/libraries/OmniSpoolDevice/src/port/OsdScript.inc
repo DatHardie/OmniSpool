@@ -348,7 +348,7 @@ void lookAfterClearing()
 void scriptSetup(const char *what, char *answer, std::size_t size)
 {
     const char *const keys[] = {PrefSetup, PrefLanguage, PrefHidden, PrefOffSeconds, PrefMakers, PrefSounds,
-                                PrefBrightness};
+                                PrefBrightness, PrefSpoolOrder};
     Preferences prefs;
     if (!prefs.begin(Prefs, false)) {
         snprintf(answer, size, "unknown");
@@ -594,7 +594,7 @@ void scriptCard()
             g_spoolman->load(number != 0);
         else if (sscanf(what, "link %d", &number) == 1)
             g_spoolman->link(number);
-        else if (sscanf(what, "tag %15s", user) == 1) // not on its own pages
+        else if (sscanf(what, "tag %15s", user) == 1) // not on Start or its own pages
             g_spoolman->setTag(user);
         else if (strcmp(what, "unlink") == 0)
             g_spoolman->unlink();
@@ -604,10 +604,11 @@ void scriptCard()
             g_spoolman->cancel();
         const SpoolmanView &v = g_spoolman->view(); // no address, no user
         snprintf(g_cardAnswer, sizeof g_cardAnswer,
-                 "state=%d action=%d code=%s key=%d stored=%d listed=%d spools=%u owner=%d spool=%d filament=%d "
-                 "stack=%u ramlow=%u psram=%u text=%.90s",
+                 "state=%d action=%d code=%s key=%d stored=%d listed=%d spools=%u order=%s owner=%d spool=%d "
+                 "filament=%d stack=%u ramlow=%u psram=%u text=%.90s",
                  static_cast<int>(v.state), static_cast<int>(v.action), v.code.c_str(), v.askKey,
-                 v.stored, v.listed, static_cast<unsigned>(v.spools.size()), v.ownerKnown, v.spool ? v.spool->id : 0,
+                 v.stored, v.listed, static_cast<unsigned>(v.spools.size()),
+                 osc::spoolman::orderId(g_spoolman->order()), v.ownerKnown, v.spool ? v.spool->id : 0,
                  v.filament ? v.filament->id : 0, httpStackLeft(),
                  static_cast<unsigned>(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)),
                  static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)), v.message.render().c_str());

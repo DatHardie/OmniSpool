@@ -8,6 +8,7 @@
 #include <OscJsonList.h>
 #include <OsdSpoolman.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -44,6 +45,7 @@ public:
             abandoned += m_call ? 1 : 0;
             m_call.reset();
         };
+        h.scan = SpoolmanClient::parser().scan;
         return h;
     }
 
@@ -65,6 +67,7 @@ public:
         bool archived = false;
         std::vector<std::string> tags;
         std::string rest; // more JSON members
+        std::string location = {};
     };
     std::vector<Entry> spools, filaments;
     std::string version = "0.27.1";
@@ -74,6 +77,8 @@ public:
     int failAt = 0;            // 1: the next request fails
     int failStatus = 500;
     std::string badList;       // instead of a list
+    std::vector<std::string> locations; // Spoolman's own
+    std::string scanned;       // body of the last scan
     std::vector<std::string> lines;
     std::vector<std::string> bodies; // of PATCH and PUT
     double measured = 215;           // left, answer to a PUT
@@ -89,6 +94,36 @@ private:
         return "\"tags\":[" + text + "]";
     }
 
+    static std::string object(const Entry &e, bool isSpool)
+    {
+        std::string text = "{\"id\":" + std::to_string(e.id);
+        if (isSpool)
+            text += ",\"filament\":{\"id\":" + std::to_string(100 + e.id) + ',' + e.filament + "},\"archived\":"
+                + (e.archived ? "true" : "false");
+        else
+            text += ',' + e.filament;
+        if (!e.location.empty())
+            text += ",\"location\":\"" + e.location + '"';
+        return text + (e.rest.empty() ? "" : ',' + e.rest) + ',' + tagsOf(e) + '}';
+    }
+
+    // Owner of the tag with its data
+    std::string owner(const std::string &uid) const
+    {
+        std::string text = "{\"uid\":\"" + uid + '"';
+        for (const auto *entries : {&spools, &filaments}) {
+            const bool isSpool = entries == &spools;
+            const std::string name = isSpool ? "spool" : "filament";
+            const auto e = std::find_if(entries->begin(), entries->end(), [&uid](const Entry &one) {
+                return std::find(one.tags.begin(), one.tags.end(), uid) != one.tags.end();
+            });
+            const bool found = e != entries->end();
+            text += ",\"matched_" + name + "_id\":" + (found ? std::to_string(e->id) : "null") + ",\"" + name + "\":"
+                + (found ? object(*e, isSpool) : "null");
+        }
+        return text + '}';
+    }
+
     std::string list(const osc::spoolman::Request &r, bool wantSpools) const
     {
         const std::size_t at = r.query.find("tag=");
@@ -99,14 +134,7 @@ private:
             const bool tagged = tag.empty() || std::find(e.tags.begin(), e.tags.end(), tag) != e.tags.end();
             if (!tagged || (e.archived && !archived))
                 continue;
-            text += text.empty() ? "" : ", ";
-            text += "{\"id\":" + std::to_string(e.id);
-            if (wantSpools)
-                text += ",\"filament\":{\"id\":" + std::to_string(100 + e.id) + ',' + e.filament + "},\"archived\":"
-                    + (e.archived ? "true" : "false");
-            else
-                text += ',' + e.filament;
-            text += (e.rest.empty() ? "" : ',' + e.rest) + ',' + tagsOf(e) + '}';
+            text += (text.empty() ? "" : ", ") + object(e, wantSpools);
         }
         return '[' + text + ']';
     }
@@ -151,6 +179,8 @@ private:
             answer += ",\"remaining_weight\":" + std::to_string(measured);
         else if (r.body.find("\"archived\":true") != std::string::npos)
             e->archived = true;
+        else if (r.body.find("\"location\":") != std::string::npos)
+            e->location = osc::stringAt(body, "location");
         return {Response::Kind::Answer, 200, answer + '}', {}, {}};
     }
 
@@ -167,6 +197,19 @@ private:
         };
         if (r.path == "/api/v1/info")
             return ok(200, "{\"version\":\"" + version + "\"}");
+        if (r.path == "/api/v1/tag/scan") {
+            scanned = r.body;
+            osc::JsonObject body;
+            corebridge::parseJsonObject(r.body, &body);
+            return osc::spoolman::supportsTags(version) ? ok(200, owner(osc::stringAt(body, "uid")))
+                                                        : ok(404, R"({"detail":"Not Found"})");
+        }
+        if (r.path == "/api/v1/setting/locations") { // a list as text
+            std::string names;
+            for (const std::string &name : locations)
+                names += (names.empty() ? "" : ",") + ("\\\"" + name + "\\\"");
+            return ok(200, "{\"value\":\"[" + names + "]\",\"is_set\":true,\"type\":\"array\"}");
+        }
         if (r.verb == "GET")
             return ok(200, !badList.empty() ? badList : list(r, r.path == "/api/v1/spool"));
         // /api/v1/spool/5/tag or .../tag/04A1

@@ -306,6 +306,7 @@ void Ui::tigerProductsScreen()
         }
         m_product = std::move(product);
         m_formSpool = 0; // another filament
+        m_taken = {};
         m_formY = 0;
         open(Page::Form);
     });

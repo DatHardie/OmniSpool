@@ -67,6 +67,8 @@ private:
     void startReset(const QString &uid);
     bool readyForLink();
     bool startAnalysis();
+    // marked: it writes; declined: no finished()
+    void end(bool ok, const QString &code, bool marked);
     void onAnalysisFinished(bool ok, const QString &error);
     // Analysis text, summary in view, log line
     void showAnalysis(const taganalysis::Report &report, const std::vector<osc::tagreport::Field> &extra);
@@ -83,6 +85,7 @@ private:
     QList<QWidget *> m_tiles;
     QStackedLayout *m_outputs; // results, console
     ui::Segments *m_chooser;
+    ui::OutcomeMark *m_mark; // of the tools that write
     QPushButton *m_scan;
     QPushButton *m_ntag;
     QPushButton *m_kdf;
@@ -107,6 +110,7 @@ private:
     NtagRead *m_ntagRead;
     TagResetFlow *m_resetFlow;
     TagCloneFlow *m_cloneFlow;
+    bool m_cloning = false; // else it reads the source
     TagAnalyzer *m_nfcVReader;
     Type5Write *m_nfcVWriter;
 };

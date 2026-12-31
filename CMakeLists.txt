@@ -139,6 +139,7 @@ qt_add_library(omnispool_lib STATIC
     src/ui/diagnosticstab.cpp src/ui/diagnosticstab.h
     src/ui/filamentchecks.cpp src/ui/filamentchecks.h
     src/ui/icons.cpp src/ui/icons.h
+    src/ui/locationdialog.cpp src/ui/locationdialog.h
     src/ui/logview.cpp src/ui/logview.h
     src/ui/messageline.cpp src/ui/messageline.h
     src/ui/ntagprotectionbox.cpp src/ui/ntagprotectionbox.h

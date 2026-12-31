@@ -207,7 +207,8 @@ private:
         if (m_kind == ListKind::Spools) {
             m_spools.emplace_back();
             osc::spoolman::Spool &spool = m_spools.back();
-            return json::parseSpool(json, &spool) && (m_kept += kept(spool, spool.filament)) <= MaxKept;
+            return json::parseSpool(json, &spool)
+                && (m_kept += kept(spool, spool.filament) + spool.location.size() + spool.lastUsed.size()) <= MaxKept;
         }
         m_filaments.emplace_back();
         osc::spoolman::Filament &filament = m_filaments.back();
@@ -459,7 +460,7 @@ unsigned httpStackLeft()
 
 Http httpClient()
 {
-    return {json::parseObject, send, next, abandon};
+    return {json::parseObject, send, next, abandon, json::parseScan};
 }
 
 } // namespace osd

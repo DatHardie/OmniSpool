@@ -66,10 +66,10 @@ std::string rgbOf(const std::string &text)
     return hex.size() == 8 && hex.compare(6, 2, "00") == 0 ? std::string() : hex.substr(0, 6);
 }
 
-bool sameSize(const std::string &tag, double product, double within)
+double numberOf(const std::string &text)
 {
     double value = 0;
-    return product <= 0 || !toDouble(tag, &value) || value <= 0 || std::fabs(value - product) <= within;
+    return toDouble(text, &value) ? value : 0;
 }
 
 std::string numberOrNone(double value)
@@ -130,6 +130,7 @@ void readOpenPrintTag(const opt::Reading &tag, TagValues *out)
     out->density = number("density");
     out->diameter = numberOrNone(number("filament_diameter"));
     out->weight = numberOrNone(opt::fullWeight(main));
+    out->nominal = numberOrNone(number(opt::WeightField));
     if (const opt::Value v = opt::valueAt(main, opt::EmptySpoolField); v.isNumber() && v.toDouble() >= 0)
         out->emptySpool = v.toDouble();
     if (const auto &aux = tag.data[static_cast<int>(opt::Region::Aux)])
@@ -276,6 +277,12 @@ bool sameBrand(const std::string &a, const std::string &b)
     return brandKey(a) == brandKey(b);
 }
 
+bool samePackage(double grams, double diameter, double otherGrams, double otherDiameter)
+{
+    const auto fits = [](double a, double b, double within) { return a <= 0 || b <= 0 || std::fabs(a - b) <= within; };
+    return fits(grams, otherGrams, 1) && fits(diameter, otherDiameter, 0.0101);
+}
+
 Match match(const TagValues &tag, const Product &product)
 {
     if (!sameBrand(tag.brand, product.brand))
@@ -309,7 +316,7 @@ Match match(const TagValues &tag, const Product &product)
     // No finish named: every one fits
     const bool oneColor = product.hex.find(',') == std::string::npos;
     const bool sameProduct = finish && (wanted.empty() ? oneColor && (detail.empty() || !otherFinish) : sameName);
-    return sameProduct && sameSize(tag.diameter, product.diameter, 0.0101) && sameSize(tag.weight, product.weight, 1)
+    return sameProduct && samePackage(numberOf(tag.packed()), numberOf(tag.diameter), product.weight, product.diameter)
                ? Match::Certain : Match::Proposal;
 }
 

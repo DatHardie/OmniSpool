@@ -287,4 +287,21 @@ std::string exactNumberText(double value)
     return sign + digits + std::string(static_cast<size_t>(whole - count), '0');
 }
 
+std::string percentEncoded(const std::string &text)
+{
+    static constexpr char Hex[] = "0123456789ABCDEF";
+    std::string out;
+    for (const char c : text) {
+        // Unreserved ones, RFC 3986 section 2.3
+        if (isDigit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-' || c == '.' || c == '_'
+            || c == '~') {
+            out += c;
+            continue;
+        }
+        const auto byte = static_cast<unsigned char>(c);
+        out += {'%', Hex[byte >> 4], Hex[byte & 0x0F]};
+    }
+    return out;
+}
+
 } // namespace osc

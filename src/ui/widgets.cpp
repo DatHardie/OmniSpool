@@ -1,13 +1,18 @@
 #include "widgets.h"
 
+#include "core/protocol.h"
 #include "theme.h"
 #include "uihelpers.h"
 
+#include <OscReply.h>
+
 #include <QAbstractButton>
 #include <QButtonGroup>
+#include <QCoreApplication>
 #include <QEvent>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QHideEvent>
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
@@ -261,6 +266,38 @@ void Fold::setOpen(bool open)
     m_head->setChecked(open);
 }
 
+Outcome outcomeOf(bool ok, const QString &code)
+{
+    return ok ? Outcome::Done : code == proto::str(osc::code::Declined) ? Outcome::None : Outcome::Failed;
+}
+
+QString outcomeName(Outcome outcome)
+{
+    return outcome == Outcome::None   ? QString()
+           : outcome == Outcome::Done ? QCoreApplication::translate("OsdUi", "Done")
+                                      : QCoreApplication::translate("OsdUi", "Not done");
+}
+
+void OutcomeMark::setOutcome(Outcome outcome)
+{
+    m_outcome = outcome;
+    setAccessibleName(outcomeName(outcome));
+    update();
+}
+
+void OutcomeMark::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    paintOutcome(&painter, rect(), m_outcome);
+}
+
+void OutcomeMark::hideEvent(QHideEvent *event)
+{
+    QWidget::hideEvent(event);
+    if (!event->spontaneous()) // not just minimized
+        setOutcome(Outcome::None);
+}
+
 PageLayout pageLayout(QWidget *page, const QString &title)
 {
     auto *root = new QVBoxLayout(page);
@@ -444,6 +481,23 @@ void paintColors(QPainter *painter, const QRectF &rect, const QList<QColor> &col
             paintIcon(painter, Icon::Check, check, theme::readableOn(color), 7);
         paintIcon(painter, Icon::Check, check, color, 3);
     }
+}
+
+void paintOutcome(QPainter *painter, const QRectF &rect, Outcome outcome)
+{
+    if (outcome == Outcome::None)
+        return;
+    const bool done = outcome == Outcome::Done;
+    const QColor color = done ? theme::colors().ok : theme::colors().danger;
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing);
+    painter->setPen(Qt::NoPen);
+    painter->setBrush(color);
+    painter->drawEllipse(rect);
+    painter->restore();
+    const qreal inset = rect.width() * 0.18;
+    paintIcon(painter, done ? Icon::Check : Icon::Close, rect.adjusted(inset, inset, -inset, -inset),
+              theme::readableOn(color), 2.8);
 }
 
 } // namespace ui

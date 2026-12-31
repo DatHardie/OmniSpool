@@ -65,6 +65,7 @@ private:
     std::function<void()> m_offerClone; // after another choice
     BambuRead *m_reader;
     BambuClone *m_cloner;
+    bool m_cloning = false; // else only the AMS check
     DialogAsker m_asker{this};
 };
 

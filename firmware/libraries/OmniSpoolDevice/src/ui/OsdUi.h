@@ -82,10 +82,12 @@ struct Hooks
     std::function<Storage::State()> card;
     std::function<bool()> formatCard; // takes seconds
     std::function<void(int)> setBrightness; // stores it
+    std::function<void(osc::spoolman::Order)> setSpoolOrder; // stores it
 };
 
 // Last row of a list: own entry
 inline constexpr int OwnRow = -1;
+inline constexpr int NothingRow = -2; // of the spools: only a text
 
 class Ui
 {
@@ -104,7 +106,9 @@ public:
         TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, Databases, AskLoad, Reading,
         SetupLanguage, SetupCard, SetupTags, // first start, with Wifi and Databases
         WriteSpool, Weigh, EmptySpool, // of page Spool
-        Brightness
+        Brightness,
+        SpoolOrder, Locations, Location,
+        TagFormats // of page Tag
     };
     enum class Format { OpenSpool, OpenPrintTag, TigerTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -189,7 +193,9 @@ private:
     // Name of a mode on tiles and lists
     static osc::Text modeTitle(std::uint32_t bit);
     void modesScreen();
-    void fact(lv_obj_t *area, int *y, const std::string &name, const std::string &value, std::uint32_t text_color);
+    // action: with a sign at the right end
+    void fact(lv_obj_t *area, int *y, const std::string &name, const std::string &value, std::uint32_t text_color,
+              Action action = {});
     void tagScreen();
     void settingsScreen();
     void brightnessScreen();
@@ -208,6 +214,14 @@ private:
     void filamentCard(const std::string &colorHex, const std::string &brand, const std::string &product, Action pick);
     bool hasFilament() const;
     void dataChanged();
+    static const char *formatName(Format format);
+    std::vector<Format> offeredFormats(bool nfcA, bool nfcV, bool fitsTigerTag) const;
+    void formatList(const std::vector<Format> &formats, std::function<void(Format)> pick);
+    // Values of a read tag for another one
+    std::vector<Format> newTagFormats() const;
+    void toNewTag(const osc::filamenttag::TagValues &values, const std::string &uid);
+    void tagFormatsScreen();
+    void fillFromTag(Format format);
     void updateFit();
     void writeTag();
     osc::opt::Request request() const;
@@ -266,8 +280,11 @@ private:
     bool isPageOfSpool() const;
     void spoolmanChanged();
     void takeRest(); // of a newer list
+    Tile spoolmanTile();
+    void takeSpool(const osc::spoolman::Spool &spool); // for its page, the list starts anew
+    void openSpool(const osc::spoolman::Spool &spool); // from the start screen
     void openSpools();
-    void backToSpools(); // search and place stay
+    void backToSpools(); // search, filter and place stay
     void loadSpools();
     void spoolsScreen();
     bool showsSpools() const; // maybe an older list
@@ -275,6 +292,8 @@ private:
     void showSpools();
     void showSpoolsState();
     void spoolRow(int index, List::Row *r) const;
+    void spoolButtons(); // order and filter
+    void spoolOrderScreen();
     std::string tagOwner() const;
     std::string tagLine() const;
     void spoolScreen();
@@ -285,6 +304,9 @@ private:
     void fillForm(const osc::spoolman::Spool &spool, Format format);
     // Spool the written tag gets, 0: none
     int linksTo() const;
+    // Of the tag with the values; null: unknown
+    const osc::spoolman::Spool *spoolOfSpared() const;
+    void linkTo(const osc::spoolman::Spool &spool, const std::string &uid);
     void linkLine(); // of the form
     void linkWritten();
     void linkScreen();
@@ -292,6 +314,12 @@ private:
     void weighScreen();
     void emptySpoolScreen();
     void showNet();
+    void openLocations();
+    void locationsScreen();
+    void takeNewest();
+    void showLocations();
+    void locationScreen();
+    void setLocation(const std::string &location);
     void spoolmanResultScreen();
     // from: the page to go back to
     void openSpoolmanSettings(Page from);
@@ -434,6 +462,8 @@ private:
     std::string m_spoolServer; // of its spool
     Format m_format = Format::OpenSpool;
     Page m_formFrom = Page::Start;
+    osc::filamenttag::TagValues m_taken; // of page Tag, until another filament
+    std::string m_takenFrom; // its UID: this tag is never written
     osc::TagProtection m_protection = osc::TagProtection::None;
     std::string m_passwordName; // for Password
     osc::Bytes m_message; // empty: data not valid
@@ -462,8 +492,9 @@ private:
     std::string m_text;
     std::string m_spoolSearch; // of the spool list
     int m_spoolsTop = 0;       // its place, for the next search()
+    bool m_withoutTag = false; // its filter
     bool m_wantsReason = false; // loaded by hand: a failure in full
-    std::string m_spoolShown;  // spoolState() of the page
+    std::string m_spoolShown;  // spoolState() of the page, text of the tile
     std::string m_pickedFrom;  // server of m_spool
     std::string m_hint;
     std::function<bool()> m_valid;
@@ -489,6 +520,7 @@ private:
     Link m_link = Link::None; // of the tag being written
     std::string m_scale; // entered
     std::optional<double> m_emptySpool; // g, of m_spool
+    std::vector<std::string> m_locations; // rows, empty: none
     lv_obj_t *m_net = nullptr;
     Page m_setupFrom = Page::Settings;
     std::string m_server, m_user, m_password; // entered, not checked yet

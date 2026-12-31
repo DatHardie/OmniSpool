@@ -55,6 +55,7 @@ struct View
     State state = State::None;
     unsigned shown = 0; // states so far, also the same one again
     bool otherTag = false; // Wait: the finished tag still lies there
+    bool sparedTag = false; // otherTag: it is the spared one
     bool lost = false;     // Check, Write: the tag slipped away
     osc::Text title, subtitle;
     osc::Text message;
@@ -111,6 +112,9 @@ public:
     // Screens; only while no process runs
     // otherThan: UID of a tag possibly still there
     void begin(std::shared_ptr<Mode> mode, long long nowMs, const std::string &otherThan = {});
+    // Before begin(): never writes this tag, until leave()
+    void spare(const std::string &uid);
+    const std::string &spared() const { return m_sparedUid; }
     void answer(bool yes, long long nowMs);
     // The mode again, with any tag
     // After Done: any but the one just written
@@ -157,6 +161,8 @@ private:
     void search(long long nowMs);
     void searchAny(long long nowMs);
     void waitForOther(const std::string &uid, long long nowMs);
+    // Written just now, or spared
+    bool isKept(const std::string &uid) const;
     void analyse(long long nowMs);
     void proceed(osc::Analyzer::Next next, long long nowMs);
     void proceed(osc::FlowNext next, long long nowMs);
@@ -197,6 +203,7 @@ private:
     bool m_searched = false;  // Wait: no tag was there
     std::string m_refusedUid; // the mode wants another tag
     std::string m_writtenUid; // never twice in a row
+    std::string m_sparedUid;
     bool m_light = false;     // this watch only reads
     int m_lightFails = 0;
     int m_misses = 0; // watches in a row without tag

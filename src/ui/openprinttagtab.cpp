@@ -418,7 +418,10 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     connect(m_reader, &OpenPrintTagRead::finished, this, &OpenPrintTagTab::finished);
     connect(m_writer, &OpenPrintTagWrite::finished, this, [this](bool ok) {
         m_checks->written(ok);
-        emit finished(ok);
+        const ui::Outcome outcome = ui::outcomeOf(ok, m_writer->result().code);
+        m_card->setOutcome(outcome);
+        if (outcome != ui::Outcome::None)
+            emit finished(ok);
         if (const int spool = m_banner->writeEnded(ok))
             emit written(spool, m_writer->result().identity.uid);
     });
@@ -580,6 +583,7 @@ void OpenPrintTagTab::setFields(const QJsonObject &main, const QJsonObject &aux)
 
 void OpenPrintTagTab::fillFrom(const SpoolmanSpool &spool)
 {
+    m_card->startOver();
     const spooltag::OpenPrintTagFields fields = spooltag::openPrintTag(spool, *m_db);
     setFields(fields.main, fields.aux);
     {
@@ -840,6 +844,7 @@ void OpenPrintTagTab::showChoice(const QJsonObject &main, const QJsonObject &aux
 
 void OpenPrintTagTab::readTag()
 {
+    m_card->beginAction();
     // Other reasons are logged by the reader
     if (!m_reader->start() && m_reader->result().code == proto::str(SP_ERR_BUSY))
         emit logMessage(m_reader->result().message);
@@ -866,10 +871,12 @@ void OpenPrintTagTab::onReadFinished(bool ok)
 
 void OpenPrintTagTab::writeTag()
 {
+    m_card->beginAction();
     if (!m_checks->checkAll()) {
         emit logMessage(tr("A check changed the form; check it and write again."));
         return;
     }
+    m_card->beginAction(); // a check may change the card
     QStringList errors;
     const opt::Request r = request(&errors);
     if (!errors.isEmpty()) {
@@ -887,6 +894,7 @@ void OpenPrintTagTab::writeTag()
 
 void OpenPrintTagTab::removeProtection()
 {
+    m_card->beginAction();
     opt::Request r;
     r.unprotectOnly = true;
     m_writer->start(r, m_protection->selectedName());

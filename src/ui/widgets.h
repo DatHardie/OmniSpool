@@ -129,6 +129,31 @@ private:
     QString m_summary;
 };
 
+// How an action ended; none: open or declined
+enum class Outcome { None, Done, Failed };
+// code: of its result
+Outcome outcomeOf(bool ok, const QString &code);
+QString outcomeName(Outcome outcome); // for screen readers
+
+// Check mark or cross; gone with its page
+class OutcomeMark : public QWidget
+{
+    Q_OBJECT
+
+public:
+    using QWidget::QWidget;
+
+    Outcome outcome() const { return m_outcome; }
+    void setOutcome(Outcome outcome);
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
+private:
+    Outcome m_outcome = Outcome::None;
+};
+
 // Head line with space for buttons, content
 struct PageLayout
 {
@@ -162,6 +187,8 @@ QScrollArea *pageScroll(QWidget *content);
 void paintRing(QPainter *painter, const QRectF &rect, qreal radius, bool filled = false);
 // Circle in its colors; none: crossed out
 void paintColors(QPainter *painter, const QRectF &rect, const QList<QColor> &colors, bool checked = false);
+// Filled circle with its check mark or cross
+void paintOutcome(QPainter *painter, const QRectF &rect, Outcome outcome);
 
 } // namespace ui
 

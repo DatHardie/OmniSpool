@@ -62,6 +62,10 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     m_chooser->setObjectName(u"outputChooser"_s);
     head->addWidget(m_chooser);
     head->addStretch(1);
+    m_mark = new ui::OutcomeMark(results);
+    m_mark->setObjectName(u"toolsMark"_s);
+    m_mark->setFixedSize(30, 30);
+    head->addWidget(m_mark);
     lines->addLayout(head);
     m_outputs = new QStackedLayout;
     m_out = ui::outputView(results);
@@ -97,14 +101,22 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
     });
     connect(m_cloneFlow, &TagCloneFlow::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
     connect(m_cloneFlow, &TagCloneFlow::finished, this, &DiagnosticsTab::onCloneFinished);
-    connect(m_cloneRead, &QPushButton::clicked, m_cloneFlow, &TagCloneFlow::readSource);
-    connect(m_cloneWrite, &QPushButton::clicked, m_cloneFlow, &TagCloneFlow::writeClone);
+    connect(m_cloneRead, &QPushButton::clicked, this, [this] {
+        m_cloning = false;
+        m_cloneFlow->readSource();
+    });
+    connect(m_cloneWrite, &QPushButton::clicked, this, [this] {
+        m_cloning = true;
+        m_cloneFlow->writeClone();
+    });
 
     connect(m_analyzer, &TagAnalyzer::finished, this, &DiagnosticsTab::finished);
-    connect(m_sectorScan, &SectorScan::finished, this, &DiagnosticsTab::finished);
+    connect(m_sectorScan, &SectorScan::finished, this,
+            [this](bool ok) { end(ok, m_sectorScan->result().code, false); });
     connect(m_ntagRead, &NtagRead::finished, this, &DiagnosticsTab::finished);
-    connect(m_resetFlow, &TagResetFlow::finished, this, &DiagnosticsTab::finished);
-    connect(m_cloneFlow, &TagCloneFlow::finished, this, &DiagnosticsTab::finished);
+    connect(m_resetFlow, &TagResetFlow::finished, this, [this](bool ok) { end(ok, m_resetFlow->result().code, true); });
+    connect(m_cloneFlow, &TagCloneFlow::finished, this,
+            [this](bool ok) { end(ok, m_cloneFlow->result().code, m_cloning); });
 
     m_nfcVReader = new TagAnalyzer(m_connection, nullptr, this);
     m_nfcVReader->setProcessName(tr("Read NFC-V memory"));
@@ -115,7 +127,7 @@ DiagnosticsTab::DiagnosticsTab(ReaderConnection *connection, PasswordStore *pass
         emit logMessage(text);
     });
     connect(m_nfcVReader, &TagAnalyzer::finished, this, &DiagnosticsTab::finished);
-    connect(m_nfcVWriter, &Type5Write::finished, this, &DiagnosticsTab::finished);
+    connect(m_nfcVWriter, &Type5Write::finished, this, [this](bool ok) { end(ok, m_nfcVWriter->result().code, true); });
     connect(m_nfcVWriter, &Type5Write::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
 
     for (QPushButton *b : {m_scan, m_ntag, m_consoleSend, m_analyse, m_reset, m_cloneRead,
@@ -303,6 +315,7 @@ void DiagnosticsTab::showConsole(bool show)
 // At the end, later output scrolls along
 void DiagnosticsTab::showNewest()
 {
+    m_mark->setOutcome(ui::Outcome::None); // the next tool starts
     showConsole(false);
     m_out->moveCursor(QTextCursor::End);
 }
@@ -399,6 +412,7 @@ void DiagnosticsTab::deriveBambuKeys()
 
 void DiagnosticsTab::sendConsoleLine()
 {
+    m_mark->setOutcome(ui::Outcome::None);
     showConsole(true);
     const QByteArray line = m_consoleInput->text().trimmed().toUtf8();
     if (line.isEmpty())
@@ -503,6 +517,15 @@ void DiagnosticsTab::showAnalysis(const taganalysis::Report &report,
     out->moveCursor(QTextCursor::End);
     out->setTextCursor(QTextCursor(out->document()->findBlockByNumber(first)));
     out->ensureCursorVisible();
+}
+
+void DiagnosticsTab::end(bool ok, const QString &code, bool marked)
+{
+    const ui::Outcome outcome = ui::outcomeOf(ok, code);
+    if (marked)
+        m_mark->setOutcome(outcome);
+    if (outcome != ui::Outcome::None)
+        emit finished(ok);
 }
 
 void DiagnosticsTab::onResetFinished()

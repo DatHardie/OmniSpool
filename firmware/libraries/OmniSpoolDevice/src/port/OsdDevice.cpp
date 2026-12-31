@@ -62,7 +62,8 @@ namespace {
 constexpr std::uint32_t DefaultOffSeconds = 30; // user decision 2026-12-20
 constexpr const char *Prefs = "omnispool";
 constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers", *PrefHidden = "modes_off",
-                      *PrefSounds = "tones", *PrefSetup = "setup", *PrefBrightness = "disp_light";
+                      *PrefSounds = "tones", *PrefSetup = "setup", *PrefBrightness = "disp_light",
+                      *PrefSpoolOrder = "spool_order";
 constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
 // Certificates of github.com take 3 to 5 s
 // The core's 5 s restarted a busy display
@@ -100,6 +101,7 @@ std::atomic<bool> g_isJoined{false}, g_stopping{false}, g_stopped{false};
 std::atomic<std::uint32_t> g_pcDone{0}, g_pcAll{0};
 std::uint32_t g_offSeconds = DefaultOffSeconds, g_hiddenModes = 0;
 int g_brightness = ui::MaxBrightness;
+osc::spoolman::Order g_spoolOrder = osc::spoolman::Order::Number;
 bool g_setup = false; // the first start has not ended
 std::atomic<std::uint32_t> g_usedKinds{~0u}; // bits by DataKind, for loop()
 Arbiter g_arbiter;
@@ -162,6 +164,15 @@ void storeBrightness(int level)
     Preferences prefs;
     if (prefs.begin(Prefs, false)) {
         prefs.putUInt(PrefBrightness, static_cast<std::uint32_t>(level));
+        prefs.end();
+    }
+}
+
+void storeSpoolOrder(osc::spoolman::Order order)
+{
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putString(PrefSpoolOrder, osc::spoolman::orderId(order));
         prefs.end();
     }
 }
@@ -261,6 +272,7 @@ void loadSettings()
         const std::uint32_t level = prefs.getUInt(PrefBrightness, 0);
         if (level >= 1 && level <= ui::MaxBrightness)
             g_brightness = static_cast<int>(level);
+        g_spoolOrder = osc::spoolman::orderOf(prefs.getString(PrefSpoolOrder, "").c_str());
         language = texts::fromCode(prefs.getString(PrefLanguage, "en").c_str());
         prefs.end();
     }
@@ -346,10 +358,12 @@ void keepAwake()
     static SpoolmanView::State request = SpoolmanView::State::Idle;
     const View &view = g_session->view();
     const SpoolmanView::State now = g_spoolman->view().state;
+    // Runs by itself, also after the PC's turn
+    const bool looks = g_spoolman->view().action == SpoolmanView::Action::Find && now != SpoolmanView::State::Ask;
     const bool running = view.state == View::State::Wait || view.state == View::State::Check
         || view.state == View::State::Ask || view.state == View::State::Write;
     const PasswordFilesView::State files = g_passwordFiles->view().state;
-    const bool asks = now == SpoolmanView::State::Working || now == SpoolmanView::State::Ask
+    const bool asks = (now == SpoolmanView::State::Working && !looks) || now == SpoolmanView::State::Ask
         || files == PasswordFilesView::State::Working || files == PasswordFilesView::State::AskKey
         || g_transfer->asks() != Transfer::Asks::Nothing
         || (g_update->view().state >= UpdateView::State::Loading && g_update->view().state != UpdateView::State::Failed)
@@ -360,7 +374,7 @@ void keepAwake()
         g_ui->update();
         lv_refr_now(nullptr); // else the old page flashes
     }
-    if (running || asks || view.placed != placed || view.state != state || now != request)
+    if (running || asks || view.placed != placed || view.state != state || (!looks && now != request))
         panel::wake();
     placed = view.placed;
     state = view.state;
@@ -505,7 +519,8 @@ bool begin(int firmware, const char *board)
     g_passwords = new Passwords(secrets);
     g_passwordFiles = new PasswordFiles(storage, {backgroundKdf(), vault, json::parseObject, json::parsePasswords},
                                         g_passwords);
-    g_spoolman = new Spoolman(httpClient(), secrets, std::move(storage));
+    g_spoolman = new Spoolman(httpClient(), secrets, std::move(storage), osu::net::name());
+    g_spoolman->sortBy(g_spoolOrder);
     g_transfer = new Transfer(g_passwords, g_spoolman);
     hooks.dump = [](const std::string &uid) {
         osc::bambu::Dump dump;
@@ -558,7 +573,7 @@ bool begin(int firmware, const char *board)
                                               g_lists->changed();
                                               g_databases->look();
                                               return ok;
-                                          }, storeBrightness});
+                                          }, storeBrightness, storeSpoolOrder});
     if (g_setup)
         g_ui->startSetup();
     if (settings.firmwareNote != FirmwareNote::None)

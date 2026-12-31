@@ -105,6 +105,8 @@ void Ui::openForm(Format format, Page from)
     m_formFrom = from;
     if (from != Page::Spool)
         m_formSpool = 0;
+    if (from != Page::Tag)
+        m_takenFrom.clear();
     m_formY = 0;
     if (format == Format::TigerTag)
         m_hooks.tiger->load(); // the card may be another one
@@ -235,7 +237,9 @@ void Ui::updateFit()
         if (!hint.isEmpty())
             add(render(hint));
         bool present = false;
-        const std::vector<osc::Text> reasons = tagReasons(m_format, &present);
+        std::vector<osc::Text> reasons;
+        if (m_takenFrom.empty() || m_session.view().card.uid != m_takenFrom) // another one comes
+            reasons = tagReasons(m_format, &present);
         if (!reasons.empty())
             add(render(OSC_TR("OsdUi", "Not for the tag on the reader:")));
         for (const osc::Text &reason : reasons)
@@ -251,6 +255,7 @@ void Ui::writeTag()
     if (!dataErrors(m_format).empty())
         return lv_obj_scroll_to_y(m_form, LV_COORD_MAX, LV_ANIM_OFF); // the errors stand there
     m_link = linksTo() ? Link::Wanted : Link::None;
+    m_session.spare(m_takenFrom);
     if (m_format == Format::TigerTag)
         m_session.begin(tigerTagMode(tigerData(), tigerSubject(), m_hooks.passwords), m_hooks.now());
     else if (m_format == Format::OpenPrintTag)
@@ -258,6 +263,81 @@ void Ui::writeTag()
                         m_hooks.now());
     else
         m_session.begin(openSpoolMode(m_filament.data, m_protection, m_hooks.passwords, m_passwordName), m_hooks.now());
+}
+
+// ---- Formats to choose from
+
+const char *Ui::formatName(Format format)
+{
+    return format == Format::OpenPrintTag ? "OpenPrintTag" : format == Format::TigerTag ? "TigerTag" : "OpenSpool";
+}
+
+std::vector<Ui::Format> Ui::offeredFormats(bool nfcA, bool nfcV, bool fitsTigerTag) const
+{
+    std::vector<Format> formats;
+    if (nfcA && isOffered(mode::OpenSpool))
+        formats.push_back(Format::OpenSpool);
+    if (nfcA && m_hooks.tiger && isOffered(mode::TigerTag) && fitsTigerTag)
+        formats.push_back(Format::TigerTag);
+    if (nfcV && isOffered(mode::OpenPrintTag))
+        formats.push_back(Format::OpenPrintTag);
+    return formats;
+}
+
+void Ui::formatList(const std::vector<Format> &formats, std::function<void(Format)> pick)
+{
+    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
+    int y = 0;
+    for (const Format format : formats) {
+        lv_obj_t *r = box(list, 0, y, 296, 55, color::Background);
+        line(r, 12, 15, 250, formatName(format), Size::Medium, color::Text);
+        label(r, 272, 15, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
+        box(list, 0, y + 55, 296, 1, color::Line);
+        tapped(r, [pick, format] { pick(format); });
+        y += 56;
+    }
+}
+
+// ---- Values of a read tag onto another
+
+// Any tag may come next
+std::vector<Ui::Format> Ui::newTagFormats() const
+{
+    return offeredFormats(true, m_session.view().nfcV, true);
+}
+
+void Ui::toNewTag(const osc::filamenttag::TagValues &values, const std::string &uid)
+{
+    m_taken = values;
+    m_takenFrom = uid;
+    const std::vector<Format> formats = newTagFormats();
+    formats.size() == 1 ? fillFromTag(formats.front()) : open(Page::TagFormats);
+}
+
+void Ui::tagFormatsScreen()
+{
+    std::string filament = m_taken.brand;
+    append(&filament, m_taken.product());
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Write")), [this] { open(Page::Tag); }, filament);
+    formatList(newTagFormats(), [this](Format format) { fillFromTag(format); });
+}
+
+// Always shown before it is written
+void Ui::fillFromTag(Format format)
+{
+    withList(DataKind::OpenSpool, osc::trimmed(m_taken.brand), formatName(format), Page::Tag, [this, format] {
+        m_protection = osc::TagProtection::None; // never by accident
+        m_filament.pickTag(table(DataKind::OpenSpool), m_taken);
+        m_product.reset();
+        // A full spool stays the same product
+        osc::tigerdb::Product product;
+        if (format == Format::TigerTag && m_taken.tigerProduct != osc::tiger::NoProduct && !m_taken.remaining
+            && m_hooks.tiger->find(m_taken.tigerBrand, m_taken.tigerProduct, &product))
+            m_product = std::move(product);
+        dataChanged();
+        openForm(format, Page::Tag);
+    });
 }
 
 // ---- Brand, material, color
@@ -414,6 +494,7 @@ void Ui::picked()
     }
     m_product.reset();
     m_formSpool = 0; // another filament
+    m_taken = {};
     dataChanged();
     m_formY = 0;
     open(Page::Form);
@@ -441,7 +522,8 @@ void Ui::searchList(const std::string &title, const std::string &subtitle, Actio
             m_layout = Keys::Layout::Letters;
             m_stale = true;
         });
-        m_list = std::make_unique<List>(m_screen, 148, 332, std::move(fill), taps);
+        const int y = m_page == Page::Spools ? 196 : 148; // spoolButtons() are above
+        m_list = std::make_unique<List>(m_screen, y, 480 - y, std::move(fill), taps);
     }
     search();
 }
@@ -455,7 +537,9 @@ void Ui::search(bool keepPlace)
         for (size_t i = 0; m_text.empty() && i < m_settings.makers.size(); ++i)
             m_found.push_back(FirstRecent - static_cast<int>(i));
     } else if (m_page == Page::Spools) {
-        m_found = searchSpools(m_hooks.spoolman->view().spools, m_text);
+        m_found = osc::spoolman::searchSpools(m_hooks.spoolman->view().spools, m_text, m_withoutTag);
+        if (m_found.empty())
+            m_found.push_back(NothingRow);
     } else if (m_page == Page::TigerBrands || m_page == Page::TigerProducts) {
         m_found = searchTiger();
     } else {

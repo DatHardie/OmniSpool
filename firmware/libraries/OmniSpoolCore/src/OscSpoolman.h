@@ -3,6 +3,7 @@
 
 #include "OscBytes.h"
 #include "OscFeatures.h"
+#include "OscFilamentTag.h"
 #include "OscJson.h"
 #include "OscQuestion.h"
 #include "OscText.h"
@@ -61,10 +62,49 @@ struct Filament
     std::string colorHex; // several: comma separated
     std::vector<std::string> tags;
     Values values;
+    int vendorId = 0;           // 0: none
+    std::string externalId;     // of SpoolmanDB
+    std::string colorDirection; // of several colors, only from SpoolmanDB
 };
 
 // "Prusament PLA Galaxy Black", parts may be empty
 std::string productName(const std::string &vendor, const std::string &material, const std::string &name);
+
+// One way to bring a tag into Spoolman
+struct Choice
+{
+    enum class Kind {
+        Filament, // of Spoolman, gets a new spool
+        Spool,    // has no tag yet, is only linked
+        New,      // filament and spool are created
+    };
+    Kind kind = Kind::New;
+    Filament filament; // also of Spool; New: id 0
+    Spool spool;       // of Spool
+    std::string size;  // "2000 g", if only this differs
+};
+// "Galaxy Black, 2000 g"; withMaker: the full name
+std::string choiceName(const Choice &choice, bool withMaker);
+
+// What fits a read tag, see Flow::offer()
+struct Offer
+{
+    std::string uid;
+    filamenttag::TagValues tag;
+    std::vector<Choice> choices;     // filaments, spools, new ones
+    int chosen = -1;                 // the certain one; -1: none
+    Text problem;                    // why the tag gives no new filament
+    std::vector<Filament> filaments; // all of Spoolman
+    std::vector<Spool> spools;       // without a tag, of filaments not above
+    int lastSpool = 0, lastFilament = 0; // highest numbers so far
+    bool tried = false;                  // set by create()
+};
+// Another filament: new, or spools without a tag
+std::vector<Choice> choicesOf(const Offer &offer, const Filament &filament);
+// Limits of the weight field, g
+constexpr int MinWeight = 1, MaxWeight = 50000;
+// The tag's, else the filament's; 0: unknown
+double startWeight(const Offer &offer, const Choice &choice);
 
 // Current owner of a tag UID (409 reply)
 struct Holder
@@ -89,6 +129,8 @@ inline constexpr Order Orders[] = {Order::Number,   Order::Newest,   Order::Last
 const char *orderId(Order order);     // as stored in the settings
 Order orderOf(const std::string &id); // unknown: Number
 Text orderText(Order order);
+// Rows by number, maker, material, name, location
+std::vector<int> searchSpools(const std::vector<Spool> &spools, const std::string &text, bool withoutTag = false);
 // Unknown values last, equal ones by number
 void sortSpools(std::vector<Spool> *spools, Order order);
 // Why no row of the loaded spools shows
@@ -163,6 +205,8 @@ struct Parser
     std::function<bool(const Bytes &json, std::vector<Filament> *filaments)> filaments;
     // Answer to a scan: one spool or filament
     std::function<bool(const Bytes &json, std::vector<Spool> *spools, std::vector<Filament> *filaments)> scan;
+    // One page of SpoolmanDB; filaments without id
+    std::function<bool(const Bytes &json, std::vector<Filament> *filaments)> catalog;
 };
 
 enum class Error { None, Input, Network, Timeout, Http, BadReply, TooOld, Conflict, NotLinked };
@@ -176,6 +220,16 @@ struct Result
     Text message;
     Holder holder;
     bool ok() const { return error == Error::None; }
+};
+
+// What Job::create() saves
+struct NewSpool
+{
+    Filament filament; // id 0: created first
+    double weight = 0; // g, full; 0: unknown
+    std::optional<double> remaining, emptySpool; // g
+    int lastSpool = 0, lastFilament = 0; // newer: of a try before
+    bool again = false;                  // there was one
 };
 
 // One action on the server, a few requests
@@ -210,6 +264,10 @@ public:
     Next fetchLocations();
     // Changes nothing else; empty: none
     Next relocate(int spoolId, const std::string &location);
+    // Reads only; the tag's owner: spools() or filaments()
+    Next offer(const std::string &uid, const filamenttag::TagValues &tag);
+    // Again after a failure: nothing comes twice
+    Next create(const std::string &uid, const NewSpool &spool);
     Next answered(const Response &response);
 
     const Result &result() const { return m_result; }
@@ -217,6 +275,8 @@ public:
     const std::vector<Spool> &spools() const { return m_spools; }
     const std::vector<Filament> &filaments() const { return m_filaments; }
     const std::vector<std::string> &locations() const { return m_locations; }
+    // After create(), also if only the link failed
+    int spoolId() const { return m_spoolId; }
     // Grams left after weigh(), as the server says
     double remaining() const { return m_remaining; }
     // Something was saved, or maybe
@@ -224,13 +284,18 @@ public:
     // Long lists: moved, not copied
     std::vector<Spool> takeSpools() { return std::move(m_spools); }
     std::vector<Filament> takeFilaments() { return std::move(m_filaments); }
+    Offer takeOffer() { return std::move(m_offer); }
 
 private:
     enum class Kind {
-        Check, Spools, FindSpools, FindFilaments, Scan, Link, Move, Unlink, Weigh, Retire, Locations, Relocate
+        Check, Spools, FindSpools, FindFilaments, Scan, Link, Move, Unlink, Weigh, Retire, Locations, Relocate, Offer,
+        Create
     };
     // Reading ones first; from Delete on, changing ones
-    enum class State { Idle, Info, List, Scan, Places, Delete, Post, Patch, Measure };
+    enum class State {
+        Idle, Info, List, Scan, Places, Filaments, Catalog, Materials, Vendors,
+        Delete, Post, Patch, Measure, NewVendor, NewFilament, NewSpool
+    };
 
     Next begin(Kind kind, const std::vector<std::string> &uids, int spoolId, const std::string &format);
     Next send(State state, const char *verb, const std::string &path, const std::string &query = {},
@@ -248,6 +313,20 @@ private:
     Next patch(const JsonObject &fields);
     Next measure();
     Next archive();
+    void setHolder(const Holder &holder);
+    Next listSpools();
+    Next onSpools();
+    Next onFilaments(const Bytes &body);
+    Next searchCatalog();
+    Next onCatalog(const Bytes &body);
+    void readDensity(const Bytes &body);
+    int certainFilament() const;
+    Filament newFilament(const Filament *entry) const;
+    Next finishOffer();
+    Next onVendors(const Bytes &body);
+    Next postFilament();
+    Next postSpool();
+    Next onCreated(const Bytes &body);
 
     Parser m_parser;
     Kind m_kind = Kind::Check;
@@ -266,6 +345,11 @@ private:
     std::vector<Filament> m_filaments;
     std::vector<std::string> m_locations;
     std::vector<Text> m_log;
+    Offer m_offer;
+    std::vector<Filament> m_catalog; // what fits best
+    int m_page = 0, m_rank = 0;      // of the catalog
+    double m_density = 0;            // of the material
+    NewSpool m_new;
 };
 
 // One action with its questions and messages
@@ -297,6 +381,8 @@ public:
         std::vector<std::string> locations; // see knownLocations()
         Holder holder; // owner after a conflict
         double remaining = 0; // g, after weigh()
+        Offer offer;     // of offer(), if the tag has no owner
+        int spoolId = 0; // linked or created, even if not linked
         bool moveTried = false;
         bool sent = false; // answered, or something may be saved
         bool ok() const { return code.empty(); }
@@ -323,6 +409,10 @@ public:
     void locations();
     // Changes nothing else; empty: none
     void relocate(int spoolId, const std::string &location);
+    // The tag's owner, else what fits; changes nothing
+    void offer(const std::string &uid, const filamenttag::TagValues &tag);
+    // Again after a failure: nothing comes twice
+    void create(Offer &offer, const Choice &choice, double weight); // g when full; 0: unknown
 
     // Set if login data would go unencrypted
     Next begin(const std::string &plainServer);
@@ -335,7 +425,8 @@ public:
 
 private:
     enum class Action {
-        Check, Spools, Link, Holder, Move, Unlink, FindSpools, FindFilaments, Scan, Weigh, Retire, Locations, Relocate
+        Check, Spools, Link, Holder, Move, Unlink, FindSpools, FindFilaments, Scan, Weigh, Retire, Locations, Relocate,
+        Offer, Create
     };
 
     Next askRetire();
@@ -348,6 +439,7 @@ private:
     Next finish(const Text &message);
     Next declined(const Text &message);
     Next askMove(const std::string &holderName);
+    Text notLinked(const Text &reason) const;
     const std::string &uid() const { return m_uids.front(); }
 
     Job m_job;
@@ -362,6 +454,9 @@ private:
     std::string m_location; // of relocate()
     Spool m_spool; // of weigh() and retire()
     double m_scale = 0, m_emptySpool = 0;
+    filamenttag::TagValues m_tag; // of offer()
+    NewSpool m_new;               // of create()
+    bool m_creating = false;      // also while its tag moves
     std::vector<std::string> m_uids;
     std::vector<Text> m_log;
     Outcome m_outcome;

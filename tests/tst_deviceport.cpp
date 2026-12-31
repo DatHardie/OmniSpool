@@ -62,6 +62,8 @@ private slots:
     void jsonMembers();
     void jsonDump();
     void jsonSpools();
+    void jsonScan_data();
+    void jsonScan();
     void jsonLines_data();
     void jsonLines();
     void jsonPasswords();
@@ -417,12 +419,54 @@ void TestDevicePort::jsonSpools()
     QCOMPARE(spool.filament, std::string("Blue"));
     QCOMPARE(spool.vendor, std::string("Acme"));
     QVERIFY(spool.archived && spool.remainingWeight == 12.5 && spool.tags.size() == 1);
+    QVERIFY(spool.location.empty() && spool.lastUsed.empty());
+    QVERIFY(osd::json::parseSpool(R"({"id":5,"location":"Shelf 2","last_used":"2026-12-30T17:05:09Z"})", &spool));
+    QCOMPARE(spool.location, std::string("Shelf 2"));
+    QCOMPARE(spool.lastUsed, std::string("2026-12-30T17:05:09Z"));
     osc::spoolman::Filament filament;
     QVERIFY(osd::json::parseFilament(R"({"id":7,"name":"Blue","color_hex":"0000FF"})", &filament));
     QCOMPARE(filament.colorHex, std::string("0000FF"));
     for (const char *bad : {"{}", "[]", "", "{\"id\":0}", "{\"id\":\"5\"}", "{\"id\":5,\"tags\":[1]}"}) {
         QVERIFY2(!osd::json::parseSpool(bad, &spool), bad);
         QVERIFY2(!osd::json::parseFilament(bad, &filament), bad);
+    }
+    QCOMPARE(fakeJsonItems(), 0);
+}
+
+void TestDevicePort::jsonScan_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<bool>("good");
+    QTest::addColumn<int>("spool"); // 0: none
+    QTest::addColumn<int>("filament");
+    const QByteArray none = R"("matched_spool_id":null,"spool":null,"matched_filament_id":null,"filament":null)";
+    QTest::newRow("spool") << R"({"uid":"04A1","matched_spool_id":5,"spool":{"id":5,"tags":[{"uid":"04A1"}]},)"
+                              R"("matched_filament_id":null,"filament":null})"_ba << true << 5 << 0;
+    QTest::newRow("filament") << R"({"uid":"04A1","matched_spool_id":null,"spool":null,"matched_filament_id":7,)"
+                                 R"("filament":{"id":7,"name":"Blue"}})"_ba << true << 0 << 7;
+    QTest::newRow("nothing") << "{\"uid\":\"04A1\"," + none + "}" << true << 0 << 0;
+    QTest::newRow("only the UID") << R"({"uid":"04A1"})"_ba << true << 0 << 0;
+    QTest::newRow("no UID") << "{" + none + "}" << false << 0 << 0;
+    QTest::newRow("owner without data") << R"({"uid":"04A1","matched_spool_id":5,"spool":null})"_ba << false << 0 << 0;
+    QTest::newRow("spool without number") << R"({"uid":"04A1","matched_spool_id":5,"spool":{}})"_ba << false << 0 << 0;
+    QTest::newRow("list") << "[]"_ba << false << 0 << 0;
+    QTest::newRow("cut off") << R"({"uid":"04A1")"_ba << false << 0 << 0;
+    QTest::newRow("no JSON") << "<html>"_ba << false << 0 << 0;
+    QTest::newRow("empty") << ""_ba << false << 0 << 0;
+}
+
+void TestDevicePort::jsonScan()
+{
+    QFETCH(const QByteArray, json);
+    QFETCH(const bool, good);
+    QFETCH(const int, spool);
+    QFETCH(const int, filament);
+    std::vector<osc::spoolman::Spool> spools(1);
+    std::vector<osc::spoolman::Filament> filaments(1);
+    QCOMPARE(osd::httpClient().scan(json.toStdString(), &spools, &filaments), good);
+    if (good) {
+        QCOMPARE(spools.empty() ? 0 : spools.front().id, spool);
+        QCOMPARE(filaments.empty() ? 0 : filaments.front().id, filament);
     }
     QCOMPARE(fakeJsonItems(), 0);
 }
@@ -1236,6 +1280,15 @@ void TestDevicePort::httpSends()
         QCOMPARE(esp().requests.at(0).verb, std::string(verb));
         QCOMPARE(esp().requests.at(0).body, std::string("{\"weight\":408}"));
     }
+    // Nor is that of a scan
+    esp().requests.clear();
+    esp().answers = {answer({"{\"uid\":\"04A1\"}"})};
+    auto scan = call("/api/v1/tag/scan");
+    scan->request.verb = "POST";
+    scan->request.body = "{\"uid\":\"04A1\"}";
+    const osd::Http::Reply scanned = ask(std::move(scan));
+    QCOMPARE(scanned.response.body, std::string("{\"uid\":\"04A1\"}"));
+    QCOMPARE(esp().requests.at(0).body, std::string("{\"uid\":\"04A1\"}"));
     // The connection ends while sending
     FakeAnswer ended = answer({"{}"});
     ended.error = ECONNRESET;
@@ -1280,6 +1333,9 @@ void TestDevicePort::httpLists_data()
     QTest::newRow("larger element") << element(65537) << -1;
     QTest::newRow("texts over 1 MB")
         << "[" + QByteArray("{\"id\":1,\"filament\":{\"id\":1,\"name\":\"" + QByteArray(60000, 'n') + "\"}},").repeated(18)
+            + "{\"id\":2}]" << -1;
+    QTest::newRow("locations over 1 MB")
+        << "[" + QByteArray("{\"id\":1,\"location\":\"" + QByteArray(60000, 'n') + "\"},").repeated(18)
             + "{\"id\":2}]" << -1;
     QTest::newRow("no id") << R"([{"id":1},{}])"_ba << -1;
     QTest::newRow("cut off") << R"([{"id":1})"_ba << -1;

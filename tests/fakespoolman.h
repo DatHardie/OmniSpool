@@ -4,9 +4,12 @@
 #include <QHash>
 #include <QHostAddress>
 #include <QObject>
+#include <QPointer>
 #include <QQueue>
 #include <QTcpServer>
 #include <QTcpSocket>
+
+#include <utility>
 
 using namespace Qt::StringLiterals;
 
@@ -57,6 +60,14 @@ public:
     }
     // Accept the request, never answer
     void hang() { m_replies.enqueue({0, {}, {}}); }
+    // Those of hang(): the connection breaks
+    void dropAll()
+    {
+        for (const QPointer<QTcpSocket> &socket : std::exchange(m_hanging, {})) {
+            if (socket)
+                socket->abort();
+        }
+    }
 
     QByteArrayList lines() const
     {
@@ -112,8 +123,10 @@ private:
         const Reply reply = m_replies.isEmpty()
             ? Reply{500, R"({"message":"no reply queued"})"_ba, {}}
             : m_replies.dequeue();
-        if (reply.status == 0)
+        if (reply.status == 0) {
+            m_hanging << socket;
             return;
+        }
         QByteArray out = "HTTP/1.1 " + QByteArray::number(reply.status) + ' '
             + fakeSpoolmanReason(reply.status) + "\r\n";
         out += "Content-Type: application/json\r\n";
@@ -126,6 +139,7 @@ private:
     QTcpServer m_server;
     QQueue<Reply> m_replies;
     QHash<QTcpSocket *, QByteArray> m_buffers;
+    QList<QPointer<QTcpSocket>> m_hanging;
 };
 
 #endif // FAKESPOOLMAN_H

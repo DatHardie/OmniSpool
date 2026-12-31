@@ -191,7 +191,10 @@ OpenSpoolTab::OpenSpoolTab(FilamentDb *database, ReaderConnection *connection,
     connect(m_reader, &OpenSpoolRead::finished, this, &OpenSpoolTab::onReadFinished);
     connect(m_writer, &OpenSpoolWrite::finished, this, [this](bool ok) {
         m_checks->written(ok);
-        emit finished(ok);
+        const ui::Outcome outcome = ui::outcomeOf(ok, m_writer->result().code);
+        m_card->setOutcome(outcome);
+        if (outcome != ui::Outcome::None)
+            emit finished(ok);
         if (const int spool = m_banner->writeEnded(ok))
             emit written(spool, m_writer->result().identity.uid);
     });
@@ -255,6 +258,7 @@ void OpenSpoolTab::setData(const OpenSpoolData &d)
 
 void OpenSpoolTab::fillFrom(const SpoolmanSpool &spool)
 {
+    m_card->startOver();
     setData(spooltag::openSpool(spool, *m_db));
     m_ofSpool = true;
     m_ownTemps = osc::filamenttag::valuesOf(spool.core).nozzle > 0;
@@ -416,6 +420,7 @@ void OpenSpoolTab::showChoice()
 // ---------------------------------------------------------------------------
 void OpenSpoolTab::readTag()
 {
+    m_card->beginAction();
     m_reader->start();
 }
 
@@ -440,11 +445,13 @@ void OpenSpoolTab::onReadFinished(bool ok, const QString &error)
 
 void OpenSpoolTab::writeTag()
 {
+    m_card->beginAction();
     // Typed values not yet checked
     if (!m_checks->checkAll()) {
         emit logMessage(tr("A check changed the form; check it and write again."));
         return;
     }
+    m_card->beginAction(); // a check may change the card
     m_checks->writing();
     OpenSpoolWrite::Request request;
     request.data = data();
@@ -461,6 +468,7 @@ void OpenSpoolTab::writeTag()
 
 void OpenSpoolTab::removeProtection()
 {
+    m_card->beginAction();
     OpenSpoolWrite::Request request;
     request.removeOnly = true;
     request.passwordName = m_protection->selectedName();

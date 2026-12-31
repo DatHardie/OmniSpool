@@ -1,10 +1,13 @@
 #include "spoolmantab.h"
 
+#include "core/corebridge.h"
 #include "core/protocol.h"
+#include "core/readeraction.h"
 #include "core/readerconnection.h"
 #include "core/spoolmantransfer.h"
 #include "core/tagidentity.h"
 #include "core/usedtags.h"
+#include "locationdialog.h"
 #include "spoolcard.h"
 #include "theme.h"
 #include "uihelpers.h"
@@ -12,12 +15,15 @@
 
 #include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QHideEvent>
 #include <QItemSelectionModel>
 #include <QLabel>
 #include <QLineEdit>
@@ -36,15 +42,14 @@
 #include <algorithm>
 
 using namespace Qt::StringLiterals;
+namespace spoolman = osc::spoolman;
 
 namespace {
-const auto ActionLink = "spoolman_link"_L1;
-const auto ActionUnlink = "spoolman_unlink"_L1;
-const auto ActionFind = "spoolman_find"_L1;
 const QString UrlKey = SpoolmanLink::urlKey();
 const QString UserKey = SpoolmanLink::userKey();
 const QString PasswordKey = SpoolmanLink::passwordKey();
 const QString PasswordServerKey = SpoolmanLink::passwordServerKey();
+const auto OrderKey = "spoolman/order"_L1;
 
 enum Column { Id, Filament, Material, Color, Remaining, Tags, Columns };
 constexpr int NameRole = Qt::UserRole;      // of Filament: name and what it is
@@ -62,6 +67,15 @@ QList<QColor> colorsOf(const SpoolmanSpool &spool)
         if (color.isValid())
             out << color;
     }
+    return out;
+}
+
+std::vector<spoolman::Spool> coresOf(const QList<SpoolmanSpool> &spools)
+{
+    std::vector<spoolman::Spool> out;
+    out.reserve(size_t(spools.size()));
+    for (const SpoolmanSpool &s : spools)
+        out.push_back(s.core);
     return out;
 }
 
@@ -213,6 +227,7 @@ public:
 SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     : QWidget(parent)
     , m_connection(connection)
+    , m_uidReader(new ReaderAction(connection, u"spoolman-uid"_s, this))
     , m_spoolman(new SpoolmanLink(&m_asker, this))
     , m_transfer(new SpoolmanTransfer(connection, m_spoolman, &m_asker, this))
     , m_secrets(SecretBackend::createSystemBackend())
@@ -224,12 +239,27 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     m_search->setObjectName(u"spoolmanSearch"_s);
     m_search->setPlaceholderText(tr("Search"));
     m_search->setClearButtonEnabled(true);
-    m_search->setFixedWidth(220);
+    m_search->setMinimumWidth(160);
+    m_search->setMaximumWidth(220);
+    m_order = new QComboBox(this);
+    m_order->setObjectName(u"spoolmanOrder"_s);
+    m_order->setToolTip(tr("Order"));
+    m_order->setAccessibleName(tr("Order"));
+    for (const spoolman::Order order : spoolman::Orders)
+        m_order->addItem(corebridge::toQString(spoolman::orderText(order)),
+                         QString::fromLatin1(spoolman::orderId(order)));
+    const spoolman::Order stored = spoolman::orderOf(corebridge::toStd(QSettings().value(OrderKey).toString()));
+    m_order->setCurrentIndex(m_order->findData(QString::fromLatin1(spoolman::orderId(stored))));
+    ui::scrollWithWheel(this);
+    m_withoutTag = new ui::Switch(tr("Without tag"), this);
+    m_withoutTag->setObjectName(u"spoolmanWithoutTag"_s);
     m_showArchived = new ui::Switch(tr("Archived spools"), this);
     m_showArchived->setObjectName(u"spoolmanShowArchived"_s);
     m_refresh = ui::iconButton(ui::Icon::Update, tr("Refresh"), this);
     m_refresh->setObjectName(u"spoolmanRefresh"_s);
-    page.head->addWidget(m_search);
+    page.head->addWidget(m_search, 10); // before the gap grows
+    page.head->addWidget(m_order);
+    page.head->addWidget(m_withoutTag);
     page.head->addWidget(m_showArchived);
     page.head->addWidget(m_refresh);
 
@@ -248,11 +278,21 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     noServerRow->addWidget(text, 1);
     noServerRow->addWidget(enter);
     left->addWidget(noServer);
+    m_nothing = ui::mutedLabel({}, this);
+    m_nothing->setObjectName(u"spoolmanNothing"_s);
+    m_nothing->hide();
+    left->addWidget(m_nothing);
     m_spools = new SpoolTable(this);
     left->addWidget(m_spools, 1);
     columns->addLayout(left, 1);
 
     m_card = new SpoolCard(this);
+    m_relocate = ui::iconButton(ui::Icon::Write, tr("Change location"), m_card);
+    m_relocate->setObjectName(u"spoolmanLocation"_s);
+    m_relocate->setFlat(true);
+    m_relocate->setCursor(Qt::PointingHandCursor);
+    m_relocate->setFixedWidth(20); // its icon ends with the values
+    m_card->setFactButton(tr("Location"), m_relocate);
     m_write = new QPushButton(ui::icon(ui::Icon::Write), tr("Write tag"), m_card);
     m_write->setObjectName(u"spoolmanWrite"_s);
     m_link = new QPushButton(ui::icon(ui::Icon::Link), tr("Link tag"), m_card);
@@ -280,7 +320,18 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     m_send->hide();
 
     connect(enter, &QPushButton::clicked, this, &SpoolmanTab::editServer);
-    connect(m_search, &QLineEdit::textChanged, this, &SpoolmanTab::filterSpools);
+    const auto filterAnew = [this] {
+        m_keptSpool = 0;
+        filterSpools();
+    };
+    connect(m_search, &QLineEdit::textChanged, this, filterAnew);
+    connect(m_withoutTag, &QCheckBox::toggled, this, filterAnew);
+    connect(m_order, &QComboBox::currentIndexChanged, this, [this] {
+        QSettings().setValue(OrderKey, m_order->currentData());
+        showSpools(m_spoolList);
+        if (selectedRow() < 0)
+            m_spools->scrollToTop();
+    });
     connect(m_spools, &QTableWidget::itemSelectionChanged, this, &SpoolmanTab::showSpool);
     connect(m_serverUrl, &QLineEdit::editingFinished, this, &SpoolmanTab::saveUrl);
     connect(m_serverUrl, &QLineEdit::textChanged, this, &SpoolmanTab::updateButtons);
@@ -296,15 +347,13 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     connect(m_showArchived, &QCheckBox::toggled, this, [this] { loadSpools(); });
     connect(m_spools, &QTableWidget::itemSelectionChanged, this, &SpoolmanTab::updateButtons);
     connect(m_spools, &QTableWidget::customContextMenuRequested, this, &SpoolmanTab::showSpoolMenu);
-    connect(m_link, &QPushButton::clicked, this, [this] {
-        m_linkSpool = m_spoolList.at(selectedRow()).id;
-        readUid(ActionLink);
-    });
+    connect(m_link, &QPushButton::clicked, this, [this] { readUid(TagAction::Link); });
     connect(m_write, &QPushButton::clicked, this, &SpoolmanTab::offerWriting);
     connect(m_weigh, &QPushButton::clicked, this, &SpoolmanTab::weighSpool);
     connect(m_retire, &QPushButton::clicked, this, &SpoolmanTab::retireSpool);
-    connect(m_unlink, &QPushButton::clicked, this, [this] { readUid(ActionUnlink); });
-    connect(m_find, &QPushButton::clicked, this, [this] { readUid(ActionFind); });
+    connect(m_relocate, &QPushButton::clicked, this, &SpoolmanTab::changeLocation);
+    connect(m_unlink, &QPushButton::clicked, this, [this] { readUid(TagAction::Unlink); });
+    connect(m_find, &QPushButton::clicked, this, [this] { readUid(TagAction::Find); });
     connect(m_spoolman, &SpoolmanLink::logMessage, this, &SpoolmanTab::logMessage);
     connect(m_connection, &ReaderConnection::busyChanged, this, &SpoolmanTab::updateButtons);
     connect(m_connection, &ReaderConnection::connectionChanged, this, &SpoolmanTab::updateButtons);
@@ -312,8 +361,7 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     connect(m_connection->processes(), &ProcessTracker::changed, this, &SpoolmanTab::updateButtons);
     updateButtons();
     showSpool();
-    connect(m_connection, &ReaderConnection::actionFinished, this,
-            &SpoolmanTab::onActionFinished);
+    connect(m_uidReader, &ReaderAction::finished, this, &SpoolmanTab::onUidRead);
 }
 
 void SpoolmanTab::buildServerDialog()
@@ -356,6 +404,9 @@ void SpoolmanTab::buildServerDialog()
         if (m_listServer != m_serverUrl->text()) {
             // Other spools have these numbers there
             m_writtenUid.clear();
+            m_tagSpool = 0;
+            m_listServer.clear();
+            setMark(0, ui::Outcome::None);
             emit serverChanged();
             showSpools({});
         }
@@ -382,6 +433,13 @@ void SpoolmanTab::showEvent(QShowEvent *event)
     // Tab switch, not restoring a minimized window
     if (!event->spontaneous() && !m_serverUrl->text().trimmed().isEmpty())
         loadSpools();
+}
+
+void SpoolmanTab::hideEvent(QHideEvent *event)
+{
+    QWidget::hideEvent(event);
+    if (!event->spontaneous()) // as OutcomeMark
+        setMark(0, ui::Outcome::None);
 }
 
 // ---------------------------------------------------------------------------
@@ -452,6 +510,14 @@ bool SpoolmanTab::beginNet()
     return true;
 }
 
+bool SpoolmanTab::beginNetOrTell()
+{
+    const bool begun = beginNet();
+    if (!begun)
+        emit logMessage(tr("Another Spoolman request is still running; try again afterwards."));
+    return begun;
+}
+
 void SpoolmanTab::withCredentials(std::function<void()> next)
 {
     // Use a typed password without focus change
@@ -465,7 +531,7 @@ void SpoolmanTab::setNetBusy(bool busy)
     m_netBusy = busy;
     updateButtons();
     if (!busy && !m_writtenUid.isEmpty())
-        QMetaObject::invokeMethod(this, [this] { linkWritten(m_linkSpool, std::exchange(m_writtenUid, {})); },
+        QMetaObject::invokeMethod(this, [this] { linkWritten(m_tagSpool, std::exchange(m_writtenUid, {})); },
                                   Qt::QueuedConnection);
     else if (!busy && std::exchange(m_reload, false))
         QMetaObject::invokeMethod(this, [this] { loadSpools(); }, Qt::QueuedConnection);
@@ -491,6 +557,7 @@ void SpoolmanTab::updateButtons()
     const bool archived = chosen && m_spoolList.at(selectedRow()).archived;
     m_weigh->setEnabled(chosen && !m_netBusy);
     m_weigh->setToolTip(choose);
+    m_relocate->setEnabled(chosen && !m_netBusy);
     m_retire->setEnabled(chosen && !archived && !m_netBusy);
     m_retire->setToolTip(archived ? tr("The spool is in the archive already.") : choose);
     m_unlink->setEnabled(free);
@@ -556,14 +623,17 @@ void SpoolmanTab::loadSpools(std::function<void()> then)
 void SpoolmanTab::showSpools(const QList<SpoolmanSpool> &spools)
 {
     const int chosen = selectedRow() >= 0 ? m_spoolList.at(selectedRow()).id : 0;
-    m_spoolList = spools;
+    const spoolman::Order order = spoolman::orderOf(corebridge::toStd(m_order->currentData().toString()));
+    std::vector<spoolman::Spool> sorted = coresOf(spools);
+    spoolman::sortSpools(&sorted, order);
+    m_spoolList = SpoolmanClient::fromCore(sorted);
     m_spools->clearSelection();
     m_spools->clearContents();
-    m_spools->setRowCount(int(spools.size()));
+    m_spools->setRowCount(int(m_spoolList.size()));
     const QLocale locale;
     const QColor archivedColor = palette().color(QPalette::Disabled, QPalette::Text);
-    for (int row = 0; row < int(spools.size()); ++row) {
-        const SpoolmanSpool &s = spools.at(row);
+    for (int row = 0; row < int(m_spoolList.size()); ++row) {
+        const SpoolmanSpool &s = m_spoolList.at(row);
         QStringList name{s.vendor, s.filament};
         name.removeAll(QString());
         const QString remaining = s.remainingWeight
@@ -579,10 +649,18 @@ void SpoolmanTab::showSpools(const QList<SpoolmanSpool> &spools)
             }
             m_spools->setItem(row, col, item);
         }
-        QStringList detail{s.vendor, s.material};
+        QStringList product{s.vendor, s.material};
+        product.removeAll(QString());
+        const QDateTime used = order == spoolman::Order::LastUsed
+            ? QDateTime::fromString(corebridge::fromStd(s.core.lastUsed), Qt::ISODate).toLocalTime()
+            : QDateTime();
+        //: %1 = date
+        const QString usedText = used.isValid() ? tr("used %1").arg(ui::dateText(used.date())) : QString();
+        QStringList detail{product.join(u' '), corebridge::fromStd(s.core.location), usedText,
+                           s.archived ? tr("archived") : QString()};
         detail.removeAll(QString());
         m_spools->item(row, Filament)->setData(NameRole, s.filament);
-        m_spools->item(row, Filament)->setData(DetailRole, detail.join(u' ') + (s.archived ? u", "_s + tr("archived") : QString()));
+        m_spools->item(row, Filament)->setData(DetailRole, detail.join(", "_L1));
         if (!s.tags.isEmpty())
             m_spools->item(row, Tags)->setToolTip(s.tags.join(u'\n'));
         if (s.remainingWeight && s.fullWeight > 0)
@@ -592,6 +670,7 @@ void SpoolmanTab::showSpools(const QList<SpoolmanSpool> &spools)
         if (!colors.isEmpty())
             m_spools->item(row, Color)->setData(Qt::DecorationRole, colors.first());
     }
+    m_keptSpool = chosen;
     filterSpools();
     selectSpool(chosen);
     showSpool();
@@ -601,18 +680,21 @@ void SpoolmanTab::showSpools(const QList<SpoolmanSpool> &spools)
 // Rows with every typed word
 void SpoolmanTab::filterSpools()
 {
-    const QStringList words = m_search->text().split(u' ', Qt::SkipEmptyParts);
+    const std::vector<int> fitting =
+        spoolman::searchSpools(coresOf(m_spoolList), corebridge::toStd(m_search->text()), m_withoutTag->isChecked());
+    bool any = false;
     for (int row = 0; row < int(m_spoolList.size()); ++row) {
-        const SpoolmanSpool &s = m_spoolList.at(row);
-        const QString text = QStringList{QString::number(s.id), s.vendor, s.filament, s.material}.join(u' ');
-        const bool found = std::all_of(words.cbegin(), words.cend(), [&text](const QString &word) {
-            return text.contains(word, Qt::CaseInsensitive);
-        });
+        const bool found = std::binary_search(fitting.begin(), fitting.end(), row) || m_spoolList.at(row).id == m_keptSpool;
+        any = any || found;
         m_spools->setRowHidden(row, !found);
         // What is not in view is not linked
         if (!found && row == selectedRow())
             m_spools->clearSelection();
     }
+    m_nothing->setText(corebridge::toQString(
+        spoolman::nothingText(size_t(m_spoolList.size()), m_withoutTag->isChecked(),
+                              !m_search->text().trimmed().isEmpty())));
+    m_nothing->setVisible(!any && !m_listServer.isEmpty());
 }
 
 void SpoolmanTab::showSpool()
@@ -631,7 +713,10 @@ void SpoolmanTab::showSpool()
         ? tr("%1 of %2 g").arg(locale.toString(*s.remainingWeight, 'f', 0), locale.toString(s.fullWeight, 'f', 0))
         : m_spools->item(row, Remaining)->text();
     m_card->showFacts({{tr("Remaining"), remaining},
-                       {tr("Tag"), s.tags.isEmpty() ? tr("none") : tr("linked")}});
+                       {tr("Tag"), s.tags.isEmpty() ? tr("none") : tr("linked")},
+                       {tr("Location"), s.core.location.empty() ? tr("none", "location")
+                                                                : corebridge::fromStd(s.core.location)}});
+    showMark();
 }
 
 int SpoolmanTab::selectedRow() const
@@ -646,14 +731,40 @@ bool SpoolmanTab::selectSpool(int id)
 {
     for (int row = 0; row < int(m_spoolList.size()); ++row) {
         if (m_spoolList.at(row).id == id) {
-            if (m_spools->isRowHidden(row))
-                m_search->clear();
+            if (m_spools->isRowHidden(row)) {
+                m_keptSpool = id;
+                filterSpools();
+            }
             m_spools->selectRow(row);
             m_spools->scrollToItem(m_spools->item(row, 0));
             return true;
         }
     }
     return false;
+}
+
+// Kept here: a new list shows it again
+void SpoolmanTab::setMark(int spoolId, ui::Outcome outcome)
+{
+    m_markSpool = spoolId;
+    m_mark = outcome;
+    showMark();
+}
+
+void SpoolmanTab::showMark()
+{
+    const int row = selectedRow();
+    m_card->beginAction();
+    if (row >= 0 && m_spoolList.at(row).id == m_markSpool)
+        m_card->setOutcome(m_mark);
+}
+
+void SpoolmanTab::end(bool ok, const QString &code, int spoolId)
+{
+    const ui::Outcome outcome = ui::outcomeOf(ok, code);
+    setMark(m_listServer == m_serverUrl->text() ? spoolId : 0, outcome); // else of another server
+    if (outcome != ui::Outcome::None)
+        emit finished(ok);
 }
 
 // ---------------------------------------------------------------------------
@@ -681,17 +792,17 @@ void SpoolmanTab::offerWriting()
 void SpoolmanTab::weighSpool()
 {
     const SpoolmanSpool spool = m_spoolList.at(selectedRow());
+    setMark(spool.id, ui::Outcome::None);
     auto *dialog = new WeighDialog(spool, this);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QDialog::accepted, this, [this, dialog, spool] {
-        if (!beginNet()) {
-            emit logMessage(tr("Another Spoolman request is still running; try again afterwards."));
+        if (!beginNetOrTell())
             return;
-        }
         QPointer<SpoolmanTab> self(this);
-        m_spoolman->weigh(spool, dialog->scale(), dialog->emptySpool(), [self](const SpoolmanLink::Result &r) {
+        m_spoolman->weigh(spool, dialog->scale(), dialog->emptySpool(),
+                          [self, id = spool.id](const SpoolmanLink::Result &r) {
             if (self)
-                self->changed(r);
+                self->changed(r, id);
         });
     });
     dialog->open();
@@ -700,20 +811,57 @@ void SpoolmanTab::weighSpool()
 void SpoolmanTab::retireSpool()
 {
     const SpoolmanSpool spool = m_spoolList.at(selectedRow());
+    setMark(spool.id, ui::Outcome::None);
     if (!beginNet())
         return;
     QPointer<SpoolmanTab> self(this);
-    m_spoolman->retire(spool, [self](const SpoolmanLink::Result &r) {
+    m_spoolman->retire(spool, [self, id = spool.id](const SpoolmanLink::Result &r) {
         if (self)
-            self->changed(r);
+            self->changed(r, id);
+    });
+}
+
+void SpoolmanTab::changeLocation()
+{
+    const SpoolmanSpool spool = m_spoolList.at(selectedRow());
+    setMark(spool.id, ui::Outcome::None);
+    if (!beginNet())
+        return;
+    QPointer<SpoolmanTab> self(this);
+    m_spoolman->locations([self, spool](const SpoolmanLink::Result &places) {
+        if (!self)
+            return;
+        self->setNetBusy(false);
+        if (!places.ok()) {
+            self->end(false, places.code, spool.id);
+            return;
+        }
+        if (self->m_spoolman->server() != self->m_serverUrl->text())
+            return;
+        // Another spool is shown by now
+        if (const int row = self->selectedRow(); row < 0 || self->m_spoolList.at(row).id != spool.id)
+            return;
+        const std::vector<std::string> known =
+            spoolman::knownLocations(corebridge::toStrings(places.locations), coresOf(self->m_spoolList));
+        auto *dialog = new LocationDialog(spool, corebridge::toQStringList(known), self);
+        dialog->setAttribute(Qt::WA_DeleteOnClose);
+        connect(dialog, &QDialog::accepted, self, [self, dialog, id = spool.id] {
+            if (!self->beginNetOrTell())
+                return;
+            self->m_spoolman->relocate(id, dialog->location(), [self, id](const SpoolmanLink::Result &r) {
+                if (self)
+                    self->changed(r, id);
+            });
+        });
+        dialog->open();
     });
 }
 
 // A change in Spoolman ended
-void SpoolmanTab::changed(const SpoolmanLink::Result &result)
+void SpoolmanTab::changed(const SpoolmanLink::Result &result, int spoolId)
 {
     setNetBusy(false);
-    emit finished(result.ok());
+    end(result.ok(), result.code, spoolId);
     if (result.sent)
         loadSpools();
 }
@@ -721,8 +869,11 @@ void SpoolmanTab::changed(const SpoolmanLink::Result &result)
 // ---------------------------------------------------------------------------
 // Tags
 // ---------------------------------------------------------------------------
-void SpoolmanTab::readUid(const QString &actionId)
+void SpoolmanTab::readUid(TagAction action)
 {
+    const int row = action == TagAction::Find ? -1 : selectedRow();
+    m_tagSpool = row < 0 ? 0 : m_spoolList.at(row).id;
+    setMark(m_tagSpool, ui::Outcome::None);
     if (const QString reason = m_connection->blockedMessage(); !reason.isEmpty()) {
         emit logMessage(reason);
         return;
@@ -733,64 +884,76 @@ void SpoolmanTab::readUid(const QString &actionId)
         return;
     }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
-    if (m_connection->startAction(actionId, tr("Read tag UID"), cmd))
+    m_tagAction = action;
+    if (m_uidReader->start(tr("Read tag UID"), cmd))
         emit logMessage(tr("Place the tag on the reader ..."));
 }
 
-void SpoolmanTab::onActionFinished(const QString &actionId, const QJsonObject &response)
+void SpoolmanTab::onUidRead(const QJsonObject &response)
 {
-    if (actionId != ActionLink && actionId != ActionUnlink && actionId != ActionFind)
-        return;
-    // Error replies are logged by ReaderConnection
+    // ReaderConnection told why
     if (response.value(proto::str(SP_KEY_STATUS)).toString() != proto::str(SP_ST_OK))
-        return;
+        return end(false, {}, m_tagSpool);
     const QString uid =
         SpoolmanClient::normalizeUid(response.value(proto::str(SP_KEY_UID)).toString());
     if (uid.isEmpty()) {
         emit logMessage(tagid::unexpectedUidText());
-        return;
+        return end(false, {}, m_tagSpool);
     }
     emit logMessage(QCoreApplication::translate("Cli", "Tag UID read: %1").arg(uid));
+    // The server changed: another spool has its number
+    if (m_tagAction == TagAction::Link && !m_tagSpool)
+        return end(false, {}, 0);
     // A reload may start while the reader reads
-    if (!beginNet()) {
-        emit logMessage(tr("Another Spoolman request is still running; try again afterwards."));
-        return;
+    if (!beginNetOrTell())
+        return end(false, {}, m_tagSpool);
+    switch (m_tagAction) {
+    case TagAction::Link:
+        return linkTag(uid, false);
+    case TagAction::Unlink:
+        return unlinkTag(uid);
+    case TagAction::Find:
+        return findSpool(uid);
     }
-    if (actionId == ActionLink)
-        linkTag(uid);
-    else if (actionId == ActionUnlink)
-        unlinkTag(uid);
-    else
-        findSpool(uid);
 }
 
 void SpoolmanTab::linkWritten(int spoolId, const QString &uid)
 {
-    m_linkSpool = spoolId;
+    m_tagSpool = spoolId;
+    setMark(spoolId, ui::Outcome::None);
     if (beginNet())
-        linkTag(SpoolmanClient::normalizeUid(uid));
+        linkTag(SpoolmanClient::normalizeUid(uid), true);
     else
         m_writtenUid = uid;
 }
 
-void SpoolmanTab::linkTag(const QString &uid)
+void SpoolmanTab::linkTag(const QString &uid, bool written)
 {
-    const int spoolId = m_linkSpool;
+    const int spoolId = m_tagSpool;
     QString name;
     for (const SpoolmanSpool &s : std::as_const(m_spoolList)) {
         if (s.id == spoolId)
             name = s.productName();
     }
     QPointer<SpoolmanTab> self(this);
-    m_spoolman->link(spoolId, uid, [self, spoolId](const SpoolmanLink::Result &r) {
+    m_spoolman->link(spoolId, uid, [self, spoolId, written](const SpoolmanLink::Result &r) {
         if (!self)
             return;
         self->setNetBusy(false);
-        emit self->finished(r.ok());
-        if (!r.ok() && !r.moveTried)
+        if (written && !r.ok()) { // also when declined
+            if (r.code != "timeout"_L1) // else it may be
+                emit self->logMessage(tr("The tag is written, but not linked to spool %1.").arg(spoolId));
+            self->selectSpool(spoolId);
+            self->end(false, {}, spoolId);
+        } else {
+            self->end(r.ok(), r.code, spoolId);
+        }
+        // A new server's list comes by itself
+        if ((!r.ok() && !r.sent) || self->m_listServer != self->m_serverUrl->text())
             return;
-        self->loadSpools([self, spoolId] {
-            if (self)
+        self->loadSpools([self, spoolId, written] {
+            // Another one chosen meanwhile stays
+            if (self && (written || self->selectedRow() < 0))
                 self->selectSpool(spoolId);
         });
     }, name);
@@ -800,13 +963,14 @@ void SpoolmanTab::linkTag(const QString &uid)
 void SpoolmanTab::unlinkTag(const QString &uid)
 {
     QPointer<SpoolmanTab> self(this);
-    m_spoolman->find(uid, [self, uid](const SpoolmanLink::Result &found) {
+    m_spoolman->find(uid, [self, uid, chosen = m_tagSpool](const SpoolmanLink::Result &found) {
         if (!self)
             return;
         if (!found.ok() || found.spools.isEmpty()) {
             self->setNetBusy(false);
             if (!found.filaments.isEmpty())
                 emit self->logMessage(tr("Only links to spools can be removed here; this link stays."));
+            self->end(false, found.code, chosen);
             return;
         }
         SpoolmanSpool spool = found.spools.first();
@@ -818,9 +982,9 @@ void SpoolmanTab::unlinkTag(const QString &uid)
 void SpoolmanTab::unlinkSpool(const SpoolmanSpool &spool)
 {
     QPointer<SpoolmanTab> self(this);
-    m_spoolman->unlink(spool, [self](const SpoolmanLink::Result &r) {
+    m_spoolman->unlink(spool, [self, id = spool.id](const SpoolmanLink::Result &r) {
         if (self)
-            self->changed(r);
+            self->changed(r, id);
     });
 }
 
@@ -836,6 +1000,7 @@ void SpoolmanTab::showSpoolMenu(const QPoint &pos)
     menu->setAttribute(Qt::WA_DeleteOnClose);
     menu->setToolTipsVisible(true);
     QAction *unlink = menu->addAction(tr("Unlink the tags of this spool..."), this, [this, spool] {
+        setMark(spool.id, ui::Outcome::None);
         if (beginNet())
             unlinkSpool(spool);
     });
@@ -852,7 +1017,7 @@ void SpoolmanTab::findSpool(const QString &uid)
         if (!self)
             return;
         self->setNetBusy(false);
-        emit self->finished(r.ok() && !r.spools.isEmpty());
+        self->end(r.ok() && !r.spools.isEmpty(), r.code, 0);
         if (!r.ok() || r.spools.isEmpty())
             return;
         const SpoolmanSpool spool = r.spools.first();

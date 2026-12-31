@@ -18,14 +18,15 @@
 using namespace Qt::StringLiterals;
 
 // Side view; smaller in low windows
-class SpoolPicture : public QWidget
+class SpoolPicture : public ui::OutcomeMark
 {
 public:
     explicit SpoolPicture(QWidget *parent)
-        : QWidget(parent)
+        : OutcomeMark(parent)
     {
         setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
     }
+    const QList<QColor> &colors() const { return m_colors; }
     void setColors(const QList<QColor> &colors)
     {
         m_colors = colors;
@@ -71,6 +72,11 @@ protected:
         painter.drawEllipse(center, 19, 19);
         painter.setBrush(hub);
         painter.drawEllipse(center, 9.5, 9.5);
+        if (outcome() == ui::Outcome::None)
+            return;
+        painter.setBrush(c.card); // a ring, seen on every color
+        painter.drawEllipse(center, 32, 32);
+        ui::paintOutcome(&painter, QRectF(22, 22, 56, 56), outcome());
     }
 
 private:
@@ -125,13 +131,37 @@ SpoolCard::SpoolCard(QWidget *parent)
 void SpoolCard::showSpool(const QString &brand, const QString &material, const QString &name,
                           const QList<QColor> &colors)
 {
+    bool same = m_picture->colors() == colors;
     m_picture->setColors(colors);
-    m_brand->setText(ui::breakable(brand));
-    m_material->setText(ui::breakable(material));
-    m_name->setText(ui::breakable(name));
-    m_brand->setVisible(!brand.isEmpty());
-    m_material->setVisible(!material.isEmpty());
-    m_name->setVisible(!name.isEmpty());
+    const auto show = [&same](QLabel *label, const QString &text) {
+        const QString shown = ui::breakable(text);
+        same = same && label->text() == shown;
+        label->setText(shown);
+        label->setVisible(!text.isEmpty());
+    };
+    show(m_brand, brand);
+    show(m_material, material);
+    show(m_name, name);
+    if (!same)
+        startOver();
+}
+
+void SpoolCard::beginAction()
+{
+    m_replaced = false;
+    m_picture->setOutcome(ui::Outcome::None);
+}
+
+void SpoolCard::startOver()
+{
+    m_replaced = true;
+    m_picture->setOutcome(ui::Outcome::None);
+}
+
+void SpoolCard::setOutcome(ui::Outcome outcome)
+{
+    if (!m_replaced)
+        m_picture->setOutcome(outcome);
 }
 
 void SpoolCard::showFacts(const Facts &facts)
@@ -143,16 +173,18 @@ void SpoolCard::showFacts(const Facts &facts)
         return;
     m_shown = shown;
     while (QLayoutItem *item = m_facts->takeAt(0)) {
-        delete item->widget();
+        if (item->widget() != m_factButton)
+            delete item->widget();
         delete item;
     }
+    bool buttonShown = false;
     int row = 0;
     for (const auto &[label, value] : std::as_const(m_shown)) {
         auto *line = new QFrame(m_factBox);
         line->setFixedHeight(1);
         line->setAutoFillBackground(true);
         line->setBackgroundRole(QPalette::Button);
-        m_facts->addWidget(line, row++, 0, 1, 2);
+        m_facts->addWidget(line, row++, 0, 1, 3);
         auto *left = new QLabel(label, m_factBox);
         left->setForegroundRole(QPalette::PlaceholderText);
         auto *right = new QLabel(ui::breakable(value), m_factBox);
@@ -161,9 +193,25 @@ void SpoolCard::showFacts(const Facts &facts)
         right->setWordWrap(true);
         for (QLabel *part : {left, right})
             part->setContentsMargins(0, 6, 0, 6);
+        const bool hasButton = m_factButton && label == m_buttonFact;
         m_facts->addWidget(left, row, 0);
-        m_facts->addWidget(right, row++, 1);
+        m_facts->addWidget(right, row, 1, 1, hasButton ? 1 : 2);
+        if (hasButton) {
+            right->setContentsMargins(0, 6, 8, 6);
+            m_facts->addWidget(m_factButton, row, 2);
+            buttonShown = true;
+        }
+        ++row;
     }
+    if (m_factButton)
+        m_factButton->setVisible(buttonShown);
+}
+
+void SpoolCard::setFactButton(const QString &label, QPushButton *button)
+{
+    m_buttonFact = label;
+    m_factButton = button;
+    button->setParent(m_factBox);
 }
 
 void SpoolCard::addSection(QWidget *widget)

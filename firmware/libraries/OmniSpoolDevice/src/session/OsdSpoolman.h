@@ -39,6 +39,9 @@ struct Http
     std::function<void(std::unique_ptr<Call>)> send; // replaces one not yet sent
     std::function<bool(Reply *)> next;
     std::function<void()> abandon; // no reply to the last call
+    // Answer to a scan, see osc::spoolman::Parser
+    std::function<bool(const osc::Bytes &json, std::vector<osc::spoolman::Spool> *,
+                       std::vector<osc::spoolman::Filament> *)> scan;
 };
 enum class ListKind { None, Spools, Filaments };
 ListKind listOf(const osc::spoolman::Request &request);
@@ -46,7 +49,7 @@ ListKind listOf(const osc::spoolman::Request &request);
 struct SpoolmanView
 {
     enum class State { Idle, Working, Ask, Done, Failed };
-    enum class Action { None, Check, List, Find, Link, Unlink, Weigh, Retire };
+    enum class Action { None, Check, List, Find, Link, Unlink, Weigh, Retire, Places, Relocate };
 
     State state = State::Idle;
     Action action = Action::None; // under way or the last one
@@ -61,7 +64,8 @@ struct SpoolmanView
     bool askKey = false; // create a key? answerKey()
 
     bool listed = false, archived = false;
-    std::vector<osc::spoolman::Spool> spools; // order of the server
+    std::vector<osc::spoolman::Spool> spools; // see sortBy()
+    std::vector<std::string> locations;       // Spoolman's own, see places()
     // Owner of the tag; both empty: not linked
     std::string uid;
     bool ownerKnown = false;
@@ -81,7 +85,8 @@ public:
     // For an authority of one's own
     static constexpr const char *CaPath = "/OmniSpool/ca.pem";
 
-    Spoolman(Http http, Secrets secrets, Storage card);
+    // readerId: name of this device for Spoolman
+    Spoolman(Http http, Secrets secrets, Storage card, std::string readerId = {});
     Spoolman(const Spoolman &) = delete;
     Spoolman &operator=(const Spoolman &) = delete;
 
@@ -114,12 +119,21 @@ public:
     void reload(); // the list last asked for
     // Asked for, but not received
     bool awaitsList() const { return m_awaited; }
+    // Now and later; never called: as the server
+    void sortBy(osc::spoolman::Order order);
+    osc::spoolman::Order order() const { return m_order; }
     void setTag(const std::string &uid); // looks for its owner
+    // Asks once per tag, quiet after a failure
+    void lookAt(const std::string &uid);
     void link(int spoolId);              // the tag
     void unlink();                       // the tag from its spool
     // scale: with the reel, g
     void weigh(const osc::spoolman::Spool &spool, double scale, double emptySpool);
     void retire(const osc::spoolman::Spool &spool); // empty: into the archive
+    void places(); // asks for view().locations, as soon as possible
+    void relocate(const osc::spoolman::Spool &spool, const std::string &location);
+    // Of weigh() or relocate(), with its new values
+    const osc::spoolman::Spool &saved() const { return m_spool; }
     // Looks for it if it is unknown
     void checkOwner();
     void answer(bool yes);
@@ -140,6 +154,8 @@ private:
     void lookUp(bool ask);
     void forgetOwner();
     void moved(int spoolId); // 0: unlinked
+    // m_spool and its copies
+    void change(const std::function<void(osc::spoolman::Spool *)> &apply);
     Secrets::State read(std::string *server, std::string *user, std::string *password) const;
     Secrets::State write(const std::string &server, const std::string &user, const std::string &password,
                          bool createKey) const;
@@ -161,16 +177,20 @@ private:
     long long m_askEndMs = 0; // 0: no question waits
     bool m_archived = false; // asked for
     bool m_awaited = false;
+    bool m_placesWanted = false;
+    osc::spoolman::Order m_order = osc::spoolman::Order::Number;
     std::vector<std::string> m_plain; // user agreed to http://
     std::string m_tag;    // on the reader
     std::string m_looked; // asked the server for it
+    std::string m_passed; // lookAt() leaves this one alone
+    std::string m_readerId;
+    long long m_nowMs = 0, m_quietEndMs = 0; // lookAt() waits until then
     int m_spoolId = 0;    // of link() and unlink()
-    osc::spoolman::Spool m_spool; // of weigh() and retire()
+    osc::spoolman::Spool m_spool; // of weigh(), retire() and relocate()
     double m_scale = 0, m_emptySpool = 0;
+    std::string m_location; // of relocate()
 };
 
-// Rows whose number, maker, material or name match
-std::vector<int> searchSpools(const std::vector<osc::spoolman::Spool> &spools, const std::string &text);
 bool hasTag(const osc::spoolman::Spool &spool, const std::string &uid);
 
 } // namespace osd

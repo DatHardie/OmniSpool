@@ -40,6 +40,7 @@
 #include "ui/dialogasker.h"
 #include "ui/diagnosticstab.h"
 #include "ui/filamentchecks.h"
+#include "ui/locationdialog.h"
 #include "ui/messageline.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openprinttagtab.h"
@@ -391,6 +392,10 @@ private slots:
     void openSpoolTemperatures();
     void openSpoolFormFromDatabase();
     void openSpoolWriteBlankTag();
+    void writeMark_data();
+    void writeMark();
+    void bambuCloneMark();
+    void toolsMark();
     void newPasswordDialog();
     void sessionPassword();
     void deletePassword();
@@ -422,9 +427,13 @@ private slots:
     void noTilesOfTheWholeBrand();
     void opaqueCodeIsListed();
     void spoolmanServer();
+    void spoolmanPageWidth_data();
+    void spoolmanPageWidth();
     void spoolToTag_data();
     void spoolToTag();
     void spoolToTagEnds();
+    void spoolMarkStartsOver();
+    void spoolOfFormerServer();
     void spoolToTagGaps();
     void spoolToTagNames_data();
     void spoolToTagNames();
@@ -623,6 +632,12 @@ private:
     void connectReader();
     // Ends the running tag action: no tag
     void noTag();
+    // Every command ends with this error
+    static std::function<QJsonObject(const QJsonObject &)> failing(const char *code);
+    // The tab's only one; None: no mark
+    static ui::Outcome markIn(const QWidget *tab) { return tab->findChild<ui::OutcomeMark *>()->outcome(); }
+    // The message line's, as screen readers say it
+    QString lineMark() const;
     bool ping() // keeps the reader busy
     {
         return m_window->connection()->startAction(u"test"_s, u"Ping"_s, {{u"cmd"_s, u"ping"_s}});
@@ -1304,6 +1319,20 @@ void TestMainWindow::noTag()
 {
     reply(sent(), {{u"status"_s, u"error"_s}, {u"code"_s, u"no_tag"_s},
                    {u"message"_s, u"No tag detected"_s}});
+}
+
+std::function<QJsonObject(const QJsonObject &)> TestMainWindow::failing(const char *code)
+{
+    return [code](const QJsonObject &cmd) {
+        return QJsonObject{{u"id"_s, cmd.value(u"id"_s)}, {u"status"_s, u"error"_s},
+                           {u"code"_s, QLatin1StringView(code)}, {u"message"_s, QLatin1StringView(code)}};
+    };
+}
+
+QString TestMainWindow::lineMark() const
+{
+    return child<MessageLine>(u"messageLine"_s)
+        ->findChildren<QWidget *>(Qt::FindDirectChildrenOnly).first()->accessibleName();
 }
 
 QStringList TestMainWindow::readerActions()
@@ -5917,7 +5946,7 @@ void TestMainWindow::formsScroll()
     temp->setValue(200);
     for (const QString &name : {u"tigerMinTemp"_s, u"tigerAspect"_s, u"typeCombo"_s, u"optClass"_s, u"mcuCombo"_s, u"pin_RST"_s,
                                 u"minTemp"_s, u"weightCombo"_s, u"diameterCombo"_s, u"tigerRemaining"_s, u"tigerTd"_s,
-                                u"languageCombo"_s}) {
+                                u"languageCombo"_s, u"spoolmanOrder"_s}) {
         auto *field = window.findChild<QWidget *>(name);
         const auto *combo = qobject_cast<QComboBox *>(field);
         const auto *spin = qobject_cast<QAbstractSpinBox *>(field);
@@ -6187,6 +6216,11 @@ void TestMainWindow::dialogsFitFullHd()
         WeighDialog dialog(heavy, m_window);
         dialog.findChild<QDoubleSpinBox *>(u"weighScale"_s)->setValue(99999);
         dialog.findChild<QDoubleSpinBox *>(u"weighEmpty"_s)->setValue(99999);
+        dialog.exec();
+    });
+    opens("location", [this, heavy] {
+        LocationDialog dialog(heavy, {QString(64, u'W')}, m_window);
+        dialog.findChild<QComboBox *>(u"locationPlace"_s)->setCurrentIndex(0);
         dialog.exec();
     });
     opens("empty spool", [this, heavy] {
@@ -9104,6 +9138,322 @@ void TestMainWindow::openSpoolWriteBlankTag()
     QVERIFY(!m_window->connection()->isBusy());
 }
 
+void TestMainWindow::writeMark_data()
+{
+    QTest::addColumn<MainWindow::Page>("page");
+    QTest::addColumn<QString>("write");
+    QTest::addColumn<QString>("read");
+    QTest::addColumn<QString>("color");
+    QTest::newRow("OpenSpool") << MainWindow::Page::OpenSpool << u"openSpoolWrite"_s << u"openSpoolRead"_s
+                               << u"colorHex"_s;
+    QTest::newRow("OpenPrintTag") << MainWindow::Page::OpenPrintTag << u"optWrite"_s << u"optRead"_s << u"optColor"_s;
+    QTest::newRow("TigerTag") << MainWindow::Page::TigerTag << u"tigerWrite"_s << u"tigerRead"_s << u"tigerColor1"_s;
+}
+
+// Check mark, cross or nothing on the picture
+void TestMainWindow::writeMark()
+{
+    using ui::Outcome;
+    QFETCH(MainWindow::Page, page);
+    QFETCH(QString, write);
+    QFETCH(QString, read);
+    QFETCH(QString, color);
+    const bool nfcV = page == MainWindow::Page::OpenPrintTag;
+    showWindow(int(page));
+    QWidget *tab = child<QStackedWidget>(u"pages"_s)->currentWidget();
+    QSignalSpy finished(tab, SIGNAL(finished(bool)));
+    QVERIFY(finished.isValid());
+    auto slix2 = fake::slix2();
+    FakeReaderV readerV({slix2});
+    const QByteArray empty(504, '\0');
+    FakeNtag ntag = ntagFake("NTAG215", "E1103E00", 255, empty);
+    const auto tag = [&](const QJsonObject &cmd) { return nfcV ? readerV.handle(cmd) : ntag.handle(cmd); };
+    const auto connectAgain = [&] {
+        connectLoopback();
+        if (nfcV) {
+            QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+            ready.insert(u"status"_s, u"ready"_s);
+            m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+        } else {
+            feedReader();
+        }
+        answerAllLines(tag);
+    };
+    connectAgain();
+    if (page == MainWindow::Page::OpenSpool) {
+        fillOpenSpoolForm();
+    } else if (nfcV) {
+        child<QComboBox>(u"optBrand"_s)->setEditText(u"Acme"_s);
+        auto *type = child<QComboBox>(u"optType"_s);
+        type->setCurrentIndex(type->findData(u"PLA"_s));
+    } else {
+        auto *board = tab->findChild<ColorBoard *>();
+        QTest::mouseClick(board, Qt::LeftButton, {}, board->tileRect(board->extra()).center());
+        auto *material = child<QComboBox>(u"tigerMaterial"_s);
+        material->setCurrentIndex(material->findText(u"PLA"_s));
+    }
+    child<QLineEdit>(color)->setText(u"112233"_s);
+
+    const auto press = [&](const QString &name) {
+        auto *button = child<QPushButton>(name);
+        QVERIFY(button->isEnabled());
+        button->click();
+        QCOMPARE(markIn(tab), Outcome::None); // at once
+        QVERIFY(m_window->connection()->isTaskRunning());
+    };
+    const auto ends = [&](bool ok) {
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst(), QVariantList{ok});
+        QCOMPARE(markIn(tab), ok ? Outcome::Done : Outcome::Failed);
+        QTRY_COMPARE(lineMark(), ok ? u"Done"_s : u"Not done"_s);
+    };
+    const auto writes = [&] { return nfcV ? slix2->writes : ntag.writes; };
+    QCOMPARE(markIn(tab), Outcome::None);
+
+    // No tag; NFC-V looks for 10 s
+    press(write);
+    answerAllLines(failing(nfcV ? "no_reader" : "no_tag"));
+    ends(false);
+    // Refused by the check
+    slix2->locked = {5};
+    ntag.cc = QByteArray::fromHex("E1103E0F");
+    ntag.lock = QByteArray(5, '\xFF');
+    press(write);
+    answerAllLines(tag);
+    ends(false);
+    slix2->locked.clear();
+    ntag = ntagFake("NTAG215", "E1103E00", 255, empty);
+    // Asked, and declined: neither
+    const auto blocks = slix2->blocks;
+    slix2->blocks[0] = slix2->blocks[1] = {1, 2, 3, 4};
+    ntag.data = (QByteArray::fromHex("0310D1010C5504") + "example.org\xFE").leftJustified(504, '\0');
+    const QStringList asked = dialogsDuring([&] {
+        press(write);
+        answerAllLines(tag);
+    }, {u"Cancel"_s});
+    QCOMPARE(asked.size(), 1);
+    QTRY_COMPARE(m_window->findChild<ProcessStatus *>(u"processStatus"_s)->percent(), -1);
+    QVERIFY2(lastMessage().startsWith(u"Cancelled"_s), qPrintable(lastMessage()));
+    QCOMPARE(lineMark(), QString());
+    QCOMPARE(markIn(tab), Outcome::None);
+    QCOMPARE(finished.count(), 0);
+    QCOMPARE(writes(), 0);
+    slix2->blocks = blocks;
+    ntag.data = empty;
+    // Refused by the tag
+    for (int i = 0; i < int(blocks.size()); ++i)
+        slix2->writeProtected.insert(i);
+    press(write);
+    answerAllLines([&](const QJsonObject &cmd) {
+        return cmd.value(u"cmd"_s).toString() == u"ntagwrite"_s ? failing("write_failed")(cmd) : tag(cmd);
+    });
+    ends(false);
+    slix2->writeProtected.clear();
+    // No answer, then unplugged
+    const int usual = m_window->connection()->timeout();
+    m_window->connection()->setTimeout(50);
+    press(write);
+    ends(false);
+    m_window->connection()->setTimeout(usual);
+    m_device->takeWritten();
+    press(write);
+    m_window->connection()->close();
+    ends(false);
+    m_device->takeWritten();
+    connectAgain();
+
+    const auto done = [&] {
+        press(write);
+        answerAllLines(tag);
+        ends(true);
+    };
+    done();
+    QVERIFY(writes() > 0);
+    // The last check changes the card
+    if (page != MainWindow::Page::TigerTag) {
+        child<QComboBox>(nfcV ? u"optName"_s : u"colorCombo"_s)->setEditText(u"#556677"_s);
+        done();
+        QVERIFY(child<QLineEdit>(color)->text().contains(u"556677"_s));
+    }
+    // Another color, another page, reading
+    child<QLineEdit>(color)->setText(u"445566"_s);
+    QCOMPARE(markIn(tab), Outcome::None);
+    done();
+    m_window->showPage(MainWindow::Page::Tools);
+    m_window->showPage(page);
+    QCOMPARE(markIn(tab), Outcome::None);
+    done();
+    press(read);
+    answerAllLines(tag);
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{true});
+    QCOMPARE(markIn(tab), Outcome::None);
+}
+
+void TestMainWindow::bambuCloneMark()
+{
+    using ui::Outcome;
+    auto *tab = m_window->findChild<BambuTab *>();
+    QSignalSpy finished(tab, &BambuTab::finished);
+    selectBambuVariant();
+    connectLoopback();
+    feedReader();
+    const auto press = [&](const QString &name) {
+        child<QPushButton>(name)->click();
+        QCOMPARE(markIn(tab), Outcome::None);
+        QVERIFY(m_window->connection()->isTaskRunning());
+    };
+    const auto ends = [&](bool ok, Outcome outcome) {
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst(), QVariantList{ok});
+        QCOMPARE(markIn(tab), outcome);
+    };
+    // Refused by the check
+    FakeClassic gen1(64);
+    gen1.gen1a = true;
+    press(u"bambuClone"_s);
+    answerCheck(gen1);
+    ends(false, Outcome::Failed);
+    // Declined
+    FakeClassic gen2(64);
+    gen2.block0Writable = true;
+    press(u"bambuClone"_s);
+    answerNextMessageBox(QMessageBox::No);
+    answerCheck(gen2);
+    QTRY_VERIFY(!m_window->connection()->isTaskRunning());
+    QCOMPARE(lastMessage(), u"Cancelled."_s);
+    QCOMPARE(markIn(tab), Outcome::None);
+    QCOMPARE(finished.count(), 0);
+    // Written; the AMS check belongs to it
+    FakeClassic card(64);
+    card.gen4 = true;
+    const auto written = [&] {
+        press(u"bambuClone"_s);
+        answerCheck(card);
+        m_cardUid = u"3A1C6DAE"_s;
+        int steps = 0;
+        const QJsonObject verify = answerMagicSteps(&steps);
+        const QString uid = clonedUid();
+        answerBambuRead(uid, storedBlocks("PLA", uid), verify);
+        QCOMPARE(markIn(tab), Outcome::None);
+        answerAmsCheck(false);
+        ends(true, Outcome::Done);
+    };
+    written();
+    // Neither checking nor reading
+    press(u"bambuAmsCheck"_s);
+    answerAllLines(failing("no_tag"));
+    ends(false, Outcome::None);
+    written();
+    press(u"bambuRead"_s);
+    answerBambuRead(u"C0FFEE01"_s, blocks("PETG", "PETG HF"));
+    ends(true, Outcome::None);
+}
+
+// Only of the tools that write
+void TestMainWindow::toolsMark()
+{
+    using ui::Outcome;
+    auto *tab = m_window->findChild<DiagnosticsTab *>();
+    QSignalSpy finished(tab, &DiagnosticsTab::finished);
+    connectLoopback();
+    feedReader();
+    const auto press = [&](const QString &name) {
+        auto *button = child<QPushButton>(name);
+        QVERIFY2(button->isEnabled(), qPrintable(name));
+        button->click();
+        QCOMPARE(markIn(tab), Outcome::None);
+        QVERIFY2(m_window->connection()->isTaskRunning(), qPrintable(name));
+    };
+    const auto ends = [&](bool ok, Outcome outcome) {
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst(), QVariantList{ok});
+        QCOMPARE(markIn(tab), outcome);
+    };
+    const auto declined = [&](const QString &name, const std::function<QJsonObject(const QJsonObject &)> &tag) {
+        const QStringList asked = dialogsDuring([&] {
+            press(name);
+            answerAllLines(tag);
+        }, {u"Cancel"_s});
+        QVERIFY2(asked.size() == 1, qPrintable(name));
+        QTRY_VERIFY(!m_window->connection()->isTaskRunning());
+        QCOMPARE(finished.count(), 0);
+        QCOMPARE(markIn(tab), Outcome::None);
+    };
+    FakeClassic used(64);
+    used.memory.replace(16, 16, QByteArray(16, '\x11'));
+    const auto onUsed = [&](const QJsonObject &cmd) { return used.handle(cmd); };
+
+    press(u"resetTagButton"_s);
+    answerAllLines(failing("no_tag"));
+    ends(false, Outcome::Failed);
+    declined(u"resetTagButton"_s, onUsed);
+    // The source is only read
+    press(u"cloneReadButton"_s);
+    answerAllLines(onUsed);
+    ends(true, Outcome::None);
+    answerDialogs({u"Reset"_s});
+    press(u"resetTagButton"_s);
+    answerAllLines(onUsed);
+    ends(true, Outcome::Done);
+    press(u"analyseButton"_s);
+    answerAllLines(onUsed);
+    ends(true, Outcome::None);
+
+    FakeClassic target(64);
+    target.block0Writable = true;
+    target.uid = u"C0FFEE01"_s;
+    target.memory.replace(0, 5, QByteArray::fromHex("C0FFEE01D0"));
+    const auto onTarget = [&](const QJsonObject &cmd) { return target.handle(cmd); };
+    declined(u"cloneWriteButton"_s, onTarget);
+    QCOMPARE(target.writes, 0);
+    answerDialogs({u"Write"_s});
+    press(u"cloneWriteButton"_s);
+    answerAllLines(onTarget);
+    ends(true, Outcome::Done);
+    declined(u"scanButton"_s, onUsed);
+    press(u"cloneWriteButton"_s);
+    answerAllLines(failing("no_tag"));
+    ends(false, Outcome::Failed);
+    press(u"cloneReadButton"_s);
+    answerAllLines(failing("no_tag"));
+    ends(false, Outcome::None);
+    press(u"cloneReadButton"_s);
+    m_window->connection()->close();
+    ends(false, Outcome::None);
+
+    // One block of an NFC-V tag
+    m_device->takeWritten();
+    connectLoopback();
+    auto slix2 = fake::slix2();
+    slix2->locked = {1};
+    FakeReaderV reader({slix2});
+    const auto onReader = [&](const QJsonObject &cmd) { return reader.handle(cmd); };
+    QJsonObject ready = QJsonDocument::fromJson(FakeReaderV::identity()).object();
+    ready.insert(u"status"_s, u"ready"_s);
+    m_device->feed(QJsonDocument(ready).toJson(QJsonDocument::Compact) + '\n');
+    answerAllLines(onReader);
+    child<QLineEdit>(u"nfcVHex"_s)->setText(u"CAFE0001"_s);
+    auto *block = child<QSpinBox>(u"nfcVBlock"_s);
+    block->setValue(5);
+    declined(u"nfcVWriteButton"_s, onReader);
+    answerDialogs({u"Write"_s});
+    press(u"nfcVWriteButton"_s);
+    answerAllLines(onReader);
+    ends(true, Outcome::Done);
+    press(u"nfcVReadButton"_s);
+    answerAllLines(onReader);
+    ends(true, Outcome::None);
+    block->setValue(1);
+    press(u"nfcVWriteButton"_s);
+    answerAllLines(onReader);
+    ends(false, Outcome::Failed);
+    // The console starts anew, too
+    child<QLineEdit>(u"consoleInput"_s)->setText(u"{\"cmd\":\"ping\"}"_s);
+    QCOMPARE(dialogsDuring([&] { child<QPushButton>(u"consoleSend"_s)->click(); }, {u"Cancel"_s}).size(), 1);
+    QCOMPARE(markIn(tab), Outcome::None);
+}
+
 // The display device needs a longer password
 void TestMainWindow::exportPasswordDialog()
 {
@@ -10264,6 +10614,55 @@ void TestMainWindow::spoolmanServer()
     QCOMPARE(told->fullText(), u"Not entered yet"_s);
 }
 
+void TestMainWindow::spoolmanPageWidth_data()
+{
+    fitsFullHd_data();
+}
+
+// Never the page that makes the window wider
+void TestMainWindow::spoolmanPageWidth()
+{
+    QFETCH(bool, german);
+    QTranslator translator;
+    if (german) {
+        QVERIFY(translator.load(QDir(QStringLiteral(OMNISPOOL_QM_DIR)).filePath(u"OmniSpool_de.qm"_s)));
+        QCoreApplication::installTranslator(&translator);
+        delete m_window;
+        m_window = new MainWindow;
+    }
+    m_window->show();
+    auto *pages = child<QStackedWidget>(u"pages"_s);
+    int widest = 0;
+    for (int page = 1; page < pages->count(); ++page) {
+        m_window->showPage(MainWindow::Page(page));
+        settle();
+        widest = qMax(widest, pages->currentWidget()->minimumSizeHint().width());
+    }
+    FakeSpoolman fake;
+    fake.reply(200, R"({"version":"0.27.1"})");
+    fake.reply(200, R"([{"id":3,"location":")" + QByteArray(64, 'W') + R"(","remaining_weight":500,"filament":{"id":1,)"
+                    + R"("name":"Sky","material":"PLA"}}])");
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(fake.url());
+    m_window->showPage(MainWindow::Page::Spoolman);
+    settle();
+    const int least = m_window->minimumSizeHint().width();
+    auto *table = child<QTableWidget>(u"spoolTable"_s);
+    QTRY_COMPARE(table->rowCount(), 1);
+    for (const bool chosen : {false, true}) {
+        if (chosen)
+            table->selectRow(0);
+        settle();
+        const int width = pages->currentWidget()->minimumSizeHint().width();
+        QVERIFY2(width <= widest, qPrintable(u"%1 of %2"_s.arg(width).arg(widest)));
+        QCOMPARE(m_window->minimumSizeHint().width(), least);
+        m_window->resize(1, 1);
+        settle();
+        const QString cut = cutText(pages->currentWidget());
+        QVERIFY2(cut.isEmpty(), qPrintable(cut));
+    }
+    QVERIFY(child<QPushButton>(u"spoolmanLocation"_s)->isVisible());
+}
+
 namespace {
 
 // 640 of 1000 g left
@@ -10391,6 +10790,7 @@ void TestMainWindow::spoolToTag()
     QCOMPARE(pages->currentIndex(), int(MainWindow::Page::Spoolman));
     QTRY_VERIFY(child<QPushButton>(u"spoolmanRefresh"_s)->isEnabled());
     QCOMPARE(table->selectionModel()->selectedRows().value(0).row(), 0);
+    QCOMPARE(markIn(m_window->findChild<SpoolmanTab *>()), ui::Outcome::Done); // written and linked
     QVERIFY2(logText().contains(u"Tag %1 linked to spool 14."_s.arg(QString::fromLatin1(uid))), qPrintable(logText()));
     // Only this once
     QCOMPARE(banner->spool(), 0);
@@ -10404,6 +10804,85 @@ void TestMainWindow::spoolToTag()
     QTest::qWait(50);
     QVERIFY(fake.requests.isEmpty());
     QCOMPARE(pages->currentIndex(), int(page));
+}
+
+// The mark belongs to the spool before
+void TestMainWindow::spoolMarkStartsOver()
+{
+    using ui::Outcome;
+    const SpoolmanSpool spool = spoolOf(ToWrite);
+    const auto check = [&](auto *tab) {
+        tab->fillFrom(spool);
+        auto *card = tab->template findChild<SpoolCard *>();
+        card->beginAction();
+        card->setOutcome(Outcome::Done);
+        QCOMPARE(markIn(tab), Outcome::Done);
+        tab->fillFrom(spool); // the next one, same filament
+        QCOMPARE(markIn(tab), Outcome::None);
+        card->setOutcome(Outcome::Failed); // late
+        QCOMPARE(markIn(tab), Outcome::None);
+    };
+    check(child<OpenSpoolTab>({}));
+    check(child<OpenPrintTagTab>({}));
+    check(child<TigerTagTab>({}));
+}
+
+// The server changes while something runs
+void TestMainWindow::spoolOfFormerServer()
+{
+    using ui::Outcome;
+    FakeSpoolman old, other;
+    QVERIFY(old.isListening() && other.isListening());
+    auto *tab = child<SpoolmanTab>({});
+    auto *table = child<QTableWidget>(u"spoolTable"_s);
+    auto *refresh = child<QPushButton>(u"spoolmanRefresh"_s);
+    QSignalSpy finished(tab, &SpoolmanTab::finished);
+    const auto changeTo = [&](const FakeSpoolman &server) {
+        child<QDialog>(u"spoolmanServerDialog"_s)->open();
+        child<QLineEdit>(u"spoolmanUrl"_s)->setText(server.url());
+        child<QDialog>(u"spoolmanServerDialog"_s)->reject();
+    };
+    const auto listed = [&](FakeSpoolman *server) {
+        server->reply(200, R"({"version":"0.27.1"})");
+        server->reply(200, '[' + ToWrite + ']');
+    };
+    connectLoopback();
+    feedReader();
+    m_window->show();
+    m_window->showPage(MainWindow::Page::Spoolman);
+    listed(&old);
+    changeTo(old);
+    QTRY_COMPARE(table->rowCount(), 1);
+    QTRY_VERIFY(refresh->isEnabled());
+    // The reader still waits for the tag
+    table->selectRow(0);
+    child<QPushButton>(u"spoolmanLink"_s)->click();
+    listed(&other);
+    changeTo(other);
+    QTRY_COMPARE(table->rowCount(), 1);
+    QTRY_VERIFY(refresh->isEnabled());
+    table->selectRow(0);
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, QByteArray(504, '\0'));
+    answerAllLines([&tag](const QJsonObject &cmd) { return tag.handle(cmd); });
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+    QTest::qWait(50);
+    QCOMPARE(other.requests.size(), 2);
+    QCOMPARE(markIn(tab), Outcome::None);
+    // A late failure of the former server
+    other.hang();
+    tab->linkWritten(14, u"04AABBCCDDEEFF"_s);
+    QTRY_COMPARE(other.requests.size(), 3);
+    listed(&old);
+    changeTo(old);
+    QCOMPARE(table->rowCount(), 0);
+    other.dropAll();
+    QTRY_COMPARE(table->rowCount(), 1);
+    QTRY_VERIFY(refresh->isEnabled());
+    table->selectRow(0);
+    QCOMPARE(markIn(tab), Outcome::None);
+    for (const QByteArray &line : old.lines())
+        QVERIFY2(!line.startsWith("POST"), line.constData());
 }
 
 // Given up, or the form holds another tag

@@ -103,8 +103,13 @@ void Ui::update()
     if (!m_stale && m_hooks.wifi && m_wifiRevision != m_hooks.wifi->revision())
         wifiChanged();
     if (m_hooks.spoolman) {
-        if (m_session.view().state == View::State::None && (m_page == Page::Spools || m_page == Page::Spool || m_page == Page::WriteSpool))
+        const bool idle = m_session.view().state == View::State::None;
+        if (idle && (m_page == Page::Spools || m_page == Page::Spool || m_page == Page::WriteSpool)) {
             m_hooks.spoolman->setTag(m_session.view().uid);
+        } else if (idle && m_page == Page::Start && isOffered(mode::Spoolman)) {
+            const Card *card = shownCard();
+            m_hooks.spoolman->lookAt(card ? card->uid : std::string());
+        }
         if (m_spoolmanRevision != m_hooks.spoolman->revision()) {
             takeRest();
             if (!m_stale)
@@ -363,6 +368,14 @@ void Ui::pageScreen()
         return weighScreen();
     case Page::EmptySpool:
         return emptySpoolScreen();
+    case Page::SpoolOrder:
+        return spoolOrderScreen();
+    case Page::Locations:
+        return locationsScreen();
+    case Page::Location:
+        return locationScreen();
+    case Page::TagFormats:
+        return tagFormatsScreen();
     case Page::SpoolmanResult:
         return spoolmanResultScreen();
     case Page::SpoolmanSettings:
@@ -613,10 +626,8 @@ void Ui::startScreen()
         tiles.push_back({LV_SYMBOL_EDIT, render(modeTitle(mode::BambuClone)), "Bambu Lab", {}, TileStatus::Neutral,
                          [this] { openCollection(); }});
     if (m_hooks.spoolman && isOffered(mode::Spoolman)) {
-        const SpoolmanView &spoolman = m_hooks.spoolman->view();
-        const bool known = spoolman.stored || !spoolman.server.empty();
-        tiles.push_back({LV_SYMBOL_LIST, render(modeTitle(mode::Spoolman)), "Spoolman", known ? "" : render(OSC_TR("OsdUi", "not set up")),
-                         TileStatus::Neutral, [this, known] { known ? openSpools() : openSpoolmanSettings(Page::Start); }});
+        tiles.push_back(spoolmanTile());
+        m_spoolShown = tiles.back().text;
     }
     showTiles(std::move(tiles));
 }
@@ -818,10 +829,18 @@ void Ui::tagScreen()
         noTagSymbol(band, 12, 12, color::Warning);
         line(band, 40, 7, 248, render(OSC_TR("OsdUi", "No longer on the reader")), Size::Medium, color::Warning);
     }
+    std::vector<std::pair<std::string, Action>> buttons;
     // Kept for clones; other formats need no copy
-    const bool saves = m_hooks.readBambu && card.content == Content::Bambu && !lifted;
+    if (m_hooks.readBambu && card.content == Content::Bambu && !lifted)
+        buttons.emplace_back(render(OSC_TR("OsdUi", "Save scan")),
+                             [this] { m_session.begin(m_hooks.readBambu(), m_hooks.now()); });
+    if (card.values.usable() && !newTagFormats().empty())
+        //: button: its values onto another tag
+        buttons.emplace_back(render(OSC_TR("OsdUi", "To a new tag")),
+                             [this, values = card.values, uid = card.uid] { toNewTag(values, uid); });
+    const int count = static_cast<int>(buttons.size()), rows = (count + 1) / 2;
     const int top = lifted ? 140 : 92;
-    lv_obj_t *area = scrollArea(m_screen, 12, top, 304, (saves ? 404 : 472) - top);
+    lv_obj_t *area = scrollArea(m_screen, 12, top, 304, (rows > 0 ? 476 - rows * 72 : 472) - top);
     int y = 0;
     const auto field = [&](const std::string &name, const std::string &value, std::uint32_t text_color) {
         fact(area, &y, name, value, text_color);
@@ -849,20 +868,33 @@ void Ui::tagScreen()
     field(render(OSC_TR("OsdUi", "Diameter")), card.diameter.empty() ? "" : decimal(card.diameter) + " mm",
           color::Text);
     field(render(OSC_TR("OsdUi", "Weight")), weight(card.weight, card.left), color::Text);
-    if (saves)
-        actionButton(0, 1, render(OSC_TR("OsdUi", "Save scan")), color::Primary,
-                     [this] { m_session.begin(m_hooks.readBambu(), m_hooks.now()); });
+    // Rows of two; an odd first is wide
+    for (int i = 0; i < count; ++i) {
+        const bool wide = count % 2 && i == 0;
+        const int place = i + count % 2, x = wide ? 12 : 12 + place % 2 * 154;
+        auto &[text, action] = buttons[static_cast<size_t>(i)];
+        tapped(button(m_screen, x, 412 - (rows - 1 - place / 2) * 72, wide ? 296 : 142, 56, text,
+                      i == 0 ? color::Primary : color::Raised), std::move(action));
+    }
 }
 
 // Name above its value, nothing if empty
-void Ui::fact(lv_obj_t *area, int *y, const std::string &name, const std::string &value, std::uint32_t text_color)
+void Ui::fact(lv_obj_t *area, int *y, const std::string &name, const std::string &value, std::uint32_t text_color,
+              Action action)
 {
     if (value.empty())
         return;
+    lv_obj_t *r = action ? box(area, 0, *y - 4, 296, 0, color::Background) : nullptr; // below its texts
     label(area, 4, *y, 0, name, Size::Small, color::Muted);
-    lv_obj_t *l = label(area, 4, *y + 20, 284, value, Size::Medium, text_color);
+    lv_obj_t *l = label(area, 4, *y + 20, r ? 260 : 284, value, Size::Medium, text_color);
     lv_obj_update_layout(l);
-    *y += 20 + lv_obj_get_height(l) + 12;
+    const int height = 20 + lv_obj_get_height(l);
+    if (r) {
+        lv_obj_set_height(r, height + 8);
+        lv_obj_align(label(r, 0, 0, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted), LV_ALIGN_RIGHT_MID, -12, 0);
+        tapped(r, std::move(action));
+    }
+    *y += height + 12;
 }
 
 // ---- Settings
@@ -1078,7 +1110,9 @@ void Ui::result(int y, int height, const std::string &link, Action action)
 void Ui::reset(const std::string &uid)
 {
     m_link = Link::None; // that tag stays empty
+    const std::string spared = m_session.spared();
     m_session.leave(m_hooks.now());
+    m_session.spare(spared);
     m_session.begin(resetMode(uid, m_hooks.passwords), m_hooks.now());
 }
 
@@ -1112,6 +1146,11 @@ void Ui::processScreen()
                                : render(OSC_TR("OsdUi", "Reading the tag")));
         if (!wait)
             progress(below + (view.lost ? 34 : 4)); // two lines
+        else if (view.sparedTag)
+            lv_obj_set_style_text_align(
+                label(m_screen, 16, below + 4, 288,
+                      render(OSC_TR("OsdUi", "The tag the values come from is still on the reader.")), Size::Small,
+                      color::Muted), LV_TEXT_ALIGN_CENTER, 0);
         if (write) {
             lv_obj_t *hint = box(m_screen, 12, 0, 296, 0, color::Surface, 8);
             lv_obj_t *l = label(hint, 16, 10, 268, render(view.keepHint), Size::Small, color::Text);
@@ -1134,6 +1173,10 @@ void Ui::processScreen()
                render(OSC_TR("OsdUi", "Done")));
         if (!view.cloneUid.empty() && canClone())
             result(below, height, render(OSC_TR("OsdUi", "Clone this tag")), [this, uid = view.cloneUid] { cloneRead(uid); });
+        else if (const osc::spoolman::Spool *spool = spoolOfSpared())
+            //: the tag just written; %1 = "spool #17"
+            result(below, height, render(OSC_TR("OsdUi", "Link to %1").arg(tagOwner())),
+                   [this, spool = *spool, uid = view.card.uid] { linkTo(spool, uid); });
         else
             result(below, height);
         actionButton(0, view.repeats ? 2 : 1, "OK", view.repeats ? color::Raised : color::Primary, leave);

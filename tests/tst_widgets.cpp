@@ -15,10 +15,12 @@
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QHelpEvent>
+#include <QHideEvent>
 #include <QImage>
 #include <QLabel>
 #include <QPainter>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
@@ -67,6 +69,10 @@ private slots:
     void boardReveals();
     void boardNames();
     void sideBar();
+    void outcomeOf();
+    void outcomeMark_data();
+    void outcomeMark();
+    void outcomeMarkGoes();
     void messageOutcome();
     void messageTask();
     void messageDownload();
@@ -647,6 +653,132 @@ void TestWidgets::sideBar()
     QCOMPARE(group->button(9)->text(), QString(80, u'x'));
 }
 
+void TestWidgets::outcomeOf()
+{
+    using ui::Outcome;
+    QCOMPARE(ui::outcomeOf(true, {}), Outcome::Done);
+    QCOMPARE(ui::outcomeOf(false, {}), Outcome::Failed);
+    QCOMPARE(ui::outcomeOf(false, u"no_answer"_s), Outcome::Failed);
+    QCOMPARE(ui::outcomeOf(false, u"Declined"_s), Outcome::Failed);
+    QCOMPARE(ui::outcomeOf(false, u"declined"_s), Outcome::None);
+}
+
+void TestWidgets::outcomeMark_data()
+{
+    readableColors_data();
+}
+
+// On a filament of the same color, too
+void TestWidgets::outcomeMark()
+{
+    using ui::Outcome;
+    QFETCH(theme::Mode, mode);
+    theme::setSetting(mode);
+    const theme::Colors &c = theme::colors();
+    SpoolCard card;
+    auto *picture = card.findChild<ui::OutcomeMark *>();
+    QVERIFY(picture);
+    // Upwards from the middle, in hundredths
+    const auto above = [picture](int part) {
+        const QImage image = picture->grab().toImage();
+        const double side = qMin(112, qMin(image.width(), image.height()));
+        return image.pixelColor(image.width() / 2, int(image.height() / 2.0 - side * part / 100));
+    };
+    const auto symbol = [picture](const QColor &color) {
+        const QImage image = picture->grab().toImage();
+        const int part = qMin(112, qMin(image.width(), image.height())) * 18 / 100;
+        QList<QPoint> points;
+        for (int y = -part; y < part; ++y) {
+            for (int x = -part; x < part; ++x) {
+                if (image.pixelColor(image.width() / 2 + x, image.height() / 2 + y).rgb() == color.rgb())
+                    points << QPoint(x, y);
+            }
+        }
+        return points;
+    };
+    QList<QList<QPoint>> symbols;
+    for (const auto &[outcome, color, name] : {std::tuple{Outcome::Done, c.ok, u"Done"_s},
+                                               std::tuple{Outcome::Failed, c.danger, u"Not done"_s}}) {
+        card.showSpool(u"Acme"_s, u"PLA"_s, u"Same"_s, {color});
+        card.grab(); // fonts are set now
+        const QSize wanted = card.sizeHint(), least = card.minimumSizeHint();
+        for (const QSize size : {least, wanted}) {
+            card.resize(size);
+            card.beginAction();
+            const QImage plain = picture->grab().toImage();
+            QCOMPARE(picture->accessibleName(), QString());
+            card.setOutcome(outcome);
+            QCOMPARE(picture->outcome(), outcome);
+            QCOMPARE(picture->accessibleName(), name);
+            QCOMPARE(card.sizeHint(), wanted);
+            QCOMPARE(card.minimumSizeHint(), least);
+            QCOMPARE(above(22), color);
+            QCOMPARE(picture->grab().toImage().size(), plain.size());
+            QVERIFY(picture->grab().toImage() != plain);
+        }
+        QCOMPARE(above(30), c.card); // the ring
+        const QColor around = above(36);
+        card.beginAction();
+        QCOMPARE(above(36), around); // the filament
+        card.setOutcome(outcome);
+        const QColor front = theme::readableOn(color);
+        QVERIFY(contrast(front, color) >= 3 && contrast(color, c.card) >= 3);
+        symbols << symbol(front);
+        QVERIFY(!symbols.last().isEmpty());
+    }
+    QVERIFY(symbols.first() != symbols.last()); // not only another color
+}
+
+void TestWidgets::outcomeMarkGoes()
+{
+    using ui::Outcome;
+    SpoolCard card;
+    auto *picture = card.findChild<ui::OutcomeMark *>();
+    const QString brand(200, u'W');
+    const QList<QColor> colors{QColor(Qt::red), QColor(Qt::blue)};
+    const auto mark = [&] {
+        card.showSpool(brand, u"PLA"_s, u"Two"_s, colors);
+        card.beginAction();
+        card.setOutcome(Outcome::Done);
+    };
+    mark();
+    card.showSpool(brand, u"PLA"_s, u"Two"_s, colors);
+    card.showFacts({{u"Tag"_s, u"linked"_s}});
+    QCOMPARE(picture->outcome(), Outcome::Done);
+    // Another spool
+    card.showSpool(u"Acme"_s, u"PLA"_s, u"Two"_s, colors);
+    QCOMPARE(picture->outcome(), Outcome::None);
+    mark();
+    card.showSpool(brand, u"PETG"_s, u"Two"_s, colors);
+    QCOMPARE(picture->outcome(), Outcome::None);
+    mark();
+    card.showSpool(brand, u"PLA"_s, {}, colors);
+    QCOMPARE(picture->outcome(), Outcome::None);
+    mark();
+    card.showSpool(brand, u"PLA"_s, u"Two"_s, {QColor(Qt::red)});
+    QCOMPARE(picture->outcome(), Outcome::None);
+    // Chosen while the tag is written
+    mark();
+    card.beginAction();
+    QCOMPARE(picture->outcome(), Outcome::None);
+    card.showSpool(u"Acme"_s, u"PLA"_s, u"Two"_s, colors);
+    card.setOutcome(Outcome::Done);
+    QCOMPARE(picture->outcome(), Outcome::None);
+    card.beginAction();
+    card.setOutcome(Outcome::Failed);
+    QCOMPARE(picture->outcome(), Outcome::Failed);
+    // Another page, but not a minimized window
+    mark();
+    card.show();
+    QCOMPARE(picture->outcome(), Outcome::Done);
+    QHideEvent minimized;
+    QSpontaneKeyEvent::setSpontaneous(&minimized);
+    static_cast<QObject *>(picture)->event(&minimized);
+    QCOMPARE(picture->outcome(), Outcome::Done);
+    card.hide();
+    QCOMPARE(picture->outcome(), Outcome::None);
+}
+
 void TestWidgets::messageOutcome()
 {
     ReaderConnection connection;
@@ -656,25 +788,50 @@ void TestWidgets::messageOutcome()
     line.resize(800, line.minimumHeight());
     line.show();
     const theme::Colors &c = theme::colors();
-    const auto dot = [&line] {
+    auto *mark = line.findChildren<QWidget *>(Qt::FindDirectChildrenOnly).first();
+    const auto dot = [mark] {
         QCoreApplication::processEvents(); // the moment is over
-        return line.findChildren<QWidget *>(Qt::FindDirectChildrenOnly).first()->grab().toImage().pixelColor(5, 5);
+        return mark->grab().toImage().pixelColor(9, 5); // beside check mark and cross
     };
     auto *text = line.findChild<ui::ElidedLabel *>(u"lastMessage"_s);
+    const QSize size = line.sizeHint();
     QCOMPARE(dot(), c.muted);
+    QCOMPARE(mark->accessibleName(), QString());
     line.add(u"Read."_s);
     line.setOutcome(true);
     QCOMPARE(dot(), c.ok);
+    QVERIFY(shows(mark->grab().toImage(), theme::readableOn(c.ok)));
+    QCOMPARE(mark->accessibleName(), u"Done"_s);
+    QCOMPARE(line.sizeHint().height(), size.height());
     QCOMPARE(text->fullText(), u"Read."_s);
     // The other way round
     line.setOutcome(false);
     line.add(u"No tag."_s);
     QCOMPARE(dot(), c.danger);
+    QCOMPARE(mark->accessibleName(), u"Not done"_s);
     // Later ones have none
     line.add(u"Connected."_s);
     QCOMPARE(dot(), c.muted);
     line.setOutcome(true);
     QCOMPARE(dot(), c.muted);
+    // A timeout ends its action just afterwards
+    const auto failSoon = [&line] {
+        QMetaObject::invokeMethod(&line, [&line] { line.setOutcome(false); }, Qt::QueuedConnection);
+    };
+    line.add(u"Timeout."_s);
+    failSoon();
+    QCOMPARE(dot(), c.danger);
+    // "Reader ready." after its restart stays good
+    line.addGood(u"Reader ready."_s);
+    failSoon();
+    QCOMPARE(dot(), c.ok);
+    // While something runs: a plain dot
+    line.setTask(u"Loading ..."_s, 1, 2);
+    QCOMPARE(dot(), c.accent);
+    QCOMPARE(mark->accessibleName(), QString());
+    line.setTask({});
+    QCOMPARE(dot(), c.ok);
+    QCOMPARE(line.sizeHint().height(), size.height());
     // From outside: neither markup nor lines
     line.add(u"<b>a</b>\nb"_s);
     QCOMPARE(text->fullText(), u"<b>a</b> b"_s);
@@ -892,6 +1049,32 @@ void TestWidgets::spoolCard()
     card.showSpool({}, {}, {}, {});
     card.showFacts({});
     QCOMPARE(card.text(), QString());
+    // The button stays beside its value
+    const QPointer<QPushButton> change = new QPushButton(&card);
+    card.setFactButton(u"Place"_s, change);
+    card.show();
+    for (const QString &place : {u"Shelf 1"_s, QString(64, u'W')}) {
+        card.showFacts({{u"Tag"_s, u"none"_s}, {u"Place"_s, place}, {u"Weight"_s, u"1 g"_s}});
+        QVERIFY(change && change->isVisible());
+        QCOMPARE(card.text(), u"Tag: none\nPlace: %1\nWeight: 1 g"_s.arg(place));
+        for (int i = 0; i < 5; ++i) // wrapped texts take several rounds
+            QCoreApplication::processEvents();
+        const auto valueOf = [&card](const QString &text) {
+            for (const QLabel *label : card.findChildren<QLabel *>()) {
+                if (label->text().remove(u'\u200B') == text)
+                    return label->geometry();
+            }
+            return QRect();
+        };
+        QVERIFY(valueOf(place).isValid());
+        QVERIFY(change->x() > valueOf(place).right());
+        QVERIFY(valueOf(place).top() <= change->y() && change->geometry().bottom() <= valueOf(place).bottom());
+        QCOMPARE(valueOf(u"none"_s).right(), change->geometry().right());
+    }
+    card.showFacts({{u"Tag"_s, u"none"_s}});
+    QVERIFY(change && !change->isVisible());
+    card.showFacts({});
+    QVERIFY(change && !change->isVisible());
 }
 
 void TestWidgets::switches()

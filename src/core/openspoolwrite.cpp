@@ -130,6 +130,8 @@ void OpenSpoolWrite::proceed(const osc::FlowNext &next)
     m_result.code = m_gate->endCode(next.code);
     if (!next.message.isEmpty())
         m_result.message = corebridge::toQString(next.message);
+    if (next.code == osc::code::Declined)
+        emit logMessage(m_result.message);
     if (next.hint == osc::FlowNext::Hint::Reset)
         emit hint({Hint::Kind::Reset, m_result.identity.uid});
     end(next.kind == Kind::Finished);

@@ -25,7 +25,7 @@ public:
     void addGood(const QString &text);
     // A step of the task, for the history
     void addStep(const QString &text);
-    // Colors the dot of the same moment's message
+    // Marks the message of the same moment
     void setOutcome(bool ok);
     // Empty text: over; total 0: unknown length
     // web: works without the reader, which comes first
@@ -40,12 +40,11 @@ signals:
 protected:
     bool eventFilter(QObject *object, QEvent *event) override;
     void changeEvent(QEvent *event) override;
+    void customEvent(QEvent *event) override;
 
 private:
-    enum class State { None, Ok, Failed };
-
     QString stamp() const;
-    QColor dotColor() const;
+    void showDot();
     bool isReaderFirst() const;
     const std::function<void()> *shownStop() const;
     void showLine();
@@ -69,8 +68,8 @@ private:
     bool m_newer = false; // message since the task began
     bool m_quiet = false; // that message stays
     bool m_linked = false; // m_last has a link
-    State m_state = State::None; // of the message shown
-    State m_outcome = State::None;
+    ui::Outcome m_state = ui::Outcome::None; // of the message shown
+    ui::Outcome m_outcome = ui::Outcome::None;
     bool m_fresh = false; // outcome told just now
     bool m_told = false;  // message told just now
     struct Stop

@@ -46,11 +46,6 @@ std::string grams(double weight)
     return std::to_string(static_cast<long>(weight + 0.5));
 }
 
-const char *nameOf(Ui::Format format)
-{
-    return format == Ui::Format::OpenPrintTag ? "OpenPrintTag" : format == Ui::Format::TigerTag ? "TigerTag" : "OpenSpool";
-}
-
 } // namespace
 
 bool Ui::isSpoolmanPage() const
@@ -61,7 +56,8 @@ bool Ui::isSpoolmanPage() const
 
 bool Ui::isPageOfSpool() const
 {
-    return m_page == Page::Spool || m_page == Page::WriteSpool || m_page == Page::Weigh || m_page == Page::EmptySpool;
+    return m_page == Page::Spool || m_page == Page::WriteSpool || m_page == Page::Weigh || m_page == Page::EmptySpool
+        || m_page == Page::Locations || m_page == Page::Location;
 }
 
 void Ui::spoolmanChanged()
@@ -73,10 +69,41 @@ void Ui::spoolmanChanged()
         return;
     if (m_page == Page::Spools && m_list && showsSpools())
         showSpools();
+    else if (m_page == Page::Locations && m_list)
+        showLocations();
     else if (m_page == Page::Spool && m_spoolShown == spoolState())
         return; // nothing of it changed
-    else if (isSpoolmanPage() || m_page == Page::Settings || m_page == Page::Start)
+    else if (m_page == Page::Start)
+        m_stale = m_stale || (isOffered(mode::Spoolman) && m_spoolShown != spoolmanTile().text);
+    else if (isSpoolmanPage() || m_page == Page::Settings)
         m_stale = true;
+}
+
+// Names the spool of the tag
+Ui::Tile Ui::spoolmanTile()
+{
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    Tile tile{LV_SYMBOL_LIST, render(modeTitle(mode::Spoolman)), "Spoolman", {}, TileStatus::Neutral,
+              [this] { openSpools(); }};
+    if (!view.stored && view.server.empty()) {
+        tile.text = render(OSC_TR("OsdUi", "not set up"));
+        tile.action = [this] { openSpoolmanSettings(Page::Start); };
+        return tile;
+    }
+    const Card *card = shownCard();
+    if (!card || !view.ownerKnown || view.uid != osc::spoolman::normalizeUid(card->uid))
+        return tile;
+    if (!view.spool) {
+        tile.text = tagOwner();
+        return tile;
+    }
+    const osc::spoolman::Spool &s = *view.spool;
+    tile.text = "#" + std::to_string(s.id);
+    append(&tile.text, s.archived ? render(OSC_TR("OsdUi", "archived"))
+                       : s.remainingWeight ? grams(*s.remainingWeight) + " g" : std::string());
+    tile.status = s.archived ? TileStatus::Neutral : TileStatus::Good;
+    tile.action = [this, spool = s] { openSpool(spool); };
+    return tile;
 }
 
 // ---- Spools
@@ -95,12 +122,30 @@ void Ui::takeRest()
     m_stale = m_stale || (m_page == Page::Form && !m_process);
 }
 
+void Ui::takeSpool(const osc::spoolman::Spool &spool)
+{
+    m_spool = spool;
+    m_pickedFrom = m_hooks.spoolman->view().server;
+    m_spoolSearch.clear();
+    m_spoolsTop = 0;
+    m_withoutTag = false;
+}
+
+void Ui::openSpool(const osc::spoolman::Spool &spool)
+{
+    takeSpool(spool);
+    loadSpools();
+    open(Page::Spool);
+}
+
 void Ui::openSpools()
 {
     m_text.clear();
     m_searching = false;
     m_spoolsTop = 0;
+    m_withoutTag = false;
     m_wantsReason = false;
+    m_hooks.spoolman->checkOwner();
     loadSpools();
     open(Page::Spools);
 }
@@ -149,6 +194,8 @@ void Ui::spoolsScreen()
             Spoolman &s = *m_hooks.spoolman;
             if (m_spoolmanRevision != s.revision())
                 return; // another list since the tap
+            if (found == NothingRow)
+                return;
             if (found == ArchivedRow) {
                 m_wantsReason = true;
                 return s.load(!s.view().archived);
@@ -168,6 +215,7 @@ void Ui::spoolsScreen()
             m_wantsReason = true;
             loadSpools();
         });
+        spoolButtons();
         return showSpoolsState();
     }
     statusBar();
@@ -191,6 +239,43 @@ void Ui::spoolsScreen()
         // As asked before, e.g. with archived spools
         m_hooks.spoolman->view().server.empty() ? loadSpools() : m_hooks.spoolman->retry();
     });
+}
+
+void Ui::spoolButtons()
+{
+    lv_obj_t *order = box(m_screen, 12, 146, 176, 44, color::Raised, 10);
+    const std::string shown = render(osc::spoolman::orderText(m_hooks.spoolman->order()));
+    lv_obj_align(line(order, 0, 0, 134, shown, Size::Small, color::Text), LV_ALIGN_LEFT_MID, 14, 0);
+    lv_obj_align(label(order, 0, 0, 0, LV_SYMBOL_DOWN, Size::Small, color::Muted), LV_ALIGN_RIGHT_MID, -12, 0);
+    tapped(order, [this] {
+        m_spoolSearch = m_text;
+        m_spoolsTop = m_list->scrollY();
+        open(Page::SpoolOrder);
+    });
+    lv_obj_t *filter = box(m_screen, 196, 146, 112, 44, m_withoutTag ? color::Primary : color::Raised, 10);
+    //: spools without one, short
+    lv_obj_center(label(filter, 0, 0, 0, render(OSC_TR("OsdUi", "Without tag")), Size::Small, color::Text));
+    tapped(filter, [this] {
+        m_withoutTag = !m_withoutTag;
+        m_stale = true;
+    });
+}
+
+void Ui::spoolOrderScreen()
+{
+    statusBar();
+    //: of the spools in the list
+    header(render(OSC_TR("OsdUi", "Order")), [this] { backToSpools(); });
+    lv_obj_t *list = scrollArea(m_screen, 12, 84, 304, 392);
+    int index = 0;
+    for (const osc::spoolman::Order o : osc::spoolman::Orders) {
+        choice(list, index++, render(osc::spoolman::orderText(o)), o == m_hooks.spoolman->order(), [this, order = o] {
+            m_hooks.spoolman->sortBy(order);
+            m_hooks.setSpoolOrder(order);
+            m_spoolsTop = 0;
+            backToSpools();
+        });
+    }
 }
 
 // Another list, tag or owner
@@ -223,13 +308,20 @@ void Ui::spoolRow(int index, List::Row *r) const
         r->selected = view.archived;
         return;
     }
+    if (found == NothingRow) {
+        r->name = render(osc::spoolman::nothingText(view.spools.size(), m_withoutTag, !m_text.empty()));
+        return;
+    }
     const osc::spoolman::Spool &s = view.spools[static_cast<size_t>(found)];
-    r->name = s.vendor.empty() || s.material.empty() ? s.vendor + s.material : s.vendor + ' ' + s.material;
-    // A long color name is cut last
-    r->detail = "#" + std::to_string(s.id);
+    r->name = "#" + std::to_string(s.id);
+    append(&r->name, s.vendor.empty() || s.material.empty() ? s.vendor + s.material : s.vendor + ' ' + s.material);
+    // Cut from the end
+    if (m_hooks.spoolman->order() == osc::spoolman::Order::LastUsed)
+        r->detail = s.lastUsed.substr(0, 10);
     append(&r->detail, s.archived ? render(OSC_TR("OsdUi", "archived")) : std::string());
     append(&r->detail, s.remainingWeight ? grams(*s.remainingWeight) + " g" : std::string());
     append(&r->detail, s.filament);
+    append(&r->detail, s.location);
     r->dot = true;
     r->colorHex = s.firstColor();
     r->selected = view.spool && view.spool->id == s.id;
@@ -267,7 +359,7 @@ std::string Ui::spoolState() const
     std::string out;
     const auto add = [&out](const std::string &part) { out += part + '\n'; };
     for (const Format format : spoolFormats())
-        add(nameOf(format));
+        add(formatName(format));
     if (m_page == Page::WriteSpool)
         return out; // nothing else on it
     const auto number = [&add](const std::optional<double> &n) { add(n ? osc::numberText(*n) : std::string()); };
@@ -275,7 +367,7 @@ std::string Ui::spoolState() const
     add(view.uid);
     add(tagOwner());
     add(view.action == Job::Find && view.state == State::Failed ? render(view.message) : std::string());
-    for (const std::string &text : {s.vendor, s.material, s.filament, s.colorHex})
+    for (const std::string &text : {s.vendor, s.material, s.filament, s.colorHex, s.location})
         add(text);
     for (const double n : {s.fullWeight, s.values.diameter, s.values.density, s.values.extruderTemp * 1.0,
                            s.values.bedTemp * 1.0, s.archived * 1.0, s.tags.size() * 1.0})
@@ -291,10 +383,7 @@ void Ui::spoolScreen()
     m_spoolShown = spoolState();
     if (view.state == State::Ask)
         return questionScreen(view.question, [this](bool yes) { m_hooks.spoolman->answer(yes); });
-    for (const osc::spoolman::Spool &s : view.spools) {
-        if (s.id == m_spool.id)
-            m_spool = s;
-    }
+    takeNewest();
     const osc::spoolman::Spool &s = m_spool;
     const bool here = view.spool && view.spool->id == s.id;
     statusBar();
@@ -315,6 +404,9 @@ void Ui::spoolScreen()
     const std::string left = !s.remainingWeight ? std::string()
         : s.fullWeight > 0 ? weight(grams(s.fullWeight), grams(*s.remainingWeight)) : grams(*s.remainingWeight) + " g";
     fact(area, &y, render(OSC_TR("OsdUi", "Remaining")), left, color::Text);
+    //: where the spool is kept
+    fact(area, &y, render(OSC_TR("OsdUi", "Location")),
+         s.location.empty() ? render(OSC_TR("OsdUi", "none")) : s.location, color::Text, [this] { openLocations(); });
     std::string colors = s.colorHex.empty() ? "" : "#" + s.colorHex;
     for (std::size_t at = colors.find(','); at != std::string::npos; at = colors.find(',', at + 1))
         colors.insert(at + 1, " #");
@@ -359,16 +451,8 @@ std::vector<Ui::Format> Ui::spoolFormats() const
 {
     const std::string &uid = m_hooks.spoolman->view().uid;
     const View &view = m_session.view();
-    const bool nfcV = uid.empty() ? view.nfcV : isType5Uid(uid);
-    const bool nfcA = !isType5Uid(uid);
-    std::vector<Format> formats;
-    if (nfcA && isOffered(mode::OpenSpool))
-        formats.push_back(Format::OpenSpool);
-    if (nfcA && m_hooks.tiger && isOffered(mode::TigerTag) && (view.tag != View::Tag::Present || view.card.fitsTigerTag))
-        formats.push_back(Format::TigerTag);
-    if (nfcV && isOffered(mode::OpenPrintTag))
-        formats.push_back(Format::OpenPrintTag);
-    return formats;
+    return offeredFormats(!isType5Uid(uid), uid.empty() ? view.nfcV : isType5Uid(uid),
+                          view.tag != View::Tag::Present || view.card.fitsTigerTag);
 }
 
 void Ui::writeSpool()
@@ -392,16 +476,7 @@ void Ui::writeSpoolScreen()
     m_spoolShown = spoolState();
     statusBar();
     header(render(OSC_TR("OsdUi", "Write")), [this] { open(Page::Spool); }, subtitleOf(m_spool));
-    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
-    int y = 0;
-    for (const Format format : spoolFormats()) {
-        lv_obj_t *r = box(list, 0, y, 296, 55, color::Background);
-        line(r, 12, 15, 250, nameOf(format), Size::Medium, color::Text);
-        label(r, 272, 15, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
-        box(list, 0, y + 55, 296, 1, color::Line);
-        tapped(r, [this, format] { fillForm(m_spool, format); });
-        y += 56;
-    }
+    formatList(spoolFormats(), [this](Format format) { fillForm(m_spool, format); });
 }
 
 int Ui::linksTo() const
@@ -470,7 +545,7 @@ void Ui::linkScreen()
     };
     add(render(written.caution), color::Warning);
     //: %1 = "OpenSpool"
-    add(render(OSC_TR("OsdUi", "%1 written and verified.").arg(nameOf(m_format))), color::Text);
+    add(render(OSC_TR("OsdUi", "%1 written and verified.").arg(formatName(m_format))), color::Text);
     add(render(written.message), color::Text);
     if (working)
         return;
@@ -487,6 +562,30 @@ void Ui::linkScreen()
         return void(actionButton(0, 1, "OK", color::Primary, back));
     actionButton(0, 2, render(OSC_TR("OsdUi", "Back")), color::Raised, back);
     actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] { m_hooks.spoolman->retry(); });
+}
+
+// ---- Link another tag of the spool
+
+// Not after a reset; archived ones are empty
+const osc::spoolman::Spool *Ui::spoolOfSpared() const
+{
+    const std::string &uid = m_session.spared();
+    if (!m_hooks.spoolman || uid.empty() || !m_session.view().repeats || !m_taken.usable())
+        return nullptr;
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    const bool known = view.spool && !view.spool->archived && view.uid == osc::spoolman::normalizeUid(uid);
+    return known ? &*view.spool : nullptr;
+}
+
+// The tag may be off the reader already
+void Ui::linkTo(const osc::spoolman::Spool &spool, const std::string &uid)
+{
+    takeSpool(spool);
+    m_protection = osc::TagProtection::None; // the form is left without its arrow
+    m_session.leave(m_hooks.now());
+    m_hooks.spoolman->setTag(uid);
+    m_hooks.spoolman->link(spool.id);
+    open(Page::SpoolmanResult);
 }
 
 // ---- Weigh it
@@ -560,10 +659,80 @@ void Ui::emptySpoolScreen()
     });
 }
 
+// ---- Where it is kept
+
+void Ui::openLocations()
+{
+    m_hooks.spoolman->places();
+    open(Page::Locations);
+}
+
+void Ui::locationsScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Location")), [this] { open(Page::Spool); }, subtitleOf(m_spool));
+    const auto fill = [this](int index, List::Row *r) {
+        if (index == static_cast<int>(m_locations.size())) {
+            r->name = render(OSC_TR("OsdUi", "Other location ..."));
+            return;
+        }
+        const std::string &location = m_locations[static_cast<size_t>(index)];
+        r->name = location.empty() ? render(OSC_TR("OsdUi", "none")) : location;
+        r->selected = location == m_spool.location;
+    };
+    m_list = std::make_unique<List>(m_screen, 92, 388, fill, [this](int index) {
+        if (index == static_cast<int>(m_locations.size()))
+            m_pending = [this] { openInput(Page::Location, {}, Keys::Layout::Letters); };
+        else
+            m_pending = [this, location = m_locations[static_cast<size_t>(index)]] { setLocation(location); };
+    });
+    showLocations();
+}
+
+// The list may have come after the tap
+void Ui::takeNewest()
+{
+    for (const osc::spoolman::Spool &s : m_hooks.spoolman->view().spools) {
+        if (s.id == m_spool.id)
+            m_spool = s;
+    }
+}
+
+// Known at once; Spoolman's own come later
+void Ui::showLocations()
+{
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    takeNewest();
+    m_locations = osc::spoolman::knownLocations(view.locations, view.spools);
+    m_locations.insert(m_locations.begin(), std::string());
+    // An archived spool is not in the list
+    if (std::find(m_locations.begin(), m_locations.end(), m_spool.location) == m_locations.end())
+        m_locations.push_back(m_spool.location);
+    m_list->setCount(static_cast<int>(m_locations.size()) + 1, m_list->scrollY());
+}
+
+void Ui::locationScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Location")), [this] { open(Page::Locations); }, subtitleOf(m_spool));
+    field(92, 296, render(OSC_TR("OsdUi", "Name")), {});
+    keys(osc::spoolman::MaxLocation, [this] { return !osc::trimmed(m_text).empty(); }, [this] {
+        setLocation(osc::trimmed(m_text));
+    });
+}
+
+void Ui::setLocation(const std::string &location)
+{
+    if (location == m_spool.location)
+        return open(Page::Spool);
+    m_hooks.spoolman->relocate(m_spool, location);
+    open(Page::SpoolmanResult);
+}
+
 // Always shown before it is written
 void Ui::fillForm(const osc::spoolman::Spool &spool, Format format)
 {
-    withList(DataKind::OpenSpool, osc::trimmed(spool.vendor), nameOf(format), Page::Spool,
+    withList(DataKind::OpenSpool, osc::trimmed(spool.vendor), formatName(format), Page::Spool,
              [this, spool, format, server = m_pickedFrom] {
                  m_protection = osc::TagProtection::None; // never by accident
                  m_filament.pickSpool(table(DataKind::OpenSpool), spool);
@@ -614,10 +783,10 @@ void Ui::spoolmanResultScreen()
     // A link under way cannot be stopped
     if (working && !check)
         return;
-    const bool weighed = view.action == Job::Weigh;
-    const Action back = [this, check, weighed] {
+    const bool kept = view.action == Job::Weigh || view.action == Job::Relocate; // still in the list
+    const Action back = [this, check, kept] {
         m_hooks.spoolman->cancel();
-        check ? open(Page::SpoolmanSettings) : weighed ? backToSpool() : backToSpools();
+        check ? open(Page::SpoolmanSettings) : kept ? backToSpool() : backToSpools();
     };
     if (working)
         return void(actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, back));
@@ -630,10 +799,12 @@ void Ui::spoolmanResultScreen()
                          [this, check] { check ? connectSpoolman() : m_hooks.spoolman->retry(); });
         return;
     }
-    actionButton(0, unsaved ? 2 : 1, "OK", unsaved ? color::Raised : color::Primary, [this, check, weighed] {
+    actionButton(0, unsaved ? 2 : 1, "OK", unsaved ? color::Raised : color::Primary, [this, check, kept] {
         osc::wipe(&m_password);
+        if (kept)
+            m_spool = m_hooks.spoolman->saved();
         if (!check)
-            weighed ? backToSpool() : backToSpools();
+            kept ? backToSpool() : backToSpools();
         else if (m_setupFrom == Page::Start)
             openSpools();
         else
@@ -813,7 +984,7 @@ void Ui::serverTransferScreen()
         // Spools of the old server are gone
         if (m_databasesFrom == Page::Spools || m_databasesFrom == Page::SpoolmanResult)
             m_databasesFrom = Page::Start;
-        if (setup ? m_setupFrom == Page::Start : isPageOfSpool() || isSpoolmanPage())
+        if (setup ? m_setupFrom == Page::Start : isPageOfSpool() || isSpoolmanPage() || m_page == Page::SpoolOrder)
             openSpools();
     });
 }

@@ -10,6 +10,7 @@
 #include <QAbstractItemView>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDate>
 #include <QDialog>
 #include <QFontDatabase>
 #include <QHBoxLayout>
@@ -17,6 +18,7 @@
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
+#include <QLocale>
 #include <QPainter>
 #include <QPixmap>
 #include <QPlainTextEdit>
@@ -247,6 +249,15 @@ QString breakable(QString text)
     // Zero-width spaces, not visible
     static const QRegularExpression longWord(u"(\\S{40})(?=\\S)"_s);
     return text.replace(longWord, u"\\1\u200B"_s);
+}
+
+QString dateText(const QDate &date)
+{
+    const QLocale locale;
+    QString format = locale.dateFormat(QLocale::ShortFormat);
+    if (!format.contains("yyyy"_L1))
+        format.replace("yy"_L1, "yyyy"_L1);
+    return locale.toString(date, format);
 }
 
 void fitHeight(QDialog *dialog)

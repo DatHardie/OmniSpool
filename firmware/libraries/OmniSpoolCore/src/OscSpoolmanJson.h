@@ -114,9 +114,46 @@ bool readFilament(const Value &value, Filament *filament)
         return false;
     filament->id = positiveId(value.at("id"));
     filament->values = readValues(value);
+    const Value vendor = value.at("vendor");
+    filament->vendorId = vendor.isObject() ? positiveId(vendor.at("id")) : 0;
+    optionalText(value.at("external_id"), &filament->externalId);
     return filament->id != 0 && optionalText(value.at("name"), &filament->name)
         && optionalText(value.at("material"), &filament->material) && readColor(value, &filament->colorHex)
-        && readVendor(value.at("vendor"), &filament->vendor) && readTags(value.at("tags"), &filament->tags);
+        && readVendor(vendor, &filament->vendor) && readTags(value.at("tags"), &filament->tags);
+}
+
+// Entry of SpoolmanDB; odd values are left out
+template <typename Value>
+bool readCatalog(const Value &value, Filament *filament)
+{
+    if (!value.isObject())
+        return false;
+    optionalText(value.at("id"), &filament->externalId);
+    optionalText(value.at("manufacturer"), &filament->vendor);
+    optionalText(value.at("name"), &filament->name);
+    optionalText(value.at("material"), &filament->material);
+    filament->values = {positiveId(value.at("extruder_temp")), positive(value.at("weight")),
+                        positive(value.at("diameter")), positiveId(value.at("bed_temp")),
+                        positive(value.at("density")), emptyWeight(value, "spool_weight")};
+    const auto hex = [](const Value &color) {
+        return color.isString() ? openspool::normalizeHex(color.text()) : std::string();
+    };
+    filament->colorHex = hex(value.at("color_hex"));
+    std::string several, direction;
+    if (const Value colors = value.at("color_hexes"); colors.isArray()) {
+        colors.each([&](const Value &color) {
+            const std::string one = hex(color);
+            several += (several.empty() || one.empty() ? "" : ",") + one;
+            return true;
+        });
+    }
+    // Spoolman takes several only with a direction
+    optionalText(value.at("multi_color_direction"), &direction);
+    if (several.find(',') != std::string::npos && !direction.empty()) {
+        filament->colorHex = several;
+        filament->colorDirection = direction;
+    }
+    return true;
 }
 
 template <typename Value>

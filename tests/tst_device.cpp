@@ -216,6 +216,10 @@ private slots:
     void openPrintTagAuxDamaged();
     void openPrintTagUnusual();
     void openPrintTagNextTag();
+    void sparedTag_data();
+    void sparedTag();
+    void sparedTagAgain();
+    void sparedTagPassword();
     void openPrintTagPassword();
     void openPrintTagPasswordRefused();
     void resetNfcV();
@@ -5508,6 +5512,238 @@ void TestDevice::openPrintTagNextTag()
     QCOMPARE(d.session.view().card.content, Content::OpenPrintTag);
     QVERIFY(d.session.view().card.brand.empty());
     QVERIFY(!d.session.view().card.detail.isEmpty());
+}
+
+void TestDevice::sparedTag_data()
+{
+    QTest::addColumn<QString>("format");
+    QTest::newRow("OpenSpool, NTAG") << u"ntag"_s;
+    QTest::newRow("OpenSpool, Classic") << u"classic"_s;
+    QTest::newRow("TigerTag") << u"tiger"_s;
+    QTest::newRow("OpenPrintTag") << u"slix"_s;
+}
+
+// The tag its values come from
+void TestDevice::sparedTag()
+{
+    QFETCH(QString, format);
+    const bool classic = format == "classic"_L1, tiger = format == "tiger"_L1, slix = format == "slix"_L1;
+    FakeNtag ntags[] = {FakeNtag(u"NTAG215"_s), FakeNtag(u"NTAG215"_s), FakeNtag(u"NTAG215"_s)};
+    ntags[1].uid = u"04AABBCCDDEE80"_s;
+    ntags[2].uid = u"04AABBCCDDEE81"_s;
+    FakeClassic classics[] = {FakeClassic(64), FakeClassic(64), FakeClassic(64)};
+    for (int i = 1; i < 3; ++i) {
+        const char *uid = i == 1 ? "5A2B3C4D00" : "0A2B3C4D50"; // with its check byte
+        classics[i].uid = QString::fromLatin1(uid).first(8);
+        classics[i].memory.replace(0, 5, QByteArray::fromHex(uid));
+    }
+    const std::shared_ptr<fake::TagV> tagsV[] = {fake::slix2Genuine(), fake::slix2(), fake::st25dv()};
+    FakeReaderV readers[] = {FakeReaderV({tagsV[0]}), FakeReaderV({tagsV[1]}), FakeReaderV({tagsV[2]})};
+
+    Device d(slix ? Pn5180 : Rc522);
+    const osd::View &view = d.session.view();
+    const auto lay = [&](int i) {
+        if (slix)
+            d.place(&readers[i]);
+        else if (classic)
+            d.place(&classics[i]);
+        else
+            d.place(&ntags[i]);
+    };
+    const auto writesOf = [&](int i) {
+        return slix ? tagsV[i]->writes : classic ? classics[i].blockWrites : ntags[i].writes;
+    };
+    const auto begin = [&](const std::string &spared) {
+        d.session.spare(spared);
+        d.session.begin(slix    ? osd::openPrintTagMode(pinkRequest(), fakeRandom, nullptr)
+                        : tiger ? osd::tigerTagMode(tigerPla(), {"Generic PLA", "112233"}, nullptr)
+                                : osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, nullptr), d.now);
+    };
+    const auto waits = [&](bool other, bool spared) {
+        return view.state == State::Wait && view.otherTag == other && view.sparedTag == spared;
+    };
+    // Has data as from any program
+    lay(0);
+    begin({});
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(view.state, State::Done);
+    d.session.leave(d.now);
+    QVERIFY(d.until(Tag::Present));
+    const std::string uid = view.card.uid;
+    const int before = writesOf(0);
+    QVERIFY(before > 0 && !uid.empty());
+
+    // Still there: told at once, then given up
+    begin(uid);
+    QVERIFY(waits(true, true));
+    d.run(5000);
+    QVERIFY(waits(true, true));
+    const long long start = d.now;
+    QVERIFY(d.until(State::None));
+    QVERIFY(d.now - start < 62000);
+    QCOMPARE(writesOf(0), before);
+    QVERIFY(d.session.spared().empty());
+    QCOMPARE(d.claims, d.releases);
+
+    // Lifted before, then laid on again and again
+    d.noTag();
+    d.run(3000);
+    begin(uid);
+    QVERIFY(waits(false, false));
+    for (int i = 0; i < 3; ++i) {
+        lay(0);
+        QVERIFY(d.until([&] { return waits(true, true); }));
+        d.run(1500);
+        QVERIFY(waits(true, true));
+        d.noTag();
+        QVERIFY(d.until([&] { return waits(false, false); }));
+        d.run(1500);
+    }
+    QCOMPARE(writesOf(0), before);
+
+    // Another one is written, without a tap
+    lay(1);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(view.state, State::Done);
+    const int once = writesOf(1);
+    QVERIFY(once > 0);
+    // Next tag: neither this one nor the first
+    d.session.retry(d.now);
+    QVERIFY(waits(true, false));
+    lay(0);
+    QVERIFY(d.until([&] { return waits(true, true); }));
+    d.run(1500);
+    lay(1);
+    QVERIFY(d.until([&] { return waits(true, false); }));
+    d.run(1500);
+    QCOMPARE(writesOf(1), once);
+    lay(2);
+    QVERIFY(d.until([&] { return ended(d); }));
+    QCOMPARE(view.state, State::Done);
+    QVERIFY(writesOf(2) > 0);
+
+    // The result ends with it: nothing written
+    d.run(2000);
+    lay(0);
+    QVERIFY(d.until(State::None));
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(writesOf(0), before);
+    // On purpose as ever
+    begin({});
+    QVERIFY(d.until([&] { return ended(d); }));
+    if (view.state == State::Ask) {
+        d.session.answer(true, d.now);
+        QVERIFY(d.until([&] { return ended(d); }));
+    }
+    QCOMPARE(view.state, State::Done);
+    QCOMPARE(d.claims, d.releases);
+}
+
+// "Try again" takes any tag but this one
+// Some tags count wrong passwords and lock themselves
+void TestDevice::sparedTagPassword()
+{
+    Device d;
+    Saved saved(&d);
+    FakeNtag source(u"NTAG215"_s), next(u"NTAG215"_s);
+    writeOpenSpool(&source);
+    source.pwd = QByteArray::fromHex("A1B2C3D4"); // of another program
+    source.auth0 = 4;
+    source.access = 3;
+    next.uid = u"04AABBCCDDEE80"_s;
+    int tries = 0;
+    const auto lay = [&](FakeNtag *tag) {
+        d.tag = [&tries, tag](const QJsonObject &o) {
+            tries += o.contains(u"pwd"_s);
+            return tag->handle(o);
+        };
+    };
+    const osd::View &view = d.session.view();
+    lay(&source);
+    QVERIFY(d.until(Tag::Present));
+    QCOMPARE(tries, 0);
+    d.noTag();
+    d.run(2000);
+    d.session.spare(source.uid.toStdString());
+    d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::Password, d.passwords, "Shelf"), d.now);
+    for (int i = 0; i < 5; ++i) {
+        lay(&source);
+        QVERIFY(d.until([&] { return view.state == State::Wait && view.sparedTag; }));
+        d.run(1500);
+        d.noTag();
+        d.run(1500);
+    }
+    QCOMPARE(tries, 0);
+    lay(&next);
+    QVERIFY(d.until(State::Done));
+}
+
+void TestDevice::sparedTagAgain()
+{
+    Device d;
+    const osd::View &view = d.session.view();
+    FakeNtag source(u"NTAG215"_s), locked(u"NTAG215"_s);
+    writeOpenSpool(&source);
+    locked.uid = u"04AABBCCDDEE80"_s;
+    locked.lock = QByteArray::fromHex("FFFFFF0FBD");
+    const std::string uid = source.uid.toStdString();
+    const auto begin = [&] {
+        d.session.spare(uid);
+        d.session.begin(osd::openSpoolMode(openSpoolData(), osc::TagProtection::None, nullptr), d.now);
+    };
+    const auto waits = [&] { return view.state == State::Wait && view.otherTag && view.sparedTag; };
+    // Refused, swapped before the tap
+    d.place(&locked);
+    begin();
+    QVERIFY(d.until(State::Refused));
+    d.place(&source);
+    d.run(2000);
+    QCOMPARE(view.state, State::Refused);
+    d.session.retry(d.now);
+    QVERIFY(waits());
+    // No other one while it runs
+    d.session.spare({});
+    QCOMPARE(d.session.spared(), uid);
+    d.run(3000);
+    QVERIFY(waits());
+    // Another one is lost while writing
+    FakeClassic classic(64);
+    int left = 2;
+    d.tag = [&](const QJsonObject &o) {
+        return o.value(u"cmd"_s) == "mfcwrite"_L1 && left-- <= 0 ? error("tag_lost") : classic.handle(o);
+    };
+    QVERIFY(d.until(State::Failed));
+    d.place(&source);
+    d.session.retry(d.now);
+    QVERIFY(d.until(waits));
+    // The reader fails while it lies there
+    int failures = 6;
+    d.tag = [&](const QJsonObject &o) { return failures-- > 0 ? error("busy") : source.handle(o); };
+    d.run(5000);
+    d.session.leave(d.now);
+    QVERIFY(d.session.spared().empty() && !view.sparedTag);
+    QVERIFY(d.until(Tag::Present));
+    // Nothing starts while the PC reads
+    d.pc = true;
+    begin();
+    QCOMPARE(view.state, State::Failed);
+    d.pc = false;
+    d.session.retry(d.now);
+    QVERIFY(d.until(waits));
+    d.session.leave(d.now);
+    // Nor is it reset with another one
+    QVERIFY(d.until(Tag::Present));
+    d.session.spare(uid);
+    d.session.begin(osd::resetMode({}, nullptr), d.now);
+    d.run(3000);
+    QVERIFY(waits());
+    d.session.leave(d.now);
+    QCOMPARE(source.writes, 0);
+    QCOMPARE(d.claims, d.releases);
+    // Without it the same tag is asked for
+    d.session.begin(osd::resetMode({}, nullptr), d.now);
+    QVERIFY(d.until(State::Ask));
+    d.session.leave(d.now);
 }
 
 namespace {

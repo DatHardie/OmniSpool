@@ -53,6 +53,8 @@ private slots:
     void firstStart();
     void storedBrightness_data();
     void storedBrightness();
+    void storedOrder_data();
+    void storedOrder();
     void commands_data();
     void commands();
     void touch();
@@ -176,6 +178,12 @@ QByteArray value(const QByteArray &answer, const char *key)
 bool untilState(const char *key, const QByteArray &wanted)
 {
     return until([&] { return value(script("!state"), key) == wanted; });
+}
+
+// The first tap only wakes it
+bool lit()
+{
+    return value(script("!state"), "on") != "0" || (script("!tap 160 20") == "!ok" && untilState("on", "1"));
 }
 
 // A tap is lost while drawing
@@ -345,6 +353,31 @@ void TestDeviceScript::storedBrightness()
     QCOMPARE(board.readAllStandardOutput().trimmed(), QByteArray::number(duty));
 }
 
+void TestDeviceScript::storedOrder_data()
+{
+    QTest::addColumn<QString>("stored");
+    QTest::addColumn<QByteArray>("order"); // of the spools
+    QTest::newRow("none") << u"setup=0"_s << "number"_ba;
+    for (const osc::spoolman::Order order : osc::spoolman::Orders) {
+        const QString id = QString::fromLatin1(osc::spoolman::orderId(order));
+        QTest::addRow("%s", qPrintable(id)) << u"setup=0,spool_order="_s + id << id.toLatin1();
+    }
+    QTest::newRow("unknown") << u"setup=0,spool_order=weight"_s << "number"_ba;
+    QTest::newRow("empty") << u"setup=0,spool_order="_s << "number"_ba;
+}
+
+void TestDeviceScript::storedOrder()
+{
+    QFETCH(const QString, stored);
+    QFETCH(const QByteArray, order);
+    QProcess board;
+    board.start(QCoreApplication::applicationFilePath(), {u"--order"_s, stored});
+    QVERIFY(board.waitForFinished(60000));
+    QCOMPARE(board.exitStatus(), QProcess::NormalExit);
+    // Before and after "fresh"
+    QCOMPARE(board.readAllStandardOutput().trimmed(), order + (stored.contains(u',') ? " 2 0"_ba : " 1 0"_ba));
+}
+
 void TestDeviceScript::commands_data()
 {
     QTest::addColumn<QByteArray>("line");
@@ -407,7 +440,7 @@ void TestDeviceScript::commands()
 
 void TestDeviceScript::touch()
 {
-    QVERIFY(untilState("page", "0"));
+    QVERIFY(untilState("page", "0") && lit() && drawn());
     // The gear opens the settings
     QCOMPARE(script("!tap 292 56"), "!ok"_ba);
     QVERIFY(untilState("page", "2"));
@@ -633,11 +666,7 @@ void TestDeviceScript::tagInTheDark()
     FakeNtag tag(u"NTAG215"_s);
     const auto lift = qScopeGuard([] { g_tag = nullptr; });
     QVERIFY(untilState("page", "0"));
-    if (value(script("!state"), "on") == "0") {
-        QCOMPARE(script("!tap 160 20"), "!ok"_ba); // only wakes it
-        QVERIFY(untilState("on", "1"));
-    }
-    QVERIFY(drawn());
+    QVERIFY(lit() && drawn());
     QVERIFY(tap.isEmpty() || script(tap) == "!ok");
     QVERIFY(untilState("page", QByteArray::number(before)));
     if (dark) {
@@ -1108,7 +1137,7 @@ bool beginStored(const QString &stored)
         const QStringList parts = entry.split(u'=');
         Preferences prefs;
         prefs.begin("omnispool", false);
-        parts.first() == u"lang" || parts.first() == u"makers"
+        parts.first() == u"lang" || parts.first() == u"makers" || parts.first() == u"spool_order"
             ? prefs.putString(parts.first().toLatin1().constData(), parts.last().toLatin1().constData())
             : prefs.putUInt(parts.first().toLatin1().constData(), parts.last().toUInt());
         prefs.end();
@@ -1120,6 +1149,15 @@ int backlight()
 {
     const std::lock_guard<std::recursive_mutex> lock(fakeEsp().lock);
     return fakeEsp().pins[45];
+}
+
+// Order, stored settings, those after "fresh"
+void beginOrder(const QString &stored)
+{
+    if (!beginStored(stored))
+        return void(std::puts("failed"));
+    const QByteArray order = value(script("!web state"), "order"), before = value(script("!setup state"), "stored");
+    std::puts((order + ' ' + before + ' ' + value(script("!setup fresh"), "stored")).constData());
 }
 
 // Does the setup open, and stay open?
@@ -1149,6 +1187,11 @@ int main(int argc, char *argv[])
         std::_Exit(beginWithout(argv[2]));
     if (argc == 3 && std::strcmp(argv[1], "--light") == 0) {
         std::puts(beginStored(QString::fromLatin1(argv[2])) ? std::to_string(backlight()).c_str() : "failed");
+        std::fflush(nullptr);
+        std::_Exit(0);
+    }
+    if (argc == 3 && std::strcmp(argv[1], "--order") == 0) {
+        beginOrder(QString::fromLatin1(argv[2]));
         std::fflush(nullptr);
         std::_Exit(0);
     }

@@ -112,7 +112,11 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     connect(m_database, &DatabaseRow::wanted, this, &BambuTab::databaseWanted);
     connect(m_read, &QPushButton::clicked, this, &BambuTab::readTag);
     connect(m_clone, &QPushButton::clicked, this, &BambuTab::writeClone);
-    connect(m_amsCheck, &QPushButton::clicked, this, [this] { m_cloner->checkAms(); });
+    connect(m_amsCheck, &QPushButton::clicked, this, [this] {
+        m_card->beginAction();
+        m_cloning = false;
+        m_cloner->checkAms();
+    });
     for (QPushButton *b : {m_read, m_amsCheck})
         ui::needsReader(b, m_connection);
     m_offerClone = ui::needsReader(m_clone, m_connection, [this] { return m_board->current() >= 0; },
@@ -122,9 +126,15 @@ BambuTab::BambuTab(ReaderConnection *connection, PasswordStore *passwords, QWidg
     connect(m_cloner, &BambuClone::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
     connect(m_cloner, &BambuClone::amsWarning, this,
             [this](const QString &text) { QMessageBox::warning(this, tr("AMS check"), text); });
-    // A stopped clone keeps its own dump
-    connect(m_cloner, &BambuClone::finished, this, [this] { keepDump(m_cloner->result().dump); });
-    connect(m_cloner, &BambuClone::finished, this, &BambuTab::finished);
+    connect(m_cloner, &BambuClone::finished, this, [this](bool ok) {
+        const BambuClone::Result &r = m_cloner->result();
+        keepDump(r.dump); // a stopped clone keeps its own
+        const ui::Outcome outcome = ui::outcomeOf(ok, r.code);
+        if (m_cloning)
+            m_card->setOutcome(outcome);
+        if (outcome != ui::Outcome::None)
+            emit finished(ok);
+    });
     m_reader = new BambuRead(m_connection, &m_store, this);
     connect(m_reader, &BambuRead::logMessage, this, &BambuTab::logMessage);
     connect(m_reader, &BambuRead::hint, this, [this](const Hint &h) { emit logLink(ui::linkFor(h)); });
@@ -257,6 +267,7 @@ bool BambuTab::pickRandomDump()
 
 void BambuTab::readTag()
 {
+    m_card->beginAction();
     m_reader->start();
 }
 
@@ -274,8 +285,11 @@ void BambuTab::onReadFinished(bool ok)
 
 void BambuTab::writeClone()
 {
-    if (!pickRandomDump())
+    const bool picked = pickRandomDump(); // may change the card
+    m_card->beginAction();
+    if (!picked)
         return;
+    m_cloning = true;
     const QStringList uids = m_store.uids(m_material->currentText(), variant());
     m_cloner->start(m_dump, [this, uids](const QString &uid) {
         return uids.contains(uid) ? m_store.readDump(uid) : BambuDump();

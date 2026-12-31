@@ -44,6 +44,7 @@ struct TagValues
     std::string color;            // its name
     std::string hex;              // 6 or 8 digits, as on the tag
     std::string weight, diameter; // as in openspool::Data
+    std::string nominal;          // weight by its name, if weighed
     int nozzleMin = 0, nozzleMax = 0, bedMin = 0, bedMax = 0;
     double density = 0;
     std::optional<double> remaining, emptySpool; // g; no remaining: full, or unknown
@@ -56,6 +57,7 @@ struct TagValues
     // RRGGBB; empty: none, or colorless
     std::string rgb() const;
     const std::string &product() const { return detail.empty() ? material : detail; }
+    const std::string &packed() const { return nominal.empty() ? weight : nominal; }
     // A brand alone is no filament
     bool usable() const { return !product().empty() || !color.empty() || !rgb().empty(); }
 };
@@ -73,6 +75,9 @@ TagValues tagValues(const taganalysis::Report &report, const TagTables &tables);
 TagValues tagValues(const SpoolValues &spool);
 // Over those of the list; its gaps stay
 void takeValues(const TagValues &tag, openspool::Data *data, opt::DbValues *numbers);
+
+// Weight in g, diameter; 0: fits all
+bool samePackage(double grams, double diameter, double otherGrams, double otherDiameter);
 
 // Filament of a list or of Spoolman
 struct Product

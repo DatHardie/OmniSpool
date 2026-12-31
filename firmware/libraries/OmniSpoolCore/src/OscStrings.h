@@ -29,6 +29,8 @@ bool toDouble(const std::string &text, double *out);
 std::string numberText(double value);
 // As in QJsonDocument: as many digits as needed
 std::string exactNumberText(double value);
+// One value of a URL query, UTF-8
+std::string percentEncoded(const std::string &text);
 
 } // namespace osc
 

@@ -4,6 +4,7 @@
 #include "core/secretbackend.h"
 #include "core/spoolmanlink.h"
 #include "dialogasker.h"
+#include "widgets.h"
 
 #include <OscDatabase.h>
 
@@ -15,11 +16,14 @@
 #include <memory>
 
 class QCheckBox;
+class QComboBox;
 class QDialog;
+class QLabel;
 class QLineEdit;
 class QPoint;
 class QPushButton;
 class QTableWidget;
+class ReaderAction;
 class ReaderConnection;
 class SpoolCard;
 class SpoolmanTransfer;
@@ -48,14 +52,18 @@ signals:
 
 protected:
     void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
 
 private:
+    enum class TagAction { Link, Unlink, Find };
+
     void buildServerDialog();
     void saveUrl();
     void onUserEdited();
     void savePassword();
     // Prepares a request; false while one runs
     bool beginNet();
+    bool beginNetOrTell(); // for a click that would be lost
     void withCredentials(std::function<void()> next);
     void setNetBusy(bool busy);
     void updateButtons();
@@ -65,8 +73,15 @@ private:
     void showSpool();
     int selectedRow() const;
     bool selectSpool(int id);
-    void readUid(const QString &actionId);
-    void linkTag(const QString &uid);
+    // How it ended, on its spool only
+    void setMark(int spoolId, ui::Outcome outcome);
+    void showMark();
+    // An action ended; declined: no finished()
+    void end(bool ok, const QString &code, int spoolId);
+    void readUid(TagAction action);
+    void onUidRead(const QJsonObject &response);
+    // written: just now, for this spool
+    void linkTag(const QString &uid, bool written);
     void unlinkTag(const QString &uid);
     // Its tags, after beginNet()
     void unlinkSpool(const SpoolmanSpool &spool);
@@ -75,11 +90,13 @@ private:
     void offerWriting();
     void weighSpool();
     void retireSpool();
-    void changed(const SpoolmanLink::Result &result);
+    void changeLocation();
+    void changed(const SpoolmanLink::Result &result, int spoolId);
     void sendToDevice();
-    void onActionFinished(const QString &actionId, const QJsonObject &response);
 
     ReaderConnection *m_connection;
+    ReaderAction *m_uidReader;
+    TagAction m_tagAction = TagAction::Link; // for the UID
     DialogAsker m_asker{this};
     SpoolmanLink *m_spoolman;
     SpoolmanTransfer *m_transfer;
@@ -88,20 +105,27 @@ private:
     QString m_checkedServer; // answered, version logged
     QString m_listServer;    // of the spools shown
     bool m_reload = false;   // after the running request
-    int m_linkSpool = 0; // chosen when the tag was read
+    int m_keptSpool = 0; // shown whatever is searched for
+    int m_tagSpool = 0; // of the tag being read or linked
+    int m_markSpool = 0; // of the last action, 0: none
+    ui::Outcome m_mark = ui::Outcome::None;
     QString m_writtenUid; // to link after the running request
     QList<SpoolmanSpool> m_spoolList;
     QDialog *m_serverDialog;
     QWidget *m_noServer;
     SpoolCard *m_card;
     QLineEdit *m_search;
+    QComboBox *m_order;
     QLineEdit *m_serverUrl;
     QLineEdit *m_user;
     QLineEdit *m_password;
+    QCheckBox *m_withoutTag;
     QCheckBox *m_showArchived;
+    QLabel *m_nothing;
     QTableWidget *m_spools;
     QPushButton *m_send;
     QPushButton *m_refresh;
+    QPushButton *m_relocate;
     QPushButton *m_write;
     QPushButton *m_link;
     QPushButton *m_weigh;

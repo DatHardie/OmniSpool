@@ -6,6 +6,7 @@
 #include "processstatus.h"
 #include "theme.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QEvent>
 #include <QHBoxLayout>
@@ -22,28 +23,38 @@ using namespace Qt::StringLiterals;
 
 namespace {
 
+// Check mark, cross, or a plain dot
 class Dot : public QWidget
 {
 public:
-    Dot(std::function<QColor()> color, QWidget *parent)
+    explicit Dot(QWidget *parent)
         : QWidget(parent)
-        , m_color(std::move(color))
     {
-        setFixedSize(10, 10);
+        setFixedSize(18, 18);
+    }
+    void setState(ui::Outcome outcome, bool running)
+    {
+        m_outcome = outcome;
+        m_running = running;
+        setAccessibleName(ui::outcomeName(outcome));
+        update();
     }
 
 protected:
     void paintEvent(QPaintEvent *) override
     {
         QPainter painter(this);
+        if (m_outcome != ui::Outcome::None)
+            return ui::paintOutcome(&painter, rect(), m_outcome);
         painter.setRenderHint(QPainter::Antialiasing);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(m_color());
-        painter.drawEllipse(rect());
+        painter.setBrush(m_running ? theme::colors().accent : theme::colors().muted);
+        painter.drawEllipse(rect().adjusted(4, 4, -4, -4));
     }
 
 private:
-    std::function<QColor()> m_color;
+    ui::Outcome m_outcome = ui::Outcome::None;
+    bool m_running = false;
 };
 
 } // namespace
@@ -58,7 +69,7 @@ MessageLine::MessageLine(ReaderConnection *connection, QWidget *area, QWidget *p
     setContentsMargins(14, 5, 10, 5);
     auto *row = new QHBoxLayout(this);
     row->setSpacing(12);
-    m_dot = new Dot([this] { return dotColor(); }, this);
+    m_dot = new Dot(this);
     m_text = new ui::ElidedLabel(this);
     m_text->setObjectName(u"lastMessage"_s);
     m_text->setTextFormat(Qt::PlainText); // names from outside
@@ -124,22 +135,24 @@ QString MessageLine::stamp() const
 void MessageLine::add(const QString &text)
 {
     m_log->appendLine(stamp() + text);
-    if (m_quiet && m_fresh && m_outcome == State::Ok)
+    if (m_quiet && m_fresh && m_outcome == ui::Outcome::Done)
         return;
     m_newer = !m_task.isEmpty();
     m_last = text;
     m_linked = false;
-    m_state = m_fresh ? m_outcome : State::None;
+    m_state = m_fresh ? m_outcome : ui::Outcome::None;
     m_told = true;
-    QTimer::singleShot(0, this, [this] { m_told = false; });
+    // Low priority: a timeout ends its action first
+    QCoreApplication::postEvent(this, new QEvent(QEvent::User), Qt::LowEventPriority);
     showLine();
 }
 
 void MessageLine::addGood(const QString &text)
 {
     add(text);
-    m_state = State::Ok;
-    m_dot->update();
+    m_state = ui::Outcome::Done;
+    m_told = false; // belongs to no action
+    showDot();
 }
 
 void MessageLine::addStep(const QString &text)
@@ -164,12 +177,12 @@ void MessageLine::add(const ui::LogLink &link)
 
 void MessageLine::setOutcome(bool ok)
 {
-    m_outcome = ok ? State::Ok : State::Failed;
+    m_outcome = ok ? ui::Outcome::Done : ui::Outcome::Failed;
     if (m_told)
         m_state = m_outcome;
     m_fresh = true;
     QTimer::singleShot(0, this, [this] { m_fresh = false; });
-    m_dot->update();
+    showDot();
 }
 
 void MessageLine::setTask(const QString &text, int done, int total, bool web)
@@ -226,15 +239,13 @@ void MessageLine::showLine()
     m_bar->setVisible(task);
     m_processRoom->setVisible(!task);
     m_cancel->setVisible(shownStop());
-    m_dot->update();
+    showDot();
 }
 
-QColor MessageLine::dotColor() const
+void MessageLine::showDot()
 {
-    const theme::Colors &c = theme::colors();
-    if ((!m_task.isEmpty() && !m_newer) || m_process->percent() >= 0)
-        return c.accent;
-    return m_state == State::Ok ? c.ok : m_state == State::Failed ? c.danger : c.muted;
+    const bool running = (!m_task.isEmpty() && !m_newer) || m_process->percent() >= 0;
+    static_cast<Dot *>(m_dot)->setState(running ? ui::Outcome::None : m_state, running);
 }
 
 void MessageLine::showHistory(bool show)
@@ -266,6 +277,11 @@ bool MessageLine::eventFilter(QObject *object, QEvent *event)
         return true;
     }
     return Card::eventFilter(object, event);
+}
+
+void MessageLine::customEvent(QEvent *)
+{
+    m_told = false;
 }
 
 void MessageLine::changeEvent(QEvent *event)

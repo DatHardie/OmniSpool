@@ -23,7 +23,6 @@
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
-#include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
@@ -35,16 +34,6 @@ using namespace Qt::StringLiterals;
 namespace database = osc::database;
 
 namespace {
-
-// Short, but with the whole year
-QString dateText(const QString &iso)
-{
-    const QLocale locale;
-    QString format = locale.dateFormat(QLocale::ShortFormat);
-    if (!format.contains("yyyy"_L1))
-        format.replace("yy"_L1, "yyyy"_L1);
-    return locale.toString(QDate::fromString(iso, Qt::ISODate), format);
-}
 
 // Row in a box: text, then its fields
 QHBoxLayout *boxRow(ui::Card *card)
@@ -384,7 +373,7 @@ void SettingsPage::showDates()
         const QString date = m_databases->date(it.key());
         //: %1 = date
         const QString of = tr("Database of %1");
-        it.value()->setText(date.isEmpty() ? tr("Database not loaded") : of.arg(dateText(date)));
+        it.value()->setText(date.isEmpty() ? tr("Database not loaded") : of.arg(ui::dateText(QDate::fromString(date, Qt::ISODate))));
     }
 }
 

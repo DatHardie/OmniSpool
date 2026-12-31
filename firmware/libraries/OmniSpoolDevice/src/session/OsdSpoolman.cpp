@@ -17,6 +17,7 @@ namespace {
 
 constexpr const char *Record = "spoolman";
 constexpr std::uint8_t ServerField = 1, UserField = 2, PasswordField = 3;
+constexpr long long QuietMs = 60000; // user decision 2026-12-31
 
 osc::Text secretText(Secrets::State state)
 {
@@ -44,8 +45,9 @@ bool hasTag(const Spool &spool, const std::string &uid)
     });
 }
 
-Spoolman::Spoolman(Http http, Secrets secrets, Storage card)
-    : m_http(std::move(http)), m_secrets(std::move(secrets)), m_card(std::move(card)), m_flow(parser())
+Spoolman::Spoolman(Http http, Secrets secrets, Storage card, std::string readerId)
+    : m_http(std::move(http)), m_secrets(std::move(secrets)), m_card(std::move(card)), m_flow(parser()),
+      m_readerId(std::move(readerId))
 {
 }
 
@@ -62,6 +64,7 @@ osc::spoolman::Parser Spoolman::parser()
         *filaments = std::move(m_reply.filaments);
         return m_reply.goodList;
     };
+    p.scan = m_http.scan;
     return p;
 }
 
@@ -69,7 +72,8 @@ bool Spoolman::isWriting() const
 {
     const Action a = m_view.action;
     return m_view.state == State::Working
-        && (a == Action::Link || a == Action::Unlink || a == Action::Weigh || a == Action::Retire);
+        && (a == Action::Link || a == Action::Unlink || a == Action::Weigh || a == Action::Retire
+            || a == Action::Relocate);
 }
 
 // ---- Server and login
@@ -108,7 +112,9 @@ void Spoolman::begin()
     dropPassword();
     m_entered = false;
     m_looked.clear();
-    m_archived = m_awaited = false;
+    m_passed.clear();
+    m_quietEndMs = 0;
+    m_archived = m_awaited = m_placesWanted = false;
     m_view = {};
     m_view.uid = m_tag;
     changed();
@@ -168,6 +174,8 @@ void Spoolman::setUp(const std::string &server, const std::string &user, const s
     m_view = std::move(view);
     m_archived = m_awaited = false;
     m_looked.clear();
+    m_passed.clear();
+    m_quietEndMs = 0;
     m_entered = m_entered || !kept;
     start(Action::Check);
 }
@@ -259,7 +267,29 @@ void Spoolman::setTag(const std::string &uid)
     }
     m_tag = m_view.uid = tag;
     m_looked.clear();
+    m_passed.clear();
     forgetOwner();
+    changed();
+}
+
+void Spoolman::lookAt(const std::string &uid)
+{
+    setTag(uid);
+    m_looked = m_tag; // not in the list, it may be old
+    if (m_tag.empty() || m_view.ownerKnown || m_passed == m_tag || m_view.state == State::Working
+        || m_view.state == State::Ask || !m_online || m_view.server.empty()
+        || !osc::spoolman::plainServer(m_view.server, m_view.user, m_plain).empty())
+        return;
+    if (m_nowMs < m_quietEndMs)
+        m_passed = m_tag;
+    else
+        start(Action::Find);
+}
+
+void Spoolman::sortBy(osc::spoolman::Order order)
+{
+    m_order = order;
+    osc::spoolman::sortSpools(&m_view.spools, order);
     changed();
 }
 
@@ -314,6 +344,21 @@ void Spoolman::retire(const Spool &spool)
     start(Action::Retire);
 }
 
+void Spoolman::places()
+{
+    m_placesWanted = true;
+}
+
+void Spoolman::relocate(const Spool &spool, const std::string &location)
+{
+    if (isWriting())
+        return;
+    m_spool = spool;
+    m_location = osc::trimmed(location);
+    m_looked = m_tag; // no search behind the result
+    start(Action::Relocate);
+}
+
 void Spoolman::checkOwner()
 {
     if (!m_view.ownerKnown && !isWriting())
@@ -340,6 +385,7 @@ void Spoolman::cancel()
     if (m_entered)
         return begin(); // the stored server
     m_http.abandon();
+    m_placesWanted = false;
     if (m_view.stored)
         dropPassword();
     if (m_view.state == State::Working || m_view.state == State::Ask) {
@@ -352,6 +398,7 @@ void Spoolman::cancel()
 void Spoolman::start(Action action)
 {
     m_http.abandon();
+    m_placesWanted = false;
     m_view.action = action;
     m_view.state = State::Working;
     m_view.code.clear();
@@ -375,7 +422,7 @@ void Spoolman::start(Action action)
         m_flow.spools(m_archived);
         break;
     case Action::Find:
-        m_flow.find(m_tag);
+        m_flow.scan(m_tag, m_readerId);
         break;
     case Action::Link: {
         std::string name;
@@ -394,6 +441,12 @@ void Spoolman::start(Action action)
         break;
     case Action::Retire:
         m_flow.retire(m_spool);
+        break;
+    case Action::Places:
+        m_flow.locations();
+        break;
+    case Action::Relocate:
+        m_flow.relocate(m_spool.id, m_location);
         break;
     }
     step(m_flow.begin(osc::spoolman::plainServer(m_view.server, m_view.user, m_plain)));
@@ -458,7 +511,9 @@ void Spoolman::send(osc::spoolman::Request request)
 
 void Spoolman::fail(const std::string &code, const osc::Text &message)
 {
-    m_view.state = State::Failed;
+    m_view.state = m_view.action == Action::Places ? State::Idle : State::Failed;
+    if (m_view.action == Action::Find && m_online)
+        m_passed = m_tag;
     m_view.code = code;
     m_view.message = message;
     if (m_view.stored)
@@ -477,6 +532,13 @@ void Spoolman::finished()
                    : o.code == osc::code::Declined && o.message.isEmpty() ? State::Idle
                                                                           : State::Failed;
     changed();
+    if (o.ok()) {
+        m_quietEndMs = 0;
+        m_passed.clear();
+    } else if (o.code == "network" || o.code == "timeout" || m_view.action == Action::Find) {
+        m_quietEndMs = m_nowMs + QuietMs;
+        m_passed = m_tag;
+    }
     switch (m_view.action) {
     case Action::None:
         return;
@@ -490,6 +552,7 @@ void Spoolman::finished()
     case Action::List:
         if (!o.ok())
             return;
+        osc::spoolman::sortSpools(&o.spools, m_order);
         m_view.spools = std::move(o.spools);
         m_view.listed = true;
         m_awaited = false;
@@ -501,10 +564,15 @@ void Spoolman::finished()
         if (!o.ok())
             return;
         m_view.ownerKnown = true;
-        if (!o.spools.empty())
-            m_view.spool = std::move(o.spools.front());
-        else if (!o.filaments.empty())
+        if (!o.filaments.empty())
             m_view.filament = std::move(o.filaments.front());
+        if (o.spools.empty())
+            return;
+        m_view.spool = std::move(o.spools.front());
+        for (Spool &spool : m_view.spools) {
+            if (spool.id == m_view.spool->id)
+                spool = *m_view.spool; // newer
+        }
         return;
     case Action::Link:
     case Action::Unlink:
@@ -517,16 +585,16 @@ void Spoolman::finished()
         m_view.listed = false;
         return;
     case Action::Weigh:
-        if (!o.ok() && m_view.state != State::Idle)
-            m_view.listed = false; // done in part: load again
-        for (Spool &spool : m_view.spools) {
-            if (!o.ok() || spool.id != m_spool.id)
-                continue;
-            spool.remainingWeight = o.remaining;
-            spool.fullWeight = std::max(spool.fullWeight, o.remaining);
-            spool.weightOfFilament = false;
-            spool.values.emptySpool = m_emptySpool;
+        if (o.ok()) {
+            return change([this, &o](Spool *spool) {
+                spool->remainingWeight = o.remaining;
+                spool->fullWeight = std::max(spool->fullWeight, o.remaining);
+                spool->weightOfFilament = false;
+                spool->values.emptySpool = m_emptySpool;
+            });
         }
+        if (m_view.state != State::Idle)
+            m_view.listed = false; // done in part: load again
         return;
     case Action::Retire:
         if (m_view.state == State::Idle)
@@ -534,6 +602,27 @@ void Spoolman::finished()
         forgetOwner();
         m_view.listed = false;
         return;
+    case Action::Places:
+        m_view.state = State::Idle; // no error: others can be typed
+        if (o.ok())
+            m_view.locations = std::move(o.locations);
+        return;
+    case Action::Relocate:
+        if (o.ok())
+            return change([this](Spool *spool) { spool->location = m_location; });
+        m_view.listed = false; // deleted, or maybe saved
+        return;
+    }
+}
+
+void Spoolman::change(const std::function<void(Spool *)> &apply)
+{
+    apply(&m_spool);
+    if (m_view.spool && m_view.spool->id == m_spool.id)
+        apply(&*m_view.spool);
+    for (Spool &spool : m_view.spools) {
+        if (spool.id == m_spool.id)
+            apply(&spool);
     }
 }
 
@@ -559,11 +648,16 @@ void Spoolman::moved(int spoolId)
         tags.push_back(m_tag);
         m_view.spool = spool;
     }
+    if (spoolId && !m_view.spool) // not in the list: load again
+        m_view.ownerKnown = m_view.listed = false;
 }
 
 void Spoolman::tick(bool online, long long nowMs)
 {
+    if (online && !m_online)
+        m_quietEndMs = 0;
     m_online = online;
+    m_nowMs = nowMs;
     while (m_http.next(&m_reply))
         step(m_flow.answered(m_reply.response));
     if (m_view.state != State::Ask)
@@ -572,32 +666,13 @@ void Spoolman::tick(bool online, long long nowMs)
         m_askEndMs = nowMs + AskMs;
     else if (nowMs >= m_askEndMs)
         answer(false); // else the screen never goes dark
+    if (m_view.state == State::Working || m_view.state == State::Ask)
+        return;
     // A failed list is still to be seen
-    if (m_view.state != State::Working && m_view.state != State::Ask && m_view.listed && !m_tag.empty() && m_looked != m_tag)
+    if (std::exchange(m_placesWanted, false) && (m_view.state != State::Failed || m_view.action != Action::List))
+        return start(Action::Places);
+    if (m_view.listed && !m_tag.empty() && m_looked != m_tag)
         lookUp(m_view.state != State::Failed || m_view.action != Action::List);
-}
-
-std::vector<int> searchSpools(const std::vector<Spool> &spools, const std::string &text)
-{
-    std::vector<std::string> words;
-    const std::string wanted = filaments::fold(text);
-    for (std::size_t from = 0; from < wanted.size();) {
-        const std::size_t to = std::min(wanted.find(' ', from), wanted.size());
-        if (to > from)
-            words.push_back(wanted.substr(from, to - from));
-        from = to + 1;
-    }
-    std::vector<int> found;
-    for (std::size_t i = 0; i < spools.size(); ++i) {
-        const Spool &s = spools[i];
-        const std::string all = words.empty()
-            ? std::string()
-            : filaments::fold("#" + std::to_string(s.id) + ' ' + s.vendor + ' ' + s.material + ' ' + s.filament);
-        if (std::all_of(words.begin(), words.end(),
-                        [&all](const std::string &word) { return all.find(word) != std::string::npos; }))
-            found.push_back(static_cast<int>(i));
-    }
-    return found;
 }
 
 } // namespace osd

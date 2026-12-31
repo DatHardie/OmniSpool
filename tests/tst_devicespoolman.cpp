@@ -40,7 +40,7 @@ struct Setup
     FakeCard card;
     FakeVault vault;
     FakeServer server;
-    Spoolman spoolman{server.http(), Secrets(card.storage(), vault.hooks()), card.storage()};
+    Spoolman spoolman{server.http(), Secrets(card.storage(), vault.hooks()), card.storage(), "omnispool-0a0b0c"};
     bool online = true;
     long long nowMs = 0;
 
@@ -58,6 +58,13 @@ struct Setup
             spoolman.tick(online, nowMs);
     }
     const SpoolmanView &view() const { return spoolman.view(); }
+    const osc::spoolman::Spool &spool(int id) const // listed
+    {
+        static const osc::spoolman::Spool none;
+        const auto &all = view().spools;
+        const auto found = std::find_if(all.begin(), all.end(), [id](const auto &one) { return one.id == id; });
+        return found == all.end() ? none : *found;
+    }
     std::string text() const { return view().message.render(); }
     Secrets secrets() { return Secrets(card.storage(), vault.hooks()); }
 
@@ -81,7 +88,17 @@ struct Setup
         QCOMPARE(view().spools.size(), std::size_t(2));
         server.calls();
     }
+    // As the start screen does: again and again
+    void lookAt(const std::string &uid)
+    {
+        for (int i = 0; i < 20; ++i) {
+            spoolman.lookAt(uid);
+            spoolman.tick(online, nowMs);
+        }
+    }
 };
+
+const std::string Linked = "04AAAAAAAAAAAA"; // to spool 17
 
 } // namespace
 
@@ -125,7 +142,21 @@ private slots:
     void ownerAbandonedDropsPassword();
     void refreshFailsWithNewTag();
     void oldServer();
+    void lookAt_data();
+    void lookAt();
+    void lookAtUnasked_data();
+    void lookAtUnasked();
+    void lookAtLater();
+    void lookAtOldList();
+    void lookAtWaits();
+    void lookAtAnswerLate();
+    void lookAtFails_data();
+    void lookAtFails();
+    void lookAtPause();
+    void lookAtPauseEnds_data();
+    void lookAtPauseEnds();
     void link();
+    void linkNotInList();
     void linkMoves();
     void linkMoveDeclined();
     void linkMoveFails();
@@ -137,11 +168,23 @@ private slots:
     void weigh_data();
     void weigh();
     void weighFails();
+    void weighOwner();
+    void places();
+    void placesFail_data();
+    void placesFail();
+    void placesWait();
+    void relocate_data();
+    void relocate();
+    void relocateFails_data();
+    void relocateFails();
     void retire();
     void retireFails();
     void cancel();
     void search_data();
     void search();
+    void withoutTag_data();
+    void withoutTag();
+    void sorted();
     void longList();
 };
 
@@ -691,7 +734,7 @@ void TestDeviceSpoolman::list()
     QCOMPARE(s.view().state, State::Done);
     QVERIFY(s.view().listed && !s.view().archived);
     QCOMPARE(s.view().spools.size(), std::size_t(2));
-    const osc::spoolman::Spool &spool = s.view().spools[0];
+    const osc::spoolman::Spool &spool = s.spool(42);
     QCOMPARE(spool.id, 42);
     QCOMPARE(spool.values.extruderTemp, 215);
     QCOMPARE(spool.values.weight, 750.0);
@@ -702,14 +745,14 @@ void TestDeviceSpoolman::list()
     // Its own before those of the filament
     QCOMPARE(spool.fullWeight, 900.0);
     QCOMPARE(spool.values.emptySpool.value_or(-1), 187.5);
-    QCOMPARE(s.view().spools[1].values.emptySpool.value_or(-1), 190.0);
-    QCOMPARE(s.view().spools[1].fullWeight, 0.0);
-    QCOMPARE(s.view().spools[1].values.bedTemp, 0);
-    QCOMPARE(s.view().spools[1].values.density, 0.0);
+    QCOMPARE(s.spool(17).values.emptySpool.value_or(-1), 190.0);
+    QCOMPARE(s.spool(17).fullWeight, 0.0);
+    QCOMPARE(s.spool(17).values.bedTemp, 0);
+    QCOMPARE(s.spool(17).values.density, 0.0);
     // Unusable values do not refuse the list
-    QCOMPARE(s.view().spools[1].values.extruderTemp, 0);
-    QCOMPARE(s.view().spools[1].values.weight, 0.0);
-    QCOMPARE(s.view().spools[1].values.diameter, 0.0);
+    QCOMPARE(s.spool(17).values.extruderTemp, 0);
+    QCOMPARE(s.spool(17).values.weight, 0.0);
+    QCOMPARE(s.spool(17).values.diameter, 0.0);
 }
 
 void TestDeviceSpoolman::archived()
@@ -721,7 +764,7 @@ void TestDeviceSpoolman::archived()
     s.run();
     QCOMPARE(s.server.calls(), "GET /api/v1/spool?allow_archived=true");
     QCOMPARE(s.view().spools.size(), std::size_t(3));
-    QVERIFY(s.view().archived && s.view().spools[2].archived);
+    QVERIFY(s.view().archived && s.spool(9).archived);
 }
 
 void TestDeviceSpoolman::badList_data()
@@ -938,6 +981,305 @@ void TestDeviceSpoolman::oldServer()
     QVERIFY(!s.view().ownerKnown && s.view().listed);
 }
 
+void TestDeviceSpoolman::lookAt_data()
+{
+    QTest::addColumn<QByteArray>("uid");
+    QTest::addColumn<int>("spool");
+    QTest::addColumn<int>("filament");
+    QTest::newRow("spool") << "04:aa:aa:aa:aa:aa:aa"_ba << 17 << 0;
+    QTest::newRow("archived") << "04BBBBBBBBBBBB"_ba << 9 << 0;
+    QTest::newRow("filament") << "04CCCCCCCCCCCC"_ba << 0 << 7;
+    QTest::newRow("not linked") << QByteArray::fromStdString(Uid) << 0 << 0;
+}
+
+// One request per tag, without the list
+void TestDeviceSpoolman::lookAt()
+{
+    QFETCH(QByteArray, uid);
+    QFETCH(int, spool);
+    QFETCH(int, filament);
+    Setup s;
+    s.setUp();
+    s.server.calls();
+    s.lookAt(uid.toStdString());
+    QCOMPARE(s.server.calls(), "POST /api/v1/tag/scan");
+    const std::string sent = osc::spoolman::normalizeUid(uid.toStdString());
+    QCOMPARE(s.server.scanned, R"({"reader_id":"omnispool-0a0b0c","uid":")" + sent + "\"}");
+    QCOMPARE(s.view().action, Action::Find);
+    QCOMPARE(s.view().state, State::Done);
+    QVERIFY(s.view().ownerKnown && s.view().message.isEmpty());
+    QCOMPARE(s.view().uid, sent);
+    QCOMPARE(s.view().spool ? s.view().spool->id : 0, spool);
+    QCOMPARE(s.view().filament ? s.view().filament->id : 0, filament);
+    // Placed again: one more
+    s.lookAt({});
+    QVERIFY(s.server.calls().empty() && !s.view().ownerKnown && s.view().uid.empty());
+    s.lookAt(uid.toStdString());
+    QCOMPARE(s.server.calls(), "POST /api/v1/tag/scan");
+}
+
+void TestDeviceSpoolman::lookAtUnasked_data()
+{
+    QTest::addColumn<QByteArray>("uid");
+    QTest::addColumn<bool>("server");
+    QTest::addColumn<bool>("online");
+    const QByteArray uid = QByteArray::fromStdString(Linked);
+    QTest::newRow("no server") << uid << false << true;
+    QTest::newRow("no Wi-Fi") << uid << true << false;
+    QTest::newRow("no tag") << QByteArray() << true << true;
+    QTest::newRow("no UID") << "xyz"_ba << true << true;
+}
+
+void TestDeviceSpoolman::lookAtUnasked()
+{
+    QFETCH(QByteArray, uid);
+    QFETCH(bool, server);
+    QFETCH(bool, online);
+    Setup s;
+    if (server)
+        s.setUp();
+    s.server.calls();
+    s.online = online;
+    s.run();
+    s.lookAt(uid.toStdString());
+    QVERIFY(s.server.calls().empty());
+    QVERIFY(!s.view().ownerKnown);
+    QVERIFY(s.view().state != State::Failed && s.view().state != State::Working);
+}
+
+// Nothing is lost by waiting
+void TestDeviceSpoolman::lookAtLater()
+{
+    Setup s;
+    s.setUp();
+    s.online = false;
+    s.run();
+    s.server.calls();
+    s.lookAt(Linked);
+    s.online = true;
+    s.lookAt(Linked);
+    QCOMPARE(s.server.calls(), "POST /api/v1/tag/scan");
+    QCOMPARE(s.view().spool->id, 17);
+
+    // http:// with a login: not before the question
+    Setup login;
+    login.setUp("me", Password);
+    Spoolman again(login.server.http(), login.secrets(), login.card.storage());
+    again.begin();
+    login.server.calls();
+    const auto look = [&again] {
+        for (int i = 0; i < 20; ++i) {
+            again.lookAt(Linked);
+            again.tick(true, 0);
+        }
+    };
+    look();
+    QCOMPARE(again.view().state, State::Idle);
+    QVERIFY(login.server.calls().empty());
+    again.load(false);
+    QCOMPARE(again.view().state, State::Ask);
+    look(); // the question stays
+    QCOMPARE(again.view().state, State::Ask);
+    again.answer(true);
+    look();
+    QCOMPARE(login.server.calls(), "GET /api/v1/spool"); // knows the tag, too
+    QCOMPARE(again.view().spool->id, 17);
+    again.lookAt(Uid);
+    again.tick(true, 0);
+    QCOMPARE(login.server.calls(), "POST /api/v1/tag/scan");
+}
+
+// Linked elsewhere since the list was loaded
+void TestDeviceSpoolman::lookAtOldList()
+{
+    Setup s;
+    s.server.spools[1].rest = "\"remaining_weight\":300";
+    s.listed();
+    s.server.spools[1].rest = "\"remaining_weight\":215";
+    s.lookAt(Linked);
+    QCOMPARE(s.server.calls(), "POST /api/v1/tag/scan");
+    QCOMPARE(*s.view().spool->remainingWeight, 215.);
+    // The list takes the newer values
+    QCOMPARE(*s.spool(17).remainingWeight, 215.);
+    QCOMPARE(s.view().spools[0].id, 17); // by number
+    QVERIFY(s.view().listed);
+    s.server.spools[1].tags.clear();
+    s.server.spools[0].tags = {Linked};
+    s.lookAt({});
+    s.lookAt(Linked);
+    QCOMPARE(s.view().spool->id, 42);
+}
+
+// Another action first
+void TestDeviceSpoolman::lookAtWaits()
+{
+    Setup s;
+    s.setUp();
+    s.server.calls();
+    s.server.silent = true;
+    s.spoolman.load(false);
+    s.lookAt(Linked);
+    QCOMPARE(s.view().action, Action::List);
+    QCOMPARE(s.server.abandoned, 0);
+    s.server.silent = false;
+    s.lookAt(Linked);
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool"); // just loaded: enough
+    QCOMPARE(s.view().spool->id, 17);
+    // Not in it
+    s.server.silent = true;
+    s.spoolman.load(false);
+    s.lookAt(Uid);
+    s.server.silent = false;
+    s.lookAt(Uid);
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool, POST /api/v1/tag/scan");
+    QVERIFY(s.view().listed && s.view().ownerKnown && !s.view().spool);
+}
+
+void TestDeviceSpoolman::lookAtAnswerLate()
+{
+    Setup s;
+    s.setUp();
+    s.server.silent = true;
+    s.lookAt(Linked);
+    QCOMPARE(s.view().state, State::Working);
+    s.lookAt(Uid); // another tag meanwhile
+    QCOMPARE(s.server.abandoned, 1);
+    QVERIFY(!s.view().ownerKnown);
+    s.lookAt({});
+    QCOMPARE(s.view().state, State::Idle);
+    s.server.silent = false;
+    s.lookAt({});
+    QVERIFY(!s.view().ownerKnown && !s.view().spool);
+}
+
+void TestDeviceSpoolman::lookAtFails_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<int>("status"); // 0: none
+    QTest::addColumn<QByteArray>("version");
+    QTest::addColumn<QByteArray>("code");
+    const int answer = int(Response::Kind::Answer);
+    QTest::newRow("timeout") << int(Response::Kind::Timeout) << 0 << "0.27.1"_ba << "timeout"_ba;
+    QTest::newRow("unreachable") << int(Response::Kind::Unreachable) << 0 << "0.27.1"_ba << "network"_ba;
+    QTest::newRow("refused") << answer << 401 << "0.27.1"_ba << "http"_ba;
+    QTest::newRow("server error") << answer << 500 << "0.27.1"_ba << "http"_ba;
+    QTest::newRow("too old") << answer << 0 << "0.26.1"_ba << "too_old"_ba;
+}
+
+// Never again for the tag that lies there
+void TestDeviceSpoolman::lookAtFails()
+{
+    QFETCH(int, kind);
+    QFETCH(int, status);
+    QFETCH(QByteArray, version);
+    QFETCH(QByteArray, code);
+    Setup s;
+    s.server.version = version.toStdString();
+    s.setUp();
+    s.server.calls();
+    s.server.kind = Response::Kind(kind);
+    s.server.failAt = status ? 1 : 0;
+    s.server.failStatus = status;
+    s.nowMs = 1000;
+    s.lookAt(Linked);
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.view().code, code.toStdString());
+    QVERIFY(!s.view().ownerKnown);
+    QVERIFY(!s.server.calls().empty());
+    s.server.kind = Response::Kind::Answer;
+    s.server.version = "0.27.1";
+    s.lookAt(Linked);
+    s.nowMs += 10 * 60000;
+    s.lookAt(Linked);
+    QVERIFY(s.server.calls().empty());
+    // The next one after the pause
+    s.lookAt({});
+    s.lookAt(Linked);
+    QCOMPARE(s.server.calls(), "POST /api/v1/tag/scan");
+    QCOMPARE(s.view().spool->id, 17);
+}
+
+void TestDeviceSpoolman::lookAtPause()
+{
+    Setup s;
+    s.setUp();
+    s.nowMs = 1000;
+    s.server.kind = Response::Kind::Unreachable;
+    s.lookAt(Uid);
+    QCOMPARE(s.view().code, "network");
+    s.server.kind = Response::Kind::Answer;
+    s.server.calls();
+    // Placed within the pause: never asked
+    s.nowMs = 60999;
+    s.run();
+    s.lookAt(Linked);
+    QVERIFY(s.server.calls().empty());
+    QCOMPARE(s.view().state, State::Idle); // no error of this tag
+    s.nowMs = 200000;
+    s.lookAt(Linked);
+    QVERIFY(s.server.calls().empty());
+    s.lookAt(Uid);
+    QCOMPARE(s.server.calls(), "POST /api/v1/tag/scan");
+    // The first moment after it
+    s.server.kind = Response::Kind::Unreachable;
+    s.lookAt(Linked);
+    QCOMPARE(s.view().code, "network");
+    s.server.kind = Response::Kind::Answer;
+    s.server.calls();
+    s.nowMs += 60000;
+    s.run();
+    s.lookAt(Uid);
+    QCOMPARE(s.server.calls(), "POST /api/v1/tag/scan");
+    // So does a list that fails
+    s.server.kind = Response::Kind::Timeout;
+    s.spoolman.load(false);
+    s.run();
+    s.server.kind = Response::Kind::Answer;
+    s.server.calls();
+    s.lookAt(Linked);
+    QVERIFY(s.server.calls().empty());
+}
+
+void TestDeviceSpoolman::lookAtPauseEnds_data()
+{
+    QTest::addColumn<int>("by");
+    QTest::newRow("Wi-Fi back") << 0;
+    QTest::newRow("new server") << 1;
+    QTest::newRow("list loaded") << 2;
+    QTest::newRow("restart") << 3;
+}
+
+void TestDeviceSpoolman::lookAtPauseEnds()
+{
+    QFETCH(int, by);
+    Setup s;
+    s.setUp();
+    s.nowMs = 1000;
+    s.server.kind = Response::Kind::Unreachable;
+    s.lookAt(Uid);
+    s.server.kind = Response::Kind::Answer;
+    s.server.calls();
+    if (by == 0) {
+        s.online = false;
+        s.lookAt(Uid);
+        s.online = true;
+        s.lookAt(Uid); // still not the lying one
+        QVERIFY(s.server.calls().empty());
+    } else if (by == 1) {
+        s.spoolman.setUp("http://other:7912", {}, {});
+        s.run();
+    } else if (by == 2) {
+        s.spoolman.load(false);
+        s.run();
+    } else {
+        s.spoolman.begin();
+    }
+    s.server.calls();
+    s.lookAt(Linked); // still within the 60 s
+    QCOMPARE(s.server.calls(), "POST /api/v1/tag/scan");
+    QCOMPARE(s.view().spool->id, 17);
+}
+
 void TestDeviceSpoolman::link()
 {
     Setup s;
@@ -954,12 +1296,27 @@ void TestDeviceSpoolman::link()
     QCOMPARE(s.view().action, Action::Link);
     QCOMPARE(s.text(), "Tag 04A1B2C3D4E5F6 linked to spool 42.");
     QCOMPARE(s.view().spool->id, 42);
-    QVERIFY(osd::hasTag(s.view().spools[0], Uid));
+    QVERIFY(osd::hasTag(s.spool(42), Uid));
     QCOMPARE(s.server.spools[0].tags, std::vector<std::string>{Uid});
     QCOMPARE(s.server.calls(), "GET /api/v1/info, POST /api/v1/spool/42/tag");
     // Known already: no further search
     s.run();
     QVERIFY(s.server.calls().empty());
+}
+
+// Picked before the list was loaded
+void TestDeviceSpoolman::linkNotInList()
+{
+    Setup s;
+    s.setUp();
+    s.spoolman.setTag(Uid);
+    s.spoolman.link(42);
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QVERIFY(!s.view().ownerKnown && !s.view().listed); // not "not linked"
+    s.spoolman.load(false);
+    s.run();
+    QCOMPARE(s.view().spool->id, 42);
 }
 
 void TestDeviceSpoolman::linkMoves()
@@ -981,7 +1338,7 @@ void TestDeviceSpoolman::linkMoves()
     s.run();
     QCOMPARE(s.view().state, State::Done);
     QCOMPARE(s.view().spool->id, 42);
-    QVERIFY(osd::hasTag(s.view().spools[0], "04AAAAAAAAAAAA") && s.view().spools[1].tags.empty());
+    QVERIFY(osd::hasTag(s.spool(42), "04AAAAAAAAAAAA") && s.spool(17).tags.empty());
     QVERIFY(s.server.spools[1].tags.empty());
     // From a filament
     s.spoolman.setTag("04CCCCCCCCCCCC");
@@ -1122,13 +1479,13 @@ void TestDeviceSpoolman::unlink()
     QCOMPARE(s.text(), "Tag 04AAAAAAAAAAAA unlinked from spool 17.");
     // Only this tag
     QCOMPARE(s.server.spools[1].tags, std::vector<std::string>{"04DDDDDDDDDDDD"});
-    QCOMPARE(s.view().spools[1].tags.size(), std::size_t(1));
+    QCOMPARE(s.spool(17).tags.size(), std::size_t(1));
     QVERIFY(s.view().ownerKnown && !s.view().spool);
     // The next tag stays in the list
     s.spoolman.setTag("04DDDDDDDDDDDD");
     s.run();
     QCOMPARE(s.view().spool->id, 17);
-    QCOMPARE(s.view().spools[1].tags.size(), std::size_t(1));
+    QCOMPARE(s.spool(17).tags.size(), std::size_t(1));
 }
 
 void TestDeviceSpoolman::unlinkFails()
@@ -1196,7 +1553,7 @@ void TestDeviceSpoolman::weigh()
     s.server.spools[0].rest = known.toStdString();
     s.listed();
     s.server.measured = scale - empty;
-    s.spoolman.weigh(s.view().spools[0], scale, empty);
+    s.spoolman.weigh(s.spool(42), scale, empty);
     QVERIFY(s.spoolman.isWriting());
     s.spoolman.cancel(); // too late
     s.run();
@@ -1210,11 +1567,11 @@ void TestDeviceSpoolman::weigh()
     const std::string calls = s.server.calls();
     QVERIFY2(calls.find("PUT /api/v1/spool/42/measure") != std::string::npos, calls.c_str());
     // The list knows it without loading again
-    const osc::spoolman::Spool &spool = s.view().spools[0];
+    const osc::spoolman::Spool &spool = s.spool(42);
     QCOMPARE(*spool.remainingWeight, scale - empty);
     QCOMPARE(*spool.values.emptySpool, empty);
     QVERIFY(spool.fullWeight >= scale - empty && s.view().listed);
-    QVERIFY(!s.view().spools[1].remainingWeight);
+    QVERIFY(!s.spool(17).remainingWeight);
     s.run();
     QVERIFY(s.server.calls().empty());
 }
@@ -1223,10 +1580,10 @@ void TestDeviceSpoolman::weighFails()
 {
     Setup s;
     s.listed();
-    const double before = *s.view().spools[0].remainingWeight;
+    const double before = *s.spool(42).remainingWeight;
     s.online = false;
     s.run();
-    s.spoolman.weigh(s.view().spools[0], 408, 193);
+    s.spoolman.weigh(s.spool(42), 408, 193);
     s.run();
     QCOMPARE(s.view().code, "offline");
     s.online = true;
@@ -1236,19 +1593,219 @@ void TestDeviceSpoolman::weighFails()
     s.run();
     QCOMPARE(s.view().state, State::Failed);
     QCOMPARE(s.view().action, Action::Weigh);
-    QCOMPARE(*s.view().spools[0].remainingWeight, before);
+    QCOMPARE(*s.spool(42).remainingWeight, before);
     // Again with the same numbers
     s.spoolman.retry();
     s.run();
     QCOMPARE(s.view().state, State::Done);
-    QCOMPARE(*s.view().spools[0].remainingWeight, 215.);
+    QCOMPARE(*s.spool(42).remainingWeight, 215.);
+}
+
+// The tag's owner has the new weight, too
+void TestDeviceSpoolman::weighOwner()
+{
+    Setup s;
+    s.setUp();
+    s.lookAt(Linked);
+    s.server.measured = 215;
+    s.spoolman.weigh(*s.view().spool, 408, 193);
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(*s.view().spool->remainingWeight, 215.);
+    QCOMPARE(*s.view().spool->values.emptySpool, 193.);
+    QCOMPARE(s.spoolman.saved().id, 17);
+    QCOMPARE(*s.spoolman.saved().remainingWeight, 215.);
+    QVERIFY(s.view().spools.empty() && s.view().ownerKnown);
+}
+
+void TestDeviceSpoolman::places()
+{
+    Setup s;
+    s.listed();
+    s.server.locations = {"Shelf 2", "Shelf 1"};
+    s.spoolman.places();
+    s.run();
+    QCOMPARE(s.server.calls(), "GET /api/v1/setting/locations");
+    QCOMPARE(s.view().state, State::Idle);
+    QCOMPARE(s.view().locations, (std::vector<std::string>{"Shelf 2", "Shelf 1"}));
+    QVERIFY(s.view().listed);
+    s.run(); // once
+    QVERIFY(s.server.calls().empty());
+    s.server.locations.clear();
+    s.spoolman.places();
+    s.run();
+    QVERIFY(s.view().locations.empty());
+    // Another server has others
+    s.server.locations = {"Shelf 2"};
+    s.spoolman.places();
+    s.run();
+    QCOMPARE(s.view().locations.size(), std::size_t(1));
+    s.spoolman.setUp("http://other:7912", {}, {});
+    s.run();
+    QVERIFY(s.view().locations.empty());
+}
+
+void TestDeviceSpoolman::placesFail_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<int>("status"); // 0: none
+    QTest::newRow("timeout") << int(Response::Kind::Timeout) << 0;
+    QTest::newRow("unreachable") << int(Response::Kind::Unreachable) << 0;
+    QTest::newRow("not known") << int(Response::Kind::Answer) << 404;
+    QTest::newRow("no Wi-Fi") << -1 << 0;
+}
+
+// Not worth a message
+void TestDeviceSpoolman::placesFail()
+{
+    QFETCH(int, kind);
+    QFETCH(int, status);
+    Setup s;
+    s.listed();
+    if (kind < 0)
+        s.online = false;
+    else
+        s.server.kind = Response::Kind(kind);
+    s.server.failAt = status ? 1 : 0;
+    s.server.failStatus = status;
+    s.spoolman.places();
+    s.run();
+    QCOMPARE(s.view().state, State::Idle);
+    QVERIFY(s.view().locations.empty() && s.view().listed);
+    s.server.calls();
+    s.run(); // not again
+    QVERIFY(s.server.calls().empty());
+}
+
+void TestDeviceSpoolman::placesWait()
+{
+    Setup s;
+    s.setUp();
+    s.server.calls();
+    s.server.locations = {"Shelf 1"};
+    s.server.silent = true;
+    s.spoolman.load(false);
+    s.run();
+    s.spoolman.places();
+    s.run();
+    QCOMPARE(s.view().action, Action::List);
+    s.server.silent = false;
+    s.run();
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool, GET /api/v1/setting/locations");
+    QCOMPARE(s.view().locations.size(), std::size_t(1));
+    // A failed list is still to be seen
+    s.server.silent = true;
+    s.spoolman.load(false);
+    s.run();
+    s.spoolman.places();
+    s.server.silent = false;
+    s.server.kind = Response::Kind::Timeout;
+    s.run();
+    s.server.kind = Response::Kind::Answer;
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.view().action, Action::List);
+    QCOMPARE(s.server.calls(), "GET /api/v1/spool");
+    // Not needed after the next action, or left
+    s.spoolman.places();
+    s.spoolman.relocate(s.spool(42), "Shelf 1");
+    s.run();
+    QCOMPARE(s.server.calls(), "PATCH /api/v1/spool/42");
+    QCOMPARE(s.view().action, Action::Relocate);
+    s.spoolman.places();
+    s.spoolman.cancel();
+    s.run();
+    QVERIFY(s.server.calls().empty());
+}
+
+void TestDeviceSpoolman::relocate_data()
+{
+    QTest::addColumn<QByteArray>("location");
+    QTest::addColumn<QByteArray>("saved");
+    QTest::addColumn<QByteArray>("text");
+    QTest::newRow("new") << "Shelf 2"_ba << "Shelf 2"_ba << "Location of spool 17: Shelf 2"_ba;
+    QTest::newRow("spaces") << "  Shelf 2 "_ba << "Shelf 2"_ba << "Location of spool 17: Shelf 2"_ba;
+    QTest::newRow("quote") << "Box \"A\""_ba << "Box \"A\""_ba << "Location of spool 17: Box \"A\""_ba;
+    QTest::newRow("umlaut") << "Büro"_ba << "Büro"_ba << "Location of spool 17: Büro"_ba;
+    QTest::newRow("none") << ""_ba << ""_ba << "Spool 17 has no location now."_ba;
+}
+
+void TestDeviceSpoolman::relocate()
+{
+    QFETCH(QByteArray, location);
+    QFETCH(QByteArray, saved);
+    QFETCH(QByteArray, text);
+    Setup s;
+    s.server.spools[1].location = "Shelf 1";
+    s.listed();
+    s.lookAt(Linked);
+    s.server.calls();
+    s.spoolman.relocate(s.spool(17), location.toStdString());
+    QVERIFY(s.spoolman.isWriting());
+    s.spoolman.cancel(); // too late
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.text(), text.toStdString());
+    QCOMPARE(s.server.calls(), "PATCH /api/v1/spool/17");
+    QCOMPARE(s.server.spools[1].location, saved.toStdString());
+    // Known everywhere without loading again
+    QCOMPARE(s.spool(17).location, saved.toStdString());
+    QCOMPARE(s.view().spool->location, saved.toStdString());
+    QCOMPARE(s.spoolman.saved().location, saved.toStdString());
+    QVERIFY(s.spool(42).location.empty() && s.view().listed);
+    s.run();
+    QVERIFY(s.server.calls().empty());
+}
+
+void TestDeviceSpoolman::relocateFails_data()
+{
+    QTest::addColumn<int>("kind");
+    QTest::addColumn<int>("status");
+    QTest::addColumn<QByteArray>("code");
+    QTest::newRow("timeout") << int(Response::Kind::Timeout) << 0 << "timeout"_ba;
+    QTest::newRow("unreachable") << int(Response::Kind::Unreachable) << 0 << "network"_ba;
+    QTest::newRow("refused") << int(Response::Kind::Answer) << 422 << "http"_ba;
+    QTest::newRow("deleted") << int(Response::Kind::Answer) << 404 << "http"_ba;
+}
+
+void TestDeviceSpoolman::relocateFails()
+{
+    QFETCH(int, kind);
+    QFETCH(int, status);
+    QFETCH(QByteArray, code);
+    Setup s;
+    s.listed();
+    s.server.kind = Response::Kind(kind);
+    s.server.failAt = status ? 1 : 0;
+    s.server.failStatus = status;
+    s.spoolman.relocate(s.spool(42), "Shelf 2");
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.view().action, Action::Relocate);
+    QCOMPARE(s.view().code, code.toStdString());
+    QVERIFY(!s.text().empty());
+    QVERIFY(s.spool(42).location.empty() && !s.view().listed);
+    // Again with the same place
+    s.server.kind = Response::Kind::Answer;
+    s.spoolman.retry();
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.server.spools[0].location, "Shelf 2");
+    QCOMPARE(s.spool(42).location, "Shelf 2");
+    // Without Wi-Fi nothing is sent
+    s.online = false;
+    s.run();
+    s.server.calls();
+    s.spoolman.relocate(s.spool(42), {});
+    QCOMPARE(s.view().code, "offline");
+    QVERIFY(s.server.calls().empty());
 }
 
 void TestDeviceSpoolman::retire()
 {
     Setup s;
     s.listed();
-    s.spoolman.retire(s.view().spools[1]);
+    s.spoolman.retire(s.spool(17));
     QCOMPARE(s.view().state, State::Ask);
     QCOMPARE(s.view().question.id, "spoolman-empty");
     QVERIFY(s.view().question.text.render().find("spool 17 (Bambu Lab PLA Bambu Green)") != std::string::npos);
@@ -1258,7 +1815,7 @@ void TestDeviceSpoolman::retire()
     s.run();
     QCOMPARE(s.view().state, State::Idle);
     QVERIFY(s.server.calls().empty() && s.view().listed);
-    s.spoolman.retire(s.view().spools[1]);
+    s.spoolman.retire(s.spool(17));
     s.spoolman.answer(true);
     QVERIFY(s.spoolman.isWriting());
     s.run();
@@ -1277,7 +1834,7 @@ void TestDeviceSpoolman::retireFails()
     Setup s;
     s.listed();
     s.server.failAt = 1; // the tag stays linked
-    s.spoolman.retire(s.view().spools[1]);
+    s.spoolman.retire(s.spool(17));
     s.spoolman.answer(true);
     s.run();
     QCOMPARE(s.view().state, State::Failed);
@@ -1293,7 +1850,7 @@ void TestDeviceSpoolman::retireFails()
     s.spoolman.reload();
     s.run();
     s.server.calls();
-    s.spoolman.retire(s.view().spools[0]);
+    s.spoolman.retire(s.spool(42));
     s.run();
     s.nowMs += 1000000;
     s.run();
@@ -1341,6 +1898,8 @@ void TestDeviceSpoolman::search_data()
     QTest::newRow("words") << u"pla green"_s << QList<int>{1};
     QTest::newRow("any order") << u"WHITE  lab"_s << QList<int>{0};
     QTest::newRow("accents") << u"grün"_s << QList<int>{2};
+    QTest::newRow("location") << u"SHELF 2"_s << QList<int>{0};
+    QTest::newRow("location and maker") << u"bambu shelf"_s << QList<int>{0, 1};
     QTest::newRow("none") << u"bambu petg"_s << QList<int>{};
 }
 
@@ -1356,11 +1915,71 @@ void TestDeviceSpoolman::search()
     spools[1] = spools[0];
     spools[1].id = 17;
     spools[1].filament = "Bambu Green";
+    spools[0].location = "Shelf 2";
+    spools[1].location = "Shelf 1";
     spools[2].id = 9;
     spools[2].material = "PETG";
     spools[2].filament = "Dunkelgrün";
-    const std::vector<int> rows = osd::searchSpools(spools, text.toStdString());
+    const std::vector<int> rows = osc::spoolman::searchSpools(spools, text.toStdString());
     QCOMPARE(QList<int>(rows.begin(), rows.end()), found);
+}
+
+void TestDeviceSpoolman::withoutTag_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QList<int>>("found");
+    QTest::newRow("all") << u""_s << QList<int>{0, 2};
+    QTest::newRow("text") << u"pla"_s << QList<int>{0};
+    QTest::newRow("only with a tag") << u"green"_s << QList<int>{};
+}
+
+void TestDeviceSpoolman::withoutTag()
+{
+    QFETCH(QString, text);
+    QFETCH(QList<int>, found);
+    std::vector<osc::spoolman::Spool> spools(3);
+    spools[0].material = "PLA";
+    spools[1].material = "PLA";
+    spools[1].filament = "Green";
+    spools[1].tags = {Uid};
+    spools[2].material = "PETG";
+    const std::vector<int> rows = osc::spoolman::searchSpools(spools, text.toStdString(), true);
+    QCOMPARE(QList<int>(rows.begin(), rows.end()), found);
+}
+
+void TestDeviceSpoolman::sorted()
+{
+    using osc::spoolman::Order;
+    const auto ids = [](const Setup &s) {
+        QList<int> all;
+        for (const osc::spoolman::Spool &spool : s.view().spools)
+            all.append(spool.id);
+        return all;
+    };
+    Setup s;
+    QCOMPARE(s.spoolman.order(), Order::Number);
+    s.spoolman.sortBy(Order::Newest); // before the first list
+    s.listed();
+    QCOMPARE(ids(s), (QList<int>{42, 17}));
+    s.server.calls();
+    const unsigned before = s.spoolman.revision();
+    s.spoolman.sortBy(Order::Number);
+    QCOMPARE(ids(s), (QList<int>{17, 42}));
+    QVERIFY(s.spoolman.revision() != before);
+    QCOMPARE(s.spoolman.order(), Order::Number);
+    s.run();
+    QVERIFY(s.server.calls().empty()); // nothing to load
+    s.spoolman.load(true);
+    s.run();
+    QCOMPARE(ids(s), (QList<int>{9, 17, 42}));
+    // Also of the next server
+    s.spoolman.sortBy(Order::Brand);
+    s.spoolman.setUp("http://other:7912", {}, {});
+    s.run();
+    s.spoolman.load(true);
+    s.run();
+    QCOMPARE(s.spoolman.order(), Order::Brand);
+    QCOMPARE(ids(s), (QList<int>{17, 42, 9})); // no maker: last
 }
 
 void TestDeviceSpoolman::longList()
@@ -1373,7 +1992,10 @@ void TestDeviceSpoolman::longList()
     s.spoolman.load(false);
     s.run();
     QCOMPARE(s.view().spools.size(), std::size_t(3000));
-    QCOMPARE(osd::searchSpools(s.view().spools, "color 2999").size(), std::size_t(1));
+    QCOMPARE(osc::spoolman::searchSpools(s.view().spools, "color 2999").size(), std::size_t(1));
+    s.spoolman.sortBy(osc::spoolman::Order::Newest);
+    QCOMPARE(s.view().spools.front().id, 3000);
+    QCOMPARE(s.view().spools.back().id, 1);
 }
 
 QTEST_GUILESS_MAIN(TestDeviceSpoolman)
