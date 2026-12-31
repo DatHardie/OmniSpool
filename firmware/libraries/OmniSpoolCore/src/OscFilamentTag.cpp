@@ -1,11 +1,179 @@
 #include "OscFilamentTag.h"
 
+#include "OscBambu.h"
+#include "OscOpenPrintTagPlan.h"
+#include "OscSpoolman.h"
 #include "OscStrings.h"
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace osc::filamenttag {
+
+namespace {
+
+using Words = std::vector<std::string>;
+
+Words words(const std::string &name)
+{
+    Words out(1);
+    for (const char c : fold(name)) {
+        if (c != ' ' && c != '-')
+            out.back() += c;
+        else if (!out.back().empty())
+            out.emplace_back();
+    }
+    if (out.back().empty())
+        out.pop_back();
+    return out;
+}
+
+std::string joined(const Words &words, std::size_t from = 0)
+{
+    std::string out;
+    for (std::size_t i = from; i < words.size(); ++i)
+        out += words[i];
+    return out;
+}
+
+bool has(const Words &words, const std::string &word)
+{
+    return std::find(words.begin(), words.end(), word) != words.end();
+}
+
+// Those of Bambu Lab and usual others
+bool isFinish(const std::string &word)
+{
+    static constexpr const char *Finishes[] = {
+        "aero",     "fr",      "galaxy", "glitter", "glow", "hf",    "lite",    "marble",  "matt",  "matte",  "metal",
+        "metallic", "palette", "pure",   "satin",   "silk", "silk+", "sparkle", "support", "tough", "tough+", "wood",
+        "translucent"};
+    return std::any_of(std::begin(Finishes), std::end(Finishes),
+                       [&word](const char *finish) { return word == finish; });
+}
+
+std::string brandKey(const std::string &brand)
+{
+    const std::string key = joined(words(brand));
+    return key == fold(tiger::GenericName) ? std::string() : key;
+}
+
+// Transparent ones carry a meaningless color
+std::string rgbOf(const std::string &text)
+{
+    const std::string hex = openspool::normalizeHex(text);
+    return hex.size() == 8 && hex.compare(6, 2, "00") == 0 ? std::string() : hex.substr(0, 6);
+}
+
+bool sameSize(const std::string &tag, double product, double within)
+{
+    double value = 0;
+    return product <= 0 || !toDouble(tag, &value) || value <= 0 || std::fabs(value - product) <= within;
+}
+
+std::string numberOrNone(double value)
+{
+    return value > 0 ? numberText(value) : std::string();
+}
+
+void readBambu(const bambu::Dump &dump, TagValues *out)
+{
+    const bambu::Values v = dump.values();
+    out->brand = "Bambu Lab";
+    out->material = dump.material();
+    out->detail = dump.filamentName();
+    out->hex = openspool::normalizeHex(dump.colorRgba());
+    out->weight = numberOrNone(v.weight);
+    out->diameter = numberOrNone(v.diameter);
+    out->nozzleMin = v.nozzleMin;
+    out->nozzleMax = v.nozzleMax;
+}
+
+void readOpenSpool(const openspool::Data &d, TagValues *out)
+{
+    out->brand = d.brand;
+    out->material = d.type.empty() ? d.material : d.type;
+    out->detail = d.type.empty() ? std::string() : d.material;
+    out->type = d.type;
+    out->color = d.colorName;
+    out->hex = openspool::normalizeHex(d.colorHex);
+    out->nozzleMin = d.minTemp;
+    out->nozzleMax = d.maxTemp;
+    out->weight = d.weight;
+    out->diameter = d.diameter;
+}
+
+void readOpenPrintTag(const opt::Reading &tag, TagValues *out)
+{
+    if (!tag.code.empty()) {
+        out->problem = tag.message;
+        return;
+    }
+    const opt::Fields &main = *tag.data[static_cast<int>(opt::Region::Main)];
+    const auto number = [&main](const char *field) {
+        const opt::Value v = opt::valueAt(main, field);
+        return v.isNumber() && v.toDouble() > 0 ? v.toDouble() : 0.0;
+    };
+    const auto degrees = [&number](const char *field) {
+        const double value = number(field);
+        return value < 1000 ? static_cast<int>(std::lround(value)) : 0;
+    };
+    out->brand = trimmed(opt::textAt(main, "brand_name"));
+    out->material = trimmed(opt::textAt(main, "material_type"));
+    out->color = trimmed(opt::textAt(main, "material_name"));
+    out->hex = openspool::normalizeHex(opt::textAt(main, "primary_color"));
+    out->nozzleMin = degrees("min_print_temperature");
+    out->nozzleMax = degrees("max_print_temperature");
+    out->bedMin = degrees("min_bed_temperature");
+    out->bedMax = degrees("max_bed_temperature");
+    out->density = number("density");
+    out->diameter = numberOrNone(number("filament_diameter"));
+    out->weight = numberOrNone(opt::fullWeight(main));
+    if (const opt::Value v = opt::valueAt(main, opt::EmptySpoolField); v.isNumber() && v.toDouble() >= 0)
+        out->emptySpool = v.toDouble();
+    if (const auto &aux = tag.data[static_cast<int>(opt::Region::Aux)])
+        out->remaining = opt::remainingWeight(main, *aux);
+}
+
+void readTiger(const tiger::Data &d, const TagTables &tables, TagValues *out)
+{
+    if (d.kind == tiger::Kind::Init || d.type != tiger::TypeFilament)
+        return;
+    const tigerdb::Brand *brand = tables.tiger->brand(d.brand);
+    const tigerdb::Material *material = tables.tiger->material(d.material);
+    const tigerdb::Aspect *aspect = tables.tiger->aspect(d.aspect1);
+    if (brand && d.brand != tiger::GenericBrand)
+        out->brand = brand->name;
+    if (material) {
+        out->material = material->name;
+        out->tigerMaterial = d.material;
+    }
+    if (aspect && tigerdb::offered(*aspect) && d.aspect1 != tiger::BasicAspect) {
+        out->detail = out->material + (out->material.empty() ? "" : " ") + aspect->name;
+        out->tigerAspect = d.aspect1;
+    }
+    tigerdb::Product product;
+    if (d.kind == tiger::Kind::Plus && tables.tigerProduct && tables.tigerProduct(d.brand, d.product, &product)) {
+        out->detail = product.series;
+        out->color = product.name;
+        out->tigerBrand = d.brand;
+        out->tigerProduct = d.product;
+    }
+    out->hex = toHex(Bytes(d.color.begin(), d.color.end()));
+    out->nozzleMin = d.nozzleMin;
+    out->nozzleMax = d.nozzleMax;
+    out->bedMin = d.bedMin;
+    out->bedMax = d.bedMax;
+    out->diameter = tiger::diameterMm(d.diameter);
+    if (const std::uint32_t grams = tiger::grams(d)) {
+        out->weight = std::to_string(grams);
+        if (tiger::isUsed(d))
+            out->remaining = tiger::gramsLeft(d);
+    }
+}
+
+} // namespace
 
 SpoolValues valuesOf(const spoolman::Spool &spool)
 {
@@ -30,30 +198,119 @@ SpoolValues valuesOf(const spoolman::Spool &spool)
     return out;
 }
 
-std::vector<std::string> colorNames(const SpoolValues &spool)
-{
-    if (spool.color.empty())
-        return {};
-    // Some lists have "PETG Chalky Blue"
-    return {spool.color, spool.material + ' ' + spool.color};
-}
-
+#if OSC_FEATURE_PC_EXTRAS
 void takeValues(const SpoolValues &spool, openspool::Data *data, opt::DbValues *numbers)
 {
-    if (!spool.hex.empty())
-        data->colorHex = spool.hex;
-    if (spool.nozzle)
-        data->minTemp = data->maxTemp = spool.nozzle;
-    if (!spool.weight.empty())
-        data->weight = spool.weight;
-    if (!spool.diameter.empty())
-        data->diameter = spool.diameter;
-    if (spool.bed)
-        numbers->minBed = numbers->maxBed = spool.bed;
-    if (spool.density > 0)
-        numbers->density = spool.density;
-    if (spool.emptySpool)
-        numbers->emptySpool = *spool.emptySpool;
+    takeValues(tagValues(spool), data, numbers);
+}
+#endif // OSC_FEATURE_PC_EXTRAS
+
+std::string TagValues::rgb() const
+{
+    return rgbOf(hex);
+}
+
+TagValues tagValues(const taganalysis::Report &report, const TagTables &tables)
+{
+    using taganalysis::Content;
+    TagValues out;
+    bool found = false;
+    openspool::Data data;
+    if (report.content == Content::Bambu)
+        readBambu(taganalysis::bambuDump(report), &out);
+    else if (report.content == Content::OpenSpool
+             && openspool::fromNdefMessage(taganalysis::ndefMessage(report, &found), tables.parseJson, &data,
+                                           &out.problem))
+        readOpenSpool(data, &out);
+    else if (report.content == Content::OpenPrintTag && tables.openPrintTag)
+        readOpenPrintTag(opt::read(*tables.openPrintTag, report), &out);
+    else if (report.content == Content::TigerTag && tables.tiger)
+        readTiger(report.tiger, tables, &out);
+    return out;
+}
+
+TagValues tagValues(const SpoolValues &spool)
+{
+    TagValues out;
+    out.brand = spool.brand;
+    out.material = spool.material;
+    out.color = spool.color;
+    out.hex = spool.hex;
+    out.weight = spool.weight;
+    out.diameter = spool.diameter;
+    out.nozzleMin = out.nozzleMax = spool.nozzle;
+    out.bedMin = out.bedMax = spool.bed;
+    out.density = spool.density;
+    out.emptySpool = spool.emptySpool;
+    return out;
+}
+
+void takeValues(const TagValues &tag, openspool::Data *data, opt::DbValues *numbers)
+{
+    // One of the two stands for both
+    const auto range = [](int low, int high, auto *min, auto *max) {
+        if (low <= 0 && high <= 0)
+            return;
+        *min = low > 0 ? low : high;
+        *max = high > 0 ? high : low;
+    };
+    if (const std::string rgb = tag.rgb(); !rgb.empty())
+        data->colorHex = rgb;
+    range(tag.nozzleMin, tag.nozzleMax, &data->minTemp, &data->maxTemp);
+    range(tag.bedMin, tag.bedMax, &numbers->minBed, &numbers->maxBed);
+    double grams = 0;
+    if (toDouble(tag.weight, &grams) && grams >= 0.5 && grams < 100000)
+        data->weight = std::to_string(std::lround(grams));
+    else if (!tag.weight.empty())
+        data->weight = tag.weight; // the form tells
+    if (!tag.diameter.empty())
+        data->diameter = tag.diameter;
+    if (tag.density > 0)
+        numbers->density = tag.density;
+    if (tag.emptySpool)
+        numbers->emptySpool = *tag.emptySpool;
+}
+
+bool sameBrand(const std::string &a, const std::string &b)
+{
+    return brandKey(a) == brandKey(b);
+}
+
+Match match(const TagValues &tag, const Product &product)
+{
+    if (!sameBrand(tag.brand, product.brand))
+        return Match::None;
+    const Words base = words(tag.material), detail = words(tag.detail), material = words(product.material);
+    const bool exact = !detail.empty() && joined(material) == joined(detail);
+    if (!exact && joined(material) != joined(base))
+        return Match::None;
+    const Words name = words(product.name), wanted = words(tag.color);
+    // Without the material in front
+    const auto bare = [&](const Words &list) {
+        std::size_t i = 0;
+        while (i + 1 < list.size() && (has(base, list[i]) || has(detail, list[i]) || has(material, list[i])))
+            ++i;
+        return joined(list, i);
+    };
+    const std::string rgb = tag.rgb();
+    const bool sameName = !wanted.empty() && bare(wanted) == bare(name);
+    // 8 digits: alpha place unknown
+    const std::string hex = openspool::normalizeHex(product.hex.substr(0, product.hex.find(',')));
+    const bool sameColor = !rgb.empty() && rgb == hex;
+    if (!sameName && !sameColor)
+        return Match::None;
+    // "Basic" is in no list
+    const bool finish = exact || std::all_of(detail.begin(), detail.end(), [&](const std::string &word) {
+        return word == "basic" || has(base, word) || has(name, word);
+    });
+    const bool otherFinish = std::any_of(name.begin(), name.end(), [&](const std::string &word) {
+        return isFinish(word) && !has(base, word) && !has(detail, word);
+    });
+    // No finish named: every one fits
+    const bool oneColor = product.hex.find(',') == std::string::npos;
+    const bool sameProduct = finish && (wanted.empty() ? oneColor && (detail.empty() || !otherFinish) : sameName);
+    return sameProduct && sameSize(tag.diameter, product.diameter, 0.0101) && sameSize(tag.weight, product.weight, 1)
+               ? Match::Certain : Match::Proposal;
 }
 
 std::optional<int> gramsLeft(const std::string &fullWeight, const std::optional<double> &remaining)
@@ -119,7 +376,7 @@ tiger::Data tigerTag(const openspool::Data &d, const TigerExtras &extras, const 
         t.nozzleMin = static_cast<std::uint16_t>(d.minTemp);
         t.nozzleMax = static_cast<std::uint16_t>(d.maxTemp);
     }
-    if (!extras.material && extras.minBed > 0 && extras.maxBed > 0 && extras.maxBed < 256) {
+    if ((!extras.material || extras.ownBed) && extras.minBed > 0 && extras.maxBed > 0 && extras.maxBed < 256) {
         t.bedMin = static_cast<std::uint8_t>(extras.minBed);
         t.bedMax = static_cast<std::uint8_t>(extras.maxBed);
     }

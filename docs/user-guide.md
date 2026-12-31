@@ -17,6 +17,23 @@ left: a click opens its page. First time? Start with [Getting started](getting-s
 - **Colors** are tiles: click one. OpenSpool and OpenPrintTag also have **Own color** for one that is not there.
 - **Scripts**: `omnispool-cli` does the same from the [command line](CLI.md).
 
+## Which tag for which printer
+
+As of December 2026, from the makers and projects, not tested by us. Which chip to buy:
+[supported tags](supported-tags.md#which-tag-to-choose).
+
+- **Bambu Lab AMS**: only [Bambu Lab](#bambu-lab) tags and clones of them; [OpenSpool](#openspool) with its
+  [own reader](https://github.com/spuder/OpenSpool).
+- **Prusa CORE One, CORE One L** (without INDX or MMU): [OpenPrintTag](#openprinttag) with Prusa's
+  [reader](https://help.prusa3d.com/article/prusa-openprinttag-upgrade-for-core-one-l_1246289) and firmware
+  9.2.0 or newer; older ones can crash on some tags.
+- **Snapmaker U1**: its own reader takes OpenSpool on an NTAG or, with **OpenRFID** switched on, [TigerTag](#tigertag),
+  both only with the [extended firmware](https://github.com/paxx12-snapmaker-u1/SnapmakerU1-Extended-Firmware),
+  which is not from Snapmaker.
+- **Creality CFS, ELEGOO**: tags of their own, which OmniSpool does not write.
+- **Bambu Lab (only in LAN mode with Developer mode), Creality, FlashForge, Anycubic, Snapmaker U1**: TigerTag with
+  the reader [TigerSpool](https://github.com/TigerTag-Project/TigerSpool-RFID) and a TigerTag account.
+
 ## Spoolman
 
 Works with the spools of your [Spoolman](https://github.com/Donkie/Spoolman)

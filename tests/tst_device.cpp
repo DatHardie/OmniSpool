@@ -162,7 +162,12 @@ private slots:
     void pickSpool_data();
     void pickSpool();
     void pickUsedSpool();
+    void pickTag_data();
+    void pickTag();
+    void pickTagOwnValues();
     void cardTellsRest();
+    void tigerTagAgain();
+    void bambuCard();
     void sizeAndHint();
     void bambuRead();
     void bambuReadStored_data();
@@ -2975,6 +2980,8 @@ void TestDevice::pickSpool_data()
     QTest::newRow("blend") << u"Own|PC+ABS|Blue|0000FF|240|0|0"_s << u"Own||PC+ABS|Blue|0000FF|240|240|||-1"_s;
     QTest::newRow("too hot") << u"Own|PETG|Blue|0000FF|501|1e9|1000"_s << u"Own|PETG||Blue|0000FF|?|?|||-1"_s;
     QTest::newRow("too small") << u"Own|PETG|Blue|0000FF|240|0.4|0.004"_s << u"Own|PETG||Blue|0000FF|240|240|||-1"_s;
+    QTest::newRow("spelled apart") << u"Ac-Me|PLA +|pink|00FF00|0|0|0"_s << u"Acme|PLA|PLA+|Pink|00FF00|200|215|1000|1.75|0"_s;
+    QTest::newRow("no name, only one of its color") << u"Acme|PLA+||00FF00|0|0|0"_s << u"Acme|PLA|PLA+|Pink|00FF00|200|215|1000|1.75|0"_s;
     QTest::newRow("spaces") << u" Own | PETG | Blue |0000FF|240|0|0"_s << u"Own|PETG||Blue|0000FF|240|240|||-1"_s;
 }
 
@@ -3125,6 +3132,142 @@ void TestDevice::pickUsedSpool()
     f.pickSpool(osd::filaments::shipped(), s);
     QCOMPARE(int(f.values.maxBed), 0);
     QCOMPARE(int(f.values.density), 0);
+}
+
+// brand|material|detail|name|color|min|max|weight|diameter of the tag
+void TestDevice::pickTag_data()
+{
+    QTest::addColumn<QString>("tag");
+    // brand|type|material|name|hex|min|max|weight|diameter|listed|bed|density
+    QTest::addColumn<QString>("form");
+    QTest::newRow("one product") << u"Acme Lab|PLA|PLA Basic||000000FF|190|230|750|1.75"_s
+                                 << u"Acme Lab|PLA|PLA|Black|000000|190|230|750|1.75|1|45-60|12400"_s;
+    QTest::newRow("its finish") << u"acme-lab|PLA|PLA Matte||888888|0|0||"_s
+                                << u"Acme Lab|PLA|PLA|Matte Ash|888888|?|?||1.75|1|0-0|13000"_s;
+    QTest::newRow("two products") << u"Acme Lab|PLA|PLA Basic||FFFFFFFF|190|230|1000|1.75"_s
+                                  << u"Acme Lab|PLA|PLA Basic||FFFFFF|190|230|1000|1.75|0|0-0|0"_s;
+    QTest::newRow("no product") << u"Acme Lab|PLA|PLA Matte||123456FF|190|230|1000|1.75"_s
+                                << u"Acme Lab|PLA|PLA Matte||123456|190|230|1000|1.75|0|0-0|0"_s;
+    QTest::newRow("only another finish") << u"Acme Lab|PLA|PLA Basic||888888FF|190|230|1000|1.75"_s
+                                         << u"Acme Lab|PLA|PLA Basic||888888|190|230|1000|1.75|0|0-0|0"_s;
+    QTest::newRow("transparent") << u"Acme Lab|PETG|PETG Clear||00000000|230|260|1000|1.75"_s
+                                 << u"Acme Lab|PETG|PETG Clear|||230|260|1000|1.75|0|0-0|0"_s;
+    QTest::newRow("by its name") << u"Acme Lab|PETG||blue|0000FF|0|0||"_s
+                                 << u"Acme Lab|PETG|PETG|PETG Blue|0000FF|230|250|1000|1.75|1|70-80|12700"_s;
+    QTest::newRow("other shade") << u"Acme Lab|PETG||Blue|0000AA|0|0||"_s
+                                 << u"Acme Lab|PETG|PETG|PETG Blue|0000AA|230|250|1000|1.75|0|70-80|12700"_s;
+    QTest::newRow("other weight") << u"Acme Lab|PETG||Blue|0000FF|0|0|3000|2.85"_s
+                                  << u"Acme Lab|PETG|PETG|PETG Blue|0000FF|230|250|3000|2.85|1|70-80|12700"_s;
+    QTest::newRow("type by the material") << u"Acme Lab|TPU-AMS|TPU for AMS||000000FF|0|230||"_s
+                                          << u"Acme Lab|TPU-AMS|TPU for AMS||000000|230|230|||0|0-0|0"_s;
+    QTest::newRow("no brand") << u"|PLA||Black|000000|0|0||"_s << u"|PLA||Black|000000|?|?|||0|0-0|0"_s;
+    QTest::newRow("only a color") << u"||||FF0000|0|0||"_s << u"||||FF0000|?|?|||0|0-0|0"_s;
+    QTest::newRow("weight without a use") << u"Own|PLA||Black|000000|190|600|heavy|thin"_s
+                                          << u"Own|PLA||Black|000000|190|600|heavy|thin|0|0-0|0"_s;
+}
+
+void TestDevice::pickTag()
+{
+    QFETCH(const QString, tag);
+    QFETCH(const QString, form);
+    namespace fil = osd::filaments;
+    const fil::Maker makers[] = {{"Other", 0, 0}, {"Acme Lab", 0, 2}};
+    const fil::Material materials[] = {{"PLA", 0, 5}, {"PETG", 5, 1}};
+    const fil::Color colors[] = {{"Black", 0x000000, 0, 6}, {"Matte Charcoal", 0x000000, 1, 6}, {"Matte Ash", 0x888888, 1, 6},
+                                 {"White", 0xFFFFFF, 0, 6}, {"Clear", 0xFFFFFF, 0, 6},          {"PETG Blue", 0x0000FF, 2, 6}};
+    const fil::Values values[] = {{200, 215, {1000}, {175}, 45, 60, 12400, {2000}},
+                                  {0, 0, {250, 1000}, {175}, 0, 0, 13000, {0, 2192}},
+                                  {230, 250, {1000}, {175}, 70, 80, 12700, {}}};
+    const fil::Table t = {makers, materials, colors, values, 2, 2, 6, 3};
+    const QStringList in = tag.split(u'|');
+    osc::filamenttag::TagValues v;
+    v.brand = in[0].toStdString();
+    v.material = in[1].toStdString();
+    v.detail = in[2].toStdString();
+    v.color = in[3].toStdString();
+    v.hex = in[4].toStdString();
+    v.nozzleMin = in[5].toInt();
+    v.nozzleMax = in[6].toInt();
+    v.weight = in[7].toStdString();
+    v.diameter = in[8].toStdString();
+    // Left over from a used spool
+    osd::Filament f;
+    f.spoolId = 7;
+    f.remaining = 100;
+    f.emptySpool = 200;
+    f.tigerMaterial = 38219;
+    f.data.weight = f.data.diameter = "9";
+    f.pickTag(t, v);
+    const osc::openspool::Data &d = f.data;
+    int lo = 0, hi = 0;
+    osc::openspool::defaultTemperatures(d.type, &lo, &hi);
+    const bool typical = form.contains(u"|?|?|"_s);
+    const auto degrees = [typical](int value, int usual) { return typical && value == usual ? u"?"_s : QString::number(value); };
+    const QStringList got = {QString::fromStdString(d.brand), QString::fromStdString(d.type), QString::fromStdString(d.material),
+                             QString::fromStdString(d.colorName), QString::fromStdString(d.colorHex), degrees(d.minTemp, lo),
+                             degrees(d.maxTemp, hi), QString::fromStdString(d.weight), QString::fromStdString(d.diameter),
+                             QString::number(int(f.listed)), u"%1-%2"_s.arg(f.values.minBed).arg(f.values.maxBed),
+                             QString::number(f.values.density)};
+    QCOMPARE(got.join(u'|'), form);
+    QCOMPARE(f.typicalTemps, typical);
+    QCOMPARE(f.spoolId, 0);
+    QVERIFY(!f.remaining && !f.emptySpool);
+    QCOMPARE(int(f.tigerMaterial), 0);
+}
+
+// All a tag can tell, for each format
+void TestDevice::pickTagOwnValues()
+{
+    osc::filamenttag::TagValues v;
+    v.brand = "Bambu Lab";
+    v.material = "PLA";
+    v.detail = "PLA Basic";
+    v.hex = "000000FF";
+    v.nozzleMin = 195;
+    v.nozzleMax = 225;
+    v.bedMin = 41;
+    v.bedMax = 42;
+    v.density = 1.3;
+    v.diameter = "1.75";
+    v.weight = "750.4";
+    v.remaining = 215.4;
+    v.emptySpool = 187.5;
+    osd::Filament f;
+    f.pickTag(osd::filaments::shipped(), v);
+    QVERIFY(f.listed); // Bambu Lab's black
+    QCOMPARE(f.data.colorName, "Black");
+    QCOMPARE(f.data.material, "PLA");
+    const osc::opt::Request r = osd::openPrintTagRequest(f, osc::TagProtection::None);
+    QVERIFY(osc::opt::inputErrors(osd::openprinttag::shipped(), r).empty());
+    const auto number = [&r](const char *field) { return osc::opt::valueAt(r.main, field).toDouble(); };
+    QCOMPARE(osc::opt::textAt(r.main, "material_type"), "PLA");
+    QCOMPARE(osc::opt::textAt(r.main, "primary_color"), "#000000");
+    QCOMPARE(number("min_print_temperature"), 195.0);
+    QCOMPARE(number("max_print_temperature"), 225.0);
+    QCOMPARE(number("min_bed_temperature"), 41.0);
+    QCOMPARE(number("max_bed_temperature"), 42.0);
+    QCOMPARE(number("density"), 1.3);
+    QCOMPARE(number("nominal_netto_full_weight"), 750.0);
+    QCOMPARE(number("empty_container_weight"), 187.5);
+    QCOMPARE(osc::opt::valueAt(r.aux, "consumed_weight").toDouble(), 535.0);
+    QVERIFY(osc::openspool::validate(f.data).empty());
+    osc::tigerdb::Tables names;
+    QVERIFY(osc::tigerdb::parseTables(osd::tigertag::shippedNames(), &names));
+    const osc::tiger::Data d = osd::tigerTagData(f, names);
+    QCOMPARE(names.brand(d.brand)->name, "Bambu Lab");
+    QCOMPARE(names.material(d.material)->name, "PLA");
+    QCOMPARE(int(d.bedMin), 41);
+    QCOMPARE(int(d.bedMax), 42);
+    QCOMPARE(d.measure, 750u);
+    QCOMPARE(d.available, 215u);
+    // More than the list can hold: left out
+    v.density = 7;
+    v.brand = "Own";
+    f.pickTag(osd::filaments::shipped(), v);
+    QCOMPARE(int(f.values.density), 0);
+    // Another filament afterwards
+    f.pickOwn("Me", "PLA", "FF0000", {});
+    QVERIFY(!f.remaining && !f.emptySpool);
 }
 
 void TestDevice::pickOwn()
@@ -4470,6 +4613,85 @@ void TestDevice::cardTellsRest()
     report.tiger.available = 0;
     QCOMPARE(osd::cardOf(report, parse, false, &names).weight, "1000");
     QCOMPARE(osd::cardOf(report, parse, false, &names).left, "");
+}
+
+// From a TigerTag onto the next one
+void TestDevice::tigerTagAgain()
+{
+    FakeCard card;
+    osd::TigerData names(card.originals(), osd::tigertag::shippedNames());
+    const osc::tigerdb::Tables &tables = names.names();
+    const osc::JsonParser parse = corebridge::parseJsonObject;
+    osc::taganalysis::Report report;
+    report.content = Content::TigerTag;
+    report.tiger = tigerPla();
+    osd::Card shown = osd::cardOf(report, parse, false, &names);
+    QCOMPARE(shown.brand, "Generic");
+    QCOMPARE(shown.material, "PLA");
+    QVERIFY(shown.values.usable() && shown.values.brand.empty());
+    for (const osc::tigerdb::Brand &b : tables.brands) {
+        if (b.name == "Bambu Lab")
+            report.tiger.brand = b.id;
+    }
+    report.tiger.aspect1 = 92; // Silk
+    report.tiger.bedMin = 48;  // not as usual for PLA
+    report.tiger.bedMax = 52;
+    report.tiger.available = 215;
+    shown = osd::cardOf(report, parse, false, &names);
+    QCOMPARE(shown.brand, "Bambu Lab");
+    QCOMPARE(shown.material, "PLA Silk");
+    QCOMPARE(shown.left, "215");
+    osd::Filament f;
+    f.pickTag(osd::filaments::shipped(), shown.values);
+    QCOMPARE(f.data.type, "PLA");
+    QCOMPARE(f.data.material, "PLA Silk");
+    osc::tiger::Data d = osd::tigerTagData(f, tables);
+    QVERIFY(osc::tiger::sameFilament(d, report.tiger));
+    QCOMPARE(int(d.nozzleMin), 190);
+    QCOMPARE(int(d.nozzleMax), 230);
+    QCOMPARE(int(d.bedMin), 48);
+    QCOMPARE(int(d.bedMax), 52);
+    QCOMPARE(d.measure, 1000u);
+    QCOMPARE(d.available, 215u);
+    // Another material by hand: its bed values
+    for (const osc::tigerdb::Material &m : tables.materials) {
+        if (m.name == "PETG")
+            f.tigerMaterial = m.id;
+    }
+    d = osd::tigerTagData(f, tables);
+    QCOMPARE(int(d.bedMin), tables.material(f.tigerMaterial)->bedMin);
+    QVERIFY(int(d.bedMin) != 48);
+    // Prepared, but without data
+    report.tiger.kind = osc::tiger::Kind::Init;
+    shown = osd::cardOf(report, parse, false, &names);
+    QVERIFY(!shown.values.usable() && shown.brand.empty() && shown.material.empty());
+}
+
+// Numbers of Bambu Lab, kept for another tag
+void TestDevice::bambuCard()
+{
+    Device d;
+    FakeClassic tag = bambuTag();
+    tag.memory.replace(5 * 16, 16, QByteArray::fromHex("112233FFE80300000000E03F00000000"));
+    tag.memory.replace(6 * 16, 16, QByteArray::fromHex("3700080001002300E600BE0000000000"));
+    d.place(&tag);
+    QVERIFY(d.until(Tag::Present));
+    const osd::Card card = d.session.view().card;
+    QCOMPARE(card.material, "PLA Basic");
+    QCOMPARE(card.colorHex, "112233FF");
+    QCOMPARE(card.weight, "1000");
+    QCOMPARE(card.diameter, "1.75");
+    QCOMPARE(card.minTemp, 190);
+    QCOMPARE(card.maxTemp, 230);
+    QVERIFY(card.left.empty());
+    QCOMPARE(card.values.material, "PLA");
+    QCOMPARE(card.values.bedMax, 0);
+    // The next tag leaves the copy alone
+    FakeNtag empty(u"NTAG215"_s);
+    d.place(&empty);
+    QVERIFY(d.until([&] { return d.session.view().card.content == Content::Empty; }));
+    QVERIFY(!d.session.view().card.values.usable());
+    QCOMPARE(card.values.rgb(), "112233");
 }
 
 void TestDevice::tigerTagWrite()

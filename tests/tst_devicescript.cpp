@@ -24,6 +24,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <atomic>
 #include <clocale>
 #include <csignal>
 #include <cstdlib>
@@ -50,6 +51,8 @@ private slots:
     void withoutScreens();
     void firstStart_data();
     void firstStart();
+    void storedBrightness_data();
+    void storedBrightness();
     void commands_data();
     void commands();
     void touch();
@@ -59,6 +62,8 @@ private slots:
     void readerOnPc();
     void tagAway();
     void searchSound();
+    void tagInTheDark_data();
+    void tagInTheDark();
     void sharesReader();
     void savesPasswords();
     void passwordsRefused();
@@ -191,6 +196,7 @@ bool drawn()
 
 QTemporaryDir *g_card = nullptr;
 std::set<int> g_scrollStarts; // first rows sent to the panel
+std::atomic<std::size_t> g_drawnDark = 0; // bytes, backlight off
 
 QByteArray onCard(const QString &name)
 {
@@ -229,6 +235,8 @@ void TestDeviceScript::initTestCase()
     fakeEsp().lcd = [](int command, const std::vector<std::uint8_t> &data) {
         if (command == 0x37) // ST7796S: vertical scroll start
             g_scrollStarts.insert(data.at(0) << 8 | data.at(1));
+        else if (command == 0x2C && fakeEsp().pins[45] == 0) // picture
+            g_drawnDark += data.size();
     };
     fakeEsp().hasCoreDump = true;
     QVERIFY(osd::begin(1041, "esp32s3_lcdwiki_es3c40p"));
@@ -312,6 +320,29 @@ void TestDeviceScript::firstStart()
     QCOMPARE(board.exitStatus(), QProcess::NormalExit);
     QCOMPARE(QString::fromLatin1(board.readAllStandardOutput()).trimmed(),
              QString((opens ? u"opens stored; "_s : u"stays; "_s) + used).trimmed());
+}
+
+void TestDeviceScript::storedBrightness_data()
+{
+    QTest::addColumn<QString>("stored");
+    QTest::addColumn<int>("duty"); // of 256
+    QTest::newRow("none") << u"setup=0"_s << 256;
+    QTest::newRow("lowest") << u"setup=0,disp_light=1"_s << 26;
+    QTest::newRow("third") << u"setup=0,disp_light=3"_s << 100;
+    QTest::newRow("highest") << u"setup=0,disp_light=5"_s << 256;
+    for (const char *bad : {"0", "6", "4294967295"})
+        QTest::newRow(bad) << u"setup=0,disp_light="_s + QString::fromLatin1(bad) << 256;
+}
+
+void TestDeviceScript::storedBrightness()
+{
+    QFETCH(const QString, stored);
+    QFETCH(const int, duty);
+    QProcess board;
+    board.start(QCoreApplication::applicationFilePath(), {u"--light"_s, stored});
+    QVERIFY(board.waitForFinished(60000));
+    QCOMPARE(board.exitStatus(), QProcess::NormalExit);
+    QCOMPARE(board.readAllStandardOutput().trimmed(), QByteArray::number(duty));
 }
 
 void TestDeviceScript::commands_data()
@@ -576,6 +607,58 @@ void TestDeviceScript::searchSound()
     QVERIFY(untilState("state", "0"));
     QVERIFY(sounds("0"));
     QVERIFY(untilState("tag", "3"));
+}
+
+void TestDeviceScript::tagInTheDark_data()
+{
+    QTest::addColumn<QByteArray>("tap"); // on the start screen
+    QTest::addColumn<bool>("dark");
+    QTest::addColumn<int>("before");
+    QTest::addColumn<int>("after");
+    using Page = osd::ui::Ui::Page;
+    QTest::newRow("settings") << "!tap 292 56"_ba << true << int(Page::Settings) << int(Page::Start);
+    QTest::newRow("settings, lit") << "!tap 292 56"_ba << false << int(Page::Settings) << int(Page::Settings);
+    QTest::newRow("form") << "!tap 83 246"_ba << true << int(Page::Form) << int(Page::Form);
+    QTest::newRow("start") << QByteArray() << true << int(Page::Start) << int(Page::Start);
+}
+
+// The start screen comes before the light
+void TestDeviceScript::tagInTheDark()
+{
+    QFETCH(const QByteArray, tap);
+    QFETCH(const bool, dark);
+    QFETCH(const int, before);
+    QFETCH(const int, after);
+    using Page = osd::ui::Ui::Page;
+    FakeNtag tag(u"NTAG215"_s);
+    const auto lift = qScopeGuard([] { g_tag = nullptr; });
+    QVERIFY(untilState("page", "0"));
+    if (value(script("!state"), "on") == "0") {
+        QCOMPARE(script("!tap 160 20"), "!ok"_ba); // only wakes it
+        QVERIFY(untilState("on", "1"));
+    }
+    QVERIFY(drawn());
+    QVERIFY(tap.isEmpty() || script(tap) == "!ok");
+    QVERIFY(untilState("page", QByteArray::number(before)));
+    if (dark) {
+        fakeEsp().skippedUs += 31 * 1000000LL;
+        QVERIFY(untilState("on", "0"));
+        QCOMPARE(value(script("!state"), "page"), QByteArray::number(before));
+    }
+    g_drawnDark = 0;
+    g_tag = &tag;
+    QVERIFY(untilState("tag", "5"));
+    QVERIFY(untilState("on", "1"));
+    QCOMPARE(value(script("!state"), "page"), QByteArray::number(after));
+    // At least the card, 2 bytes each
+    QVERIFY2(!dark || after != int(Page::Start) || g_drawnDark > 290 * 90 * 2, QByteArray::number(qulonglong(g_drawnDark)));
+    g_tag = nullptr;
+    QVERIFY(untilState("tag", "3"));
+    if (after != 0) {
+        QVERIFY(drawn());
+        QCOMPARE(script("!tap 28 56"), "!ok"_ba); // back
+    }
+    QVERIFY(untilState("page", "0"));
 }
 
 void TestDeviceScript::sharesReader()
@@ -1011,8 +1094,8 @@ int beginWithout(const char *task)
     return (begun ? 1 : 0) + (osd::link().print("x") ? 2 : 0);
 }
 
-// Does the setup open, and stay open?
-void beginFirst(const QString &stored)
+// Settings as key=value; true: the screens run
+bool beginStored(const QString &stored)
 {
     static QTemporaryDir card;
     fakeEsp().sdDir = card.path().toStdString();
@@ -1030,7 +1113,19 @@ void beginFirst(const QString &stored)
             : prefs.putUInt(parts.first().toLatin1().constData(), parts.last().toUInt());
         prefs.end();
     }
-    if (!osd::begin(1041, "esp32s3_lcdwiki_es3c40p") || !untilState("on", "1"))
+    return osd::begin(1041, "esp32s3_lcdwiki_es3c40p") && untilState("on", "1");
+}
+
+int backlight()
+{
+    const std::lock_guard<std::recursive_mutex> lock(fakeEsp().lock);
+    return fakeEsp().pins[45];
+}
+
+// Does the setup open, and stay open?
+void beginFirst(const QString &stored)
+{
+    if (!beginStored(stored))
         return void(std::puts("failed"));
     const bool opens = value(script("!state"), "page").toInt() == int(osd::ui::Ui::Page::SetupLanguage);
     Preferences prefs;
@@ -1052,6 +1147,11 @@ int main(int argc, char *argv[])
         return 1;
     if (argc == 3 && std::strcmp(argv[1], "--begin") == 0)
         std::_Exit(beginWithout(argv[2]));
+    if (argc == 3 && std::strcmp(argv[1], "--light") == 0) {
+        std::puts(beginStored(QString::fromLatin1(argv[2])) ? std::to_string(backlight()).c_str() : "failed");
+        std::fflush(nullptr);
+        std::_Exit(0);
+    }
     if (argc == 3 && std::strcmp(argv[1], "--first") == 0) {
         beginFirst(QString::fromLatin1(argv[2]));
         std::fflush(nullptr);

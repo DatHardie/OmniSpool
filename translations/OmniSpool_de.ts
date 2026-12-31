@@ -12,36 +12,37 @@
 <context>
     <name>BambuClone</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="466"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="483"/>
         <source>Write Bambu clone (UFUID)</source>
         <translation>Bambu-Klon schreiben (UFUID)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="473"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="490"/>
         <source>Write Bambu clone (Gen 4)</source>
         <translation>Bambu-Klon schreiben (Gen 4)</translation>
     </message>
     <message>
         <location filename="../src/core/sectorscan.cpp" line="62"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="406"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="423"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTigerTagFlow.cpp" line="123"/>
         <source>Cancelled.</source>
         <translation>Abgebrochen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="481"/>
+        <location filename="../src/core/bambuclone.cpp" line="121"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="498"/>
         <source>Write Bambu clone</source>
         <translation>Bambu-Klon schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="501"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="513"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="518"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="530"/>
         <source>Sealing failed: %1</source>
         <translation>Versiegeln fehlgeschlagen: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="461"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="526"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="478"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="543"/>
         <source>Writing the clone failed: %1</source>
         <translation>Schreiben des Klons fehlgeschlagen: %1</translation>
     </message>
@@ -69,12 +70,12 @@
         <translation>Die zu Tag %1 gespeicherten Daten haben ungültige Zugriffsbits in Sektor %2; auf ein Tag geschrieben, würden sie diesen Sektor dauerhaft sperren.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="514"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="531"/>
         <source>Check sealing</source>
         <translation>Versiegelung prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="364"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="381"/>
         <source>The %1 cannot write clones yet.</source>
         <extracomment>%1 = reader chip, e.g. PN5180</extracomment>
         <translation>Der %1 kann noch keine Klone schreiben.</translation>
@@ -82,7 +83,7 @@
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="49"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="189"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="623"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="640"/>
         <source>This is no Bambu Lab tag or clone.</source>
         <translation>Das ist kein Bambu-Lab-Tag und kein Klon davon.</translation>
     </message>
@@ -93,12 +94,12 @@
         <translation>Auf dem Tag liegt ein abgebrochener Klon mit der UID %1; er wird jetzt fertiggestellt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="367"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="384"/>
         <source>Gen 2 tag (CUID)</source>
         <translation>Gen-2-Tag (CUID)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="368"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="385"/>
         <source>The AMS can make Gen 2 (CUID) tags unusable. Gen 4, FUID and UFUID tags work.
 
 Write the clone anyway?</source>
@@ -107,12 +108,12 @@ Write the clone anyway?</source>
 Klon trotzdem schreiben?</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="374"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="391"/>
         <source>FUID tag</source>
         <translation>FUID-Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="375"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="392"/>
         <source>A FUID tag takes a UID only once. After this write it keeps UID %1 for good.
 
 Write the clone?</source>
@@ -121,12 +122,12 @@ Write the clone?</source>
 Klon schreiben?</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="383"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="400"/>
         <source>This reader cannot write UFUID tags.</source>
         <translation>Dieser Reader kann UFUID-Tags nicht beschreiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="384"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="401"/>
         <source>After writing, the tag is sealed: its content and UID can then never be changed again. The AMS ignores unsealed tags.
 
 Write and seal?</source>
@@ -135,79 +136,79 @@ Write and seal?</source>
 Schreiben und versiegeln?</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="387"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="404"/>
         <source>UFUID tag</source>
         <translation>UFUID-Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="528"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="545"/>
         <source>Verify Bambu clone</source>
         <translation>Bambu-Klon prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="538"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="555"/>
         <source>The clone is written, but could not be checked: %1</source>
         <extracomment>%1 = reason</extracomment>
         <translation>Der Klon ist geschrieben, ließ sich aber nicht prüfen: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="544"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="561"/>
         <source>The clone was not written correctly.</source>
         <translation>Der Klon wurde nicht richtig geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="546"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="563"/>
         <source>Seal UFUID tag</source>
         <translation>UFUID-Tag versiegeln</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="549"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="566"/>
         <source>Bambu clone written and checked.</source>
         <translation>Bambu-Klon geschrieben und geprüft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="558"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="575"/>
         <source>No or another tag is on the reader; the clone may not be sealed.</source>
         <translation>Kein oder ein anderes Tag liegt auf dem Reader; der Klon ist vielleicht nicht versiegelt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="562"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="579"/>
         <source>The tag may not be sealed.</source>
         <translation>Das Tag ist vielleicht nicht versiegelt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="564"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="581"/>
         <source>Bambu clone written, checked and sealed.</source>
         <translation>Bambu-Klon geschrieben, geprüft und versiegelt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="596"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="613"/>
         <source>This reader cannot check for AMS safety.</source>
         <translation>Dieser Reader kann die AMS-Sicherheit nicht prüfen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="625"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="642"/>
         <source>AMS check without result.</source>
         <translation>AMS-Prüfung ohne Ergebnis.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="630"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="647"/>
         <source>Do not put this tag into the AMS: it overwrites such tags and makes them unusable.</source>
         <translation>Dieses Tag nicht ins AMS legen: Es überschreibt solche Tags und macht sie unbrauchbar.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="638"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="655"/>
         <source>The AMS cannot overwrite this tag.</source>
         <translation>Das AMS kann dieses Tag nicht überschreiben.</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="179"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="610"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="627"/>
         <source>Check AMS safety</source>
         <translation>AMS-Sicherheit prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="632"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="649"/>
         <source>Warning: %1</source>
         <translation>Warnung: %1</translation>
     </message>
@@ -230,22 +231,22 @@ Schreiben und versiegeln?</translation>
         <translation>Unerwartete Bambu-Antwort (Blockdaten).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="227"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="228"/>
         <source>This tag is already saved.</source>
         <translation>Dieses Tag ist schon gespeichert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="229"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="230"/>
         <source>Warning: the tag differs from the saved data of tag %1; the saved file is kept.</source>
         <translation>Warnung: Das Tag weicht von den gespeicherten Daten zu Tag %1 ab; die gespeicherte Datei bleibt unverändert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="232"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="233"/>
         <source>The stored file for tag %1 cannot be read or belongs to another tag. It stays; the tag was not saved.</source>
         <translation>Die gespeicherte Datei zu Tag %1 ist nicht lesbar oder gehört zu einem anderen Tag. Sie bleibt; das Tag wurde nicht gespeichert.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="240"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambu.cpp" line="241"/>
         <source>The tag could not be saved in %1.</source>
         <translation>Das Tag konnte nicht in %1 gespeichert werden.</translation>
     </message>
@@ -2417,7 +2418,7 @@ Jetzt Firmware v%2 für %3 schreiben?</translation>
         <translation>Reader bereit.</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="250"/>
+        <location filename="../src/mainwindow.cpp" line="255"/>
         <source>&quot;%1&quot; is still running. A tag or firmware it is writing stays incomplete if you close now.
 
 Close anyway?</source>
@@ -2427,7 +2428,7 @@ Close anyway?</source>
 Trotzdem schließen?</translation>
     </message>
     <message>
-        <location filename="../src/mainwindow.cpp" line="252"/>
+        <location filename="../src/mainwindow.cpp" line="257"/>
         <source>Close OmniSpool</source>
         <translation>OmniSpool schließen</translation>
     </message>
@@ -2448,99 +2449,99 @@ Trotzdem schließen?</translation>
 <context>
     <name>MfcNdefJob</name>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="24"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="26"/>
         <source>Another MIFARE Classic action is still running.</source>
         <translation>Eine andere MIFARE-Classic-Aktion läuft noch.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="45"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="58"/>
         <source>NDEF needs a MIFARE Classic 1K or 4K tag.</source>
         <translation>NDEF braucht ein MIFARE-Classic-1K- oder -4K-Tag.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="58"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="71"/>
         <source>Key B must have 6 bytes.</source>
         <translation>Schlüssel B muss 6 Bytes haben.</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="48"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="51"/>
         <source>Read MIFARE Classic tag</source>
         <translation>MIFARE-Classic-Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="50"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="53"/>
         <source>Write MIFARE Classic tag</source>
         <translation>MIFARE-Classic-Tag schreiben</translation>
     </message>
     <message>
-        <location filename="../src/core/mfcndefjob.cpp" line="52"/>
+        <location filename="../src/core/mfcndefjob.cpp" line="55"/>
         <source>Change MIFARE Classic protection</source>
         <translation>MIFARE-Classic-Schutz ändern</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="91"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="137"/>
         <source>Sectors %1–%2</source>
         <extracomment>%1 = first sector, %2 = last sector</extracomment>
         <translation>Sektoren %1–%2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="94"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="140"/>
         <source>Sector %1</source>
         <extracomment>%1 = sector</extracomment>
         <translation>Sektor %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="98"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="144"/>
         <source>Read the application directory (MAD)</source>
         <translation>Anwendungsverzeichnis (MAD) lesen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="100"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="146"/>
         <source>Read the second application directory (MAD2)</source>
         <translation>Zweites Anwendungsverzeichnis (MAD2) lesen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="103"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="149"/>
         <source>%1: check whether the tag is blank</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
         <translation>%1: prüfen, ob das Tag leer ist</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="106"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="152"/>
         <source>%1: check the format</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
         <translation>%1: Format prüfen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="109"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="155"/>
         <source>%1: read the NDEF data</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
         <translation>%1: NDEF-Daten lesen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="112"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="158"/>
         <source>Read the access bits</source>
         <translation>Zugriffsbits lesen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="115"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="161"/>
         <source>Find key B: try key %1 of %2</source>
         <extracomment>%1 = key number, %2 = number of keys</extracomment>
         <translation>Schlüssel B suchen: Schlüssel %1 von %2 probieren</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="118"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="164"/>
         <source>%1: write</source>
         <translation>%1: schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="118"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="164"/>
         <source>%1: lock</source>
         <extracomment>%1 = &quot;Sector 1&quot; or &quot;Sectors 1–15&quot;</extracomment>
         <translation>%1: sperren</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="220"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="266"/>
         <source>The tag holds no OpenSpool data.</source>
         <translation>Das Tag enthält keine OpenSpool-Daten.</translation>
     </message>
@@ -2555,82 +2556,82 @@ Trotzdem schließen?</translation>
         <translation>Das Tag ist anders formatiert; OmniSpool kann es nicht beschreiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="357"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="403"/>
         <source>OmniSpool cannot format this tag: sector %1 is in use.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>OmniSpool kann dieses Tag nicht formatieren: Sektor %1 ist belegt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="409"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="455"/>
         <source>OmniSpool cannot format this tag: sector %1 has an unknown key.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>OmniSpool kann dieses Tag nicht formatieren: Sektor %1 hat einen unbekannten Schlüssel.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="423"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="503"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="467"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="548"/>
         <source>This tag is write-protected and cannot be written.</source>
         <translation>Dieses Tag ist schreibgeschützt und lässt sich nicht beschreiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="529"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="574"/>
         <source>OmniSpool cannot write this tag: a key of sector %1 is not known.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>OmniSpool kann dieses Tag nicht beschreiben: Ein Schlüssel von Sektor %1 ist unbekannt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="636"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="685"/>
         <source>The data is written completely, but locking stopped at sector %1: %2 Sectors locked before it stay locked for good, the others are still writable. The tag stays readable. Write the same data with the permanent lock again to finish it.</source>
         <extracomment>%1 = sector number, %2 = reason</extracomment>
         <translation>Die Daten sind vollständig geschrieben, aber das Sperren brach bei Sektor %1 ab: %2 Davor gesperrte Sektoren bleiben dauerhaft gesperrt, die übrigen sind noch beschreibbar. Das Tag bleibt lesbar. Dieselben Daten noch einmal mit dauerhafter Sperre schreiben, um sie abzuschließen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="224"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="270"/>
         <source>MAD2 (sector 16) does not accept the MAD key.</source>
         <translation>MAD2 (Sektor 16) nimmt den MAD-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="244"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="290"/>
         <source>Sector %1 does not accept the NDEF key.</source>
         <translation>Sektor %1 nimmt den NDEF-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="245"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="291"/>
         <source>An NDEF sector does not accept the NDEF key.</source>
         <translation>Ein NDEF-Sektor nimmt den NDEF-Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="248"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="294"/>
         <source>OmniSpool cannot read this tag: it uses other keys.</source>
         <translation>OmniSpool kann dieses Tag nicht lesen: Es benutzt andere Schlüssel.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="311"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="357"/>
         <source>No NDEF message on the tag.</source>
         <translation>Keine NDEF-Nachricht auf dem Tag.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="29"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="42"/>
         <source>The tag is locked (read-only) for good.</source>
         <translation>Das Tag ist dauerhaft gesperrt (nur lesbar).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="506"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="551"/>
         <source>The tag is protected with a password that is not known. Enter the tag password.</source>
         <translation>Das Tag ist mit einem unbekannten Passwort geschützt. Bitte das Tag-Passwort angeben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="646"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="695"/>
         <source>The sector does not accept the key.</source>
         <translation>Der Sektor nimmt den Schlüssel nicht an.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="270"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="316"/>
         <source>The reader reported an unexpected block.</source>
         <translation>Der Reader hat einen unerwarteten Block gemeldet.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="648"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscMfcNdef.cpp" line="697"/>
         <source>Sector %1 does not accept the key. The tag may be partly written; write it again.</source>
         <extracomment>%1 = sector number</extracomment>
         <translation>Sektor %1 nimmt den Schlüssel nicht an. Das Tag ist eventuell teilweise beschrieben; bitte erneut schreiben.</translation>
@@ -2816,7 +2817,7 @@ Trotzdem schließen?</translation>
     <name>NtagProtectionBox</name>
     <message>
         <location filename="../src/ui/ntagprotectionbox.cpp" line="28"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="782"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="835"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="181"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="724"/>
         <source>Write protection</source>
@@ -2982,9 +2983,9 @@ Trotzdem schließen?</translation>
     </message>
     <message>
         <location filename="../src/ui/openprinttagtab.cpp" line="235"/>
-        <location filename="../src/ui/openprinttagtab.cpp" line="806"/>
-        <location filename="../src/ui/openprinttagtab.cpp" line="816"/>
-        <location filename="../src/ui/openprinttagtab.cpp" line="825"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="807"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="817"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="826"/>
         <source>not set</source>
         <translation>nicht gesetzt</translation>
     </message>
@@ -3149,19 +3150,19 @@ Trotzdem schließen?</translation>
         <translation>Farbcode: 6 oder 8 Hex-Ziffern, z. B. FF8800.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="837"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="838"/>
         <source>%1 of %2 g</source>
         <translation>%1 von %2 g</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="860"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="861"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="63"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="134"/>
         <source>Protected with a password.</source>
         <translation>Mit Passwort geschützt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="862"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="863"/>
         <source>Locked for good. The used amount can still be changed.</source>
         <translation>Dauerhaft gesperrt. Der Verbrauch lässt sich noch ändern.</translation>
     </message>
@@ -3217,72 +3218,72 @@ Trotzdem schließen?</translation>
         <translation>Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="766"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="767"/>
         <source>remaining %1 g</source>
         <extracomment>%1 = grams</extracomment>
         <translation>%1 g übrig</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="802"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="803"/>
         <source>color code missing</source>
         <translation>Farbcode fehlt</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="804"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="805"/>
         <source>nozzle %1</source>
         <extracomment>%1 = temperature or range, as the next two</extracomment>
         <translation>Düse %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="804"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="805"/>
         <source>bed %1</source>
         <translation>Bett %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="805"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="806"/>
         <source>preheating %1</source>
         <translation>Vorheizen %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="811"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="812"/>
         <source>%1 g used</source>
         <extracomment>%1 = grams</extracomment>
         <translation>%1 g verbraucht</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="815"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="816"/>
         <source>empty spool %1</source>
         <extracomment>%1 = weight with its unit</extracomment>
         <translation>leere Spule %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="822"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="823"/>
         <source>none chosen</source>
         <translation>keine gewählt</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="829"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="830"/>
         <source>none</source>
         <translation>keine</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="834"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="835"/>
         <source>Nozzle</source>
         <translation>Düse</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="835"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="836"/>
         <source>Bed</source>
         <translation>Bett</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="837"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="838"/>
         <source>Weight</source>
         <extracomment>grams</extracomment>
         <translation>Gewicht</translation>
     </message>
     <message>
-        <location filename="../src/ui/openprinttagtab.cpp" line="869"/>
+        <location filename="../src/ui/openprinttagtab.cpp" line="870"/>
         <source>A check changed the form; check it and write again.</source>
         <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
     </message>
@@ -3300,12 +3301,12 @@ Trotzdem schließen?</translation>
         <translation>Erst ein Passwort auswählen oder anlegen.</translation>
     </message>
     <message>
-        <location filename="../src/core/openprinttagwrite.cpp" line="89"/>
+        <location filename="../src/core/openprinttagwrite.cpp" line="91"/>
         <source>Remove tag password</source>
         <translation>Tag-Passwort entfernen</translation>
     </message>
     <message>
-        <location filename="../src/core/openprinttagwrite.cpp" line="89"/>
+        <location filename="../src/core/openprinttagwrite.cpp" line="91"/>
         <source>Write OpenPrintTag tag</source>
         <translation>OpenPrintTag-Tag beschreiben</translation>
     </message>
@@ -3348,7 +3349,7 @@ Trotzdem schließen?</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="320"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="619"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="621"/>
         <source>Get a random number</source>
         <translation>Zufallszahl holen</translation>
     </message>
@@ -3428,23 +3429,23 @@ Trotzdem schließen?</translation>
         <translation>Löschen der Daten</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="582"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="584"/>
         <source>Block %1 and the following are not erased.</source>
         <extracomment>%1 = first block</extracomment>
         <translation>Block %1 und die folgenden sind nicht gelöscht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="755"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="757"/>
         <source>The old password of the tag could not be removed.</source>
         <translation>Das alte Passwort des Tags ließ sich nicht entfernen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="845"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="847"/>
         <source>The tag already holds this data; nothing written.</source>
         <translation>Das Tag enthält diese Daten schon; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="846"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="848"/>
         <source>OpenPrintTag data written.</source>
         <translation>OpenPrintTag-Daten geschrieben.</translation>
     </message>
@@ -3455,23 +3456,23 @@ Trotzdem schließen?</translation>
         <translation>Das Tag liegen lassen, bis das Schreiben fertig ist.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="579"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="581"/>
         <source>Block %1 and the following read back other data than written; write the tag again.</source>
         <extracomment>%1 = first block</extracomment>
         <translation>Block %1 und die folgenden lesen sich anders zurück als geschrieben; das Tag erneut beschreiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="589"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="591"/>
         <source>The data is written, but the tag does not report the page protection.</source>
         <translation>Die Daten sind geschrieben, aber das Tag meldet den Seitenschutz nicht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="714"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="716"/>
         <source>The password does not fit; trying the next known one.</source>
         <translation>Das Passwort passt nicht; das nächste bekannte wird versucht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="730"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="732"/>
         <source>%1: left out, or the present value would stay for good.</source>
         <extracomment>%1 = step, e.g. &quot;Lock EAS&quot;</extracomment>
         <translation>%1: ausgelassen, sonst bliebe der jetzige Wert für immer.</translation>
@@ -3487,17 +3488,17 @@ Trotzdem schließen?</translation>
         <translation>Privacy- und Destroy-Passwort bleiben, wie sie sind; zum Ändern ein Passwort wählen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="756"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="758"/>
         <source>The privacy and destroy passwords could not be changed.</source>
         <translation>Privacy- und Destroy-Passwort konnten nicht geändert werden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="762"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="764"/>
         <source>The password does not fit this tag.</source>
         <translation>Das Passwort passt nicht zu diesem Tag.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="782"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="784"/>
         <source>%1 failed: %2</source>
         <extracomment>%1 = step, %2 = reason</extracomment>
         <translation>%1 fehlgeschlagen: %2</translation>
@@ -3549,23 +3550,23 @@ Trotzdem schließen?</translation>
         <translation>Daten schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="740"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="742"/>
         <source>The tag refused (error %1).</source>
         <extracomment>%1 = error code of the tag, hex</extracomment>
         <translation>Das Tag hat abgelehnt (Fehler %1).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="793"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="795"/>
         <source>Preparing the tag failed; no data written. %1</source>
         <translation>Vorbereiten des Tags fehlgeschlagen; keine Daten geschrieben. %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="798"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="800"/>
         <source>Writing failed; the tag may be partly written, write it again. %1</source>
         <translation>Schreiben fehlgeschlagen; das Tag kann teilweise beschrieben sein, es erneut beschreiben. %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="806"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="808"/>
         <source>The data is written; the permanent lock stopped half way: %1</source>
         <translation>Die Daten sind geschrieben; das dauerhafte Sperren brach auf halbem Weg ab: %1</translation>
     </message>
@@ -3575,12 +3576,12 @@ Trotzdem schließen?</translation>
         <translation>Die Daten sind geschrieben, der Schutz nicht: %1 Das Tag erneut beschreiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="821"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="823"/>
         <source>Tag protected with password &quot;%1&quot; (saved).</source>
         <translation>Tag mit Passwort „%1“ geschützt (gespeichert).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="824"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="826"/>
         <source>Tag protected with password &quot;%1&quot;. It is not saved: write down its first 8 digits.</source>
         <translation>Tag mit Passwort „%1“ geschützt. Es ist nicht gespeichert: seine ersten 8 Ziffern notieren.</translation>
     </message>
@@ -3634,7 +3635,7 @@ Trotzdem schließen?</translation>
     <name>OpenSpoolTab</name>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="55"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="139"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="140"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="23"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="685"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="758"/>
@@ -3654,13 +3655,13 @@ Trotzdem schließen?</translation>
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="83"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="154"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="155"/>
         <source>Brand</source>
         <translation>Marke</translation>
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="84"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="208"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="209"/>
         <source>Material</source>
         <translation>Material</translation>
     </message>
@@ -3686,7 +3687,7 @@ Trotzdem schließen?</translation>
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="108"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="182"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="183"/>
         <source>e.g. FF8800</source>
         <translation>z. B. FF8800</translation>
     </message>
@@ -3702,13 +3703,13 @@ Trotzdem schließen?</translation>
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="126"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="232"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="233"/>
         <source>optional</source>
         <translation>optional</translation>
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="128"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="212"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="213"/>
         <source>Nozzle temperature</source>
         <translation>Düsentemperatur</translation>
     </message>
@@ -3729,13 +3730,13 @@ Trotzdem schließen?</translation>
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="143"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="245"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="378"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="398"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="246"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="395"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="415"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscQuestion.h" line="42"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscWriteCheck.cpp" line="273"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdCloneMode.cpp" line="110"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="356"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="370"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="208"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiTiger.cpp" line="155"/>
         <source>Write tag</source>
@@ -3748,18 +3749,18 @@ Trotzdem schließen?</translation>
     </message>
     <message>
         <location filename="../src/ui/openspooltab.cpp" line="146"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="248"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="249"/>
         <source>Read tag</source>
         <translation>Tag lesen</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="436"/>
+        <location filename="../src/ui/openspooltab.cpp" line="437"/>
         <source>The tag has fields of other programs. They stay when you write the same filament to it again: %1</source>
         <extracomment>%1 = names of fields</extracomment>
         <translation>Das Tag enthält Angaben anderer Programme. Sie bleiben erhalten, wenn du dasselbe Filament wieder darauf schreibst: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/openspooltab.cpp" line="444"/>
+        <location filename="../src/ui/openspooltab.cpp" line="445"/>
         <source>A check changed the form; check it and write again.</source>
         <translation>Eine Prüfung hat das Formular geändert; bitte prüfen und erneut schreiben.</translation>
     </message>
@@ -3795,7 +3796,7 @@ Trotzdem schließen?</translation>
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="343"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="842"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="851"/>
         <source>Lock tag permanently</source>
         <translation>Tag dauerhaft sperren</translation>
     </message>
@@ -3821,35 +3822,35 @@ Trotzdem schließen?</translation>
         <translation>Tag erkennen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="519"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="528"/>
         <source>The data is written and the tag is read-only from now on, but its lock could not be confirmed: %1 Analyse the tag to check it.</source>
         <extracomment>%1 = reason</extracomment>
         <translation>Die Daten sind geschrieben und das Tag ist ab jetzt schreibgeschützt, seine Sperre ließ sich aber nicht bestätigen: %1 Das Tag analysieren, um sie zu prüfen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="527"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="536"/>
         <source>The data is written and the tag is read-only from now on, but its lock could not be confirmed: %1 Write the same data with the permanent lock again to finish it. If it is then refused as locked, the lock is complete.</source>
         <extracomment>%1 = reason</extracomment>
         <translation>Die Daten sind geschrieben und das Tag ist ab jetzt schreibgeschützt, aber seine Sperre ließ sich nicht bestätigen: %1 Dieselben Daten noch einmal mit Dauersperre schreiben, um sie abzuschließen. Wird das dann als gesperrt abgelehnt, ist die Sperre vollständig.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="541"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="550"/>
         <source>The data is written, but the tag left while it was locked: %1 It may be locked partly or completely. Write the same data with the permanent lock again to finish it. If it is then refused as locked, the lock is complete.</source>
         <extracomment>%1 = reason</extracomment>
         <translation>Die Daten sind geschrieben, aber das Tag wurde während des Sperrens entfernt: %1 Es ist vielleicht teilweise oder ganz gesperrt. Dieselben Daten noch einmal mit der dauerhaften Sperre schreiben, um sie zu vollenden. Wird das Tag dann als gesperrt abgelehnt, ist die Sperre vollständig.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="597"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="606"/>
         <source>OpenSpool needs a MIFARE Classic tag with 1K or 4K.</source>
         <translation>OpenSpool braucht ein MIFARE-Classic-Tag mit 1K oder 4K.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="798"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="807"/>
         <source>The password does not fit this tag; nothing written.</source>
         <translation>Das Passwort passt nicht zu diesem Tag; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="505"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="514"/>
         <source>Writing failed. The tag may be partly written; write it again.</source>
         <translation>Schreiben fehlgeschlagen. Das Tag ist eventuell nur teilweise beschrieben; erneut schreiben.</translation>
     </message>
@@ -3859,92 +3860,92 @@ Trotzdem schließen?</translation>
         <translation>Das ist ein Magic-Tag: Seine UID lässt sich auch nach dem Sperren noch ändern.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="497"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="718"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="506"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="727"/>
         <source>OpenSpool data written.</source>
         <translation>OpenSpool-Daten geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="559"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="731"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="568"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="740"/>
         <source>Tag locked permanently.</source>
         <translation>Tag dauerhaft gesperrt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="841"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="560"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="716"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="843"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="569"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="725"/>
         <source>Password protection removed from the tag.</source>
         <translation>Passwortschutz vom Tag entfernt.</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="66"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="583"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="811"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="846"/>
+        <location filename="../src/core/openspoolwrite.cpp" line="68"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="592"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="820"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="855"/>
         <source>Remove tag password</source>
         <translation>Tag-Passwort entfernen</translation>
     </message>
     <message>
-        <location filename="../src/core/openspoolwrite.cpp" line="66"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="584"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="826"/>
+        <location filename="../src/core/openspoolwrite.cpp" line="68"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="593"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="835"/>
         <source>Write OpenSpool tag</source>
         <translation>OpenSpool-Tag schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="590"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="599"/>
         <source>Note: this tag has a 7-byte UID. OpenSpool&apos;s firmware reads such MIFARE Classic tags only if it is built with ESPHome 2026.10.0 or newer.</source>
         <translation>Hinweis: Dieses Tag hat eine 7-Byte-UID. Die OpenSpool-Firmware liest solche MIFARE-Classic-Tags nur, wenn sie mit ESPHome 2026.10.0 oder neuer gebaut ist.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="598"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="607"/>
         <source>OpenSpool needs an NTAG21x or a MIFARE Classic 1K/4K tag.</source>
         <translation>OpenSpool braucht ein NTAG21x- oder MIFARE-Classic-1K/4K-Tag.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="732"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="741"/>
         <source>Data sectors locked permanently. The directory (MAD) is not locked: its key B is not known.</source>
         <translation>Datensektoren dauerhaft gesperrt. Das Verzeichnis (MAD) ist nicht gesperrt: Sein Schlüssel B ist nicht bekannt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="793"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="802"/>
         <source>The tag is password-protected. Choose its password and try again.</source>
         <translation>Das Tag ist passwortgeschützt. Sein Passwort auswählen und erneut versuchen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="672"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="681"/>
         <source>Protect tag with password</source>
         <translation>Tag mit Passwort schützen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="709"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="718"/>
         <source>Password removed. The directory of the tag could not be changed and keeps its key.</source>
         <translation>Passwort entfernt. Das Verzeichnis des Tags ließ sich nicht ändern und behält seinen Schlüssel.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="803"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="812"/>
         <source>It could not be saved which password the tag gets; nothing written.</source>
         <translation>Es ließ sich nicht speichern, welches Passwort das Tag bekommt; nichts geschrieben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="860"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="869"/>
         <source>Tag protected with password &quot;%1&quot; (saved).</source>
         <translation>Tag mit Passwort „%1“ geschützt (gespeichert).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="863"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="872"/>
         <source>Tag protected with password &quot;%1&quot;. It is not saved: write down all 12 digits.</source>
         <translation>Tag mit Passwort „%1“ geschützt. Es ist nicht gespeichert: alle 12 Ziffern aufschreiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="871"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="880"/>
         <source>The data is written, but locking stopped half way: %1 The tag is read-only from now on, but its lock is not complete. Write the same data with the permanent lock again to finish it.</source>
         <extracomment>%1 = reason</extracomment>
         <translation>Die Daten sind geschrieben, aber das Sperren brach auf halbem Weg ab: %1 Das Tag ist ab jetzt schreibgeschützt, seine Sperre ist aber nicht vollständig. Dieselben Daten noch einmal mit der dauerhaften Sperre schreiben, um sie zu vollenden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="882"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenSpoolFlow.cpp" line="891"/>
         <source>The data is written, but the protection could not be changed: %1</source>
         <extracomment>%1 = reason</extracomment>
         <translation>Die Daten sind geschrieben, aber der Schutz konnte nicht geändert werden: %1</translation>
@@ -4368,12 +4369,12 @@ Trotzdem schließen?</translation>
         <translation>Die zu Tag %1 gespeicherten Schlüssel gehören nicht zu seiner UID; ein Klon davon ließe sich nicht prüfen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="397"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="414"/>
         <source>Tag is not empty</source>
         <translation>Tag ist nicht leer</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="422"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="439"/>
         <source>The clone replaces all data and the UID of tag %1.</source>
         <extracomment>%1 = UID</extracomment>
         <translation>Der Klon ersetzt alle Daten und die UID von Tag %1.</translation>
@@ -4394,7 +4395,7 @@ Do not swap the tag now.</source>
 Das Tag jetzt nicht tauschen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="379"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="396"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagClone.cpp" line="475"/>
         <source>I know that the tag keeps this UID for good.</source>
         <translation>Mir ist klar, dass das Tag diese UID für immer behält.</translation>
@@ -4472,7 +4473,7 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Ersetzen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="843"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscOpenPrintTagFlow.cpp" line="845"/>
         <source>The data on the tag is now locked permanently.</source>
         <translation>Die Daten auf dem Tag sind jetzt dauerhaft gesperrt.</translation>
     </message>
@@ -4656,7 +4657,7 @@ Das Tag jetzt nicht tauschen.</translation>
 <context>
     <name>OsdSession</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="329"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdSession.cpp" line="330"/>
         <source>A password protects the tag, and it counts wrong ones. The saved password is only tried when writing or resetting.</source>
         <translation>Ein Passwort schützt das Tag, und es zählt falsche Passwörter. Das gespeicherte wird erst beim Schreiben oder Zurücksetzen versucht.</translation>
     </message>
@@ -4666,7 +4667,7 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Der PC benutzt den Reader. Erneut versuchen, wenn er fertig ist.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdCard.cpp" line="77"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/session/OsdCard.cpp" line="48"/>
         <source>Protected by Bambu Lab.</source>
         <translation>Von Bambu Lab geschützt.</translation>
     </message>
@@ -4710,33 +4711,33 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>%1 min</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="44"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="49"/>
         <source>Empty tag</source>
         <translation>Leeres Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="48"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="53"/>
         <source>Other NDEF data</source>
         <translation>Andere NDEF-Daten</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="52"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="57"/>
         <source>Partly erased tag</source>
         <translation>Teilweise gelöschtes Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="58"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="63"/>
         <source>Unknown content</source>
         <translation>Unbekannter Inhalt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="433"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="592"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="486"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="645"/>
         <source>Looking for the reader</source>
         <translation>Suche den Reader</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="436"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="489"/>
         <source>No reader</source>
         <translation>Kein Reader</translation>
     </message>
@@ -4746,125 +4747,125 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>kein Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="595"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="648"/>
         <source>No reader found</source>
         <translation>Kein Reader gefunden</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="439"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="600"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="492"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="653"/>
         <source>The PC is using the reader</source>
         <translation>Der PC benutzt den Reader</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="662"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="715"/>
         <source>fits</source>
         <translation>passt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="662"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="715"/>
         <source>does not fit</source>
         <translation>passt nicht</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="878"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="934"/>
         <source>Write OpenSpool</source>
         <translation>OpenSpool schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="442"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="495"/>
         <source>Reader ready</source>
         <translation>Reader bereit</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="544"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="597"/>
         <source>Reset</source>
         <translation>Zurücksetzen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="882"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="938"/>
         <source>Write OpenPrintTag</source>
         <translation>OpenPrintTag schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="884"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="940"/>
         <source>Write TigerTag</source>
         <translation>TigerTag schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="596"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="649"/>
         <source>Connect one or check its wiring.</source>
         <translation>Einen anschließen oder Verdrahtung prüfen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="605"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="658"/>
         <source>Place a tag on the reader</source>
         <translation>Tag auf den Reader legen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="608"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1041"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="661"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1112"/>
         <source>Reading the tag</source>
         <translation>Lese das Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="614"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="667"/>
         <source>The tag could not be read</source>
         <translation>Tag nicht lesbar</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="645"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="698"/>
         <source>no longer on the reader</source>
         <translation>nicht mehr aufgelegt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="678"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="731"/>
         <source>All modes are turned off in the settings.</source>
         <translation>In den Einstellungen sind alle Modi ausgeschaltet.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="679"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="732"/>
         <source>This reader does not support the modes that are turned on.</source>
         <translation>Dieser Reader unterstützt die eingeschalteten Modi nicht.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="762"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="815"/>
         <source>Tag</source>
         <translation>Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="766"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="819"/>
         <source>No longer on the reader</source>
         <translation>Nicht mehr aufgelegt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="776"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="829"/>
         <source>Warning</source>
         <translation>Warnung</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="780"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="833"/>
         <source>Reset not possible</source>
         <translation>Zurücksetzen nicht möglich</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="785"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="838"/>
         <source>Chip</source>
         <translation>Chip</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="788"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="841"/>
         <source>Content</source>
         <translation>Inhalt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="789"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="842"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="310"/>
         <source>Details</source>
         <translation>Einzelheiten</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="791"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="844"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="115"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="356"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiTiger.cpp" line="123"/>
@@ -4873,21 +4874,21 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Material</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="794"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="159"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="847"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="166"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="393"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="534"/>
         <source>Color</source>
         <translation>Farbe</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="795"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="848"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="322"/>
         <source>Nozzle temperature</source>
         <translation>Düsentemperatur</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="796"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="849"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="192"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="700"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiTiger.cpp" line="139"/>
@@ -4895,7 +4896,7 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Durchmesser</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="798"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="851"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="189"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="662"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="688"/>
@@ -4904,13 +4905,13 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Gewicht</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="820"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="873"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="188"/>
         <source>Settings</source>
         <translation>Einstellungen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="824"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="877"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="186"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="93"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="163"/>
@@ -4919,87 +4920,93 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>WLAN</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="831"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="884"/>
         <source>Saved server</source>
         <translation>Gespeicherter Server</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="837"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="890"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="94"/>
         <source>Tag passwords</source>
         <extracomment>tag passwords</extracomment>
         <translation>Tag-Passwörter</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="838"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="891"/>
         <source>saved</source>
         <translation>gespeichert</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="838"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="891"/>
         <source>none saved</source>
         <translation>keine</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="849"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="896"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="902"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="952"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiDatabases.cpp" line="143"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiDatabases.cpp" line="161"/>
         <source>Start screen</source>
         <translation>Startseite</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="851"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="904"/>
         <source>%1 of %2</source>
         <extracomment>modes on the start screen: 2 of 5</extracomment>
         <translation>%1 von %2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="854"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="916"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="907"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="973"/>
+        <source>Brightness</source>
+        <translation>Helligkeit</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="910"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="987"/>
         <source>Display off after</source>
         <translation>Display aus nach</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="858"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="914"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSounds.cpp" line="48"/>
         <source>Tones</source>
         <translation>Töne</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="861"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="931"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="917"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1002"/>
         <source>Language</source>
         <translation>Sprache</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1036"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1107"/>
         <source>Place another tag</source>
         <translation>Anderes Tag auflegen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1037"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1108"/>
         <source>Place the tag</source>
         <translation>Tag auflegen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1038"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1109"/>
         <source>Hold the tag to the reader again</source>
         <translation>Tag wieder an den Reader halten</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1039"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1110"/>
         <source>Writing</source>
         <translation>Schreibe</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1040"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1111"/>
         <source>Checking the tag</source>
         <translation>Prüfe das Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1053"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1104"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1124"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1175"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiDatabases.cpp" line="145"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="623"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiUpdate.cpp" line="106"/>
@@ -5010,7 +5017,7 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Abbrechen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1063"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1134"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="454"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="460"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="600"/>
@@ -5018,22 +5025,22 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Fertig</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1065"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1136"/>
         <source>Clone this tag</source>
         <translation>Dieses Tag klonen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1070"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1141"/>
         <source>Next tag</source>
         <translation>Nächstes Tag</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1076"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1147"/>
         <source>Nothing written</source>
         <translation>Nichts geschrieben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1075"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1146"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="455"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="182"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="601"/>
@@ -5041,7 +5048,7 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Nicht erledigt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="790"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="843"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="169"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="300"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="320"/>
@@ -5052,28 +5059,28 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Marke</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="800"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="853"/>
         <source>Save scan</source>
         <translation>Scan speichern</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="843"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="896"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiDatabases.cpp" line="119"/>
         <source>Databases</source>
         <translation>Datenbanken</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="886"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="942"/>
         <source>Write Bambu Lab</source>
         <translation>Bambu Lab schreiben</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1077"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1148"/>
         <source>Not saved</source>
         <translation>Nicht gespeichert</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1083"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1154"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="477"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="488"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="627"/>
@@ -5083,9 +5090,9 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Zurück</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1087"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1158"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="102"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="324"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="338"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="113"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="213"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="292"/>
@@ -5100,13 +5107,13 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>Erneut versuchen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1104"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1175"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="144"/>
         <source>No</source>
         <translation>Nein</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1107"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="1178"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="144"/>
         <source>Yes</source>
         <translation>Ja</translation>
@@ -5137,7 +5144,7 @@ Das Tag jetzt nicht tauschen.</translation>
         <translation>„%1“</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="783"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="836"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="184"/>
         <source>permanent</source>
         <translation>dauerhaft</translation>
@@ -5538,8 +5545,8 @@ Ohne die Karte ist der Server nach einem Neustart unbekannt. Wer Gerät und Kart
         <translation>Keine Verbindung</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="565"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="831"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="618"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="884"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiWifi.cpp" line="28"/>
         <source>not set up</source>
         <translation>nicht eingerichtet</translation>
@@ -5585,7 +5592,7 @@ Ohne die Karte ist der Server nach einem Neustart unbekannt. Wer Gerät und Kart
         <translation>Verstecktes Netz</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="783"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUi.cpp" line="836"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiForm.cpp" line="784"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="210"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiSpoolman.cpp" line="696"/>
@@ -5661,7 +5668,7 @@ Ohne die Karte verbindet sich das Gerät nach einem Neustart nicht. Wer Gerät u
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="98"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="109"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="209"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="223"/>
         <source>Own scans</source>
         <translation>Eigene Scans</translation>
     </message>
@@ -5671,22 +5678,22 @@ Ohne die Karte verbindet sich das Gerät nach einem Neustart nicht. Wer Gerät u
         <translation>Sorte</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="176"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="183"/>
         <source>Place an original tag on the reader, tap it on the start screen and save the scan.</source>
         <translation>Ein originales Tag auflegen, auf der Startseite antippen und den Scan speichern.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="255"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="269"/>
         <source>This scan is missing on the microSD card.</source>
         <translation>Dieser Scan fehlt auf der microSD-Karte.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="257"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="271"/>
         <source>This scan on the microSD card cannot be read.</source>
         <translation>Dieser Scan auf der microSD-Karte ist nicht lesbar.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="178"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="185"/>
         <source>The own scans on the microSD card cannot be read.</source>
         <translation>Die eigenen Scans auf der microSD-Karte sind nicht lesbar.</translation>
     </message>
@@ -5701,18 +5708,18 @@ Ohne die Karte verbindet sich das Gerät nach einem Neustart nicht. Wer Gerät u
         <translation>Die Bambu-Lab-Daten sind noch nicht auf der microSD-Karte.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="226"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="240"/>
         <source>not readable</source>
         <translation>nicht lesbar</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="318"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="332"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiTiger.cpp" line="278"/>
         <source>Not possible</source>
         <translation>Nicht möglich</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="351"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="365"/>
         <source>Produced</source>
         <translation>Hergestellt</translation>
     </message>
@@ -5743,13 +5750,13 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Importieren</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="213"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="227"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="102"/>
         <source>None saved</source>
         <translation>Keine gespeichert</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="213"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="227"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="102"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="201"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiPasswords.cpp" line="312"/>
@@ -6100,7 +6107,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     </message>
     <message>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="100"/>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="322"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="336"/>
         <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiDatabases.cpp" line="166"/>
         <source>Load</source>
         <translation>Laden</translation>
@@ -6250,7 +6257,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Lautstärke</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="354"/>
+        <location filename="../firmware/libraries/OmniSpoolDevice/src/ui/OsdUiBambu.cpp" line="368"/>
         <source>Needs a magic tag: Gen 4, FUID, UFUID or Gen 2 (CUID).</source>
         <translation>Braucht ein Magic-Tag: Gen 4, FUID, UFUID oder Gen 2 (CUID).</translation>
     </message>
@@ -6773,9 +6780,9 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     </message>
     <message>
         <location filename="../src/core/readerconnection.cpp" line="48"/>
-        <location filename="../src/core/readerconnection.cpp" line="374"/>
-        <location filename="../src/core/readerconnection.cpp" line="625"/>
-        <location filename="../src/core/readerconnection.cpp" line="635"/>
+        <location filename="../src/core/readerconnection.cpp" line="378"/>
+        <location filename="../src/core/readerconnection.cpp" line="629"/>
+        <location filename="../src/core/readerconnection.cpp" line="639"/>
         <source>Reader check</source>
         <translation>Reader-Prüfung</translation>
     </message>
@@ -6815,7 +6822,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Abgebrochen; es wird kein weiterer Befehl gesendet.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="579"/>
+        <location filename="../src/core/readerconnection.cpp" line="583"/>
         <source>The board does not start: it cannot read firmware from its flash memory. Is a wire on a pin of the flash chip (ESP32: CMD, CLK, SD0 to SD3 or D0 to D3)? Unplug USB and move it. Otherwise flash the firmware again.</source>
         <translation>Das Board startet nicht: Es kann keine Firmware aus seinem Flash-Speicher lesen. Steckt eine Leitung auf einem Pin des Flash-Chips (ESP32: CMD, CLK, SD0 bis SD3 oder D0 bis D3)? USB abziehen und die Leitung umstecken. Sonst die Firmware neu flashen.</translation>
     </message>
@@ -6825,7 +6832,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Der Befehl ist für diesen Reader zu lang (%1 von %2 Zeichen).</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="489"/>
+        <location filename="../src/core/readerconnection.cpp" line="493"/>
         <source>The reader sent a line longer than 1 MiB; it was discarded.</source>
         <translation>Der Reader hat eine Zeile mit mehr als 1 MiB gesendet; sie wurde verworfen.</translation>
     </message>
@@ -6847,19 +6854,19 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>%1 NFC-V-Tags liegen auf dem Reader; %2 wird benutzt.</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="735"/>
+        <location filename="../src/core/readerconnection.cpp" line="739"/>
         <source>Timeout: %1 (is the reader responding, is the firmware flashed?)</source>
         <translation>Zeitüberschreitung: %1 (antwortet der Reader, ist die Firmware geflasht?)</translation>
     </message>
     <message>
-        <location filename="../src/core/readerconnection.cpp" line="748"/>
+        <location filename="../src/core/readerconnection.cpp" line="752"/>
         <source>The reader restarted; stopped: %1</source>
         <extracomment>%1 = action, e.g. Write OpenSpool tag</extracomment>
         <translation>Der Reader ist neu gestartet; abgebrochen: %1</translation>
     </message>
     <message>
         <location filename="../src/core/readerconnection.cpp" line="75"/>
-        <location filename="../src/core/readerconnection.cpp" line="757"/>
+        <location filename="../src/core/readerconnection.cpp" line="761"/>
         <source>Reader disconnected: %1</source>
         <translation>Reader getrennt: %1</translation>
     </message>
@@ -6883,32 +6890,32 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="201"/>
-        <location filename="../src/ui/readerpanel.cpp" line="1294"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1310"/>
         <source>Flash firmware</source>
         <translation>Firmware flashen</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="199"/>
-        <location filename="../src/ui/readerpanel.cpp" line="994"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1010"/>
         <source>Connect</source>
         <translation>Verbinden</translation>
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="214"/>
-        <location filename="../src/ui/readerpanel.cpp" line="767"/>
-        <location filename="../src/ui/readerpanel.cpp" line="916"/>
-        <location filename="../src/ui/readerpanel.cpp" line="964"/>
-        <location filename="../src/ui/readerpanel.cpp" line="1063"/>
+        <location filename="../src/ui/readerpanel.cpp" line="772"/>
+        <location filename="../src/ui/readerpanel.cpp" line="921"/>
+        <location filename="../src/ui/readerpanel.cpp" line="980"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1079"/>
         <source>Not connected</source>
         <translation>Nicht verbunden</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="923"/>
+        <location filename="../src/ui/readerpanel.cpp" line="928"/>
         <source>No reader selected.</source>
         <translation>Kein Reader ausgewählt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1291"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1307"/>
         <source>Update firmware: v%1 → v%2</source>
         <extracomment>%1 = version of the reader, %2 = newer version</extracomment>
         <translation>Firmware aktualisieren: v%1 → v%2</translation>
@@ -6919,13 +6926,13 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>WLAN ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1022"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1038"/>
         <source>Network of the reader, its access password and new firmware from the web.</source>
         <translation>Netz des Readers, sein Zugriffspasswort und neue Firmware aus dem Internet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="416"/>
-        <location filename="../src/ui/readerpanel.cpp" line="1040"/>
+        <location filename="../src/ui/readerpanel.cpp" line="421"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1056"/>
         <source>Flashing: %1 %</source>
         <translation>Flashen: %1 %</translation>
     </message>
@@ -6971,7 +6978,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     </message>
     <message>
         <location filename="../src/ui/readerpanel.cpp" line="181"/>
-        <location filename="../src/ui/readerpanel.cpp" line="788"/>
+        <location filename="../src/ui/readerpanel.cpp" line="793"/>
         <source>Port</source>
         <translation>Port</translation>
     </message>
@@ -6991,23 +6998,23 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Verdrahtung</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="549"/>
-        <location filename="../src/ui/readerpanel.cpp" line="565"/>
+        <location filename="../src/ui/readerpanel.cpp" line="554"/>
+        <location filename="../src/ui/readerpanel.cpp" line="570"/>
         <source>%1 (experimental)</source>
         <translation>%1 (experimentell)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="554"/>
+        <location filename="../src/ui/readerpanel.cpp" line="559"/>
         <source>Experimental: the firmware is not tested on hardware yet.</source>
         <translation>Experimentell: Die Firmware ist auf Hardware noch nicht getestet.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="633"/>
+        <location filename="../src/ui/readerpanel.cpp" line="638"/>
         <source>Wi-Fi</source>
         <translation>WLAN</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="664"/>
+        <location filename="../src/ui/readerpanel.cpp" line="669"/>
         <source>not used</source>
         <translation>nicht belegt</translation>
     </message>
@@ -7062,51 +7069,51 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>An Boards mit 3,3-V-Signalen den PN532 mit 3,3 V versorgen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="757"/>
+        <location filename="../src/ui/readerpanel.cpp" line="762"/>
         <source>Looking for readers in the network ...</source>
         <translation>Suche nach Readern im Netz ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="771"/>
+        <location filename="../src/ui/readerpanel.cpp" line="776"/>
         <source>Access password</source>
         <translation>Zugriffspasswort</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="773"/>
+        <location filename="../src/ui/readerpanel.cpp" line="778"/>
         <source>Password of the reader %1:</source>
         <extracomment>%1 = name of the reader in the network</extracomment>
         <translation>Passwort des Readers %1:</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="774"/>
+        <location filename="../src/ui/readerpanel.cpp" line="779"/>
         <source>The password is wrong.</source>
         <translation>Das Passwort ist falsch.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="778"/>
-        <location filename="../src/ui/readerpanel.cpp" line="955"/>
-        <location filename="../src/ui/readerpanel.cpp" line="1050"/>
-        <location filename="../src/ui/readerpanel.cpp" line="1060"/>
+        <location filename="../src/ui/readerpanel.cpp" line="783"/>
+        <location filename="../src/ui/readerpanel.cpp" line="960"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1066"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1076"/>
         <source>Connecting ...</source>
         <translation>Verbinde ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="923"/>
+        <location filename="../src/ui/readerpanel.cpp" line="928"/>
         <source>No reader found in the network yet.</source>
         <translation>Noch kein Reader im Netz gefunden.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="994"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1010"/>
         <source>Cancel</source>
         <translation>Abbrechen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1129"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1145"/>
         <source>No firmware</source>
         <translation>Keine Firmware</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1132"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1148"/>
         <source>Choose file...</source>
         <translation>Datei auswählen ...</translation>
     </message>
@@ -7116,7 +7123,7 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Schalter am CLRC663-Modul: 1 ON, 2 ON für I²C; Adresse 0x2B, solange J1 und J2 offen sind.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="569"/>
+        <location filename="../src/ui/readerpanel.cpp" line="574"/>
         <source>Experimental: the driver is not tested on hardware yet.</source>
         <translation>Experimentell: Der Treiber ist auf Hardware noch nicht getestet.</translation>
     </message>
@@ -7202,27 +7209,27 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Das PN7160-Modul hat keine I²C-Pull-ups: 2,2 kΩ von SDA und SCL nach 3,3 V.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="922"/>
+        <location filename="../src/ui/readerpanel.cpp" line="927"/>
         <source>No serial port selected.</source>
         <translation>Kein serieller Port gewählt.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="994"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1010"/>
         <source>Disconnect</source>
         <translation>Trennen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="963"/>
+        <location filename="../src/ui/readerpanel.cpp" line="979"/>
         <source>Connected to %1</source>
         <translation>Verbunden mit %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="631"/>
+        <location filename="../src/ui/readerpanel.cpp" line="636"/>
         <source>USB</source>
         <translation>USB</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="707"/>
+        <location filename="../src/ui/readerpanel.cpp" line="712"/>
         <source>This reader does not work with this microcontroller yet.</source>
         <translation>Dieser Reader funktioniert mit diesem Mikrocontroller noch nicht.</translation>
     </message>
@@ -7262,110 +7269,110 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>PN7160-Modul: VDD 3,3 V, VANT 3,3 V oder 5 V, DWL offen lassen. Vor 5 V an VANT prüfen, dass VDD und VANT nicht verbunden sind (Brücke R25).</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="758"/>
+        <location filename="../src/ui/readerpanel.cpp" line="763"/>
         <source>No reader found. Connect it once over USB and enter your network under &quot;Wi-Fi...&quot;, on a reader with a screen in its settings.</source>
         <translation>Kein Reader gefunden. Ihn einmal über USB verbinden und das Netz unter „WLAN ...“ eintragen, bei einem Reader mit Bildschirm in dessen Einstellungen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="788"/>
+        <location filename="../src/ui/readerpanel.cpp" line="793"/>
         <source>Device</source>
         <translation>Gerät</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1040"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1056"/>
         <source>Flashing ...</source>
         <translation>Flashe ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1046"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1062"/>
         <source>Reader ready</source>
         <translation>Reader bereit</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1053"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1069"/>
         <source>Connected</source>
         <translation>Verbunden</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1054"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1070"/>
         <source>No answer from the reader</source>
         <translation>Keine Antwort vom Reader</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1055"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1071"/>
         <source>No RFID reader found</source>
         <translation>Kein RFID-Reader gefunden</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1056"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1072"/>
         <source>Firmware too old</source>
         <translation>Firmware zu alt</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1064"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1080"/>
         <source>Set up reader</source>
         <translation>Reader einrichten</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1088"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1104"/>
         <source>The board is now %1; please confirm again.</source>
         <extracomment>%1 = microcontroller, e.g. ESP32-S3</extracomment>
         <translation>Das Board ist jetzt %1; bitte erneut bestätigen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1101"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1117"/>
         <source>Choose firmware file</source>
         <extracomment>%1 = file pattern, e.g. *.bin</extracomment>
         <translation>Firmware-Datei wählen</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1109"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1125"/>
         <source>Other file...</source>
         <translation>Andere Datei ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1281"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1297"/>
         <source>The reader firmware is older than this program. Flash the current firmware.</source>
         <translation>Die Reader-Firmware ist älter als dieses Programm. Die aktuelle Firmware flashen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1309"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1325"/>
         <source>Check the board first: other boards report the same chip. The firmware of another board can leave outputs such as a heater switched on. If yours is a different one, choose &quot;Later&quot;, disconnect and pick it on the reader page.</source>
         <translation>Zuerst das Board prüfen: Andere Boards melden denselben Chip. Die Firmware eines anderen Boards kann Ausgänge wie eine Heizung eingeschaltet lassen. Bei einem anderen Board „Später“ wählen, trennen und es auf der Reader-Seite einstellen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1351"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1368"/>
         <source>Firmware: v%1</source>
         <translation>Firmware: v%1</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1102"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1118"/>
         <source>Firmware (%1)</source>
         <translation>Firmware (%1)</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1237"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1253"/>
         <source>This board cannot use the %1.</source>
         <extracomment>%1 = reader, e.g. PN5180</extracomment>
         <translation>Dieses Board kann den %1 nicht nutzen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1247"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1263"/>
         <source>Reader setting</source>
         <translation>Reader-Einstellung</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1312"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1328"/>
         <source>Firmware update needed</source>
         <translation>Firmware-Update nötig</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1316"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1332"/>
         <source>Update now</source>
         <translation>Jetzt aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/readerpanel.cpp" line="1317"/>
+        <location filename="../src/ui/readerpanel.cpp" line="1333"/>
         <source>Later</source>
         <translation>Später</translation>
     </message>
@@ -7431,6 +7438,31 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
     </message>
 </context>
 <context>
+    <name>ReleaseCheck</name>
+    <message>
+        <location filename="../src/core/releasecheck.cpp" line="57"/>
+        <source>There is no release yet.</source>
+        <translation>Es gibt noch kein Release.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/releasecheck.cpp" line="76"/>
+        <source>The latest release tells no version.</source>
+        <translation>Das neueste Release nennt keine Version.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/releasecheck.cpp" line="79"/>
+        <source>Version %1 is available.</source>
+        <extracomment>%1 = version number, e.g. 0.1.0</extracomment>
+        <translation>Version %1 ist verfügbar.</translation>
+    </message>
+    <message>
+        <location filename="../src/core/releasecheck.cpp" line="82"/>
+        <source>The latest release is version %1: no update needed.</source>
+        <extracomment>%1 = version number, e.g. 0.0.1</extracomment>
+        <translation>Das neueste Release ist Version %1: kein Update nötig.</translation>
+    </message>
+</context>
+<context>
     <name>SecretBackend</name>
     <message>
         <location filename="../src/core/secretbackend.cpp" line="13"/>
@@ -7489,198 +7521,225 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
 <context>
     <name>SettingsPage</name>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="105"/>
+        <location filename="../src/ui/settingspage.cpp" line="108"/>
         <source>Settings</source>
         <translation>Einstellungen</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="163"/>
+        <location filename="../src/ui/settingspage.cpp" line="167"/>
         <source>Tags I use</source>
         <translation>Tags, die ich nutze</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="171"/>
+        <location filename="../src/ui/settingspage.cpp" line="175"/>
         <source>Spools from your server</source>
         <translation>Spulen von deinem Server</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="173"/>
+        <location filename="../src/ui/settingspage.cpp" line="177"/>
         <source>Update databases</source>
         <translation>Datenbanken aktualisieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="182"/>
+        <location filename="../src/ui/settingspage.cpp" line="186"/>
         <source>Send to the display</source>
         <translation>Ans Display senden</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="183"/>
+        <location filename="../src/ui/settingspage.cpp" line="187"/>
         <source>Databases</source>
         <translation>Datenbanken</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="185"/>
+        <location filename="../src/ui/settingspage.cpp" line="189"/>
         <source>Passwords</source>
         <translation>Passwörter</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="199"/>
+        <location filename="../src/ui/settingspage.cpp" line="203"/>
         <source>Program</source>
         <translation>Programm</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="202"/>
+        <location filename="../src/ui/settingspage.cpp" line="206"/>
         <source>System</source>
         <translation>System</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="202"/>
+        <location filename="../src/ui/settingspage.cpp" line="206"/>
         <source>Light</source>
         <translation>Hell</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="202"/>
+        <location filename="../src/ui/settingspage.cpp" line="206"/>
         <source>Dark</source>
         <translation>Dunkel</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="205"/>
+        <location filename="../src/ui/settingspage.cpp" line="209"/>
         <source>Appearance</source>
         <translation>Aussehen</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="214"/>
-        <location filename="../src/ui/settingspage.cpp" line="219"/>
-        <location filename="../src/ui/settingspage.cpp" line="227"/>
+        <location filename="../src/ui/settingspage.cpp" line="218"/>
+        <location filename="../src/ui/settingspage.cpp" line="223"/>
+        <location filename="../src/ui/settingspage.cpp" line="231"/>
         <source>Language</source>
         <translation>Sprache</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="215"/>
+        <location filename="../src/ui/settingspage.cpp" line="219"/>
         <source>System language</source>
         <translation>Systemsprache</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="227"/>
+        <location filename="../src/ui/settingspage.cpp" line="231"/>
         <source>The new language is used after restarting OmniSpool.</source>
         <translation>Die neue Sprache gilt nach einem Neustart von OmniSpool.</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="235"/>
+        <location filename="../src/ui/settingspage.cpp" line="239"/>
         <source>Change</source>
         <translation>Ändern</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="237"/>
+        <location filename="../src/ui/settingspage.cpp" line="241"/>
         <source>Spoolman server</source>
         <translation>Spoolman-Server</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="246"/>
+        <location filename="../src/ui/settingspage.cpp" line="248"/>
+        <source>Check for new version</source>
+        <translation>Nach neuer Version suchen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/settingspage.cpp" line="251"/>
+        <source>Version %1</source>
+        <extracomment>%1 = version number, e.g. 0.0.1</extracomment>
+        <translation>Version %1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/settingspage.cpp" line="260"/>
         <source>Tag passwords</source>
         <translation>Tag-Passwörter</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="250"/>
+        <location filename="../src/ui/settingspage.cpp" line="264"/>
         <source>New...</source>
         <translation>Neu ...</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="252"/>
+        <location filename="../src/ui/settingspage.cpp" line="266"/>
         <source>Export</source>
         <translation>Exportieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="254"/>
+        <location filename="../src/ui/settingspage.cpp" line="268"/>
         <source>Import</source>
         <translation>Importieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="265"/>
+        <location filename="../src/ui/settingspage.cpp" line="279"/>
         <source>Not available: built without libsodium.</source>
         <translation>Nicht verfügbar: ohne libsodium gebaut.</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="289"/>
+        <location filename="../src/ui/settingspage.cpp" line="303"/>
         <source>Load now?</source>
         <translation>Jetzt laden?</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="291"/>
+        <location filename="../src/ui/settingspage.cpp" line="305"/>
         <source>The database of %1 is not loaded yet.</source>
         <extracomment>%1 = tag type, e.g. TigerTag</extracomment>
         <translation>Die Datenbank von %1 ist noch nicht geladen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="292"/>
+        <location filename="../src/ui/settingspage.cpp" line="306"/>
         <source>Load</source>
         <translation>Laden</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="347"/>
+        <location filename="../src/ui/settingspage.cpp" line="361"/>
         <source>The display is up to date.</source>
         <translation>Das Display ist aktuell.</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="347"/>
+        <location filename="../src/ui/settingspage.cpp" line="361"/>
         <source>The databases are up to date.</source>
         <translation>Die Datenbanken sind aktuell.</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="350"/>
+        <location filename="../src/ui/settingspage.cpp" line="364"/>
         <source>Databases sent: %1</source>
         <extracomment>%1 = tag types, e.g. OpenSpool, Bambu Lab</extracomment>
         <translation>Datenbanken gesendet: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="350"/>
+        <location filename="../src/ui/settingspage.cpp" line="364"/>
         <source>Databases loaded: %1</source>
         <translation>Datenbanken geladen: %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="373"/>
+        <location filename="../src/ui/settingspage.cpp" line="387"/>
         <source>Database not loaded</source>
         <translation>Datenbank nicht geladen</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="372"/>
+        <location filename="../src/ui/settingspage.cpp" line="386"/>
         <source>Database of %1</source>
         <extracomment>%1 = date</extracomment>
         <translation>Datenbank vom %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="397"/>
+        <location filename="../src/ui/settingspage.cpp" line="411"/>
         <source>Delete password</source>
         <translation>Passwort löschen</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="405"/>
+        <location filename="../src/ui/settingspage.cpp" line="419"/>
         <source>Only until OmniSpool closes</source>
         <translation>Nur bis OmniSpool beendet wird</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="409"/>
+        <location filename="../src/ui/settingspage.cpp" line="423"/>
         <source>None saved yet.</source>
         <translation>Noch keine gespeichert.</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="427"/>
+        <location filename="../src/ui/settingspage.cpp" line="441"/>
         <source>Not entered yet</source>
         <translation>Noch nicht eingetragen</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="452"/>
+        <location filename="../src/ui/settingspage.cpp" line="468"/>
+        <source>Asking GitHub for the latest release ...</source>
+        <translation>Frage GitHub nach dem neuesten Release ...</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/settingspage.cpp" line="477"/>
+        <source>The browser did not open: %1</source>
+        <extracomment>%1 = address</extracomment>
+        <translation>Der Browser ließ sich nicht öffnen: %1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/settingspage.cpp" line="486"/>
+        <source>Open download page</source>
+        <translation>Download-Seite öffnen</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/settingspage.cpp" line="497"/>
         <source>Export tag passwords</source>
         <translation>Tag-Passwörter exportieren</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="453"/>
-        <location filename="../src/ui/settingspage.cpp" line="470"/>
+        <location filename="../src/ui/settingspage.cpp" line="498"/>
+        <location filename="../src/ui/settingspage.cpp" line="515"/>
         <source>Password export (*.json)</source>
         <translation>Passwort-Export (*.json)</translation>
     </message>
     <message>
-        <location filename="../src/ui/settingspage.cpp" line="469"/>
+        <location filename="../src/ui/settingspage.cpp" line="514"/>
         <source>Import tag passwords</source>
         <translation>Tag-Passwörter importieren</translation>
     </message>
@@ -7701,133 +7760,134 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
 <context>
     <name>SpoolmanClient</name>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="187"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="319"/>
         <source>Enter the address of the Spoolman server.</source>
         <translation>Bitte die Adresse des Spoolman-Servers eingeben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="180"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="312"/>
         <source>The server address must start with http:// or https:// and name a host.</source>
         <translation>Die Serveradresse muss mit http:// oder https:// beginnen und einen Host nennen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="194"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="326"/>
         <source>Enter the user name and password in their own fields, not in the server address.</source>
         <translation>Benutzername und Passwort bitte in ihre eigenen Felder eingeben, nicht in die Serveradresse.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="197"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="329"/>
         <source>The server address must not contain &quot;?&quot; or &quot;#&quot;.</source>
         <translation>Die Serveradresse darf kein „?“ oder „#“ enthalten.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="250"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="382"/>
         <source>%1 only works on the computer itself. Enter the name or address the computer has in the network.</source>
         <extracomment>%1 = localhost or 127.0.0.1</extracomment>
         <translation>%1 funktioniert nur auf dem Computer selbst. Gib den Namen oder die Adresse ein, die der Computer im Netzwerk hat.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="444"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="599"/>
         <source>The Spoolman server did not answer within %1 s.</source>
         <translation>Der Spoolman-Server hat nicht innerhalb von %1 s geantwortet.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="448"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="603"/>
         <source>The Spoolman server cannot be reached: %1</source>
         <translation>Der Spoolman-Server ist nicht erreichbar: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="451"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="606"/>
         <source>The Spoolman server redirects to %1. Check the server address (http or https, base path).</source>
         <translation>Der Spoolman-Server leitet auf %1 um. Bitte die Serveradresse prüfen (http oder https, Basispfad).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="461"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="616"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="701"/>
         <source>The Spoolman server answered with HTTP %1.</source>
         <translation>Der Spoolman-Server antwortete mit HTTP %1.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="462"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="617"/>
         <source>The Spoolman server answered with HTTP %1: %2</source>
         <translation>Der Spoolman-Server antwortete mit HTTP %1: %2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="624"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="814"/>
         <source>Tag %1 is now not linked to anything: %2</source>
         <translation>Tag %1 ist jetzt mit nichts verknüpft: %2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="40"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="44"/>
         <source>Unexpected reply from the Spoolman server.</source>
         <translation>Unerwartete Antwort vom Spoolman-Server.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="517"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="685"/>
         <source>Spoolman %1 or newer is needed (this server: %2).</source>
         <translation>Spoolman %1 oder neuer wird benötigt (dieser Server: %2).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="519"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="687"/>
         <source>unknown</source>
         <translation>unbekannt</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="401"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="556"/>
         <source>Invalid tag UID: %1</source>
         <translation>Ungültige Tag-UID: %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="35"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="39"/>
         <source>Invalid tag UID or spool: %1, %2</source>
         <translation>Ungültige Tag-UID oder Spule: %1, %2</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="239"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="371"/>
         <source>Server address, user name or password is too long for the device.</source>
         <translation>Serveradresse, Benutzername oder Passwort ist zu lang für das Gerät.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="616"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="806"/>
         <source>Tag %1 is already linked to spool %2.</source>
         <translation>Tag %1 ist schon mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="619"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="809"/>
         <source>Tag %1 is already linked to filament %2.</source>
         <translation>Tag %1 ist schon mit Filament %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="574"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="764"/>
         <source>spool %1</source>
         <translation>Spule %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="575"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="765"/>
         <source>filament %1</source>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="577"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="767"/>
         <source>Unlinking tag %1 from %2 failed: %3</source>
         <translation>Lösen von Tag %1 von %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="407"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="562"/>
         <source>Spool %1 has no linked tag.</source>
         <translation>Spule %1 hat kein verknüpftes Tag.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="584"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="774"/>
         <source>Tag %1 was no longer linked to spool %2.</source>
         <translation>Tag %1 war schon nicht mehr mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="586"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="776"/>
         <source>Unlinking tag %1 from spool %2 failed: %3</source>
         <translation>Lösen von Tag %1 von Spule %2 fehlgeschlagen: %3</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="590"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="780"/>
         <source>Tag %1 unlinked from spool %2.</source>
         <translation>Tag %1 von Spule %2 gelöst.</translation>
     </message>
@@ -7856,12 +7916,12 @@ Ohne die Karte kann das Gerät sie nicht benutzen. Wer Gerät und Karte hat, kan
         <translation>Eine andere Spoolman-Anfrage läuft noch.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="744"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="953"/>
         <source>Unencrypted connection</source>
         <translation>Unverschlüsselte Verbindung</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="745"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="954"/>
         <source>%1 uses http:// without encryption. The user name and password can be read on the way to the server.
 
 Send them anyway? An https:// address (e.g. through a reverse proxy) avoids this.</source>
@@ -7870,127 +7930,188 @@ Send them anyway? An https:// address (e.g. through a reverse proxy) avoids this
 Trotzdem senden? Eine https://-Adresse (z. B. über einen Reverse Proxy) vermeidet das.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="772"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="981"/>
         <source>Nothing sent: the password goes over http:// only after you confirm the warning.</source>
         <translation>Nichts gesendet: Über http:// geht das Passwort erst nach Bestätigung der Warnung raus.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="916"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1132"/>
         <source>Connected to Spoolman %1.</source>
         <translation>Mit Spoolman %1 verbunden.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="917"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1133"/>
         <source>Connected to Spoolman %1. Linking tags needs Spoolman %2 or newer.</source>
         <translation>Mit Spoolman %1 verbunden. Zum Verknüpfen von Tags wird Spoolman %2 oder neuer benötigt.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="921"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1137"/>
         <source>Tag %1 linked to spool %2.</source>
         <translation>Tag %1 mit Spule %2 verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="724"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="858"/>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="866"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="933"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1073"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1081"/>
         <source>spool %1</source>
         <translation>Spule %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="859"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1074"/>
         <source>filament %1</source>
         <translation>Filament %1</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="862"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1077"/>
         <source>Move tag</source>
         <translation>Tag umhängen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="704"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="913"/>
         <source>Unlink tag</source>
         <translation>Tag lösen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="107"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="111"/>
         <source>Lighter than the empty spool</source>
         <translation>Leichter als die leere Spule</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="110"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="114"/>
         <source>Nothing left: use &quot;Spool empty&quot;</source>
         <translation>Nichts übrig: „Spule leer“ nehmen</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="723"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="141"/>
+        <source>By number</source>
+        <translation>Nach Nummer</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="142"/>
+        <source>Newest first</source>
+        <translation>Neueste zuerst</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="143"/>
+        <source>Last used first</source>
+        <translation>Zuletzt benutzt</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="144"/>
+        <source>By brand</source>
+        <translation>Nach Marke</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="145"/>
+        <source>By material</source>
+        <translation>Nach Material</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="146"/>
+        <source>By location</source>
+        <translation>Nach Lagerort</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="147"/>
+        <source>Least left first</source>
+        <translation>Wenig übrig zuerst</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="222"/>
+        <source>No spool found</source>
+        <translation>Keine Spule gefunden</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="223"/>
+        <source>No spool without tag found</source>
+        <translation>Keine Spule ohne Tag gefunden</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="224"/>
+        <source>Every spool has a tag</source>
+        <translation>Jede Spule hat ein Tag</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="932"/>
         <source>Is the spool empty?</source>
         <translation>Ist die Spule leer?</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="728"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="937"/>
         <source>This puts %1 into the archive of Spoolman with 0 g left.</source>
         <extracomment>%1 = &quot;spool 5 (Prusament PLA Galaxy Black)&quot;</extracomment>
         <translation>%1 kommt in Spoolman ins Archiv, Rest 0 g.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="730"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="939"/>
         <source>This puts %1 into the archive of Spoolman with 0 g left. Its tags can then be linked to new spools.</source>
         <translation>%1 kommt in Spoolman ins Archiv, Rest 0 g. Ihre Tags werden frei für neue Spulen.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="732"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="941"/>
         <source>This puts %1 into the archive of Spoolman with 0 g left. Its tag can then be linked to a new spool.</source>
         <translation>%1 kommt in Spoolman ins Archiv, Rest 0 g. Ihr Tag wird frei für eine neue Spule.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="734"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="943"/>
         <source>Spool is empty</source>
         <translation>Spule ist leer</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="864"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1079"/>
         <source>Tag %1 is linked to %2. Unlink it there and link it to %3?</source>
         <extracomment>%1 = tag UID, %2 and %3 = &quot;spool 5 (Prusament PLA Galaxy Black)&quot;</extracomment>
         <translation>Tag %1 ist mit %2 verknüpft. Dort lösen und mit %3 verknüpfen?</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="923"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1139"/>
         <source>Tag %1 belongs to spool %2.</source>
         <translation>Tag %1 gehört zu Spule %2.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="927"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1143"/>
         <source>No spool or filament is linked to tag %1.</source>
         <translation>Mit Tag %1 ist keine Spule und kein Filament verknüpft.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="931"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1147"/>
         <source>Tag %1 belongs to filament %2.</source>
         <translation>Tag %1 gehört zu Filament %2.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="932"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1148"/>
         <source>Tag %1 belongs to filament %2 (%3).</source>
         <translation>Tag %1 gehört zu Filament %2 (%3).</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="938"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1154"/>
         <source>Spool %1: %2 g left.</source>
         <extracomment>%2 = grams</extracomment>
         <translation>Spule %1: Rest %2 g.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="941"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1157"/>
         <source>Spool %1 is in the archive.</source>
         <translation>Spule %1 ist im Archiv.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="706"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1160"/>
+        <source>Spool %1 has no location now.</source>
+        <translation>Spule %1 hat jetzt keinen Lagerort.</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="1162"/>
+        <source>Location of spool %1: %2</source>
+        <extracomment>%1 = spool number, %2 = its place</extracomment>
+        <translation>Lagerort von Spule %1: %2</translation>
+    </message>
+    <message>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="915"/>
         <source>Unlink tag %1 from spool %2 in Spoolman? The data on the tag stays.</source>
         <translation>Tag %1 in Spoolman von Spule %2 lösen? Die Daten auf dem Tag bleiben.</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="713"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscSpoolman.cpp" line="922"/>
         <source>Unlink these tags from spool %1 in Spoolman? The data on the tags stays.
 
 %2</source>
@@ -8593,135 +8714,135 @@ Die UID bleibt.</translation>
 <context>
     <name>TigerTagTab</name>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="222"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="223"/>
         <source>full spool</source>
         <translation>volle Spule</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="155"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="156"/>
         <source>Series</source>
         <translation>Serie</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="160"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="161"/>
         <source>Product</source>
         <translation>Produkt</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="161"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="162"/>
         <source>Own values</source>
         <translation>Eigene Werte</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="163"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="164"/>
         <source>Choose a brand to see its products, or enter your own values.</source>
         <translation>Marke auswählen, dann erscheinen ihre Produkte, oder eigene Werte eingeben.</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="209"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="210"/>
         <source>Finish</source>
         <translation>Oberfläche</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="210"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="211"/>
         <source>Second finish</source>
         <translation>Zweite Oberfläche</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="211"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="212"/>
         <source>Color codes</source>
         <translation>Farbcodes</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="213"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="214"/>
         <source>Bed temperature</source>
         <translation>Betttemperatur</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="214"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="641"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="215"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="658"/>
         <source>Drying</source>
         <translation>Trocknen</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="215"/>
-        <location filename="../src/ui/tigertagtab.cpp" line="643"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="216"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="660"/>
         <source>Weight</source>
         <translation>Gewicht</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="216"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="217"/>
         <source>Diameter in mm</source>
         <translation>Durchmesser in mm</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="234"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="235"/>
         <source>Remaining</source>
         <translation>Rest</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="235"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="236"/>
         <source>Transmission distance (TD)</source>
         <translation>Lichtdurchlass (TD)</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="236"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="237"/>
         <source>Message</source>
         <translation>Nachricht</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="247"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="248"/>
         <source>On NTAG213, NTAG215 or NTAG216.</source>
         <translation>Auf NTAG213, NTAG215 oder NTAG216.</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="333"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="334"/>
         <source>none</source>
         <translation>keine</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="639"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="656"/>
         <source>Nozzle</source>
         <translation>Düse</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="640"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="657"/>
         <source>Bed</source>
         <translation>Bett</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="642"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="659"/>
         <source>Diameter</source>
         <translation>Durchmesser</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="644"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="661"/>
         <source>SKU</source>
         <translation>Artikelnr.</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="661"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="678"/>
         <source>Enter the color as 6 hex digits, e.g. FF8800.</source>
         <translation>Gib die Farbe mit 6 Hexziffern ein, z. B. FF8800.</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="704"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="721"/>
         <source>No filament: %1, %2</source>
         <extracomment>%1 = material, %2 = brand</extracomment>
         <translation>Kein Filament: %1, %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="711"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="728"/>
         <source>The tag is prepared for TigerTag, but holds no data yet.</source>
         <translation>Das Tag ist für TigerTag vorbereitet, enthält aber noch keine Daten.</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="713"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="730"/>
         <source>This product is not in the list. Update the databases in the settings.</source>
         <translation>Dieses Produkt steht nicht in der Liste. Aktualisiere die Datenbanken in den Einstellungen.</translation>
     </message>
     <message>
-        <location filename="../src/ui/tigertagtab.cpp" line="715"/>
+        <location filename="../src/ui/tigertagtab.cpp" line="732"/>
         <source>Certified by the manufacturer.</source>
         <translation>Vom Hersteller zertifiziert.</translation>
     </message>
@@ -9239,7 +9360,7 @@ Neu: %4</translation>
         <translation>Block %1: schreiben (Gen 4)</translation>
     </message>
     <message>
-        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="427"/>
+        <location filename="../firmware/libraries/OmniSpoolCore/src/OscBambuFlow.cpp" line="444"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="42"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscMagicClone.cpp" line="153"/>
         <location filename="../firmware/libraries/OmniSpoolCore/src/OscTagResetFlow.cpp" line="155"/>

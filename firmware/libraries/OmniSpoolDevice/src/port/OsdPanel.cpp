@@ -4,6 +4,7 @@
 
 #include "../ui/OsdScroll.h"
 #include "../ui/OsdSent.h"
+#include "../ui/OsdUi.h"
 
 #include <Arduino.h>
 #include <lvgl.h>
@@ -18,6 +19,7 @@
 #include <algorithm>
 #include <atomic>
 #include <initializer_list>
+#include <iterator>
 
 namespace osd::panel {
 
@@ -26,6 +28,9 @@ namespace {
 // LCDWIKI ES3C40P specification, 4.2
 constexpr int PinSck = 12, PinMosi = 11, PinMiso = 13, PinCs = 10, PinDc = 46;
 constexpr int PinBacklight = 45; // high: on
+constexpr int LightHz = 25000, LightBits = 8; // 25 kHz: not audible
+constexpr int Duties[] = {26, 55, 100, 167, 256}; // even steps for the eye
+static_assert(std::size(Duties) == ui::MaxBrightness);
 constexpr int Width = 320, Height = 480, Lines = 48;
 constexpr std::uint16_t TouchAddress = 0x38;
 // ST7796S, MIPI DCS commands
@@ -36,6 +41,8 @@ esp_lcd_panel_io_handle_t g_io = nullptr;
 i2c_master_dev_handle_t g_touch = nullptr;
 lv_display_t *g_display = nullptr;
 bool g_on = true;
+int g_level = ui::MaxBrightness;
+int g_duty = 0;         // of the backlight now
 bool g_swallow = false; // finger that woke the display
 bool g_pressed = false; // last good touch reading
 lv_point_t g_point = {};
@@ -137,6 +144,13 @@ void blankRows(const ui::scroll::Shift &rows, lv_color_t color)
     xSemaphoreGive(g_idle);
 }
 
+void light(int duty)
+{
+    if (duty != g_duty)
+        ledcWrite(PinBacklight, duty);
+    g_duty = duty;
+}
+
 // Waits for running color transfers first
 void setPanel(bool on)
 {
@@ -145,9 +159,9 @@ void setPanel(bool on)
         esp_lcd_panel_io_tx_param(g_io, SleepOut, nullptr, 0);
         vTaskDelay(pdMS_TO_TICKS(120));
         esp_lcd_panel_io_tx_param(g_io, DisplayOn, nullptr, 0);
-        digitalWrite(PinBacklight, HIGH);
+        light(Duties[g_level - 1]);
     } else {
-        digitalWrite(PinBacklight, LOW);
+        light(0);
         esp_lcd_panel_io_tx_param(g_io, DisplayOff, nullptr, 0);
         esp_lcd_panel_io_tx_param(g_io, SleepIn, nullptr, 0);
         vTaskDelay(pdMS_TO_TICKS(6)); // 5 ms before the next command
@@ -269,9 +283,7 @@ void startTouch()
 
 bool begin()
 {
-    pinMode(PinBacklight, OUTPUT);
-    digitalWrite(PinBacklight, LOW);
-    if (!startPanel())
+    if (!ledcAttach(PinBacklight, LightHz, LightBits) || !ledcWrite(PinBacklight, 0) || !startPanel())
         return false;
     startTouch();
     lv_tick_set_cb(tick);
@@ -307,15 +319,22 @@ void wake()
     lv_display_trigger_activity(g_display);
     if (!g_on)
         setPanel(true);
-    digitalWrite(PinBacklight, HIGH); // first time after begin()
+    light(Duties[g_level - 1]); // first time after begin()
 }
 
-#if defined(OSD_SCRIPT)
+void setBrightness(int level)
+{
+    g_level = level;
+    if (g_duty > 0)
+        light(Duties[level - 1]);
+}
+
 bool isOn()
 {
     return g_on;
 }
 
+#if defined(OSD_SCRIPT)
 void touch(int x, int fromY, int toY, int reads)
 {
     g_scriptFrom.x = g_scriptTo.x = x;

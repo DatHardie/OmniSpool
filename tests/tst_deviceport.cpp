@@ -150,6 +150,7 @@ private slots:
     void panelDraws();
     void panelTouch();
     void panelSleeps();
+    void panelBrightness();
     void panelScrolls();
 };
 
@@ -2735,11 +2736,18 @@ std::uint16_t shownAt(int x, int y)
 
 int g_clicks = 0;
 
+// Duty of the backlight, 256: always on
+int light()
+{
+    const std::lock_guard<std::recursive_mutex> lock(esp().lock);
+    return esp().pins[45];
+}
+
 } // namespace
 
 void TestDevicePort::panelStarts()
 {
-    constexpr int Backlight = 45, Touch = 0x38;
+    constexpr int Touch = 0x38;
     esp().lcd = panelTakes;
     esp().i2c = [](int address, const std::vector<std::uint8_t> &sent, std::vector<std::uint8_t> *read) {
         if (address != Touch || g_touchFails || sent != std::vector<std::uint8_t>{0x02})
@@ -2755,9 +2763,13 @@ void TestDevicePort::panelStarts()
     QVERIFY(osd::panel::begin());
     QVERIFY(osd::panel::hasTouch());
     QCOMPARE(g_touchLate, 0);
-    QCOMPARE(esp().pins[Backlight], LOW); // until something is drawn
+    QCOMPARE(light(), 0); // until something is drawn
+    osd::panel::setBrightness(1);
+    QCOMPARE(light(), 0);
     osd::panel::wake();
-    QCOMPARE(esp().pins[Backlight], HIGH);
+    QCOMPARE(light(), 26);
+    osd::panel::setBrightness(5);
+    QCOMPARE(light(), 256);
 }
 
 void TestDevicePort::panelDraws()
@@ -2825,28 +2837,26 @@ void TestDevicePort::panelTouch()
 
 void TestDevicePort::panelSleeps()
 {
-    constexpr int Backlight = 45;
-    const auto light = [&] {
-        const std::lock_guard<std::recursive_mutex> lock(esp().lock);
-        return esp().pins[Backlight];
-    };
     osd::panel::turnOffAfter(0); // never
     osd::panel::wake();
     osd::panel::turnOffAfter(30000);
-    QCOMPARE(light(), HIGH);
+    QCOMPARE(light(), 256);
     esp().skippedUs += 31 * 1000000LL;
     osd::panel::turnOffAfter(0);
-    QCOMPARE(light(), HIGH);
+    QCOMPARE(light(), 256);
+    QVERIFY(osd::panel::isOn());
     g_commands.clear();
     osd::panel::turnOffAfter(30000);
-    QCOMPARE(light(), LOW);
+    QCOMPARE(light(), 0);
+    QVERIFY(!osd::panel::isOn());
     QCOMPARE(g_commands, (std::vector<int>{0x28, 0x10})); // display off, sleep
     // The finger that wakes it clicks nothing
     g_clicks = 0;
     g_commands.clear();
     touchAt(210, 410);
     draw();
-    QCOMPARE(light(), HIGH);
+    QCOMPARE(light(), 256);
+    QVERIFY(osd::panel::isOn());
     QCOMPARE(g_commands, (std::vector<int>{0x11, 0x29}));
     touchAt(0, 0, 0);
     draw();
@@ -2856,6 +2866,41 @@ void TestDevicePort::panelSleeps()
     touchAt(0, 0, 0);
     draw();
     QCOMPARE(g_clicks, 1);
+}
+
+void TestDevicePort::panelBrightness()
+{
+    const auto sleep = [] {
+        esp().skippedUs += 31 * 1000000LL;
+        osd::panel::turnOffAfter(30000);
+        return !osd::panel::isOn() && light() == 0;
+    };
+    osd::panel::wake();
+    int level = 0;
+    for (const int duty : {26, 55, 100, 167, 256}) {
+        osd::panel::setBrightness(++level);
+        QCOMPARE(light(), duty); // at once
+        // Kept in the dark, for tag and finger
+        QVERIFY(sleep());
+        osd::panel::setBrightness(level % 5 + 1);
+        QCOMPARE(light(), 0);
+        osd::panel::setBrightness(level);
+        QCOMPARE(light(), 0);
+        osd::panel::wake();
+        QCOMPARE(light(), duty);
+        QVERIFY(sleep());
+        touchAt(210, 410);
+        draw();
+        touchAt(0, 0, 0);
+        draw();
+        QCOMPARE(light(), duty);
+    }
+    // The UI task wakes it all the time
+    const int writes = esp().dutyWrites;
+    for (int i = 0; i < 100; ++i)
+        osd::panel::wake();
+    osd::panel::setBrightness(5);
+    QCOMPARE(esp().dutyWrites, writes);
 }
 
 // The panel shifts rows, new ones are sent

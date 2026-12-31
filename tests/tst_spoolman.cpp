@@ -33,6 +33,8 @@
 #include <QTest>
 #include <QTimer>
 
+#include <algorithm>
+#include <tuple>
 #include <utility>
 
 using namespace Qt::StringLiterals;
@@ -228,6 +230,28 @@ private slots:
     void parseFilaments();
     void parseFilamentsInvalid_data();
     void parseFilamentsInvalid();
+    void lastUsed_data();
+    void lastUsed();
+    void location_data();
+    void location();
+    void sortSpools_data();
+    void sortSpools();
+    void sortKeepsSpools();
+    void orders();
+    void nothingText();
+    void knownLocations();
+    void flowScan_data();
+    void flowScan();
+    void flowScanInvalid_data();
+    void flowScanInvalid();
+    void flowScanFails();
+    void flowLocations_data();
+    void flowLocations();
+    void flowLocationsFails();
+    void flowRelocate_data();
+    void flowRelocate();
+    void flowRelocateFails();
+    void linkLocations();
 
     void checkServer();
     void basePath();
@@ -1294,6 +1318,492 @@ void TestSpoolman::parseFilamentsInvalid()
     bool ok = true;
     QVERIFY(SpoolmanJobs::parseFilaments(json, &ok).isEmpty());
     QVERIFY(!ok);
+}
+
+void TestSpoolman::lastUsed_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<QByteArray>("expected"); // empty: never
+    const QByteArray good = "2026-12-30T17:05:09Z"_ba;
+    QTest::newRow("whole seconds") << R"(,"last_used":"2026-12-30T17:05:09Z")"_ba << good;
+    QTest::newRow("fraction") << R"(,"last_used":"2026-12-30T17:05:09.123456Z")"_ba << good;
+    QTest::newRow("no zone") << R"(,"last_used":"2026-12-30T17:05:09")"_ba << good;
+    QTest::newRow("missing") << QByteArray() << QByteArray();
+    QTest::newRow("null") << R"(,"last_used":null)"_ba << QByteArray();
+    QTest::newRow("number") << R"(,"last_used":20261230)"_ba << QByteArray();
+    QTest::newRow("empty") << R"(,"last_used":"")"_ba << QByteArray();
+    QTest::newRow("word") << R"(,"last_used":"gestern")"_ba << QByteArray();
+    QTest::newRow("only a date") << R"(,"last_used":"2026-12-30")"_ba << QByteArray();
+    QTest::newRow("space") << R"(,"last_used":"2026-12-30 17:05:09Z")"_ba << QByteArray();
+    QTest::newRow("letters") << R"(,"last_used":"2026-1x-30T17:05:09Z")"_ba << QByteArray();
+    QTest::newRow("month 0") << R"(,"last_used":"2026-00-30T17:05:09Z")"_ba << QByteArray();
+    QTest::newRow("month 13") << R"(,"last_used":"2026-13-30T17:05:09Z")"_ba << QByteArray();
+    QTest::newRow("day 0") << R"(,"last_used":"2026-12-00T17:05:09Z")"_ba << QByteArray();
+    QTest::newRow("day 32") << R"(,"last_used":"2026-12-32T17:05:09Z")"_ba << QByteArray();
+}
+
+// Only for sorting: never costs the list
+void TestSpoolman::lastUsed()
+{
+    QFETCH(QByteArray, json);
+    QFETCH(QByteArray, expected);
+    bool ok = false;
+    const QList<SpoolmanSpool> spools = SpoolmanJobs::parseSpools(R"([{"id":1)" + json + "}]", &ok);
+    QVERIFY(ok && spools.size() == 1);
+    QCOMPARE(QByteArray::fromStdString(spools.first().core.lastUsed), expected);
+}
+
+void TestSpoolman::location_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<QString>("expected");
+    QTest::newRow("text") << R"(,"location":"Shelf A")"_ba << u"Shelf A"_s;
+    QTest::newRow("special letters") << R"(,"location":"K\u00fcche \"2\"")"_ba << u"K\u00fcche \"2\""_s;
+    QTest::newRow("empty") << R"(,"location":"")"_ba << QString();
+    QTest::newRow("missing") << QByteArray() << QString();
+    QTest::newRow("null") << R"(,"location":null)"_ba << QString();
+    QTest::newRow("number") << R"(,"location":2)"_ba << QString();
+    QTest::newRow("list") << R"(,"location":["Shelf A"])"_ba << QString();
+}
+
+void TestSpoolman::location()
+{
+    QFETCH(QByteArray, json);
+    QFETCH(QString, expected);
+    bool ok = false;
+    const QList<SpoolmanSpool> spools = SpoolmanJobs::parseSpools(R"([{"id":1)" + json + "}]", &ok);
+    QVERIFY(ok && spools.size() == 1);
+    QCOMPARE(corebridge::fromStd(spools.first().core.location), expected);
+}
+
+void TestSpoolman::sortSpools_data()
+{
+    using osc::spoolman::Order;
+    QTest::addColumn<Order>("order");
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<QList<int>>("expected");
+    const QByteArray plain = R"([{"id":7},{"id":3},{"id":12}])"_ba;
+    QTest::newRow("number") << Order::Number << plain << QList<int>{3, 7, 12};
+    QTest::newRow("newest") << Order::Newest << plain << QList<int>{12, 7, 3};
+    // Never used: at the end, newest first
+    QTest::newRow("last used") << Order::LastUsed << R"([
+        {"id":1},{"id":2,"last_used":"2026-12-02T10:00:00Z"},{"id":3,"last_used":"2026-12-30T09:00:00Z"},
+        {"id":4,"last_used":"x"},{"id":6,"last_used":"2026-12-30T09:00:01Z"},
+        {"id":9,"last_used":"2025-12-31T23:59:59Z"},{"id":5,"last_used":"2026-12-30T09:00:00.5Z"}])"_ba
+                               << QList<int>{6, 3, 5, 2, 9, 4, 1};
+    QTest::newRow("brand") << Order::Brand << R"([
+        {"id":1,"filament":{"name":"Red","material":"PLA"}},
+        {"id":2,"filament":{"name":"Red","material":"PLA","vendor":{"name":"Zeta"}}},
+        {"id":3,"filament":{"name":"Red","material":"PLA","vendor":{"name":"alpha"}}},
+        {"id":4,"filament":{"name":"Blue","material":"PLA","vendor":{"name":"Alpha"}}},
+        {"id":5,"filament":{"name":"Black","vendor":{"name":"Alpha"}}},
+        {"id":6,"filament":{"name":"Red","material":"ABS","vendor":{"name":"\u00c4lpha"}}},
+        {"id":7,"filament":{"name":"Red","material":"PLA","vendor":{"name":"Alpha Two"}}},
+        {"id":8},{"id":10,"filament":{"name":"red","material":"pla","vendor":{"name":"ALPHA"}}},
+        {"id":9,"filament":{"material":"PLA","vendor":{"name":"Alpha"}}}])"_ba
+                            << QList<int>{6, 4, 3, 10, 9, 5, 7, 2, 1, 8};
+    QTest::newRow("material") << Order::Material << R"([
+        {"id":1,"filament":{"name":"Red","vendor":{"name":"A"}}},
+        {"id":2,"filament":{"name":"Red","material":"PLA+","vendor":{"name":"A"}}},
+        {"id":3,"filament":{"name":"Red","material":"PLA"}},
+        {"id":4,"filament":{"name":"Red","material":"pla","vendor":{"name":"B"}}},
+        {"id":5,"filament":{"name":"Red","material":"PETG","vendor":{"name":"Z"}}}])"_ba
+                               << QList<int>{5, 4, 3, 2, 1};
+    QTest::newRow("location") << Order::Location << R"([
+        {"id":1},{"id":2,"location":"Shelf B"},{"id":4,"location":"shelf a"},{"id":3,"location":"Shelf A"},
+        {"id":5,"location":""},{"id":6,"location":"\u00d6fen"}])"_ba
+                               << QList<int>{6, 3, 4, 2, 1, 5};
+    QTest::newRow("least left") << Order::Left << R"([
+        {"id":1},{"id":2,"remaining_weight":1000},{"id":3,"remaining_weight":0},{"id":4,"remaining_weight":90.5},
+        {"id":6,"remaining_weight":90},{"id":5,"remaining_weight":90},{"id":7,"remaining_weight":null}])"_ba
+                                 << QList<int>{3, 5, 6, 4, 2, 1, 7};
+    for (const Order order : osc::spoolman::Orders) {
+        QTest::addRow("empty list, %s", osc::spoolman::orderId(order)) << order << "[]"_ba << QList<int>{};
+        QTest::addRow("one spool, %s", osc::spoolman::orderId(order)) << order << R"([{"id":4}])"_ba << QList<int>{4};
+    }
+}
+
+void TestSpoolman::sortSpools()
+{
+    QFETCH(osc::spoolman::Order, order);
+    QFETCH(QByteArray, json);
+    QFETCH(QList<int>, expected);
+    std::vector<osc::spoolman::Spool> spools;
+    QVERIFY(SpoolmanClient::parser().spools(corebridge::toBytes(json), &spools));
+    for (int i = 0; i < 2; ++i) { // sorted ones stay so
+        osc::spoolman::sortSpools(&spools, order);
+        QList<int> ids;
+        for (const osc::spoolman::Spool &s : spools)
+            ids.append(s.id);
+        QCOMPARE(ids, expected);
+    }
+}
+
+// Each number keeps its data
+void TestSpoolman::sortKeepsSpools()
+{
+    constexpr int Count = 3000;
+    std::vector<osc::spoolman::Spool> spools;
+    for (int id = Count; id > 0; --id) {
+        osc::spoolman::Spool spool;
+        spool.id = id;
+        spool.vendor = "Maker " + std::to_string(id % 7);
+        spool.location = "Shelf " + std::to_string(id % 11);
+        spool.filament = "Color " + std::to_string(id);
+        spool.remainingWeight = id % 13;
+        spool.tags = {std::to_string(100000 + id)};
+        spools.push_back(std::move(spool));
+    }
+    for (const osc::spoolman::Order order : osc::spoolman::Orders) {
+        osc::spoolman::sortSpools(&spools, order);
+        QCOMPARE(spools.size(), std::size_t(Count));
+        std::vector<bool> seen(Count + 1);
+        for (const osc::spoolman::Spool &s : spools) {
+            QVERIFY(s.id > 0 && s.id <= Count && !seen[std::size_t(s.id)]);
+            seen[std::size_t(s.id)] = true;
+            QCOMPARE(s.vendor, "Maker " + std::to_string(s.id % 7));
+            QCOMPARE(s.location, "Shelf " + std::to_string(s.id % 11));
+            QCOMPARE(s.filament, "Color " + std::to_string(s.id));
+            QCOMPARE(s.tags, std::vector{std::to_string(100000 + s.id)});
+        }
+    }
+}
+
+// The names are in the settings of users
+void TestSpoolman::orders()
+{
+    using osc::spoolman::Order;
+    QByteArrayList ids, texts;
+    for (const Order order : osc::spoolman::Orders) {
+        ids.append(osc::spoolman::orderId(order));
+        texts.append(QByteArray::fromStdString(osc::spoolman::orderText(order).render()));
+        QCOMPARE(osc::spoolman::orderOf(osc::spoolman::orderId(order)), order);
+    }
+    QCOMPARE(ids.join(' '), "number newest last_used brand material location left"_ba);
+    QCOMPARE(texts.join('|'), "By number|Newest first|Last used first|By brand|By material|By location|"
+                              "Least left first"_ba);
+    for (const char *id : {"", "LEFT", "x", "number "})
+        QCOMPARE(osc::spoolman::orderOf(id), Order::Number);
+}
+
+void TestSpoolman::nothingText()
+{
+    const auto text = [](std::size_t loaded, bool withoutTag, bool searched) {
+        return QByteArray::fromStdString(osc::spoolman::nothingText(loaded, withoutTag, searched).render());
+    };
+    QCOMPARE(text(3, true, false), "Every spool has a tag"_ba);
+    QCOMPARE(text(3, true, true), "No spool without tag found"_ba);
+    QCOMPARE(text(3, false, true), "No spool found"_ba);
+    // A server without spools
+    for (const bool withoutTag : {false, true}) {
+        for (const bool searched : {false, true})
+            QCOMPARE(text(0, withoutTag, searched), "No spool found"_ba);
+    }
+    osc::spoolman::Spool spool;
+    QVERIFY(!spool.isTagged());
+    spool.tags = {"04A1B2C3"};
+    QVERIFY(spool.isTagged());
+}
+
+void TestSpoolman::knownLocations()
+{
+    using Places = std::vector<std::string>;
+    std::vector<osc::spoolman::Spool> spools(6);
+    spools[0].location = "Shelf B";
+    spools[1].location = "Dry box";
+    spools[2].location = "shelf a";
+    spools[3].location = "Shelf B";
+    spools[4].location = "Drawer";
+    const Places all = osc::spoolman::knownLocations({"Voron", "", "Drawer", "Voron"}, spools);
+    QCOMPARE(all, (Places{"Voron", "Drawer", "Dry box", "shelf a", "Shelf B"}));
+    std::reverse(spools.begin(), spools.end());
+    QCOMPARE(osc::spoolman::knownLocations({"Voron", "", "Drawer", "Voron"}, spools), all);
+    QCOMPARE(osc::spoolman::knownLocations({}, spools), (Places{"Drawer", "Dry box", "shelf a", "Shelf B"}));
+    QCOMPARE(osc::spoolman::knownLocations({"B", "A"}, {}), (Places{"B", "A"}));
+    QVERIFY(osc::spoolman::knownLocations({}, {}).empty());
+}
+
+void TestSpoolman::flowScan_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<int>("spool"); // 0: none
+    QTest::addColumn<int>("filament");
+    QTest::newRow("spool") << R"({"uid":"04A1B2C3","reader_id":"x","created":false,"matched_filament_id":null,
+        "matched_spool_id":17,"spool":{"id":17,"remaining_weight":215,"archived":true,
+        "filament":{"id":2,"name":"Chalky Blue"},"tags":[{"uid":"04A1B2C3"}]}})"_ba << 17 << 0;
+    QTest::newRow("filament") << R"({"uid":"04A1B2C3","matched_spool_id":null,"matched_filament_id":7,
+        "filament":{"id":7,"tags":[{"uid":"AABB"},{"uid":"04:a1:b2:c3"}]}})"_ba << 0 << 7;
+    QTest::newRow("not linked") << R"({"uid":"04A1B2C3","matched_spool_id":null,"matched_filament_id":null})"_ba
+                                << 0 << 0;
+    QTest::newRow("nulls") << R"({"uid":"04A1B2C3","spool":null,"filament":null})"_ba << 0 << 0;
+    // Not trusted: another tag's spool
+    QTest::newRow("other tag") << R"({"uid":"04A1B2C3","matched_spool_id":17,
+        "spool":{"id":17,"tags":[{"uid":"04A1B2C4"}]}})"_ba << 0 << 0;
+    QTest::newRow("no tags") << R"({"uid":"04A1B2C3","matched_spool_id":17,"spool":{"id":17}})"_ba << 0 << 0;
+}
+
+// One request, twice with the same flow
+void TestSpoolman::flowScan()
+{
+    QFETCH(QByteArray, json);
+    QFETCH(int, spool);
+    QFETCH(int, filament);
+    using Kind = Flow::Next::Kind;
+    Flow flow(SpoolmanClient::parser());
+    for (const char *reader : {"omnispool-1a2b3c", ""}) {
+        flow.scan("04:a1:b2:c3", reader);
+        QVERIFY(flow.begin({}).kind == Kind::Login);
+        Flow::Next next = flow.loggedIn();
+        QVERIFY(next.kind == Kind::Send);
+        QCOMPARE(next.request.verb, "POST");
+        QCOMPARE(next.request.path, "/api/v1/tag/scan");
+        QVERIFY(next.request.query.empty());
+        QCOMPARE(next.request.body, *reader ? R"({"reader_id":"omnispool-1a2b3c","uid":"04A1B2C3"})"
+                                            : R"({"uid":"04A1B2C3"})");
+        next = flow.answered(answered(200, json.constData()));
+        QVERIFY(next.kind == Kind::Finished && next.log.empty());
+        const Flow::Outcome outcome = flow.takeOutcome();
+        QVERIFY(outcome.ok() && outcome.message.isEmpty());
+        QCOMPARE(outcome.spools.empty() ? 0 : outcome.spools.front().id, spool);
+        QCOMPARE(outcome.filaments.empty() ? 0 : outcome.filaments.front().id, filament);
+        if (spool)
+            QVERIFY(outcome.spools.front().archived && outcome.spools.front().remainingWeight == 215.);
+    }
+}
+
+void TestSpoolman::flowScanInvalid_data()
+{
+    QTest::addColumn<QByteArray>("json");
+    QTest::newRow("empty") << QByteArray();
+    QTest::newRow("page") << "<html></html>"_ba;
+    QTest::newRow("list") << "[]"_ba;
+    QTest::newRow("no uid") << R"({"matched_spool_id":null,"matched_filament_id":null})"_ba;
+    QTest::newRow("uid number") << R"({"uid":4})"_ba;
+    QTest::newRow("spool text") << R"({"uid":"04A1B2C3","matched_spool_id":17,"spool":"17"})"_ba;
+    QTest::newRow("spool without id") << R"({"uid":"04A1B2C3","matched_spool_id":17,"spool":{}})"_ba;
+    QTest::newRow("spool missing") << R"({"uid":"04A1B2C3","matched_spool_id":17})"_ba;
+    QTest::newRow("spool not matched") << R"({"uid":"04A1B2C3","spool":{"id":17}})"_ba;
+    QTest::newRow("filament list") << R"({"uid":"04A1B2C3","matched_filament_id":7,"filament":[]})"_ba;
+    QTest::newRow("filament missing") << R"({"uid":"04A1B2C3","matched_filament_id":7,"filament":null})"_ba;
+}
+
+void TestSpoolman::flowScanInvalid()
+{
+    QFETCH(QByteArray, json);
+    Flow flow(SpoolmanClient::parser());
+    flow.scan("04A1B2C3", {});
+    flow.begin({});
+    flow.loggedIn();
+    QVERIFY(flow.answered(answered(200, json.constData())).kind == Flow::Next::Kind::Finished);
+    QCOMPARE(flow.outcome().code, "bad_reply");
+    QVERIFY(flow.outcome().spools.empty() && flow.outcome().filaments.empty());
+}
+
+void TestSpoolman::flowScanFails()
+{
+    using Kind = Flow::Next::Kind;
+    Flow flow(SpoolmanClient::parser());
+    const auto ask = [&flow] {
+        flow.begin({});
+        return flow.loggedIn();
+    };
+    // No request without a tag
+    for (const char *uid : {"", "04A", "xyz"}) {
+        flow.scan(uid, "r");
+        QVERIFY(ask().kind == Kind::Finished);
+        QCOMPARE(flow.outcome().code, "invalid_argument");
+        QVERIFY(!flow.outcome().sent);
+    }
+    flow.scan("04A1B2C3", "r");
+    // Older servers do not know it: which version?
+    ask();
+    Flow::Next next = flow.answered(answered(404, R"({"detail":"Not Found"})"));
+    QVERIFY(next.kind == Kind::Send);
+    QCOMPARE(next.request.verb + ' ' + next.request.path, "GET /api/v1/info");
+    QVERIFY(flow.answered(answered(200, R"({"version":"0.26.1"})")).kind == Kind::Finished);
+    QCOMPARE(flow.outcome().code, "too_old");
+    QCOMPARE(flow.outcome().message.render(), "Spoolman 0.27.0 or newer is needed (this server: 0.26.1).");
+    // New enough, or no Spoolman at all
+    for (const auto &[status, body, code] : {std::tuple{200, R"({"version":"0.27.1"})", "http"},
+                                             std::tuple{404, "", "http"}, std::tuple{200, "<html>", "bad_reply"}}) {
+        ask();
+        flow.answered(answered(404));
+        QVERIFY(flow.answered(answered(status, body)).kind == Kind::Finished);
+        QCOMPARE(flow.outcome().code, code);
+    }
+    ask();
+    flow.answered(answered(404));
+    flow.answered(answered(200, R"({"version":"0.27.1"})"));
+    QCOMPARE(flow.outcome().httpStatus, 404);
+    QCOMPARE(flow.outcome().message.render(), "The Spoolman server answered with HTTP 404.");
+    for (const int status : {302, 400, 401, 500}) {
+        ask();
+        QVERIFY(flow.answered(answered(status)).kind == Kind::Finished);
+        QCOMPARE(flow.outcome().code, "http");
+        QCOMPARE(flow.outcome().httpStatus, status);
+    }
+    // It changes nothing: no "maybe saved"
+    for (const auto &[kind, code] : {std::pair{Response::Kind::Timeout, "timeout"},
+                                     std::pair{Response::Kind::Unreachable, "network"}}) {
+        ask();
+        QVERIFY(flow.answered({kind, 0, {}, {}, osc::Text("", "10")}).kind == Kind::Finished);
+        QCOMPARE(flow.outcome().code, code);
+        QVERIFY(!flow.outcome().sent && !flow.outcome().message.isEmpty());
+    }
+}
+
+void TestSpoolman::flowLocations_data()
+{
+    QTest::addColumn<int>("status");
+    QTest::addColumn<QByteArray>("json");
+    QTest::addColumn<QStringList>("expected");
+    const QStringList none;
+    QTest::newRow("some") << 200 << R"({"value":"[\"Shelf B\", \"Dry box\"]","is_set":true,"type":"array"})"_ba
+                          << QStringList{u"Shelf B"_s, u"Dry box"_s};
+    QTest::newRow("special letters") << 200 << R"({"value":"[\"K\u00fcche, \\\"2\\\"\",\"a\\\\b]\"]"})"_ba
+                                     << QStringList{u"K\u00fcche, \"2\""_s, u"a\\b]"_s};
+    QTest::newRow("not set") << 200 << R"({"value":"[]","is_set":false,"type":"array"})"_ba << none;
+    QTest::newRow("no texts") << 200 << R"({"value":"[1,null,\"Shelf\",{\"a\":1},[\"b\"],\"\"]"})"_ba
+                              << QStringList{u"Shelf"_s};
+    QTest::newRow("cut off") << 200 << R"({"value":"[\"Shelf\",\"Dr"})"_ba << none;
+    QTest::newRow("no list") << 200 << R"({"value":"Shelf"})"_ba << none;
+    QTest::newRow("empty text") << 200 << R"({"value":""})"_ba << none;
+    QTest::newRow("value is a list") << 200 << R"({"value":["Shelf"]})"_ba << none;
+    QTest::newRow("no value") << 200 << "{}"_ba << none;
+    QTest::newRow("no object") << 200 << "[]"_ba << none;
+    QTest::newRow("page") << 200 << "<html></html>"_ba << none;
+    QTest::newRow("unknown setting") << 404 << R"({"message":"no such setting"})"_ba << none;
+    QTest::newRow("server error") << 500 << QByteArray() << none;
+}
+
+// Without Spoolman's list: the spools' places are left
+void TestSpoolman::flowLocations()
+{
+    QFETCH(int, status);
+    QFETCH(QByteArray, json);
+    QFETCH(QStringList, expected);
+    using Kind = Flow::Next::Kind;
+    Flow flow(SpoolmanClient::parser());
+    flow.locations();
+    for (int i = 0; i < 2; ++i) {
+        QVERIFY(flow.begin({}).kind == Kind::Login);
+        const Flow::Next next = flow.loggedIn();
+        QCOMPARE(next.request.verb + ' ' + next.request.path, "GET /api/v1/setting/locations");
+        QVERIFY(next.request.query.empty() && next.request.body.empty());
+        QVERIFY(flow.answered(answered(status, json.constData())).kind == Kind::Finished);
+        QVERIFY(flow.outcome().ok() && flow.outcome().message.isEmpty());
+        QCOMPARE(corebridge::toQStringList(flow.outcome().locations), expected);
+    }
+}
+
+void TestSpoolman::flowLocationsFails()
+{
+    Flow flow(SpoolmanClient::parser());
+    flow.locations();
+    for (const auto &[kind, code] : {std::pair{Response::Kind::Timeout, "timeout"},
+                                     std::pair{Response::Kind::Unreachable, "network"}}) {
+        flow.begin({});
+        flow.loggedIn();
+        QVERIFY(flow.answered({kind, 0, {}, {}, osc::Text("", "10")}).kind == Flow::Next::Kind::Finished);
+        QCOMPARE(flow.outcome().code, code);
+        QVERIFY(flow.outcome().locations.empty());
+        QVERIFY(!flow.outcome().sent && !flow.outcome().message.isEmpty());
+    }
+}
+
+void TestSpoolman::flowRelocate_data()
+{
+    QTest::addColumn<QString>("place");
+    QTest::addColumn<QString>("sent");
+    QTest::addColumn<QString>("message");
+    const QString long64(int(osc::spoolman::MaxLocation), u'\u00fc');
+    QTest::newRow("new place") << u"Shelf 2"_s << u"Shelf 2"_s << u"Location of spool 17: Shelf 2"_s;
+    QTest::newRow("special letters") << u"K\u00fcche \"2\" \\"_s << u"K\u00fcche \"2\" \\"_s
+                                     << u"Location of spool 17: K\u00fcche \"2\" \\"_s;
+    QTest::newRow("64 letters") << long64 << long64 << u"Location of spool 17: "_s + long64;
+    QTest::newRow("spaces around") << u"  Shelf 2 "_s << u"Shelf 2"_s << u"Location of spool 17: Shelf 2"_s;
+    QTest::newRow("none") << QString() << QString() << u"Spool 17 has no location now."_s;
+    QTest::newRow("only spaces") << u"   "_s << QString() << u"Spool 17 has no location now."_s;
+}
+
+// One field, nothing else of the spool
+void TestSpoolman::flowRelocate()
+{
+    QFETCH(QString, place);
+    QFETCH(QString, sent);
+    QFETCH(QString, message);
+    using Kind = Flow::Next::Kind;
+    Flow flow(SpoolmanClient::parser());
+    flow.relocate(17, corebridge::toStd(place));
+    QVERIFY(flow.begin({}).kind == Kind::Login); // no question
+    const Flow::Next next = flow.loggedIn();
+    QCOMPARE(next.request.verb, "PATCH");
+    QCOMPARE(next.request.path, "/api/v1/spool/17");
+    QCOMPARE(QJsonDocument::fromJson(QByteArray::fromStdString(next.request.body)).object(),
+             (QJsonObject{{u"location"_s, sent}}));
+    QVERIFY(flow.answered(answered(200, R"({"id":17})")).kind == Kind::Finished);
+    QVERIFY(flow.outcome().ok() && flow.outcome().sent);
+    QCOMPARE(corebridge::fromStd(flow.outcome().message.render()), message);
+}
+
+void TestSpoolman::flowRelocateFails()
+{
+    using Kind = Flow::Next::Kind;
+    Flow flow(SpoolmanClient::parser());
+    flow.relocate(17, "Shelf 2");
+    const auto end = [&flow](const Response &response) {
+        flow.begin({});
+        flow.loggedIn();
+        return flow.answered(response).kind == Kind::Finished;
+    };
+    for (const int status : {404, 422, 500}) {
+        QVERIFY(end(answered(status, R"({"message":"no"})")));
+        QCOMPARE(flow.outcome().code, "http");
+        QCOMPARE(flow.outcome().httpStatus, status);
+        QVERIFY(flow.outcome().sent);
+    }
+    // No answer in time: it may be saved
+    QVERIFY(end({Response::Kind::Timeout, 0, {}, {}, osc::Text("", "10")}));
+    QCOMPARE(flow.outcome().code, "timeout");
+    QVERIFY(flow.outcome().sent);
+    QVERIFY(end({Response::Kind::Unreachable, 0, {}, {}, osc::Text("", "x")}));
+    QCOMPARE(flow.outcome().code, "network");
+    QVERIFY(!flow.outcome().sent);
+    // After a weighing with the same flow
+    osc::spoolman::Spool spool;
+    spool.id = 5;
+    spool.fullWeight = 1000;
+    flow.weigh(spool, 408, 193);
+    QVERIFY(!end(answered(200, "{}")));
+    flow.relocate(17, "Shelf 2");
+    QVERIFY(end(answered(200, "{}")));
+    QVERIFY(flow.outcome().ok());
+}
+
+// Both through the Qt part
+void TestSpoolman::linkLocations()
+{
+    SpoolmanLink link(nullptr); // would crash on a question
+    link.setServer(m_fake->url());
+    m_fake->reply(200, R"({"value":"[\"Shelf B\"]"})"_ba);
+    SpoolmanLink::Result result;
+    bool done = false;
+    const auto take = [&](const SpoolmanLink::Result &r) {
+        result = r;
+        done = true;
+    };
+    link.locations(take);
+    QTRY_VERIFY(done);
+    QVERIFY(result.ok());
+    QCOMPARE(result.locations, QStringList{u"Shelf B"_s});
+    done = false;
+    m_fake->reply(200, R"({"id":17})"_ba);
+    link.relocate(17, u"K\u00fcche"_s, take);
+    QTRY_VERIFY(done);
+    QVERIFY(result.ok() && result.sent && result.locations.isEmpty());
+    QCOMPARE(result.message, u"Location of spool 17: K\u00fcche"_s);
+    QCOMPARE(m_fake->lines(), (QByteArrayList{"GET /api/v1/setting/locations"_ba, "PATCH /api/v1/spool/17"_ba}));
+    QCOMPARE(m_fake->requests.last().body, R"({"location":"K)" "\xC3\xBC" R"(che"})");
 }
 
 // ---------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 #include "OscSpoolman.h"
 
+#include "OscJsonList.h"
 #include "OscOpenSpool.h"
 #include "OscProtocol.h"
 #include "OscReply.h"
@@ -9,6 +10,9 @@
 #include <array>
 #include <cmath>
 #include <iterator>
+#include <limits>
+#include <string_view>
+#include <tuple>
 
 namespace osc::spoolman {
 
@@ -109,6 +113,134 @@ Text weighProblem(const Spool &spool, double scale, double emptySpool)
     if (scale <= emptySpool && spool.fullWeight <= 0)
         return OSC_TR("SpoolmanLink", "Nothing left: use \"Spool empty\"");
     return {};
+}
+
+const char *orderId(Order order)
+{
+    switch (order) {
+    case Order::Number: return "number";
+    case Order::Newest: return "newest";
+    case Order::LastUsed: return "last_used";
+    case Order::Brand: return "brand";
+    case Order::Material: return "material";
+    case Order::Location: return "location";
+    case Order::Left: return "left";
+    }
+    return "";
+}
+
+Order orderOf(const std::string &id)
+{
+    const auto order = std::find_if(std::begin(Orders), std::end(Orders), [&id](Order o) { return id == orderId(o); });
+    return order == std::end(Orders) ? Order::Number : *order;
+}
+
+Text orderText(Order order)
+{
+    switch (order) {
+    case Order::Number: return OSC_TR("SpoolmanLink", "By number");
+    case Order::Newest: return OSC_TR("SpoolmanLink", "Newest first");
+    case Order::LastUsed: return OSC_TR("SpoolmanLink", "Last used first");
+    case Order::Brand: return OSC_TR("SpoolmanLink", "By brand");
+    case Order::Material: return OSC_TR("SpoolmanLink", "By material");
+    case Order::Location: return OSC_TR("SpoolmanLink", "By location");
+    case Order::Left: return OSC_TR("SpoolmanLink", "Least left first");
+    }
+    return {};
+}
+
+void sortSpools(std::vector<Spool> *spools, Order order)
+{
+    struct Key
+    {
+        double number = 0;
+        std::size_t from = 0, size = 0; // in texts
+        int tie = 0;
+        std::size_t at = 0;
+    };
+    std::string texts; // one block: spares a display's memory
+    const auto add = [&texts](const std::string &part) {
+        texts += part.empty() ? "\xFF" : fold(part); // missing ones last
+        texts += '\0';
+    };
+    std::vector<Key> keys;
+    keys.reserve(spools->size());
+    for (const Spool &s : *spools) {
+        Key key;
+        key.from = texts.size();
+        key.tie = s.id;
+        key.at = keys.size();
+        switch (order) {
+        case Order::Number:
+            break;
+        case Order::Newest:
+            key.tie = -s.id;
+            break;
+        case Order::LastUsed:
+            // Below 0, so later is less; never: 0
+            for (const char c : s.lastUsed) {
+                if (isDigit(c))
+                    key.number = key.number * 10 - (c - '0');
+            }
+            if (s.lastUsed.empty())
+                key.tie = -s.id;
+            break;
+        case Order::Brand:
+            add(s.vendor);
+            add(s.material);
+            add(s.filament);
+            break;
+        case Order::Material:
+            add(s.material);
+            add(s.vendor);
+            add(s.filament);
+            break;
+        case Order::Location:
+            add(s.location);
+            break;
+        case Order::Left:
+            key.number = s.remainingWeight.value_or(std::numeric_limits<double>::infinity());
+            break;
+        }
+        key.size = texts.size() - key.from;
+        keys.push_back(key);
+    }
+    const auto rank = [all = std::string_view(texts)](const Key &key) {
+        return std::tuple(key.number, all.substr(key.from, key.size), key.tie);
+    };
+    std::sort(keys.begin(), keys.end(), [&rank](const Key &a, const Key &b) { return rank(a) < rank(b); });
+    std::vector<Spool> sorted;
+    sorted.reserve(keys.size());
+    for (const Key &key : keys)
+        sorted.push_back(std::move((*spools)[key.at]));
+    *spools = std::move(sorted);
+}
+
+Text nothingText(std::size_t loaded, bool withoutTag, bool searched)
+{
+    if (!withoutTag || loaded == 0)
+        return OSC_TR("SpoolmanLink", "No spool found");
+    return searched ? OSC_TR("SpoolmanLink", "No spool without tag found")
+                    : OSC_TR("SpoolmanLink", "Every spool has a tag");
+}
+
+std::vector<std::string> knownLocations(const std::vector<std::string> &own, const std::vector<Spool> &spools)
+{
+    std::vector<std::string> places;
+    const auto add = [&places](const std::string &place) {
+        if (!place.empty() && std::find(places.begin(), places.end(), place) == places.end())
+            places.push_back(place);
+    };
+    for (const std::string &place : own)
+        add(place);
+    const auto listed = static_cast<std::ptrdiff_t>(places.size());
+    for (const Spool &spool : spools)
+        add(spool.location);
+    // The same whatever the order of the spools
+    std::sort(places.begin() + listed, places.end(), [](const std::string &a, const std::string &b) {
+        return std::pair(fold(a), a) < std::pair(fold(b), b);
+    });
+    return places;
 }
 
 bool versionAtLeast(const std::string &version, int major, int minor, int patch)
@@ -317,6 +449,16 @@ Job::Next Job::findFilaments(const std::string &uid)
     return begin(Kind::FindFilaments, {uid}, 0, {});
 }
 
+Job::Next Job::scan(const std::string &uid, const std::string &readerId)
+{
+    if (Next invalid = begin(Kind::Scan, {uid}, 0, {}); invalid.finished)
+        return invalid;
+    JsonObject body{{"uid", jsonString(m_uids.front())}};
+    if (!readerId.empty())
+        jsonInsert(&body, "reader_id", jsonString(readerId));
+    return send(State::Scan, "POST", "/tag/scan", {}, compactJson(body));
+}
+
 Job::Next Job::fetchHolder(const Holder &holder, const std::string &uid)
 {
     begin(holder.spoolId > 0 ? Kind::FindSpools : Kind::FindFilaments, {uid}, 0, {});
@@ -379,6 +521,18 @@ Job::Next Job::archive()
     return patch(fields);
 }
 
+Job::Next Job::fetchLocations()
+{
+    begin(Kind::Locations, {}, 0, {});
+    return send(State::Places, "GET", "/setting/locations");
+}
+
+Job::Next Job::relocate(int spoolId, const std::string &location)
+{
+    begin(Kind::Relocate, {}, spoolId, {});
+    return patch({{"location", jsonString(location)}});
+}
+
 Job::Next Job::begin(Kind kind, const std::vector<std::string> &uids, int spoolId, const std::string &format)
 {
     m_kind = kind;
@@ -391,9 +545,10 @@ Job::Next Job::begin(Kind kind, const std::vector<std::string> &uids, int spoolI
     m_version.clear();
     m_spools.clear();
     m_filaments.clear();
+    m_locations.clear();
     m_log.clear();
     m_changed = m_byScale = false;
-    const bool find = kind == Kind::FindSpools || kind == Kind::FindFilaments;
+    const bool find = kind == Kind::FindSpools || kind == Kind::FindFilaments || kind == Kind::Scan;
     const bool change = kind == Kind::Link || kind == Kind::Move || kind == Kind::Unlink;
     for (const std::string &uid : uids) {
         const std::string normalized = normalizeUid(uid);
@@ -478,6 +633,19 @@ Job::Next Job::answered(const Response &response)
     }
     case State::List:
         return m_result.ok() ? onList(response.body) : finish();
+    case State::Scan:
+        // Unknown to older servers: ask for the version
+        if (status == 404)
+            return send(State::Info, "GET", "/info");
+        return m_result.ok() ? onList(response.body) : finish();
+    case State::Places:
+        // A server without them has none
+        if (response.kind == Response::Kind::Answer) {
+            m_result = {};
+            m_result.httpStatus = status;
+            readLocations(response.body);
+        }
+        break;
     case State::Delete:
         return onDeleted();
     case State::Post:
@@ -528,10 +696,15 @@ Job::Next Job::afterInfo()
     case Kind::Move:
     case Kind::Unlink:
         return deleteTag();
+    case Kind::Scan: // new enough, but refused
+        m_result.httpStatus = 404;
+        return fail(Error::Http, OSC_TR("SpoolmanClient", "The Spoolman server answered with HTTP %1.").arg(404));
     case Kind::Check:
     case Kind::Spools:
     case Kind::Weigh:
     case Kind::Retire:
+    case Kind::Locations:
+    case Kind::Relocate:
         break;
     }
     return finish();
@@ -546,19 +719,36 @@ Job::Next Job::search()
 
 Job::Next Job::onList(const Bytes &body)
 {
-    const bool good = m_kind == Kind::FindFilaments ? m_parser.filaments(body, &m_filaments)
-                                                    : m_parser.spools(body, &m_spools);
+    const bool good = m_kind == Kind::Scan            ? m_parser.scan(body, &m_spools, &m_filaments)
+                      : m_kind == Kind::FindFilaments ? m_parser.filaments(body, &m_filaments)
+                                                      : m_parser.spools(body, &m_spools);
     if (!good) {
         m_spools.clear();
         m_filaments.clear();
         return fail(Error::BadReply, badReply());
     }
     // Do not trust the filter alone
-    if (m_kind == Kind::FindSpools)
+    if (m_kind != Kind::Spools) {
         m_spools = withTag(m_spools, m_uids.front());
-    else if (m_kind == Kind::FindFilaments)
         m_filaments = withTag(m_filaments, m_uids.front());
+    }
     return finish();
+}
+
+// "value" holds a JSON list as text
+void Job::readLocations(const Bytes &body)
+{
+    JsonObject setting;
+    const std::string list = m_parser.object(body, &setting) ? stringAt(setting, "value") : std::string();
+    JsonList names(list.size(), [this](const std::string &json) {
+        JsonObject one;
+        std::string name = m_parser.object("{\"name\":" + json + '}', &one) ? stringAt(one, "name") : std::string();
+        if (!name.empty())
+            m_locations.push_back(std::move(name));
+        return true;
+    });
+    if (!names.feed(list.data(), list.size()) || !names.isComplete())
+        m_locations.clear();
 }
 
 Job::Next Job::deleteTag()
@@ -681,6 +871,25 @@ void Flow::find(const std::string &uid)
     const std::string normalized = normalizeUid(uid);
     m_action = Action::FindSpools;
     m_uids = {normalized.empty() ? uid : normalized};
+}
+
+void Flow::scan(const std::string &uid, const std::string &readerId)
+{
+    m_action = Action::Scan;
+    m_uids = {uid};
+    m_readerId = readerId;
+}
+
+void Flow::locations()
+{
+    m_action = Action::Locations;
+}
+
+void Flow::relocate(int spoolId, const std::string &location)
+{
+    m_action = Action::Relocate;
+    m_spoolId = spoolId;
+    m_location = trimmed(location);
 }
 
 Flow::Next Flow::begin(const std::string &plainServer)
@@ -821,10 +1030,16 @@ Flow::Next Flow::run(Action action)
         return advance(m_job.findSpools(uid()));
     case Action::FindFilaments:
         return advance(m_job.findFilaments(uid()));
+    case Action::Scan:
+        return advance(m_job.scan(uid(), m_readerId));
     case Action::Weigh:
         return advance(m_job.weigh(m_spool, m_scale, m_emptySpool));
     case Action::Retire:
         return advance(m_job.retire(m_spool));
+    case Action::Locations:
+        return advance(m_job.fetchLocations());
+    case Action::Relocate:
+        return advance(m_job.relocate(m_spoolId, m_location));
     }
     return advance(m_job.check());
 }
@@ -900,6 +1115,7 @@ Flow::Next Flow::ended()
     m_outcome.version = m_action == Action::Check ? m_job.version() : std::string();
     m_outcome.spools = m_job.takeSpools();
     m_outcome.filaments = m_job.takeFilaments();
+    m_outcome.locations = m_job.locations();
     m_outcome.remaining = m_job.remaining();
     if (m_action == Action::Move)
         m_outcome.moveTried = true; // holder: the former owner
@@ -939,12 +1155,19 @@ Flow::Next Flow::ended()
                           .arg(numberText(std::round(m_outcome.remaining))));
     case Action::Retire:
         return finish(OSC_TR("SpoolmanLink", "Spool %1 is in the archive.").arg(m_spoolId));
+    case Action::Relocate:
+        if (m_location.empty())
+            return finish(OSC_TR("SpoolmanLink", "Spool %1 has no location now.").arg(m_spoolId));
+        //: %1 = spool number, %2 = its place
+        return finish(OSC_TR("SpoolmanLink", "Location of spool %1: %2").arg(m_spoolId).arg(m_location));
     case Action::Spools:
+    case Action::Scan:
+    case Action::Locations:
     case Action::Holder: // asked above
     case Action::Unlink:
         break;
     }
-    return finish({}); // the log says it
+    return finish({}); // the log or the outcome says it
 }
 
 } // namespace osc::spoolman

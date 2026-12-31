@@ -52,6 +52,7 @@ std::string Dump::variantId() const
 {
     return printable(slice(data, BlockSize, 8));
 }
+#endif // OSC_FEATURE_PC_EXTRAS
 
 Values Dump::values() const
 {
@@ -76,7 +77,6 @@ Values Dump::values() const
     out.nozzleMin = number(6, 10);
     return out;
 }
-#endif // OSC_FEATURE_PC_EXTRAS
 
 std::string Dump::colorRgba() const
 {

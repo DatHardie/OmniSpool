@@ -142,8 +142,10 @@ void Ui::openCloneColors(std::uint32_t type)
     m_dumpType = type;
     const Node &node = dumps().types()[type];
     m_dumpColor = node.first;
-    if (node.count > 1)
+    if (node.count > 1) {
+        m_dumpDots.assign(node.count, {});
         return open(Page::CloneColors);
+    }
     drawSource();
     open(Page::CloneSource);
 }
@@ -154,6 +156,11 @@ void Ui::cloneColorsScreen()
     const auto fill = [this, type](int index, List::Row *r) {
         const Node &color = dumps().colors()[type.first + static_cast<std::uint32_t>(index)];
         r->name = dumps().name(color);
+        r->dot = true;
+        if (const auto &hex = m_dumpDots[static_cast<std::size_t>(index)])
+            r->colorHex = *hex;
+        else if (m_rowWanted < 0)
+            m_rowWanted = index;
     };
     const bool types = dumps().materials()[m_dumpMaterial].count > 1;
     collectionList(render(OSC_TR("OsdUi", "Color")), dumps().name(type),
@@ -185,18 +192,25 @@ void Ui::openScans()
 }
 
 // One file per turn
-void Ui::loadScan()
+void Ui::loadRow()
 {
-    const int index = std::exchange(m_scanWanted, -1);
-    if (m_page != Page::CloneScans || !m_list || index >= static_cast<int>(m_scans.size()))
-        return;
-    Scan &scan = m_scans[static_cast<std::size_t>(index)];
-    scan.read = true;
+    const int index = std::exchange(m_rowWanted, -1);
     osc::bambu::Dump dump;
-    if (m_hooks.dumps->findScan(scan.uid, &dump) == Dumps::Found::Dump) {
-        const Subject subject = subjectOf(dump);
-        scan.name = subject.text;
-        scan.colorHex = subject.colorHex;
+    if (m_page == Page::CloneColors && m_list) {
+        // The first one, as in the app
+        const Node &color = dumps().colors()[dumps().types()[m_dumpType].first + static_cast<std::uint32_t>(index)];
+        const bool found = m_hooks.dumps->find(dumps().uid(color.first), &dump) == Dumps::Found::Dump;
+        m_dumpDots[static_cast<std::size_t>(index)] = found ? subjectOf(dump).colorHex : std::string();
+    } else if (m_page == Page::CloneScans && m_list && index < static_cast<int>(m_scans.size())) {
+        Scan &scan = m_scans[static_cast<std::size_t>(index)];
+        scan.read = true;
+        if (m_hooks.dumps->findScan(scan.uid, &dump) == Dumps::Found::Dump) {
+            const Subject subject = subjectOf(dump);
+            scan.name = subject.text;
+            scan.colorHex = subject.colorHex;
+        }
+    } else {
+        return;
     }
     m_list->renew(); // asks for the next one
 }
@@ -224,8 +238,8 @@ void Ui::cloneScansScreen()
             r->detail = scan.uid;
         else if (scan.read)
             r->detail = render(OSC_TR("OsdUi", "not readable"));
-        else if (m_scanWanted < 0)
-            m_scanWanted = index;
+        else if (m_rowWanted < 0)
+            m_rowWanted = index;
     };
     collectionList(title, {}, back, static_cast<int>(m_scans.size()), fill, [this](int index) {
         m_source = {};

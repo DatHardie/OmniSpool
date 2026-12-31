@@ -240,6 +240,14 @@ private slots:
     void barInvalid_data();
     void barInvalid();
     void tigerRead();
+    void tagValuesBambu();
+    void tagValuesOpenSpool();
+    void tagValuesOpenPrintTag();
+    void tagValuesTiger();
+    void tagValuesTaken();
+    void productMatch_data();
+    void productMatch();
+    void onlyCertain();
     void readerWithoutNfcV();
     void openPrintTagFullWeight();
     void analyzerLostVersion();
@@ -1903,6 +1911,469 @@ void TestCoreLib::tigerRead()
     QCOMPARE(osc::tigertag::read(r).code, std::string("no_data"));
     QCOMPARE(osc::tigertag::read(r).message.render(), std::string("The tag holds no TigerTag data."));
     QCOMPARE(std::string(osc::tigertag::read(r).message.context()), std::string("TigerTagRead"));
+}
+
+namespace {
+
+osc::filamenttag::TagTables tagTables()
+{
+    static const osc::tigerdb::Tables tiger{
+        "2026-01-01T00:00:00Z",
+        {{38219, osc::tiger::TypeFilament, "PLA", "PLA", 190, 240, 50, 8, 45, 55}},
+        {{104, 1, "Basic"}, {92, 1, "Silk"}, {255, 0, "None"}},
+        {{65535, true, "Generic"}, {30, true, "Acme"}},
+        {}};
+    osc::filamenttag::TagTables tables{corebridge::parseJsonObject, &opt::Spec::shipped().core(), &tiger};
+    tables.tigerProduct = [](std::uint16_t brand, std::uint32_t id, osc::tigerdb::Product *product) {
+        product->series = "PLA Matte";
+        product->name = "Night Black";
+        return brand == 30 && id == 0xABC;
+    };
+    return tables;
+}
+
+osc::taganalysis::Report bambuReport(const char *material, const char *name, const char *block5, const char *block6)
+{
+    osc::Bytes data(1024, '\0');
+    const auto put = [&data](std::size_t block, const osc::Bytes &bytes) { data.replace(block * 16, bytes.size(), bytes); };
+    put(2, material);
+    put(4, name);
+    put(5, hex(block5));
+    put(6, hex(block6));
+    osc::taganalysis::Report r;
+    r.identity.uid = "3A1C6DAE";
+    r.family = osc::taganalysis::Family::Classic;
+    r.content = osc::taganalysis::Content::Bambu;
+    for (int i = 0; i < 16; ++i) {
+        osc::taganalysis::Sector s;
+        s.index = i;
+        s.blocks = data.substr(std::size_t(i) * 64, 64);
+        r.sectors.push_back(s);
+    }
+    return r;
+}
+
+osc::taganalysis::Report openSpoolReport(const char *json)
+{
+    osc::taganalysis::Report r = tigerReport(osc::Bytes(144, '\0'));
+    r.ntag.type = "NTAG215";
+    r.ntag.data = osc::ndef::wrapTlv(osc::ndef::encodeMessage({{osc::ndef::TnfMimeMedia, "application/json", json}}));
+    r.ntag.data.resize(496, '\0');
+    osc::taganalysis::evaluate(&r, corebridge::parseJsonObject, nullptr);
+    return r;
+}
+
+osc::taganalysis::Report openPrintTagReport(const osc::opt::Fields &main, const osc::opt::Fields &aux = {})
+{
+    using osc::opt::Region;
+    osc::Text error;
+    osc::Bytes image = osc::opt::initialize(osc::opt::layoutFor(316, 4, true), &error);
+    const auto write = [&](Region region, const osc::opt::Fields &fields) {
+        std::vector<osc::opt::Entry> entries;
+        std::vector<osc::Text> errors;
+        if (!osc::opt::apply(opt::Spec::shipped().core(), region, fields, {}, &entries, &errors)
+            || !osc::opt::writeArea(&image, osc::opt::parseTag(image), region, osc::opt::encodeSection(entries, false), &error))
+            qFatal("bad test data");
+    };
+    write(Region::Main, main);
+    write(Region::Aux, aux);
+    osc::taganalysis::Report r;
+    r.identity.uid = "E002080012345678";
+    r.family = osc::taganalysis::Family::Type5;
+    r.content = osc::taganalysis::Content::OpenPrintTag;
+    r.type5.blockSize = 4;
+    for (std::size_t i = 0; i < image.size(); i += 4)
+        r.type5.blocks.push_back({image.substr(i, 4), 0});
+    return r;
+}
+
+} // namespace
+
+void TestCoreLib::tagValuesBambu()
+{
+    const auto of = [](const char *material, const char *name, const char *block5, const char *block6) {
+        return osc::filamenttag::tagValues(bambuReport(material, name, block5, block6), tagTables());
+    };
+    const char *none = "00000000000000000000000000000000";
+    osc::filamenttag::TagValues v =
+        of("PLA", "PLA Matte", "112233FFE80300000000E03F00000000", "3700080001002300E600BE0000000000");
+    QVERIFY(v.usable());
+    QCOMPARE(v.brand, std::string("Bambu Lab"));
+    QCOMPARE(v.material, std::string("PLA"));
+    QCOMPARE(v.detail, std::string("PLA Matte"));
+    QCOMPARE(v.product(), std::string("PLA Matte"));
+    QCOMPARE(v.hex, std::string("112233FF"));
+    QCOMPARE(v.rgb(), std::string("112233"));
+    QCOMPARE(v.weight, std::string("1000"));
+    QCOMPARE(v.diameter, std::string("1.75"));
+    QCOMPARE(v.nozzleMin, 190);
+    QCOMPARE(v.nozzleMax, 230);
+    // For one kind of plate, left out
+    QCOMPARE(v.bedMax, 0);
+    // Not on these tags
+    QVERIFY(v.color.empty() && v.type.empty() && !v.remaining && !v.emptySpool);
+    QCOMPARE(v.density, 0.0);
+    QCOMPARE(v.tigerProduct, osc::tiger::NoProduct);
+    // Alpha: transparent ones have no color
+    QCOMPARE(of("PETG", "PETG Translucent", "11223380000000000000000000000000", none).rgb(), std::string("112233"));
+    v = of("PETG", "PETG Translucent", "11223300000000000000000000000000", none);
+    QCOMPARE(v.hex, std::string("11223300"));
+    QVERIFY(v.rgb().empty());
+    // Without numbers
+    QVERIFY(v.usable() && v.weight.empty() && v.diameter.empty());
+    QCOMPARE(v.nozzleMin + v.nozzleMax + v.bedMin + v.bedMax, 0);
+    QCOMPARE(of("PLA-S", "Support W", "FFFFFFFFFA0000006666364000000000", none).diameter, std::string("2.85"));
+    QVERIFY(of("PLA", "PLA Basic", "FFFFFFFFFA0000000000C07F00000000", none).diameter.empty()); // not a number
+    // Erased, or not read in full
+    QVERIFY(!of("", "", none, none).usable());
+    osc::taganalysis::Report part = bambuReport("PLA", "PLA Basic", none, none);
+    part.content = osc::taganalysis::Content::Partial;
+    QVERIFY(!osc::filamenttag::tagValues(part, tagTables()).usable());
+    for (const auto content : {osc::taganalysis::Content::Unknown, osc::taganalysis::Content::Empty, osc::taganalysis::Content::Ndef}) {
+        part.content = content;
+        v = osc::filamenttag::tagValues(part, tagTables());
+        QVERIFY(!v.usable() && v.brand.empty() && v.problem.isEmpty());
+    }
+}
+
+void TestCoreLib::tagValuesOpenSpool()
+{
+    const auto of = [](const char *json) { return osc::filamenttag::tagValues(openSpoolReport(json), tagTables()); };
+    // Another program, required fields only
+    osc::filamenttag::TagValues v = of(R"({"protocol":"openspool","version":"1.0","type":"PLA","color_hex":"#ff0000",)"
+                                       R"("brand":"Generic","min_temp":"190","max_temp":220})");
+    QVERIFY(v.usable());
+    QCOMPARE(v.brand, std::string("Generic"));
+    QCOMPARE(v.material, std::string("PLA"));
+    QCOMPARE(v.type, std::string("PLA"));
+    QCOMPARE(v.hex, std::string("FF0000"));
+    QCOMPARE(v.nozzleMin, 190);
+    QCOMPARE(v.nozzleMax, 220);
+    QVERIFY(v.detail.empty() && v.color.empty() && v.weight.empty() && v.diameter.empty() && !v.remaining);
+    // All fields of OmniSpool; the note stays behind
+    v = of(R"({"protocol":"openspool","type":"PLA","color_hex":"00FF0080","brand":"Acme","color_name":"Pink",)"
+           R"("material":"PLA+","weight":"750","diameter":"1.75","note":"mine"})");
+    QCOMPARE(v.material, std::string("PLA"));
+    QCOMPARE(v.detail, std::string("PLA+"));
+    QCOMPARE(v.product(), std::string("PLA+"));
+    QCOMPARE(v.color, std::string("Pink"));
+    QCOMPARE(v.hex, std::string("00FF0080"));
+    QCOMPARE(v.rgb(), std::string("00FF00"));
+    QCOMPARE(v.weight, std::string("750"));
+    QCOMPARE(v.diameter, std::string("1.75"));
+    QCOMPARE(v.nozzleMin + v.nozzleMax + v.bedMin + v.bedMax, 0);
+    // No type; unusable values stay
+    v = of(R"({"protocol":"openspool","material":"PETG","color_hex":"red","weight":"heavy"})");
+    QCOMPARE(v.material, std::string("PETG"));
+    QVERIFY(v.detail.empty() && v.type.empty() && v.hex.empty());
+    QCOMPARE(v.weight, std::string("heavy"));
+    QVERIFY(!of(R"({"protocol":"openspool","brand":"Acme"})").usable()); // a brand alone
+}
+
+void TestCoreLib::tagValuesOpenPrintTag()
+{
+    using osc::opt::numberValue;
+    using osc::opt::textValue;
+    const auto of = [](const osc::opt::Fields &main, const osc::opt::Fields &aux = {}) {
+        return osc::filamenttag::tagValues(openPrintTagReport(main, aux), tagTables());
+    };
+    osc::opt::Fields main{{"brand_name", textValue("Prusament")},
+                          {"material_type", textValue("PETG")},
+                          {"material_name", textValue("PETG Galaxy Black")},
+                          {"primary_color", textValue("#3D3E3D")},
+                          {"min_print_temperature", numberValue(240)},
+                          {"max_print_temperature", numberValue(260)},
+                          {"min_bed_temperature", numberValue(70)},
+                          {"max_bed_temperature", numberValue(90)},
+                          {"density", numberValue(1.27)},
+                          {"filament_diameter", numberValue(1.75)},
+                          {osc::opt::WeightField, numberValue(1000)},
+                          {osc::opt::EmptySpoolField, numberValue(193)}};
+    osc::filamenttag::TagValues v = of(main, {{"consumed_weight", numberValue(785)}});
+    QVERIFY(v.usable() && v.problem.isEmpty());
+    QCOMPARE(v.brand, std::string("Prusament"));
+    QCOMPARE(v.material, std::string("PETG"));
+    QCOMPARE(v.color, std::string("PETG Galaxy Black"));
+    QCOMPARE(v.hex, std::string("3D3E3D"));
+    QCOMPARE(v.nozzleMin, 240);
+    QCOMPARE(v.nozzleMax, 260);
+    QCOMPARE(v.bedMin, 70);
+    QCOMPARE(v.bedMax, 90);
+    QCOMPARE(v.density, 1.27);
+    QCOMPARE(v.diameter, std::string("1.75"));
+    QCOMPARE(v.weight, std::string("1000"));
+    QCOMPARE(v.remaining.value_or(-1), 215.0);
+    QCOMPARE(v.emptySpool.value_or(-1), 193.0);
+    QVERIFY(v.detail.empty() && v.type.empty());
+    // New spool, a refill without a reel
+    main[osc::opt::EmptySpoolField] = numberValue(0);
+    v = of(main);
+    QVERIFY(!v.remaining);
+    QCOMPARE(v.emptySpool.value_or(-1), 0.0);
+    // Little or impossible
+    v = of({{"material_type", textValue("PLA")}, {"max_print_temperature", numberValue(5000)}, {"density", numberValue(-1)},
+            {osc::opt::EmptySpoolField, numberValue(-5)}});
+    QVERIFY(v.usable() && v.brand.empty() && v.color.empty() && v.hex.empty() && v.weight.empty() && !v.emptySpool);
+    QCOMPARE(v.nozzleMax, 0);
+    QCOMPARE(v.density, 0.0);
+    QVERIFY(!of({{"brand_name", textValue("Acme")}}).usable());
+    QVERIFY(!of({}).usable());
+    // Not readable: says why
+    osc::taganalysis::Report r = openPrintTagReport(main);
+    osc::filamenttag::TagTables tables = tagTables();
+    tables.openPrintTag = nullptr;
+    QVERIFY(!osc::filamenttag::tagValues(r, tables).usable());
+    r.type5.blocks.clear();
+    v = osc::filamenttag::tagValues(r, tagTables());
+    QVERIFY(!v.usable());
+    QCOMPARE(v.problem.render(), osc::taganalysis::memoryUnreadText().render());
+}
+
+void TestCoreLib::tagValuesTiger()
+{
+    namespace g = osc::tiger;
+    const auto of = [](const g::Data &data, const osc::filamenttag::TagTables &tables = tagTables()) {
+        osc::taganalysis::Report r;
+        r.content = osc::taganalysis::Content::TigerTag;
+        r.tiger = data;
+        return osc::filamenttag::tagValues(r, tables);
+    };
+    g::Data d = tigerFilament();
+    osc::filamenttag::TagValues v = of(d);
+    QVERIFY(v.usable());
+    QVERIFY(v.brand.empty()); // Generic is no maker
+    QCOMPARE(v.material, std::string("PLA"));
+    QVERIFY(v.detail.empty() && v.color.empty());
+    QCOMPARE(v.hex, std::string("123456"));
+    QCOMPARE(v.nozzleMin, 200);
+    QCOMPARE(v.nozzleMax, 230);
+    QCOMPARE(v.bedMin, 50);
+    QCOMPARE(v.bedMax, 60);
+    QCOMPARE(v.diameter, std::string("1.75"));
+    QCOMPARE(v.weight, std::string("1000"));
+    QVERIFY(!v.remaining);
+    QCOMPARE(int(v.tigerMaterial), 38219);
+    QCOMPARE(int(v.tigerAspect), int(g::BasicAspect));
+    QCOMPARE(v.tigerProduct, g::NoProduct);
+    // Used, with a finish, of a known maker
+    d.brand = 30;
+    d.aspect1 = 92;
+    d.available = 215;
+    v = of(d);
+    QCOMPARE(v.brand, std::string("Acme"));
+    QCOMPARE(v.detail, std::string("PLA Silk"));
+    QCOMPARE(int(v.tigerAspect), 92);
+    QCOMPARE(v.remaining.value_or(-1), 215.0);
+    // A known product, then an unknown one
+    d.kind = g::Kind::Plus;
+    d.product = 0xABC;
+    v = of(d);
+    QCOMPARE(v.detail, std::string("PLA Matte"));
+    QCOMPARE(v.color, std::string("Night Black"));
+    QCOMPARE(v.tigerProduct, 0xABCu);
+    QCOMPARE(int(v.tigerBrand), 30);
+    d.product = 0xABD;
+    v = of(d);
+    QCOMPARE(v.detail, std::string("PLA Silk"));
+    QVERIFY(v.color.empty());
+    QCOMPARE(v.tigerProduct, g::NoProduct);
+    // Numbers of no list
+    d.kind = g::Kind::Standard;
+    d.brand = 31;
+    d.material = 1;
+    d.aspect1 = 255;
+    d.diameter = 5;
+    d.unit = 0;
+    v = of(d);
+    QVERIFY(v.usable() && v.brand.empty() && v.product().empty() && v.diameter.empty() && v.weight.empty());
+    QCOMPARE(int(v.tigerMaterial), 0);
+    QCOMPARE(int(v.tigerAspect), int(g::BasicAspect));
+    // No filament, no data, no tables
+    d = tigerFilament();
+    osc::filamenttag::TagTables tables = tagTables();
+    tables.tiger = nullptr;
+    QVERIFY(!of(d, tables).usable());
+    d.kind = g::Kind::Init;
+    QVERIFY(!of(d).usable());
+    QVERIFY(!of(g::parse(tigerResin())).usable());
+}
+
+// Own values over those of a list
+void TestCoreLib::tagValuesTaken()
+{
+    osc::openspool::Data data;
+    osc::opt::DbValues numbers;
+    const auto take = [&](const osc::filamenttag::TagValues &tag) {
+        data = {};
+        data.colorHex = "ABCDEF";
+        data.minTemp = 1;
+        data.maxTemp = 2;
+        data.weight = "3";
+        data.diameter = "4";
+        numbers = {};
+        numbers.minBed = 5;
+        numbers.maxBed = 6;
+        numbers.density = 7;
+        numbers.emptySpool = 8;
+        osc::filamenttag::takeValues(tag, &data, &numbers);
+    };
+    take({});
+    QCOMPARE(data.colorHex, std::string("ABCDEF"));
+    QCOMPARE(data.minTemp, 1);
+    QCOMPARE(data.maxTemp, 2);
+    QCOMPARE(data.weight, std::string("3"));
+    QCOMPARE(data.diameter, std::string("4"));
+    QCOMPARE(numbers.minBed, 5.0);
+    QCOMPARE(numbers.maxBed, 6.0);
+    QCOMPARE(numbers.density, 7.0);
+    QCOMPARE(numbers.emptySpool, 8.0);
+    osc::filamenttag::TagValues tag;
+    tag.hex = "11223380";
+    tag.nozzleMin = 200;
+    tag.nozzleMax = 230;
+    tag.bedMax = 60; // the lower one is missing
+    tag.weight = "750.4";
+    tag.diameter = "2.85";
+    tag.density = 1.24;
+    tag.emptySpool = 0;
+    take(tag);
+    QCOMPARE(data.colorHex, std::string("112233"));
+    QCOMPARE(data.minTemp, 200);
+    QCOMPARE(data.maxTemp, 230);
+    QCOMPARE(data.weight, std::string("750")); // whole grams
+    QCOMPARE(data.diameter, std::string("2.85"));
+    QCOMPARE(numbers.minBed, 60.0);
+    QCOMPARE(numbers.maxBed, 60.0);
+    QCOMPARE(numbers.density, 1.24);
+    QCOMPARE(numbers.emptySpool, 0.0);
+    // Nonsense stays visible, the form refuses it
+    for (const char *weight : {"heavy", "0", "1e9"}) {
+        tag.weight = weight;
+        take(tag);
+        QCOMPARE(data.weight, std::string(weight));
+    }
+    // A spool has one value for both ends
+    osc::filamenttag::SpoolValues spool;
+    spool.brand = "Acme";
+    spool.hex = "010203";
+    spool.nozzle = 215;
+    spool.bed = 55;
+    tag = osc::filamenttag::tagValues(spool);
+    QCOMPARE(tag.brand, std::string("Acme"));
+    take(tag);
+    QCOMPARE(data.colorHex, std::string("010203"));
+    QCOMPARE(data.minTemp, 215);
+    QCOMPARE(data.maxTemp, 215);
+    QCOMPARE(numbers.minBed, 55.0);
+    QCOMPARE(data.weight, std::string("3"));
+}
+
+void TestCoreLib::productMatch_data()
+{
+    using osc::filamenttag::Match;
+    // brand|material|detail|name|color|diameter|weight
+    QTest::addColumn<QString>("tag");
+    // brand|material|name|color|diameter|weight
+    QTest::addColumn<QString>("product");
+    QTest::addColumn<int>("expected");
+    const int none = int(Match::None), proposal = int(Match::Proposal), certain = int(Match::Certain);
+    const QString matte = u"Bambu Lab|PLA|PLA Matte||000000FF|1.75|1000"_s, basic = u"Bambu Lab|PLA|PLA Basic||000000FF|1.75|1000"_s,
+                  named = u"Prusament|PETG||Galaxy Black|3D3E3D|1.75|1000"_s, silk = u"Acme|PLA|PLA Silk|Red|FF0000||"_s;
+    // Tags without a color name
+    QTest::newRow("finish in the name") << matte << u"Bambu Lab|PLA|Matte Charcoal|000000|1.75|1000"_s << certain;
+    QTest::newRow("finish missing") << matte << u"Bambu Lab|PLA|Black|000000|1.75|1000"_s << proposal;
+    QTest::newRow("brand spelled apart") << matte << u"bambu-LAB|pla|Matte Charcoal|#000000|1.75|1000"_s << certain;
+    QTest::newRow("other brand") << matte << u"Bambu|PLA|Matte Charcoal|000000|1.75|1000"_s << none;
+    QTest::newRow("other material") << matte << u"Bambu Lab|PETG|Matte Charcoal|000000|1.75|1000"_s << none;
+    QTest::newRow("material as the detail") << matte << u"Bambu Lab|PLA Matte|Charcoal|000000|1.75|1000"_s << certain;
+    QTest::newRow("other color") << matte << u"Bambu Lab|PLA|Matte Ivory|FFFFFF|1.75|1000"_s << none;
+    QTest::newRow("Basic is ignored") << basic << u"Bambu Lab|PLA|Black|000000|1.75|1000"_s << certain;
+    QTest::newRow("another finish") << basic << u"Bambu Lab|PLA|Matte Charcoal|000000|1.75|1000"_s << proposal;
+    QTest::newRow("made from the tag") << basic << u"Bambu Lab|PLA|PLA Basic|000000|1.75|1000"_s << certain;
+    QTest::newRow("no name at all") << basic << u"Bambu Lab|PLA||000000|1.75|1000"_s << certain;
+    QTest::newRow("several colors") << basic << u"Bambu Lab|PLA|Night|000000,FF0000|1.75|1000"_s << proposal;
+    QTest::newRow("transparent product") << basic << u"Bambu Lab|PLA|Clear|00000000|1.75|1000"_s << none;
+    QTest::newRow("transparent tag") << u"Bambu Lab|PETG|PETG Translucent||00000000|1.75|1000"_s
+                                     << u"Bambu Lab|PETG|Translucent Clear|000000|1.75|1000"_s << none;
+    QTest::newRow("more exact material") << u"Bambu Lab|PA-GF|PA6-GF||000000FF|1.75|1000"_s
+                                         << u"Bambu Lab|PA6-GF|Black|000000|1.75|1000"_s << certain;
+    // Sizes
+    QTest::newRow("other weight") << basic << u"Bambu Lab|PLA|Black|000000|1.75|250"_s << proposal;
+    QTest::newRow("a gram less") << basic << u"Bambu Lab|PLA|Black|000000|1.75|999"_s << certain;
+    QTest::newRow("two grams less") << basic << u"Bambu Lab|PLA|Black|000000|1.75|998"_s << proposal;
+    QTest::newRow("other diameter") << basic << u"Bambu Lab|PLA|Black|000000|2.85|1000"_s << proposal;
+    QTest::newRow("a hundredth more") << basic << u"Bambu Lab|PLA|Black|000000|1.76|1000"_s << certain;
+    QTest::newRow("product without sizes") << basic << u"Bambu Lab|PLA|Black|000000|0|0"_s << certain;
+    QTest::newRow("tag without sizes") << u"Bambu Lab|PLA|PLA Basic||000000FF||"_s << u"Bambu Lab|PLA|Black|000000|2.85|250"_s << certain;
+    QTest::newRow("no number") << u"Bambu Lab|PLA|PLA Basic||000000FF|thin|heavy"_s
+                               << u"Bambu Lab|PLA|Black|000000|2.85|250"_s << certain;
+    // Finish and name unknown: every finish fits
+    const QString plain = u"Bambu Lab|PLA|||000000||"_s;
+    QTest::newRow("no finish told") << plain << u"Bambu Lab|PLA|Black|000000|1.75|1000"_s << certain;
+    QTest::newRow("no finish told, finish") << plain << u"Bambu Lab|PLA|Matte Charcoal|000000|1.75|1000"_s << certain;
+    QTest::newRow("8 digits") << u"Acme|PETG|||00FFFF||"_s << u"Acme|PETG|Clear|00FFFFFF|0|0"_s << none;
+    // Tags with a color name
+    QTest::newRow("same name") << named << u"Prusament|PETG|galaxy black|3D3E3D|1.75|1000"_s << certain;
+    QTest::newRow("material in the name") << named << u"Prusament|PETG|PETG Galaxy Black|3D3E3D|1.75|1000"_s << certain;
+    QTest::newRow("material in the tag's name") << u"Prusament|PETG||PETG Galaxy Black|3D3E3D||"_s
+                                                << u"Prusament|PETG|Galaxy Black|3D3E3D|1.75|1000"_s << certain;
+    QTest::newRow("accents") << u"Acme|PLA||Gr\u00FCn|||"_s << u"Acme|PLA|Grun||0|0"_s << certain;
+    QTest::newRow("other shade") << named << u"Prusament|PETG|Galaxy Black|101010|1.75|1000"_s << certain;
+    QTest::newRow("only the color") << named << u"Prusament|PETG|My black|3D3E3D|1.75|1000"_s << proposal;
+    QTest::newRow("neither") << named << u"Prusament|PETG|My black|101010|1.75|1000"_s << none;
+    QTest::newRow("name and other weight") << named << u"Prusament|PETG|Galaxy Black|3D3E3D|1.75|2000"_s << proposal;
+    QTest::newRow("finish and name") << silk << u"Acme|PLA|Silk Red|FF0000|0|0"_s << certain;
+    QTest::newRow("finish as the material") << silk << u"Acme|PLA Silk|Red|FF0000|0|0"_s << certain;
+    QTest::newRow("name without the finish") << silk << u"Acme|PLA|Red|FF0000|0|0"_s << proposal;
+    QTest::newRow("PLA+") << u"Acme|PLA|PLA+|Red|FF0000||"_s << u"Acme|PLA+|Red|FF0000|0|0"_s << certain;
+    QTest::newRow("PLA+ is not PLA") << u"Acme|PLA|PLA+|Red|FF0000||"_s << u"Acme|PLA|Red|FF0000|0|0"_s << proposal;
+    // Without a brand
+    QTest::newRow("no brand") << u"|PLA||Red|FF0000||"_s << u"|PLA|Red|FF0000|0|0"_s << certain;
+    QTest::newRow("Generic") << u"Generic|PLA||Red|FF0000||"_s << u"|PLA|Red|FF0000|0|0"_s << certain;
+    QTest::newRow("Generic and a maker") << u"Generic|PLA||Red|FF0000||"_s << u"Acme|PLA|Red|FF0000|0|0"_s << none;
+    QTest::newRow("nothing on the tag") << u"||||||"_s << u"|||||"_s << none;
+}
+
+void TestCoreLib::productMatch()
+{
+    QFETCH(const QString, tag);
+    QFETCH(const QString, product);
+    QFETCH(const int, expected);
+    const QStringList t = tag.split(u'|'), p = product.split(u'|');
+    osc::filamenttag::TagValues values;
+    values.brand = t[0].toStdString();
+    values.material = t[1].toStdString();
+    values.detail = t[2].toStdString();
+    values.color = t[3].toStdString();
+    values.hex = t[4].toStdString();
+    values.diameter = t[5].toStdString();
+    values.weight = t[6].toStdString();
+    const osc::filamenttag::Product other{p[0].toStdString(), p[1].toStdString(), p[2].toStdString(), p[3].toStdString(),
+                                          p[4].toDouble(), p[5].toDouble()};
+    QCOMPARE(int(osc::filamenttag::match(values, other)), expected);
+}
+
+void TestCoreLib::onlyCertain()
+{
+    using osc::filamenttag::Match;
+    const auto of = [](std::initializer_list<Match> matches) {
+        osc::filamenttag::OnlyCertain found;
+        int id = 0;
+        for (const Match match : matches)
+            found.add(id++, match);
+        return found.id();
+    };
+    QCOMPARE(of({}), -1);
+    QCOMPARE(of({Match::None, Match::Proposal}), -1);
+    QCOMPARE(of({Match::Proposal, Match::Certain, Match::None}), 1);
+    QCOMPARE(of({Match::Certain, Match::Certain}), -1);
+    QCOMPARE(of({Match::Certain, Match::Certain, Match::Certain}), -1);
+    using osc::filamenttag::sameBrand;
+    QVERIFY(sameBrand("Bambu Lab", "bambulab"));
+    QVERIFY(sameBrand("add:north", "Add:North"));
+    QVERIFY(sameBrand("generic", ""));
+    QVERIFY(!sameBrand("Acme", ""));
+    QVERIFY(!sameBrand("Acme", "Acme 3D"));
 }
 
 void TestCoreLib::readerWithoutNfcV()

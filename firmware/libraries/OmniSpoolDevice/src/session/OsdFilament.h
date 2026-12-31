@@ -28,6 +28,7 @@ struct Filament
     // Of TigerTag; 0: by the product's name
     std::uint16_t tigerMaterial = 0;
     std::uint8_t tigerAspect = osc::tiger::BasicAspect;
+    std::uint16_t bedOf = 0; // material the bed values belong to
 
     // Replaces all but the note
     void pickColor(const filaments::Table &table, int maker, int material, int color);
@@ -37,6 +38,8 @@ struct Filament
     // Values of Spoolman first, gaps from the table
     // Maker and material may stay empty
     void pickSpool(const filaments::Table &table, const osc::spoolman::Spool &spool);
+    // The same with values of a tag
+    void pickTag(const filaments::Table &table, const osc::filamenttag::TagValues &tag);
     // With temperatures of the color or type
     void pickType(const std::string &type);
     // For OpenPrintTag; an own product takes its name

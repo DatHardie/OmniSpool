@@ -123,6 +123,8 @@ omnispool_use_originals(tst_tigertagdb)
 omnispool_add_test(tst_databases)
 target_sources(tst_databases PRIVATE fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakeoriginals.h fakeprojects.h)
 target_compile_definitions(tst_databases PRIVATE PROJECT_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/projects")
+omnispool_add_test(tst_releasecheck)
+target_sources(tst_releasecheck PRIVATE fakefiles.h)
 omnispool_add_test(tst_originals)
 target_sources(tst_originals PRIVATE fakearchive.h fakegit.h)
 omnispool_add_test(tst_originalsuse)
@@ -189,7 +191,7 @@ target_compile_definitions(tst_firmwareflasher PRIVATE
 omnispool_use_originals(tst_firmwareflasher) # numbers in the README
 # Firmware reader drivers against chip models
 target_sources(tst_mainwindow PRIVATE fakearchive.h fakedatacard.h fakefiles.h fakefwreader.h fakegit.h fakenetreader.h fakenfcv.h
-    fakeoriginals.h fakeprojects.h fakereaderv.h fakespoolman.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
+    fakeoriginals.h fakeprojects.h fakereaderv.h fakeserial.h fakespoolman.h ${_osr}/OsrReader.cpp ${_osr}/OsrI15.cpp)
 target_include_directories(tst_mainwindow PRIVATE ${_osr})
 target_compile_definitions(tst_mainwindow PRIVATE TIGERTAG_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/tigertag")
 omnispool_add_test(tst_readers)

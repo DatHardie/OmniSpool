@@ -42,10 +42,13 @@ struct Spool
     bool weightOfFilament = false; // the spool has none
     bool archived = false;
     std::vector<std::string> tags;
+    std::string location; // empty: none
+    std::string lastUsed; // UTC, "2026-12-30T17:05:09Z"; empty: never
     Values values;
 
     // RRGGBB of the first color, else empty
     std::string firstColor() const;
+    bool isTagged() const { return !tags.empty(); }
 };
 
 // One filament from GET /api/v1/filament
@@ -78,6 +81,23 @@ inline double netWeight(double scale, double emptySpool)
 }
 // Why it cannot be saved; empty: it can
 Text weighProblem(const Spool &spool, double scale, double emptySpool);
+
+// How a list of spools is sorted
+enum class Order { Number, Newest, LastUsed, Brand, Material, Location, Left };
+inline constexpr Order Orders[] = {Order::Number,   Order::Newest,   Order::LastUsed, Order::Brand,
+                                   Order::Material, Order::Location, Order::Left};
+const char *orderId(Order order);     // as stored in the settings
+Order orderOf(const std::string &id); // unknown: Number
+Text orderText(Order order);
+// Unknown values last, equal ones by number
+void sortSpools(std::vector<Spool> *spools, Order order);
+// Why no row of the loaded spools shows
+Text nothingText(std::size_t loaded, bool withoutTag, bool searched);
+
+// Column size in Spoolman, in letters
+constexpr std::size_t MaxLocation = 64;
+// Spoolman's own first, then those of the spools
+std::vector<std::string> knownLocations(const std::vector<std::string> &own, const std::vector<Spool> &spools);
 
 // Native tags exist since Spoolman 0.27.0
 constexpr int MinMajor = 0, MinMinor = 27, MinPatch = 0;
@@ -141,6 +161,8 @@ struct Parser
     JsonParser object;
     std::function<bool(const Bytes &json, std::vector<Spool> *spools)> spools;
     std::function<bool(const Bytes &json, std::vector<Filament> *filaments)> filaments;
+    // Answer to a scan: one spool or filament
+    std::function<bool(const Bytes &json, std::vector<Spool> *spools, std::vector<Filament> *filaments)> scan;
 };
 
 enum class Error { None, Input, Network, Timeout, Http, BadReply, TooOld, Conflict, NotLinked };
@@ -173,6 +195,8 @@ public:
     Next fetchSpools(bool withArchived);
     Next findSpools(const std::string &uid);
     Next findFilaments(const std::string &uid);
+    // Both in one request; readerId may be empty
+    Next scan(const std::string &uid, const std::string &readerId);
     // After link() met a conflict: its data
     Next fetchHolder(const Holder &holder, const std::string &uid);
     Next link(int spoolId, const std::string &uid, const std::string &format);
@@ -182,12 +206,17 @@ public:
     Next weigh(const Spool &spool, double scale, double emptySpool);
     // Nothing left, into the archive, its tags unlinked
     Next retire(const Spool &spool);
+    // Places Spoolman lists, also empty ones
+    Next fetchLocations();
+    // Changes nothing else; empty: none
+    Next relocate(int spoolId, const std::string &location);
     Next answered(const Response &response);
 
     const Result &result() const { return m_result; }
     const std::string &version() const { return m_version; }
     const std::vector<Spool> &spools() const { return m_spools; }
     const std::vector<Filament> &filaments() const { return m_filaments; }
+    const std::vector<std::string> &locations() const { return m_locations; }
     // Grams left after weigh(), as the server says
     double remaining() const { return m_remaining; }
     // Something was saved, or maybe
@@ -197,9 +226,11 @@ public:
     std::vector<Filament> takeFilaments() { return std::move(m_filaments); }
 
 private:
-    enum class Kind { Check, Spools, FindSpools, FindFilaments, Link, Move, Unlink, Weigh, Retire };
-    // From Delete on, they change something
-    enum class State { Idle, Info, List, Delete, Post, Patch, Measure };
+    enum class Kind {
+        Check, Spools, FindSpools, FindFilaments, Scan, Link, Move, Unlink, Weigh, Retire, Locations, Relocate
+    };
+    // Reading ones first; from Delete on, changing ones
+    enum class State { Idle, Info, List, Scan, Places, Delete, Post, Patch, Measure };
 
     Next begin(Kind kind, const std::vector<std::string> &uids, int spoolId, const std::string &format);
     Next send(State state, const char *verb, const std::string &path, const std::string &query = {},
@@ -209,6 +240,7 @@ private:
     Next afterInfo();
     Next search();
     Next onList(const Bytes &body);
+    void readLocations(const Bytes &body);
     Next deleteTag();
     Next onDeleted();
     Next postTag();
@@ -232,6 +264,7 @@ private:
     std::string m_version;
     std::vector<Spool> m_spools;
     std::vector<Filament> m_filaments;
+    std::vector<std::string> m_locations;
     std::vector<Text> m_log;
 };
 
@@ -261,6 +294,7 @@ public:
         std::string version;
         std::vector<Spool> spools;
         std::vector<Filament> filaments;
+        std::vector<std::string> locations; // see knownLocations()
         Holder holder; // owner after a conflict
         double remaining = 0; // g, after weigh()
         bool moveTried = false;
@@ -280,9 +314,15 @@ public:
     void unlink(int spoolId, const std::vector<std::string> &uids);
     // Spool first, then filament
     void find(const std::string &uid);
+    // The same in one request, without a message
+    void scan(const std::string &uid, const std::string &readerId);
     void weigh(const Spool &spool, double scale, double emptySpool);
     // Asks spoolman-empty, then archives it
     void retire(const Spool &spool);
+    // None known is no error
+    void locations();
+    // Changes nothing else; empty: none
+    void relocate(int spoolId, const std::string &location);
 
     // Set if login data would go unencrypted
     Next begin(const std::string &plainServer);
@@ -294,7 +334,9 @@ public:
     Outcome takeOutcome() { return std::move(m_outcome); }
 
 private:
-    enum class Action { Check, Spools, Link, Holder, Move, Unlink, FindSpools, FindFilaments, Weigh, Retire };
+    enum class Action {
+        Check, Spools, Link, Holder, Move, Unlink, FindSpools, FindFilaments, Scan, Weigh, Retire, Locations, Relocate
+    };
 
     Next askRetire();
     Next login(); // maybe asks plain-http first
@@ -316,6 +358,8 @@ private:
     bool m_archived = false;
     int m_spoolId = 0;
     std::string m_name;
+    std::string m_readerId; // of scan()
+    std::string m_location; // of relocate()
     Spool m_spool; // of weigh() and retire()
     double m_scale = 0, m_emptySpool = 0;
     std::vector<std::string> m_uids;

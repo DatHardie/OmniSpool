@@ -39,6 +39,7 @@ public:
     ReaderConnection *connection() const { return m_connection; }
     PasswordStore *passwordStore() const { return m_passwords; }
     void showPage(Page page);
+    void connectLastReader(); // at the program start
 
 protected:
     void closeEvent(QCloseEvent *event) override;

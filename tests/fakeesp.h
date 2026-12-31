@@ -90,6 +90,8 @@ void delay(std::uint32_t ms);
 constexpr int OUTPUT = 3, HIGH = 1, LOW = 0;
 void pinMode(int pin, int mode);
 void digitalWrite(int pin, int level);
+bool ledcAttach(std::uint8_t pin, std::uint32_t hz, std::uint8_t bits);
+bool ledcWrite(std::uint8_t pin, std::uint32_t duty);
 
 class Print
 {
@@ -519,7 +521,9 @@ struct FakeEsp
     std::atomic<std::size_t> freePsram{6800000};
     std::atomic<int> restarts{0};
     std::atomic<bool> hasCoreDump{false};
-    std::map<int, int> pins;
+    std::map<int, int> pins; // level or duty
+    std::map<int, int> pwm;  // bits of these pins
+    int dutyWrites = 0;
 
     std::map<std::string, std::map<std::string, std::string>> preferences, nvs;
     std::vector<nvs_open_mode_t> nvsOpened;

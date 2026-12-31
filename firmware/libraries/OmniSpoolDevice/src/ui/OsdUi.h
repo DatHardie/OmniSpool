@@ -36,10 +36,13 @@ inline constexpr std::uint32_t OpenSpool = 1, Reset = 2, OpenPrintTag = 4, Spool
                                BambuClone = 32, TigerTag = 64;
 } // namespace mode
 
+inline constexpr int MaxBrightness = 5; // steps, from 1
+
 struct Settings
 {
     int firmware = 0;
     std::uint32_t offSeconds = 0; // display timeout, 0: never
+    int brightness = MaxBrightness;
     std::vector<std::string> makers; // last used first
     std::uint32_t hiddenModes = 0;   // bits of mode::
     SoundSettings sounds;
@@ -78,6 +81,7 @@ struct Hooks
     std::function<void()> endSetup; // stores it
     std::function<Storage::State()> card;
     std::function<bool()> formatCard; // takes seconds
+    std::function<void(int)> setBrightness; // stores it
 };
 
 // Last row of a list: own entry
@@ -99,7 +103,8 @@ public:
         PasswordWork, PasswordChoice, PasswordName, PasswordCreate, Firmware, Sounds, Sound, Volume,
         TigerBrands, TigerProducts, TigerMaterials, TigerFinishes, Databases, AskLoad, Reading,
         SetupLanguage, SetupCard, SetupTags, // first start, with Wifi and Databases
-        WriteSpool, Weigh, EmptySpool // of page Spool
+        WriteSpool, Weigh, EmptySpool, // of page Spool
+        Brightness
     };
     enum class Format { OpenSpool, OpenPrintTag, TigerTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -114,6 +119,8 @@ public:
     void openForm(Format format, Page from = Page::Start);
     void confirmed(); // this firmware stays
     void startSetup(); // first start
+    // Tag woke it; true: on the start screen
+    bool placedInTheDark();
     std::vector<DataKind> usedKinds() const; // of the modes on offer
     Page page() const { return m_page; }
     const Filament &filament() const { return m_filament; }
@@ -127,6 +134,8 @@ private:
     void updateStep();
     // Input pages stay when only the tag changes
     bool stays() const;
+    // Loses nothing typed, asked or unread
+    bool givesWay(Page page) const;
     // Second tap for the page before
     bool tooEarly() const;
     void tapped(lv_obj_t *object, Action action);
@@ -183,6 +192,7 @@ private:
     void fact(lv_obj_t *area, int *y, const std::string &name, const std::string &value, std::uint32_t text_color);
     void tagScreen();
     void settingsScreen();
+    void brightnessScreen();
     void timeoutScreen();
     void languageScreen();
     void processScreen();
@@ -308,7 +318,7 @@ private:
     void openCloneColors(std::uint32_t type);
     void cloneColorsScreen();
     void openScans();
-    void loadScan();
+    void loadRow();
     void cloneScansScreen();
     bool loadSource(const std::string &uid);
     void drawSource();
@@ -491,13 +501,14 @@ private:
     bool m_noScans = false; // none saved, no error
     osc::Text m_scansError;
     std::uint32_t m_dumpMaterial = 0, m_dumpType = 0, m_dumpColor = 0;
+    std::vector<std::optional<std::string>> m_dumpDots; // of this type's colors
     struct Scan
     {
         std::string uid, name, colorHex;
         bool read = false;
     };
     std::vector<Scan> m_scans;
-    int m_scanWanted = -1; // shown, but not read yet
+    int m_rowWanted = -1; // shown, but not read yet
     struct Source
     {
         enum class From { Collection, Scans, Tag };

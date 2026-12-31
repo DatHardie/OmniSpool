@@ -110,6 +110,7 @@ qt_add_library(omnispool_core STATIC
     src/core/readerinfo.cpp src/core/readerinfo.h
     src/core/readersearch.cpp src/core/readersearch.h
     src/core/readerwifi.cpp src/core/readerwifi.h
+    src/core/releasecheck.cpp src/core/releasecheck.h
     src/core/replylimit.h
     src/core/sectorscan.cpp src/core/sectorscan.h
     src/core/secretbackend.cpp src/core/secretbackend.h

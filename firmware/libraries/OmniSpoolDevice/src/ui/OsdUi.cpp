@@ -25,6 +25,11 @@ std::string timeoutText(std::uint32_t seconds)
     return render(OSC_TR("OsdUi", "%1 min").arg(seconds / 60));
 }
 
+std::string brightnessText(int level)
+{
+    return std::to_string(level * 100 / MaxBrightness) + " %";
+}
+
 std::string filamentLine(const Card &card)
 {
     std::string text = temperatures(card.minTemp, card.maxTemp);
@@ -149,8 +154,8 @@ void Ui::update()
         readList();
     else if (m_page == Page::SetupCard && m_cardStep == CardStep::Format && isDrawn)
         formatCard();
-    else if (m_scanWanted >= 0)
-        loadScan();
+    else if (m_rowWanted >= 0)
+        loadRow();
     if (m_stepRevision != m_session.stepRevision())
         updateStep();
 }
@@ -159,6 +164,52 @@ bool Ui::stays() const
 {
     return !m_process && m_session.view().state == View::State::None
         && (asksTransfer() || (m_page != Page::Start && m_page != Page::Tag));
+}
+
+bool Ui::placedInTheDark()
+{
+    if (m_setup || m_session.view().state != View::State::None || asksTransfer() || !givesWay(m_page))
+        return false;
+    if (m_page == Page::Databases)
+        leaveDatabases(); // forgets its message
+    open(Page::Start);
+    return true;
+}
+
+// Unlisted pages stay
+bool Ui::givesWay(Page page) const
+{
+    switch (page) {
+    case Page::Settings:
+    case Page::Brightness:
+    case Page::Timeout:
+    case Page::Language:
+    case Page::Sounds:
+    case Page::Sound:
+    case Page::Volume:
+    case Page::Wifi:
+    case Page::TagPasswords:
+    case Page::TagPassword:
+    case Page::PasswordFiles:
+        return true;
+    case Page::Modes:
+        return kindsOf(m_addedModes).empty(); // else leaveModes() may ask
+    case Page::WifiNetwork:
+        return m_hooks.wifi->view().state == WifiView::State::Connected && m_hooks.wifi->view().stored;
+    case Page::SpoolmanSettings: {
+        const SpoolmanView &view = m_hooks.spoolman->view();
+        return m_server == view.server && m_user == view.user && m_password.empty()
+            && m_keepPassword == view.hasPassword;
+    }
+    case Page::Databases:
+        return m_hooks.databases->view().failed.empty()
+            && (m_databasesFrom == Page::Start || givesWay(m_databasesFrom));
+    case Page::Firmware:
+        return m_settings.firmwareNote == FirmwareNote::Worked
+            && m_hooks.update->view().state == UpdateView::State::Idle;
+    default:
+        return false;
+    }
 }
 
 void Ui::rebuild()
@@ -184,7 +235,7 @@ void Ui::rebuild()
     m_form = nullptr;
     lv_obj_clean(m_screen);
     m_list.reset(); // after its objects
-    m_scanWanted = -1;
+    m_rowWanted = -1;
     m_keys.reset();
     m_actions.clear();
     m_pending = nullptr; // its object is gone
@@ -260,6 +311,8 @@ void Ui::pageScreen()
         return tagScreen();
     case Page::Settings:
         return settingsScreen();
+    case Page::Brightness:
+        return brightnessScreen();
     case Page::Timeout:
         return timeoutScreen();
     case Page::Language:
@@ -851,6 +904,9 @@ void Ui::settingsScreen()
         render(OSC_TR("OsdUi", "%1 of %2").arg(count(shown)).arg(count(known))), true,
         [this] { open(Page::Modes); });
     y += 56;
+    row(list, y, 56, render(OSC_TR("OsdUi", "Brightness")), brightnessText(m_settings.brightness), true,
+        [this] { open(Page::Brightness); });
+    y += 56;
     row(list, y, 56, render(OSC_TR("OsdUi", "Display off after")), timeoutText(m_settings.offSeconds), true,
         [this] { open(Page::Timeout); });
     y += 56;
@@ -905,6 +961,21 @@ void Ui::modesScreen()
             m_settings.hiddenModes ^= changed;
             m_hooks.setHiddenModes(m_settings.hiddenModes);
             m_addedModes = (m_addedModes ^ changed) & ~m_settings.hiddenModes;
+            m_stale = true;
+        });
+    }
+}
+
+// Seen at once, the page stays
+void Ui::brightnessScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Brightness")), [this] { open(Page::Settings); });
+    lv_obj_t *list = scrollArea(m_screen, 12, 92, 304, 380);
+    for (int level = 1; level <= MaxBrightness; ++level) {
+        choice(list, level - 1, brightnessText(level), level == m_settings.brightness, [this, level] {
+            m_settings.brightness = level;
+            m_hooks.setBrightness(level);
             m_stale = true;
         });
     }

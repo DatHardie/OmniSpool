@@ -28,6 +28,7 @@ public:
         QString version;
         QList<SpoolmanSpool> spools;
         QList<SpoolmanFilament> filaments;
+        QStringList locations; // see osc::spoolman::knownLocations()
         SpoolmanClient::Holder holder; // owner after a conflict
         bool moveTried = false;
         bool sent = false; // answered, or something may be saved
@@ -82,6 +83,10 @@ public:
     void weigh(const SpoolmanSpool &spool, double scale, double emptySpool, Done done);
     // Empty: asks spoolman-empty, then archives it
     void retire(const SpoolmanSpool &spool, Done done);
+    // None known is no error
+    void locations(Done done);
+    // Changes nothing else; empty: none
+    void relocate(int spoolId, const QString &location, Done done);
     // Asks spoolman-unlink for all tags of the spool
     void unlink(const SpoolmanSpool &spool, Done done);
     // Spool first, then filament

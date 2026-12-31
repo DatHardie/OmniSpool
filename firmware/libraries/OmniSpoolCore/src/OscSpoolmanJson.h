@@ -2,6 +2,7 @@
 #define OSC_SPOOLMANJSON_H
 
 #include "OscSpoolman.h"
+#include "OscStrings.h"
 
 #include <cmath>
 #include <limits>
@@ -29,6 +30,21 @@ bool optionalText(const Value &value, std::string *out)
 {
     *out = value.isString() ? value.text() : std::string();
     return value.isString() || value.isAbsent();
+}
+
+// To the second; no date is empty
+inline std::string dateTime(const std::string &text)
+{
+    constexpr char Shape[] = "0000-00-00T00:00:00";
+    constexpr std::size_t Size = sizeof Shape - 1;
+    if (text.size() < Size)
+        return {};
+    for (std::size_t i = 0; i < Size; ++i) {
+        if (Shape[i] == '0' ? text[i] < '0' || text[i] > '9' : text[i] != Shape[i])
+            return {};
+    }
+    const int month = toInt(text.substr(5, 2)), day = toInt(text.substr(8, 2));
+    return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? text.substr(0, Size) + 'Z' : std::string();
 }
 
 // Anything but a positive number is 0
@@ -134,7 +150,35 @@ bool readSpool(const Value &value, Spool *spool)
     if (const std::optional<double> empty = emptyWeight(value, "spool_weight"))
         spool->values.emptySpool = empty;
     spool->archived = archived.isBool() && archived.boolean();
+    // Odd ones do not cost the list
+    optionalText(value.at("location"), &spool->location);
+    const Value used = value.at("last_used");
+    spool->lastUsed = used.isString() ? dateTime(used.text()) : std::string();
     return readTags(value.at("tags"), &spool->tags);
+}
+
+// Reply to /tag/scan: at most one owner
+template <typename Value>
+bool readScan(const Value &value, std::vector<Spool> *spools, std::vector<Filament> *filaments)
+{
+    spools->clear();
+    filaments->clear();
+    if (!value.isObject() || !value.at("uid").isString())
+        return false;
+    const Value spool = value.at("spool"), filament = value.at("filament");
+    // An owner comes with its data
+    if (spool.isAbsent() != value.at("matched_spool_id").isAbsent()
+        || filament.isAbsent() != value.at("matched_filament_id").isAbsent())
+        return false;
+    if (!spool.isAbsent()) {
+        spools->emplace_back();
+        if (!readSpool(spool, &spools->back()))
+            return false;
+    }
+    if (filament.isAbsent())
+        return true;
+    filaments->emplace_back();
+    return readFilament(filament, &filaments->back());
 }
 
 // Spools or filaments; empty if one is wrong

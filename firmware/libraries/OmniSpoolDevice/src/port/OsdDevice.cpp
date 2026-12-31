@@ -62,7 +62,7 @@ namespace {
 constexpr std::uint32_t DefaultOffSeconds = 30; // user decision 2026-12-20
 constexpr const char *Prefs = "omnispool";
 constexpr const char *PrefOffSeconds = "disp_off_s", *PrefLanguage = "lang", *PrefMakers = "makers", *PrefHidden = "modes_off",
-                      *PrefSounds = "tones", *PrefSetup = "setup";
+                      *PrefSounds = "tones", *PrefSetup = "setup", *PrefBrightness = "disp_light";
 constexpr std::uint32_t StackBytes = 16384; // drawing and analysis
 // Certificates of github.com take 3 to 5 s
 // The core's 5 s restarted a busy display
@@ -99,6 +99,7 @@ Joined g_joined;
 std::atomic<bool> g_isJoined{false}, g_stopping{false}, g_stopped{false};
 std::atomic<std::uint32_t> g_pcDone{0}, g_pcAll{0};
 std::uint32_t g_offSeconds = DefaultOffSeconds, g_hiddenModes = 0;
+int g_brightness = ui::MaxBrightness;
 bool g_setup = false; // the first start has not ended
 std::atomic<std::uint32_t> g_usedKinds{~0u}; // bits by DataKind, for loop()
 Arbiter g_arbiter;
@@ -151,6 +152,16 @@ void storeOffSeconds(std::uint32_t seconds)
     Preferences prefs;
     if (prefs.begin(Prefs, false)) {
         prefs.putUInt(PrefOffSeconds, seconds);
+        prefs.end();
+    }
+}
+
+void storeBrightness(int level)
+{
+    panel::setBrightness(level);
+    Preferences prefs;
+    if (prefs.begin(Prefs, false)) {
+        prefs.putUInt(PrefBrightness, static_cast<std::uint32_t>(level));
         prefs.end();
     }
 }
@@ -247,6 +258,9 @@ void loadSettings()
         g_setup = prefs.getBool(PrefSetup, !isOld);
         g_offSeconds = prefs.getUInt(PrefOffSeconds, DefaultOffSeconds); // 0: never
         g_hiddenModes = prefs.getUInt(PrefHidden, 0);
+        const std::uint32_t level = prefs.getUInt(PrefBrightness, 0);
+        if (level >= 1 && level <= ui::MaxBrightness)
+            g_brightness = static_cast<int>(level);
         language = texts::fromCode(prefs.getString(PrefLanguage, "en").c_str());
         prefs.end();
     }
@@ -341,6 +355,11 @@ void keepAwake()
         || (g_update->view().state >= UpdateView::State::Loading && g_update->view().state != UpdateView::State::Failed)
         || g_databases->view().state == DataView::State::FromPc
         || (g_databases->view().state == DataView::State::Loading && g_ui->page() == ui::Ui::Page::Databases);
+    if (view.placed != placed && !panel::isOn()) {
+        g_ui->placedInTheDark();
+        g_ui->update();
+        lv_refr_now(nullptr); // else the old page flashes
+    }
     if (running || asks || view.placed != placed || view.state != state || now != request)
         panel::wake();
     placed = view.placed;
@@ -451,6 +470,7 @@ bool begin(int firmware, const char *board)
     lv_init();
     if (!panel::begin() || !screenLink().begin())
         return false;
+    panel::setBrightness(g_brightness);
     fonts::begin(); // else built-in font, no umlauts
 
     Session::Hooks hooks;
@@ -511,6 +531,7 @@ bool begin(int firmware, const char *board)
     ui::Settings settings;
     settings.firmware = firmware;
     settings.offSeconds = g_offSeconds;
+    settings.brightness = g_brightness;
     settings.makers = loadMakers();
     settings.hiddenModes = g_hiddenModes;
     settings.firmwareNote = updateNote();
@@ -537,7 +558,7 @@ bool begin(int firmware, const char *board)
                                               g_lists->changed();
                                               g_databases->look();
                                               return ok;
-                                          }});
+                                          }, storeBrightness});
     if (g_setup)
         g_ui->startSetup();
     if (settings.firmwareNote != FirmwareNote::None)

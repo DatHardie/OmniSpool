@@ -122,7 +122,7 @@ class Screens
 public:
     explicit Screens(Language language = Language::English, const char *reader = Rc522, bool saved = false,
                      bool withSpoolman = false, osd::FirmwareNote note = osd::FirmwareNote::None, bool withTiger = false,
-                     std::uint32_t hiddenModes = 0)
+                     std::uint32_t hiddenModes = 0, int light = osd::ui::MaxBrightness)
         : tiger(card.originals(), osd::tigertag::shippedNames()), lists(card.originals()),
           databases(dataPort.port(), card.storage(), &lists, &tiger),
           device(std::make_unique<Device>(reader, 300, &tiger))
@@ -145,6 +145,7 @@ public:
         osd::ui::Settings settings;
         settings.firmware = 1005;
         settings.offSeconds = 30;
+        settings.brightness = light;
         settings.firmwareNote = note;
         settings.hiddenModes = hiddenModes;
         settings.networkName = "omnispool-1a2b3c";
@@ -177,7 +178,8 @@ public:
                                                           },
                                                           withTiger ? &tiger : nullptr, &lists, &databases,
                                                           [this] { ++setupsEnded; }, [this] { return card.state; },
-                                                          [this] { return osd::formatCard(card.storage(), &heldKey); }});
+                                                          [this] { return osd::formatCard(card.storage(), &heldKey); },
+                                                          [this](int level) { brightness = level; }});
         device->dumps = card.dumps();
         device->passwords = passwords.get();
         ui->create(lv_screen_active());
@@ -353,6 +355,7 @@ public:
     std::unique_ptr<Device> device;
     std::unique_ptr<osd::ui::Ui> ui;
     std::uint32_t offSeconds = 12345, hidden = 12345;
+    int brightness = 0; // stored
     Language stored = Language::English;
     std::vector<std::string> makers;
 };
@@ -421,6 +424,8 @@ private slots:
     void cancelAndDecline();
     void longTexts();
     void settingsByTouch();
+    void brightness_data();
+    void brightness();
     void lastTag_data();
     void lastTag();
     void stepInPlace();
@@ -434,6 +439,9 @@ private slots:
     void bambuCloneFinishes();
     void bambuCloneCollection();
     void bambuCloneScans();
+    void bambuCloneDots();
+    void bambuCloneDotsScrolled();
+    void bambuCloneDotsMissing();
     void bambuCloneAfterRead();
     void openPrintTagScreens_data();
     void openPrintTagScreens();
@@ -549,6 +557,14 @@ private slots:
     void databasesSetting();
     void listsOfCard();
     void listsOfCardWithSpool();
+    void placedInTheDark();
+    void placedWhileBusy();
+    void placedOnModes();
+    void placedOnNetwork();
+    void placedOnServer_data();
+    void placedOnServer();
+    void placedOnDatabases();
+    void placedOnFirmware();
     void cleanupTestCase();
 
 private:
@@ -939,12 +955,59 @@ void TestDeviceUi::settingsByTouch()
     QVERIFY(s.tap(OSC_TR("OsdUi", "Display off after")));
     QVERIFY(s.tap(OSC_TR("OsdUi", "Never")));
     QCOMPARE(s.offSeconds, 0u);
+    s.drag(400, 190);
+    lvgl(1000);
     QVERIFY(s.tap(OSC_TR("OsdUi", "Language")));
     QVERIFY(s.tap(osc::Text("", "Deutsch")));
     QCOMPARE(s.stored, Language::German);
     QVERIFY(s.shows("Sprache"));
     s.tap(28, 56);
     QVERIFY(s.shows("OmniSpool"));
+}
+
+void TestDeviceUi::brightness_data()
+{
+    screens_data();
+}
+
+void TestDeviceUi::brightness()
+{
+    QFETCH(Language, language);
+    const osc::Text title = OSC_TR("OsdUi", "Brightness");
+    const auto marked = [] {
+        QStringList rows;
+        for (lv_obj_t *label : Screens::labels()) {
+            if (Screens::text(label) == QString::fromUtf8(LV_SYMBOL_OK))
+                rows << Screens::text(lv_obj_get_child(lv_obj_get_parent(label), 0));
+        }
+        return rows;
+    };
+    Screens s(language);
+    s.tap(292, 56);
+    QVERIFY(s.shows("100 %")); // as delivered
+    QVERIFY(s.tap(title));
+    QCOMPARE(s.ui->page(), Page::Brightness);
+    QCOMPARE(marked(), QStringList{u"100 %"_s});
+    check(u"settings-brightness-"_s + QString::fromUtf8(QTest::currentDataTag()));
+    int level = 0;
+    for (const char *step : {"20 %", "40 %", "60 %", "80 %", "100 %"}) {
+        QVERIFY(s.tap(plain(step)));
+        QCOMPARE(s.brightness, ++level);
+        QCOMPARE(s.ui->page(), Page::Brightness); // to compare them
+        QCOMPARE(marked(), QStringList{QString::fromLatin1(step)});
+    }
+    QVERIFY(s.tap(plain("40 %")));
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Settings);
+    QVERIFY(s.shows("40 %") && !s.shows("100 %"));
+    QCOMPARE(s.brightness, 2);
+    // Stored before the start
+    Screens dark(language, Rc522, false, false, osd::FirmwareNote::None, false, 0, 1);
+    dark.tap(292, 56);
+    QVERIFY(dark.shows("20 %"));
+    QVERIFY(dark.tap(title));
+    QCOMPARE(marked(), QStringList{u"20 %"_s});
+    QCOMPARE(dark.brightness, 0); // nothing stored again
 }
 
 void TestDeviceUi::lastTag_data()
@@ -1475,6 +1538,8 @@ void TestDeviceUi::bambuCloneScreens()
     QVERIFY(s.tap(plain("PLA")));
     shot("types");
     QVERIFY(s.tap(plain("PLA Basic")));
+    for (int i = 0; i < 10; ++i)
+        s.show();
     shot("colors");
     // Every row is whole
     s.ui->open(Page::CloneMaterials);
@@ -1903,6 +1968,173 @@ void TestDeviceUi::bambuCloneScans()
     s.tap(28, 56);
     s.read();
     QVERIFY(s.contains("not on the microSD card yet"));
+}
+
+namespace {
+
+constexpr std::uint32_t Ring = osd::ui::color::Background; // no color
+
+// Of the row with this name; empty: none
+std::optional<std::uint32_t> dotOf(const char *name)
+{
+    lv_obj_t *label = Screens::find(QString::fromUtf8(name));
+    lv_obj_t *row = label ? lv_obj_get_parent(label) : nullptr;
+    lv_obj_t *dot = row ? lv_obj_get_child(row, 0) : nullptr;
+    if (!dot || dot == label || lv_obj_is_hidden(row) || lv_obj_is_hidden(dot))
+        return {};
+    return lv_color_to_u32(lv_obj_get_style_bg_color(dot, LV_PART_MAIN)) & 0xFFFFFF;
+}
+
+// Its only material and type is PLA Basic
+void openColorList(Screens *s, FakeOriginals *web)
+{
+    web->put(osd::DataKind::Bambu, &s->card.files);
+    QVERIFY(s->until([&] { return s->device->session.view().tag == Tag::None; }));
+    QVERIFY(s->tap(OSC_TR("OsdUi", "Write Bambu Lab")));
+    s->read();
+    QVERIFY(s->tap(plain("PLA")));
+    QCOMPARE(s->ui->page(), Page::CloneColors);
+}
+
+} // namespace
+
+// Names at once, then one dot after another
+void TestDeviceUi::bambuCloneDots()
+{
+    Screens s;
+    FakeOriginals web;
+    web.git[osd::DataKind::Bambu].files.clear();
+    const auto add = [&web](const char *color, const char *uid, const char *hex) {
+        web.addDump("PLA/PLA Basic/" + QByteArray(color), packed(uid, "PLA Basic", hex));
+    };
+    add("Black", "0A000001", "000000FF");
+    add("Clear", "0B000001", "FEC60000");
+    add("Half", "0C000001", "FEC60080");
+    add("Two", "0D000001", "00FF00FF"); // the first one counts
+    add("Two", "0D000002", "FF0000FF");
+    openColorList(&s, &web);
+    const auto dots = [] {
+        std::vector<std::uint32_t> all;
+        for (const char *name : {"Black", "Clear", "Half", "Two"})
+            all.push_back(dotOf(name).value_or(1));
+        return all;
+    };
+    const std::vector<std::uint32_t> known = {0x000000, Ring, 0xFEC600, 0x00FF00};
+    QCOMPARE(dots(), (std::vector<std::uint32_t>{Ring, Ring, Ring, Ring}));
+    s.show();
+    QCOMPARE(dots(), (std::vector<std::uint32_t>{0x000000, Ring, Ring, Ring}));
+    for (int i = 0; i < 3; ++i)
+        s.show();
+    QCOMPARE(dots(), known);
+    int parts = s.card.parts;
+    for (int i = 0; i < 5; ++i)
+        s.show();
+    QCOMPARE(s.card.parts, parts);
+    // Back from a color: nothing is read again
+    QVERIFY(s.tap(plain("Half")));
+    QCOMPARE(s.ui->page(), Page::CloneSource);
+    parts = s.card.parts;
+    s.tap(28, 56);
+    QCOMPARE(dots(), known);
+    for (int i = 0; i < 5; ++i)
+        s.show();
+    QCOMPARE(s.card.parts, parts);
+    // Opened anew, tapped before the dot is there
+    s.tap(28, 56);
+    QVERIFY(s.tap(plain("PLA")));
+    QCOMPARE(dots(), (std::vector<std::uint32_t>{Ring, Ring, Ring, Ring}));
+    QVERIFY(s.tap(plain("Two")));
+    QCOMPARE(s.ui->page(), Page::CloneSource);
+    QVERIFY(s.shows("Two"));
+    s.tap(28, 56);
+    for (int i = 0; i < 4; ++i)
+        s.show();
+    QCOMPARE(dots(), known);
+}
+
+// Reads only the dumps of visible rows
+void TestDeviceUi::bambuCloneDotsScrolled()
+{
+    constexpr int Count = 32;
+    FakeOriginals web;
+    web.git[osd::DataKind::Bambu].files.clear();
+    std::vector<std::pair<std::string, std::uint32_t>> colors;
+    for (int i = 0; i < Count; ++i) {
+        const QByteArray number = QByteArray::number(16 + i, 16).toUpper();
+        colors.push_back({"Color " + number.toStdString(), std::uint32_t(0x00FF00 + 16 + i)});
+        const QByteArray hex = "00FF" + number + "FF";
+        web.addDump("PLA/PLA Basic/Color " + number, packed("0A0000" + number, "PLA Basic", hex.constData()));
+    }
+    const auto scroll = [](Screens *s, int from, int to) {
+        for (int n = 0; n < 12; ++n) {
+            s->drag(from, to);
+            lvgl(1000);
+            for (int i = 0; i < 12; ++i)
+                s->show();
+        }
+    };
+    // Rows on the screen, all colored or empty
+    const auto showAll = [&colors](bool colored) {
+        int rows = 0;
+        for (const auto &[name, color] : colors) {
+            const std::optional<std::uint32_t> dot = dotOf(name.c_str());
+            if (dot && *dot != (colored ? color : Ring))
+                return false;
+            rows += dot.has_value();
+        }
+        return rows >= 7;
+    };
+    for (const bool pulled : {false, true}) {
+        Screens s;
+        openColorList(&s, &web);
+        for (int i = 0; i < 12; ++i)
+            s.show();
+        QVERIFY(showAll(true));
+        const int before = s.card.parts;
+        // Without the card the others stay empty
+        if (pulled)
+            s.card.state = osd::Storage::State::NoCard;
+        scroll(&s, 420, 120);
+        QCOMPARE(s.ui->page(), Page::CloneColors);
+        QVERIFY(dotOf(colors.back().first.c_str()).has_value());
+        QVERIFY(showAll(!pulled));
+        QCOMPARE(s.card.parts > before, !pulled);
+        // Nothing twice
+        s.card.state = osd::Storage::State::Ready;
+        const int parts = s.card.parts;
+        scroll(&s, 120, 420);
+        QVERIFY(dotOf(colors.front().first.c_str()).has_value());
+        QVERIFY(showAll(true));
+        scroll(&s, 420, 120);
+        QVERIFY(showAll(!pulled));
+        QCOMPARE(s.card.parts, parts);
+    }
+}
+
+// Only the next page says what is wrong
+void TestDeviceUi::bambuCloneDotsMissing()
+{
+    Screens s;
+    smallCollection(&s.card);
+    osc::Bytes &data = s.card.files[BambuData];
+    data.replace(data.find("\x0B\0\0\x01"s), 4, 4, 'x');
+    s.databases.look();
+    QVERIFY(!s.databases.entry(osd::DataKind::Bambu).date.empty());
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Write Bambu Lab")));
+    s.read();
+    QVERIFY(s.tap(plain("PLA")));
+    QVERIFY(s.tap(plain("PLA Basic")));
+    for (int i = 0; i < 4; ++i)
+        s.show();
+    QCOMPARE(s.ui->page(), Page::CloneColors);
+    QCOMPARE(dotOf("Blue"), std::optional<std::uint32_t>(Ring));
+    QVERIFY(!s.contains("damaged"));
+    s.databases.look();
+    QVERIFY(!s.databases.entry(osd::DataKind::Bambu).date.empty());
+    QVERIFY(s.tap(plain("Blue")));
+    QVERIFY(s.contains("The Bambu Lab data on the microSD card is damaged."));
+    QVERIFY(s.databases.entry(osd::DataKind::Bambu).date.empty());
 }
 
 void TestDeviceUi::bambuCloneAfterRead()
@@ -7400,6 +7632,387 @@ void TestDeviceUi::listsOfCardWithSpool()
     QCOMPARE(s.ui->filament().data.weight, "1000");
     s.tap(28, 56);
     QCOMPARE(s.ui->page(), Page::Spool);
+}
+
+// ---- A tag wakes the dark display
+
+namespace {
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic error "-Wswitch" // every page must be listed
+#endif
+
+// As it opens, nothing typed; empty: no page
+std::optional<bool> givesWay(Page page)
+{
+    switch (page) {
+    case Page::Settings:
+    case Page::Brightness:
+    case Page::Timeout:
+    case Page::Language:
+    case Page::Modes:
+    case Page::Sounds:
+    case Page::Sound:
+    case Page::Volume:
+    case Page::Wifi:
+    case Page::SpoolmanSettings:
+    case Page::TagPasswords:
+    case Page::TagPassword:
+    case Page::PasswordFiles:
+    case Page::Databases:
+        return true;
+    case Page::Start: // is there already
+    case Page::Tag:   // leaves by itself
+    case Page::Form:
+    case Page::Makers:
+    case Page::Materials:
+    case Page::Colors:
+    case Page::OwnMaker:
+    case Page::Types:
+    case Page::Palette:
+    case Page::Hex:
+    case Page::ColorName:
+    case Page::Temperature:
+    case Page::Weight:
+    case Page::OwnWeight:
+    case Page::Diameter:
+    case Page::Protection:
+    case Page::WifiName:
+    case Page::WifiPassword:
+    case Page::WifiNetwork: // not connected
+    case Page::Spools:
+    case Page::Spool:
+    case Page::SpoolmanResult:
+    case Page::SpoolmanServer:
+    case Page::SpoolmanUser:
+    case Page::SpoolmanPassword:
+    case Page::SpoolmanForget:
+    case Page::CloneMaterials:
+    case Page::CloneTypes:
+    case Page::CloneColors:
+    case Page::CloneScans:
+    case Page::CloneSource:
+    case Page::TagPasswordDelete:
+    case Page::PasswordImport:
+    case Page::PasswordExport:
+    case Page::PasswordRepeat:
+    case Page::PasswordWork:
+    case Page::PasswordChoice:
+    case Page::PasswordName:
+    case Page::PasswordCreate:
+    case Page::Firmware: // no update worked
+    case Page::TigerBrands:
+    case Page::TigerProducts:
+    case Page::TigerMaterials:
+    case Page::TigerFinishes:
+    case Page::AskLoad:
+    case Page::Reading:
+    case Page::SetupLanguage:
+    case Page::SetupCard:
+    case Page::SetupTags:
+    case Page::WriteSpool:
+    case Page::Weigh:
+    case Page::EmptySpool:
+        return false;
+    }
+    return {};
+}
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
+// First page that gives way, -1: none
+int firstToGive(Screens *s)
+{
+    for (int i = 0; givesWay(Page(i)).has_value(); ++i) {
+        s->ui->open(Page(i));
+        if (s->ui->placedInTheDark() || s->ui->page() != Page(i))
+            return i;
+    }
+    s->ui->open(Page::Start);
+    return -1;
+}
+
+// true: the start screen shows
+bool placed(Screens *s)
+{
+    const Page before = s->ui->page();
+    const bool gives = s->ui->placedInTheDark();
+    s->show();
+    if (s->ui->page() != (gives ? Page::Start : before))
+        QTest::qFail("wrong page", __FILE__, __LINE__);
+    return gives;
+}
+
+} // namespace
+
+void TestDeviceUi::placedInTheDark()
+{
+    Screens s(Language::English, EveryMode, false, true, osd::FirmwareNote::None, true);
+    int count = 0;
+    while (const std::optional<bool> gives = givesWay(Page(count))) {
+        const QByteArray number = QByteArray::number(count);
+        s.ui->open(Page(count));
+        QVERIFY2(s.ui->placedInTheDark() == *gives, number.constData());
+        QVERIFY2(s.ui->page() == (*gives ? Page::Start : Page(count)), number.constData());
+        ++count;
+    }
+    QVERIFY(count > int(Page::Brightness));
+    // Never during the first start
+    s.ui->startSetup();
+    QCOMPARE(firstToGive(&s), -1);
+}
+
+void TestDeviceUi::placedWhileBusy()
+{
+    Screens s(Language::English, Rc522, false, true, osd::FirmwareNote::None, true);
+    const auto state = [&] { return s.device->session.view().state; };
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    FakeNtag tag(u"NTAG215"_s), locked(u"NTAG215"_s);
+    writeOpenSpool(&tag);
+    locked.lock = QByteArray::fromHex("FFFFFF0FBD");
+    s.device->session.begin(osd::resetMode({}, nullptr), s.device->now);
+    for (const State wanted : {State::Wait, State::Check, State::Ask, State::Write, State::Done}) {
+        if (wanted == State::Check)
+            s.device->place(&tag);
+        if (wanted == State::Write)
+            s.device->session.answer(true, s.device->now);
+        QVERIFY(s.device->until(wanted));
+        QCOMPARE(firstToGive(&s), -1);
+        QCOMPARE(state(), wanted);
+    }
+    s.device->session.leave(s.device->now);
+    s.device->noTag();
+    QVERIFY(s.device->until(Tag::None));
+    s.device->place(&locked);
+    s.device->session.begin(osd::resetMode({}, nullptr), s.device->now);
+    QVERIFY(s.device->until(State::Refused));
+    QCOMPARE(firstToGive(&s), -1);
+    s.device->session.leave(s.device->now);
+    s.show();
+    // Questions from the PC
+    addTransfer(&s, somePasswords());
+    QCOMPARE(firstToGive(&s), -1);
+    QCOMPARE(s.transfer->asks(), osd::Transfer::Asks::Save);
+    s.show();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+    QCOMPARE(s.transfer->asks(), osd::Transfer::Asks::Key);
+    QCOMPARE(firstToGive(&s), -1);
+    s.device->now += 500;
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(placed(&s));
+}
+
+// Still offers the data of a new type
+void TestDeviceUi::placedOnModes()
+{
+    namespace mode = osd::ui::mode;
+    Screens s(Language::English, EveryMode, true, false, osd::FirmwareNote::None, true, mode::TigerTag | mode::Reset);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    const auto open = [&s](const osc::Text &turnedOn) {
+        s.ui->open(Page::Modes);
+        s.show();
+        QVERIFY(s.tap(turnedOn));
+        QCOMPARE(s.ui->page(), Page::Modes);
+    };
+    open(osc::tagreset::Flow::title());
+    QCOMPARE(s.hidden, mode::TigerTag);
+    QVERIFY(placed(&s));
+    open(OSC_TR("OsdUi", "Write TigerTag"));
+    QCOMPARE(s.hidden, 0u);
+    QVERIFY(!placed(&s));
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::AskLoad);
+    QVERIFY(!placed(&s));
+    QVERIFY(s.contains("TigerTag"));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    QCOMPARE(s.ui->page(), Page::Settings);
+    QVERIFY(placed(&s));
+}
+
+void TestDeviceUi::placedOnNetwork()
+{
+    using State = osd::WifiView::State;
+    const auto connected = [](const Screens &s) { return s.wifi->view().state == State::Connected; };
+    {
+        Screens s(Language::English, Rc522, true);
+        s.ui->open(Page::WifiNetwork);
+        s.show();
+        QCOMPARE(s.wifi->view().state, State::Joining);
+        QVERIFY(!placed(&s));
+        s.radio.address();
+        s.air();
+        QVERIFY(connected(s) && s.wifi->view().stored);
+        QVERIFY(placed(&s));
+    }
+    {
+        Screens s(Language::English, Rc522, true);
+        s.ui->open(Page::WifiNetwork);
+        s.show();
+        s.refuse(201);
+        QCOMPARE(s.wifi->view().state, State::Failed);
+        QVERIFY(!placed(&s));
+    }
+    Screens s;
+    openList(&s);
+    QVERIFY(tapText(&s, "Heimnetz"));
+    QVERIFY(s.type(u"abcd"_s));
+    QVERIFY(!placed(&s));
+    QVERIFY(s.type(u"efgh"_s));
+    QVERIFY(s.key(u"OK"_s));
+    s.radio.address();
+    s.air();
+    QCOMPARE(s.radio.lastPassword, "abcdefgh");
+    QVERIFY(s.wifi->view().askKey);
+    QVERIFY(!placed(&s));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    QVERIFY(connected(s) && !s.wifi->view().stored);
+    QVERIFY(!placed(&s));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    QVERIFY(connected(s) && s.wifi->view().stored);
+    QVERIFY(placed(&s));
+}
+
+void TestDeviceUi::placedOnServer_data()
+{
+    QTest::addColumn<QByteArray>("row"); // opened, empty: none
+    QTest::addColumn<QString>("typed");
+    QTest::newRow("untouched") << QByteArray() << QString();
+    QTest::newRow("address") << "Address"_ba << u"/a"_s;
+    QTest::newRow("address, same") << "Address"_ba << QString();
+    QTest::newRow("user") << "User name"_ba << u"/a"_s;
+    QTest::newRow("password") << "Password"_ba << u"/a"_s;
+    QTest::newRow("no password any more") << "Password"_ba << QString();
+}
+
+void TestDeviceUi::placedOnServer()
+{
+    QFETCH(const QByteArray, row);
+    QFETCH(const QString, typed);
+    Screens s(Language::English, Rc522, false, true);
+    storeServer(&s, "hans", "Blau-Wal 7");
+    s.net();
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(tapText(&s, "Spoolman"));
+    if (!row.isEmpty()) {
+        QVERIFY(tapText(&s, row.constData()));
+        QVERIFY(typeExact(&s, typed));
+        QVERIFY(!placed(&s));
+        QVERIFY(s.key(u"OK"_s) || (s.key(u"ABC"_s) && s.key(u"OK"_s)));
+    }
+    QCOMPARE(s.ui->page(), Page::SpoolmanSettings);
+    QCOMPARE(placed(&s), typed.isEmpty() && row != "Password");
+    // Not saved, so it is still there
+    if (row != "Password")
+        QCOMPARE(s.contains("/a"), !typed.isEmpty());
+}
+
+void TestDeviceUi::placedOnDatabases()
+{
+    using Kind = osd::DataKind;
+    using State = osd::DataView::State;
+    Screens s(Language::English, EveryMode, false, false, osd::FirmwareNote::None, true);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+    pickJadeWhite(&s);
+    QCOMPARE(s.ui->page(), Page::Form);
+    QVERIFY(!placed(&s));
+    const auto open = [&s] {
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Databases")));
+        QCOMPARE(s.ui->page(), Page::Databases);
+    };
+    open();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Load"))); // no Wi-Fi
+    QCOMPARE(s.databases.view().state, State::Failed);
+    QVERIFY(!placed(&s));
+    QCOMPARE(s.databases.view().state, State::Failed);
+    s.tap(28, 56);
+    // A result is seen once
+    open();
+    s.databases.start({Kind::OpenSpool}, true);
+    s.dataPort.reply = osd::DataReply{false, {}};
+    s.databases.tick(0);
+    s.show();
+    QVERIFY(s.shows("No update needed."));
+    QVERIFY(placed(&s));
+    open();
+    QVERIFY(!s.shows("No update needed."));
+    // Sent by the PC over another page
+    long long now = 0;
+    const auto fromPc = [&] {
+        s.dataPort.pc = {true, s.dataPort.pc.begun + 1, 0, {Kind::OpenSpool, 0, 100000}};
+        s.databases.tick(now += 100);
+        s.show();
+        s.dataPort.pc.runs = false;
+        s.databases.tick(now += 60000);
+        s.show();
+        QCOMPARE(s.databases.view().state, State::Idle);
+        QCOMPARE(s.ui->page(), Page::Databases);
+    };
+    for (const Page below : {Page::Start, Page::Language}) {
+        s.ui->open(below);
+        s.show();
+        fromPc();
+        QVERIFY(placed(&s));
+    }
+    s.ui->openForm(osd::ui::Ui::Format::OpenSpool);
+    s.show();
+    fromPc();
+    QVERIFY(!placed(&s));
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::Form);
+    QCOMPARE(s.ui->filament().data.colorName, "Jade White");
+}
+
+void TestDeviceUi::placedOnFirmware()
+{
+    using Note = osd::FirmwareNote;
+    using State = osd::UpdateView::State;
+    {
+        Screens s(Language::English, Rc522, false, false, Note::Checking);
+        s.ui->open(Page::Firmware);
+        s.show();
+        QVERIFY(!placed(&s));
+        s.ui->confirmed();
+        s.show();
+        QVERIFY(s.contains("The update worked."));
+        QVERIFY(placed(&s));
+        // Not read yet
+        s.ui->open(Page::Settings);
+        s.show();
+        QVERIFY(tapFirmware(&s));
+        QVERIFY(s.contains("The update worked."));
+    }
+    {
+        Screens s(Language::English, Rc522, false, false, Note::WentBack);
+        s.ui->open(Page::Firmware);
+        s.show();
+        QVERIFY(!placed(&s));
+        QVERIFY(s.contains("The device went back to v1005."));
+    }
+    Screens s(Language::English, Rc522, true);
+    s.ui->open(Page::Settings);
+    s.show();
+    QVERIFY(tapFirmware(&s));
+    QCOMPARE(s.update->view().state, State::Failed); // no Wi-Fi
+    QVERIFY(!placed(&s));
+    s.radio.address();
+    s.air();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+    QCOMPARE(s.update->view().state, State::Looking);
+    QVERIFY(!placed(&s));
+    s.releases.offers(1006);
+    s.update->tick(s.device->now);
+    s.show();
+    QVERIFY(!placed(&s));
+    QVERIFY(s.shows("Install"));
 }
 
 QTEST_GUILESS_MAIN(TestDeviceUi)

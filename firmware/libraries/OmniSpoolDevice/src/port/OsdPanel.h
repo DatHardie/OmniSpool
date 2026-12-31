@@ -12,10 +12,12 @@ bool begin();
 bool hasTouch();
 // Also restarts the timeout
 void wake();
+bool isOn();
+// 1 to 5; a dark display stays dark
+void setBrightness(int level);
 // Off when untouched for offMs; 0: never
 void turnOffAfter(std::uint32_t offMs);
 #if defined(OSD_SCRIPT)
-bool isOn();
 // Instead of a finger, short tap
 void touch(int x, int fromY, int toY, int reads);
 #endif

@@ -52,6 +52,11 @@ ReaderConnection::ReaderConnection(QObject *parent)
     connect(m_network, &NetworkLink::failed, this, &ReaderConnection::openFailed);
 }
 
+ReaderConnection::~ReaderConnection()
+{
+    dropUnsent();
+}
+
 bool ReaderConnection::open(const QString &port, QString *errorText)
 {
     close();
@@ -294,6 +299,7 @@ void ReaderConnection::close()
     m_greetingTimer.stop();
     m_addressTimer.stop();
     m_lineLimit = 0;
+    dropUnsent();
     m_info = ReaderInfo();
     m_subscribePending = false;
     m_identifyPending = false;
@@ -312,6 +318,13 @@ void ReaderConnection::close()
     if (isBusy())
         finishAction();
     emit connectionChanged(false);
+}
+
+// Closing would wait up to 30 s (Linux)
+void ReaderConnection::dropUnsent()
+{
+    if (m_serial && !m_info.isValid())
+        m_serial->clear(QSerialPort::Output);
 }
 
 bool ReaderConnection::isOpen() const

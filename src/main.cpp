@@ -2,6 +2,7 @@
 #include "mainwindow.h"
 
 #include <QApplication>
+#include <QTimer>
 
 using namespace Qt::StringLiterals;
 
@@ -15,5 +16,7 @@ int main(int argc, char *argv[])
 
     MainWindow window;
     window.show();
+    // Only here: tests never open real ports
+    QTimer::singleShot(0, &window, &MainWindow::connectLastReader);
     return QApplication::exec();
 }

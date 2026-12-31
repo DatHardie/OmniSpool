@@ -63,6 +63,8 @@ NTAG and Gen 2/CUID.
 
 ## Which tag to choose
 
+Which printer reads which format: [user guide](user-guide.md#which-tag-for-which-printer).
+
 - **OpenSpool**: NTAG215 or NTAG216. The data usually does not fit on an NTAG213.
 - **OpenPrintTag**: ICODE SLIX2, the tag the format is made for.
 - **TigerTag**: NTAG213, NTAG215 or NTAG216; the data needs 144 bytes.

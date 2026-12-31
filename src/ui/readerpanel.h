@@ -49,6 +49,8 @@ public:
     enum class State { Off, Busy, Ready };
     State state(QString *title, QString *detail) const;
     void cancelFlashing();
+    // The last USB reader, if still plugged in
+    void connectLast();
 
 signals:
     void logMessage(const QString &text);
@@ -134,6 +136,7 @@ private:
     QTimer *m_searchAgain;
     bool m_searched = false; // one search has ended
     bool m_flashNext = false; // once connected
+    bool m_byItself = false;  // connected at the program start
     bool m_flashing = false;
     int m_percent = -1;
     QLabel *m_status;

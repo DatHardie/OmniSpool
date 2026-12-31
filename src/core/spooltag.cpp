@@ -24,24 +24,27 @@ struct Filament
     std::optional<int> left;
 };
 
-// Written alike but for capitals and accents
 const ColorEntry *entryOf(const SpoolValues &v, const FilamentDb &db, QString *maker)
 {
-    const auto same = [](const QString &listed, const std::string &name) {
-        return osc::fold(corebridge::toStd(listed)) == osc::fold(name);
-    };
+    const osc::filamenttag::TagValues spool = osc::filamenttag::tagValues(v);
+    osc::filamenttag::OnlyCertain found;
+    const ColorEntry *entry = nullptr;
+    int id = 0;
     for (const Manufacturer &m : db.manufacturers()) {
-        if (!same(m.name, v.brand))
+        const std::string brand = corebridge::toStd(m.name);
+        if (!osc::filamenttag::sameBrand(brand, v.brand))
             continue;
-        *maker = m.name;
-        for (const std::string &name : osc::filamenttag::colorNames(v)) {
-            for (const ColorEntry &c : m.colors) {
-                if (same(c.material, v.material) && same(c.name, name))
-                    return &c;
+        for (const ColorEntry &c : m.colors) {
+            // One entry stands for all its sizes
+            found.add(++id, osc::filamenttag::match(spool, {brand, corebridge::toStd(c.material),
+                                                            corebridge::toStd(c.name), corebridge::toStd(c.hex)}));
+            if (found.id() == id) {
+                entry = &c;
+                *maker = m.name;
             }
         }
     }
-    return nullptr;
+    return found.id() > 0 ? entry : nullptr;
 }
 
 Filament filamentOf(const SpoolmanSpool &spool, const FilamentDb *db)

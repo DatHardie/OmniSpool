@@ -211,6 +211,11 @@ void MainWindow::showPage(Page page)
     m_sideBar->setCurrent(int(page));
 }
 
+void MainWindow::connectLastReader()
+{
+    m_readerPanel->connectLast();
+}
+
 void MainWindow::turnPage(int step)
 {
     const QList<int> pages = m_sideBar->pages();

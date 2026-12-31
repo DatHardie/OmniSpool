@@ -17,7 +17,9 @@
 #include "widgets.h"
 
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDate>
+#include <QDesktopServices>
 #include <QFileDialog>
 #include <QGuiApplication>
 #include <QHBoxLayout>
@@ -101,6 +103,7 @@ SettingsPage::SettingsPage(Databases *databases, ReaderConnection *connection, P
     , m_update(new DatabaseUpdate(this))
     , m_sender(new DatabaseSender(connection, this))
     , m_passwordTransfer(new PasswordTransfer(connection, passwords, this))
+    , m_release(new ReleaseCheck(this))
 {
     const ui::PageLayout page = ui::pageLayout(this, tr("Settings"));
     auto *content = new QWidget(this);
@@ -132,6 +135,7 @@ SettingsPage::SettingsPage(Databases *databases, ReaderConnection *connection, P
     connect(m_connection, &ReaderConnection::connectionChanged, this, &SettingsPage::updateControls);
     connect(m_passwords, &PasswordStore::changed, this, &SettingsPage::showPasswords);
     connect(m_spoolman, &SpoolmanTab::serverEntered, this, &SettingsPage::updateControls);
+    connect(m_release, &ReleaseCheck::finished, this, &SettingsPage::onVersion);
     connect(m_passwordTransfer, &PasswordTransfer::finished, this, [this](bool ok) {
         const PasswordTransfer::Result &r = m_passwordTransfer->result();
         if (ok)
@@ -238,6 +242,16 @@ void SettingsPage::buildProgram(QVBoxLayout *column)
     row->addWidget(change);
     column->addWidget(m_serverCard);
     connect(change, &QPushButton::clicked, m_spoolman, &SpoolmanTab::editServer);
+
+    auto *program = new ui::Card(this);
+    row = boxRow(program);
+    m_version = ui::button(tr("Check for new version"), program);
+    m_version->setObjectName(u"versionCheck"_s);
+    //: %1 = version number, e.g. 0.0.1
+    row->addWidget(new QLabel(tr("Version %1").arg(QCoreApplication::applicationVersion()), program), 1);
+    row->addWidget(m_version);
+    column->addWidget(program);
+    connect(m_version, &QPushButton::clicked, this, &SettingsPage::checkVersion);
 }
 
 void SettingsPage::buildPasswords(QVBoxLayout *column)
@@ -445,6 +459,37 @@ void SettingsPage::updateControls()
             m_waiting.clear();
             m_update->isRunning() ? m_update->cancel() : m_sender->cancel();
         }, m_update->isRunning());
+}
+
+void SettingsPage::checkVersion()
+{
+    if (!m_pageOffered) {
+        m_version->setEnabled(false);
+        emit logMessage(tr("Asking GitHub for the latest release ..."));
+        m_release->start();
+        return;
+    }
+    const QUrl page = ReleaseCheck::page();
+    if (QDesktopServices::openUrl(page))
+        return;
+    emit finished(false);
+    //: %1 = address
+    emit logMessage(tr("The browser did not open: %1").arg(page.toString()));
+}
+
+void SettingsPage::onVersion(ReleaseCheck::Outcome outcome, const QString &message)
+{
+    using Outcome = ReleaseCheck::Outcome;
+    m_version->setEnabled(true);
+    if (outcome == Outcome::Newer || outcome == Outcome::NoVersion) {
+        m_pageOffered = true;
+        ui::makePrimary(m_version)->setText(tr("Open download page"));
+    }
+    if (outcome == Outcome::Failed)
+        emit finished(false);
+    else if (outcome == Outcome::Newer || outcome == Outcome::Current)
+        emit finished(true);
+    emit logMessage(message);
 }
 
 void SettingsPage::exportPasswords()

@@ -13,7 +13,6 @@
 // Bambu Lab dumps: 64 blocks of 16 bytes
 namespace osc::bambu {
 
-#if OSC_FEATURE_PC_EXTRAS
 // Blocks 5 and 6; 0: not given
 struct Values
 {
@@ -24,7 +23,6 @@ struct Values
     int nozzleMin = 0;   // °C
     int nozzleMax = 0;
 };
-#endif // OSC_FEATURE_PC_EXTRAS
 
 struct Dump
 {
@@ -40,8 +38,8 @@ struct Dump
     std::string filamentName() const { return text(4); }
 #if OSC_FEATURE_PC_EXTRAS
     std::string variantId() const; // block 1 bytes 0-7, RFID Tag Guide
-    Values values() const;
 #endif
+    Values values() const;
     std::string productionDate() const { return text(12); }
     std::string colorRgba() const;
     std::string blockHex(int block) const;

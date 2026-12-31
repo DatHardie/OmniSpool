@@ -59,8 +59,9 @@ yourself, see [Building](building.md#build-the-firmware-with-arduino-cli).
 
 ## 4. Connect
 
-After flashing OmniSpool is already connected. At later starts pick the serial port and click
-**Connect**. A moment later the reader at the bottom left turns green and reads *Reader ready*.
+After flashing OmniSpool is already connected. At later starts it connects by itself to the reader used last, if that
+is plugged in over USB. Otherwise pick the serial port and click **Connect**. A moment later the reader at the bottom
+left turns green and reads *Reader ready*.
 
 From then on the list names the reader, e.g. *ESP32 · PN532 - ttyUSB0*. In another USB socket some boards need one more
 connection for that, e.g. those with a CH340 or CP2102.

@@ -148,6 +148,8 @@ void TestDeviceFilaments::bounds()
     QVERIFY(!fil::values(Small, -1));
     QCOMPARE(fil::findMaker(Small, "Lost"), 2);
     QCOMPARE(fil::findMaker(Small, "lost"), 2);
+    QCOMPARE(fil::findMaker(Small, "Lo-st"), 2); // as on the tags
+    QCOMPARE(fil::findMaker(Small, "Generic"), -1);
     QCOMPARE(fil::findMaker(Small, "los"), -1);
     QCOMPARE(fil::findMaker(Small, ""), -1);
 }

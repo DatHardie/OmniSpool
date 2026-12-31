@@ -1,6 +1,7 @@
 #ifndef SETTINGSPAGE_H
 #define SETTINGSPAGE_H
 
+#include "core/releasecheck.h"
 #include "dialogasker.h"
 
 #include <OscDatabase.h>
@@ -70,6 +71,8 @@ private:
     void showDates();
     void showPasswords();
     void updateControls();
+    void checkVersion();
+    void onVersion(ReleaseCheck::Outcome outcome, const QString &message);
     void exportPasswords();
     void importPasswords();
     void sendPasswords();
@@ -82,12 +85,15 @@ private:
     DatabaseUpdate *m_update;
     DatabaseSender *m_sender;
     PasswordTransfer *m_passwordTransfer;
+    ReleaseCheck *m_release;
     QList<Kind> m_waiting; // to load after this one
     QMap<Kind, QLabel *> m_dates;
     QPushButton *m_load;
     QPushButton *m_send;
     ui::ElidedLabel *m_server;
     ui::Card *m_serverCard;
+    QPushButton *m_version;
+    bool m_pageOffered = false; // m_version opens it
     QVBoxLayout *m_passwordRows;
     QPushButton *m_export;
     QPushButton *m_sendPasswords;

@@ -91,6 +91,11 @@ spoolman::Parser SpoolmanClient::parser()
             },
             [](const osc::Bytes &json, std::vector<spoolman::Filament> *filaments) {
                 return readList(json, spoolman::json::readFilament<Value>, filaments);
+            },
+            [](const osc::Bytes &json, std::vector<spoolman::Spool> *spools,
+               std::vector<spoolman::Filament> *filaments) {
+                const QJsonDocument doc = QJsonDocument::fromJson(corebridge::toQByteArray(json));
+                return spoolman::json::readScan(Value(doc.object()), spools, filaments);
             }};
 }
 

@@ -347,7 +347,8 @@ void lookAfterClearing()
 
 void scriptSetup(const char *what, char *answer, std::size_t size)
 {
-    const char *const keys[] = {PrefSetup, PrefLanguage, PrefHidden, PrefOffSeconds, PrefMakers, PrefSounds};
+    const char *const keys[] = {PrefSetup, PrefLanguage, PrefHidden, PrefOffSeconds, PrefMakers, PrefSounds,
+                                PrefBrightness};
     Preferences prefs;
     if (!prefs.begin(Prefs, false)) {
         snprintf(answer, size, "unknown");

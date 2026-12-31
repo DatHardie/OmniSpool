@@ -2,6 +2,7 @@
 #define FAKEFILES_H
 
 #include <QByteArray>
+#include <QByteArrayList>
 #include <QMap>
 #include <QPointer>
 #include <QStringList>
@@ -17,6 +18,7 @@ class FakeFiles : public QTcpServer
 public:
     QMap<QString, QByteArray> files;
     QStringList requests;
+    QByteArrayList heads; // of the requests
     int status = 200;
     bool silent = false;
     QString cut; // this file breaks off
@@ -71,6 +73,7 @@ private:
         const QByteArray path = request.split(' ').value(1);
         const QString name = QString::fromUtf8(path).section(QStringLiteral("/database/"), 1);
         requests << name;
+        heads << request.first(bodyAt);
         if (silent || name == mute) {
             m_held = {s, request, bodyAt};
             return;

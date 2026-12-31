@@ -2,6 +2,7 @@
 #include "core/ndef.h"
 #include "core/ntag.h"
 #include "core/openspool.h"
+#include "core/spooltag.h"
 #include "core/tagprotection.h"
 #include "qtcore.h"
 #include "realoriginals.h"
@@ -37,6 +38,7 @@ private slots:
     void materialForType_data();
     void materialForType();
     void typesOfBundledMaterials();
+    void spoolFilledFromList();
     void defaultTemperatures();
     void normalizeHex_data();
     void normalizeHex();
@@ -444,6 +446,32 @@ void TestOpenSpool::typesOfBundledMaterials()
     unknown.sort();
     QVERIFY2(unknown.isEmpty(),
              qPrintable(u"New SpoolmanDB materials, check and add: "_s + unknown.join(u", "_s)));
+}
+
+// The rule of the display, too
+void TestOpenSpool::spoolFilledFromList()
+{
+    qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", realoriginals::folder().toUtf8());
+    FilamentDb db;
+    QVERIFY(db.load());
+    const auto filled = [&db](const char *brand, const char *name) {
+        SpoolmanSpool spool;
+        spool.core.vendor = brand;
+        spool.core.material = "PLA";
+        spool.core.filament = name;
+        return spooltag::openSpool(spool, db);
+    };
+    for (const char *brand : {"Bambu Lab", "bambu-lab", "BambuLab"}) {
+        const OpenSpoolData d = filled(brand, "Matte Charcoal");
+        QCOMPARE(d.brand + u'|' + d.colorName + u'|' + d.colorHex, u"Bambu Lab|Matte Charcoal|000000"_s);
+        QCOMPARE(d.diameter, u"1.75"_s);
+    }
+    for (const auto &[brand, name] : {std::pair("Bambu", "Matte Charcoal"), std::pair("Bambu Lab", "Matte Nothing")}) {
+        const OpenSpoolData d = filled(brand, name);
+        QCOMPARE(d.brand + u'|' + d.colorName + u'|' + d.colorHex,
+                 QLatin1StringView(brand) + u'|' + QLatin1StringView(name) + u'|');
+        QVERIFY(d.diameter.isEmpty());
+    }
 }
 
 void TestOpenSpool::defaultTemperatures()

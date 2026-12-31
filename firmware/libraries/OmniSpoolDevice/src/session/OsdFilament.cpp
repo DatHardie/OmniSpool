@@ -15,18 +15,6 @@ template <size_t N> int single(const uint16_t (&values)[N])
     return values[0] != 0 && (N == 1 || values[1] == 0) ? values[0] : 0;
 }
 
-// Index of the same name, else -1
-template <typename Entry>
-int findNamed(const Entry *entries, filaments::Range range, const std::string &name)
-{
-    const std::string wanted = filaments::fold(osc::trimmed(name));
-    for (int i = range.first; i < range.first + range.count && !wanted.empty(); ++i) {
-        if (filaments::fold(entries[i].name) == wanted)
-            return i;
-    }
-    return -1;
-}
-
 std::string materialTypeFor(const std::string &material)
 {
     return osc::opt::materialTypeFor(openprinttag::shipped(), material);
@@ -55,7 +43,7 @@ void Filament::pickColor(const filaments::Table &table, int maker, int material,
     data.weight = weight ? std::to_string(weight) : std::string();
     data.diameter = diameter ? diameterText(diameter) : std::string();
     materialType = materialTypeFor(data.material);
-    tigerMaterial = 0;
+    tigerMaterial = bedOf = 0;
     tigerAspect = osc::tiger::BasicAspect;
     pickType(osc::openspool::typeForMaterial(data.material));
 }
@@ -73,7 +61,7 @@ void Filament::pickOwn(const std::string &brand, const std::string &material, co
     listed = false;
     ownCode = true;
     values = {};
-    tigerMaterial = 0;
+    tigerMaterial = bedOf = 0;
     tigerAspect = osc::tiger::BasicAspect;
     data.brand = brand;
     data.material = material;
@@ -87,36 +75,67 @@ void Filament::pickOwn(const std::string &brand, const std::string &material, co
 
 void Filament::pickSpool(const filaments::Table &table, const osc::spoolman::Spool &spool)
 {
-    const osc::filamenttag::SpoolValues v = osc::filamenttag::valuesOf(spool);
+    pickTag(table, osc::filamenttag::tagValues(osc::filamenttag::valuesOf(spool)));
+    spoolId = spool.id;
+    remaining = spool.remainingWeight;
+}
+
+void Filament::pickTag(const filaments::Table &table, const osc::filamenttag::TagValues &tag)
+{
     data.weight.clear();
     data.diameter.clear();
-    const int maker = filaments::findMaker(table, v.brand);
-    const int material = findNamed(table.materials, filaments::materials(table, maker), v.material);
-    int found = -1;
-    for (const std::string &name : osc::filamenttag::colorNames(v)) {
-        if (found < 0)
-            found = findNamed(table.colors, filaments::colors(table, material), name);
+    int maker = -1, material = -1;
+    osc::filamenttag::OnlyCertain found;
+    for (int m = 0; m < table.makerCount; ++m) {
+        if (!osc::filamenttag::sameBrand(table.makers[m].name, tag.brand))
+            continue;
+        const filaments::Range materials = filaments::materials(table, m);
+        for (int i = materials.first; i < materials.first + materials.count; ++i) {
+            const filaments::Range colors = filaments::colors(table, i);
+            for (int c = colors.first; c < colors.first + colors.count; ++c) {
+                // One entry stands for all its sizes
+                found.add(c, osc::filamenttag::match(tag, {table.makers[m].name, table.materials[i].name,
+                                                           table.colors[c].name, filaments::hex(table.colors[c])}));
+                if (found.id() == c) {
+                    maker = m;
+                    material = i;
+                }
+            }
+        }
     }
-    pickOwn(v.brand, v.material, v.hex, v.color);
-    if (found >= 0)
-        pickColor(table, maker, material, found);
+    pickOwn(tag.brand, tag.product(), tag.rgb(), tag.color);
+    if (found.id() >= 0)
+        pickColor(table, maker, material, found.id());
+    const std::string type = tag.type.empty() ? osc::openspool::typeForMaterial(tag.material) : tag.type;
+    if (!type.empty() && type != data.type) {
+        pickType(type);
+        if (!listed && data.material == type)
+            data.material.clear();
+    }
+    if (materialType.empty())
+        materialType = materialTypeFor(tag.material);
     const std::string hex = data.colorHex;
     osc::opt::DbValues numbers;
-    osc::filamenttag::takeValues(v, &data, &numbers);
+    osc::filamenttag::takeValues(tag, &data, &numbers);
     // The same product, only its color code differs
     if (data.colorHex != hex) {
         listed = false;
         ownCode = true;
     }
-    if (v.nozzle)
+    if (tag.nozzleMin > 0 || tag.nozzleMax > 0)
         typicalTemps = false;
-    if (numbers.minBed > 0)
-        values.minBed = values.maxBed = static_cast<std::uint16_t>(numbers.minBed);
-    if (numbers.density > 0)
+    if (numbers.maxBed > 0) {
+        values.minBed = static_cast<std::uint16_t>(numbers.minBed);
+        values.maxBed = static_cast<std::uint16_t>(numbers.maxBed);
+    }
+    if (numbers.density > 0 && numbers.density < 6.5535)
         values.density = static_cast<std::uint16_t>(std::lround(numbers.density * 10000));
-    spoolId = spool.id;
-    remaining = spool.remainingWeight;
-    emptySpool = v.emptySpool;
+    remaining = tag.remaining;
+    emptySpool = tag.emptySpool;
+    tigerMaterial = tag.tigerMaterial;
+    tigerAspect = tag.tigerAspect;
+    if (numbers.maxBed > 0)
+        bedOf = tigerMaterial;
 }
 
 void Filament::pickWeight(const std::string &weight)
@@ -213,6 +232,7 @@ osc::tiger::Data tigerTagData(const Filament &filament, const osc::tigerdb::Tabl
     extras.aspect = filament.tigerAspect;
     extras.materialType = materialTypeFor(osc::trimmed(filament.product()));
     extras.typicalTemps = filament.typicalTemps;
+    extras.ownBed = filament.bedOf == filament.tigerMaterial;
     extras.minBed = filament.values.minBed;
     extras.maxBed = filament.values.maxBed;
     extras.left = filament.left();

@@ -393,8 +393,13 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         if (id == u"readerSetting"_s)
             m_sentSetting.clear();
         // Something else is plugged in there now
-        if (!m_connection->readerInfo().isValid() && !m_firmware->isRunning())
+        if (!m_connection->readerInfo().isValid() && !m_firmware->isRunning()) {
             UsbReader::forget(FirmwareFlasher::usbPort(m_port->currentData().toString()));
+            if (m_byItself) {
+                m_connection->close(); // free for other programs
+                emit logMessage(ReaderConnection::noAnswerText());
+            }
+        }
     });
     connect(m_connection, &ReaderConnection::busyChanged, this, &ReaderPanel::updateControls);
     connect(m_connection->processes(), &ProcessTracker::changed, this, &ReaderPanel::updateControls);
@@ -957,6 +962,17 @@ void ReaderPanel::toggleConnect()
     }
 }
 
+// No similar one, no port that stayed silent
+void ReaderPanel::connectLast()
+{
+    const QString port = m_port->currentData().toString(), device = QSettings().value(DeviceKey).toString();
+    if (device.isEmpty() || m_usbDevices.value(port) != device
+        || UsbReader::known(FirmwareFlasher::usbPort(port)).name().isEmpty())
+        return;
+    toggleConnect();
+    m_byItself = m_connection->isOpen();
+}
+
 void ReaderPanel::onConnectionChanged(bool open)
 {
     const QString port = m_port->currentData().toString();
@@ -966,7 +982,7 @@ void ReaderPanel::onConnectionChanged(bool open)
     if (open) {
         m_lostPort.clear();
     } else {
-        m_flashNext = false;
+        m_flashNext = m_byItself = false;
         m_device->hide();
         showOffer({});
         closeUpdateBox();
@@ -1315,7 +1331,8 @@ void ReaderPanel::askForUpdate(const FirmwareUpdate::Offer &offer)
     box->setAttribute(Qt::WA_DeleteOnClose);
     QPushButton *now = box->addButton(tr("Update now"), QMessageBox::AcceptRole);
     QPushButton *later = box->addButton(tr("Later"), QMessageBox::RejectRole);
-    box->setDefaultButton(offer.unsure ? later : now);
+    // Enter typed into a form must not flash
+    box->setDefaultButton(offer.unsure || m_byItself ? later : now);
     connect(box, &QDialog::finished, this, [this, box, now, told = m_told] {
         if (m_updateBox != box)
             return; // closed by the panel

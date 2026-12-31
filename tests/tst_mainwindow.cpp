@@ -27,6 +27,7 @@
 #include "fakentag.h"
 #include "fakeoriginals.h"
 #include "fakereaderv.h"
+#include "fakeserial.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
 #include "core/tagreport.h"
@@ -69,6 +70,7 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
+#include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
@@ -176,6 +178,20 @@ struct DatabasesPage
     ui::ElidedLabel *line;
 };
 
+// No test opens a real one
+class FakeBrowser : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit FakeBrowser(const char *slot = "open") { QDesktopServices::setUrlHandler(u"https"_s, this, slot); }
+    ~FakeBrowser() override { QDesktopServices::unsetUrlHandler(u"https"_s); }
+    QStringList opened;
+
+public slots:
+    void open(const QUrl &url) { opened << url.toString(); }
+};
+
 class TestMainWindow : public QObject
 {
     Q_OBJECT
@@ -219,6 +235,14 @@ private slots:
     void portForgetsReader();
     void portAfterWifi();
     void savedPortByDevice();
+    void lastReaderAtStart_data();
+    void lastReaderAtStart();
+    void lastReaderNotAtStart_data();
+    void lastReaderNotAtStart();
+    void lastReaderOverWifi();
+    void lastReaderUnavailable();
+    void lastReaderSilent();
+    void lastReaderTooOld();
     void longPortNames();
     void longEntries();
     void connectNeedsPort();
@@ -294,6 +318,7 @@ private slots:
     void databasesLoadedElsewhere();
     void databasesMissing();
     void databasesSends();
+    void versionCheck();
     void colorCodeWithTransparency();
     void bambuErrorsPointToReset();
     void bambuCloneUsesSavedPassword();
@@ -620,6 +645,11 @@ private:
     // Shipped image and version file for mcu
     static void shipFirmware(const QTemporaryDir &dir, const QString &mcu, int fw, int proto);
     static QStringList flashArgs(const QTemporaryDir &dir);
+    QString lastMessage() const { return child<ui::ElidedLabel>(u"lastMessage"_s)->fullText(); }
+    // Its list of USB devices, only these
+    void listPorts(const QList<FirmwareFlasher::Port> &ports);
+    // As it is after a connection before
+    static void rememberReader(const FirmwareFlasher::Port &port, const QString &mcu = u"rp2040"_s);
     // "Firmware update needed" question
     bool updateBoxShown() const;
     bool answerUpdateBox(const QString &button);
@@ -2629,6 +2659,231 @@ void TestMainWindow::savedPortByDevice()
     QSettings().setValue(u"reader/port"_s, u"ttyT5"_s);
     QSettings().setValue(u"reader/portDevice"_s, QString());
     QCOMPARE(start({pico, display, {u"ttyT5"_s, u"/dev/ttyT5"_s, 0, 0, {}}}), u"ttyT5"_s);
+}
+
+void TestMainWindow::listPorts(const QList<FirmwareFlasher::Port> &ports)
+{
+    FirmwareFlasher::setPortSource([ports] { return ports; });
+    child<QTimer>(u"portTimer"_s)->stop(); // it lists the real ports
+    child<QComboBox>(u"portCombo"_s)->clear();
+    DescribedPorts described;
+    for (const FirmwareFlasher::Port &p : ports)
+        described.append({p, u"Board"_s});
+    child<ReaderPanel>(u"readerPanel"_s)->showPorts(ReaderPanel::portEntries(described));
+}
+
+void TestMainWindow::rememberReader(const FirmwareFlasher::Port &port, const QString &mcu)
+{
+    QSettings().setValue(u"reader/port"_s, port.name);
+    QSettings().setValue(u"reader/portDevice"_s, UsbReader::device(port));
+    UsbReader{mcu, u"MFRC522"_s}.remember(port);
+}
+
+static FirmwareFlasher::Port picoOn(const QString &name)
+{
+    return {name, name, 0x2e8a, 0x000a, u"0123456789ABCDEF"_s};
+}
+
+void TestMainWindow::lastReaderAtStart_data()
+{
+    QTest::addColumn<bool>("renamed"); // since the last time
+    QTest::addColumn<bool>("late");    // misses the first ping
+    QTest::newRow("same port") << false << false;
+    QTest::newRow("other port name") << true << false;
+    QTest::newRow("second ping") << false << true;
+}
+
+void TestMainWindow::lastReaderAtStart()
+{
+#ifdef Q_OS_LINUX
+    QFETCH(bool, renamed);
+    QFETCH(bool, late);
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    FakeSerial serial;
+    const FirmwareFlasher::Port pico = picoOn(serial.name());
+    rememberReader(pico);
+    if (renamed)
+        QSettings().setValue(u"reader/port"_s, u"ttyT0"_s);
+    listPorts({{u"ttyT1"_s, u"/dev/ttyT1"_s, 0x303a, 0x1001, u"AABBCCDDEEFF"_s}, pico});
+    ReaderConnection *connection = m_window->connection();
+    settle();
+    QVERIFY(!connection->isOpen()); // the list alone connects nothing
+    m_window->connectLastReader();
+    QVERIFY(connection->isOpen());
+    QString title, detail;
+    const auto *panel = child<ReaderPanel>(u"readerPanel"_s);
+    QCOMPARE(panel->state(&title, &detail), ReaderPanel::State::Busy);
+    QCOMPARE(title, u"Connecting ..."_s);
+    QByteArray sent;
+    QTRY_COMPARE((sent += serial.takeWritten()).count("ping"), late ? 2 : 1);
+    QByteArray ready = readyFrom("RP2040", R"({"chip":"MFRC522","rf":["14a"],"bus":"spi"})");
+    QVERIFY(serial.feed(late ? ready.replace("ready", "ok") : ready));
+    QTRY_COMPARE(panel->state(&title, &detail), ReaderPanel::State::Ready);
+    QCOMPARE(title, u"Reader ready"_s);
+    QCOMPARE(lastMessage(), u"Reader ready."_s);
+    QCOMPARE(child<QStackedWidget>(u"pages"_s)->currentIndex(), int(MainWindow::Page::Spoolman)); // the first page
+    QCOMPARE(QSettings().value(u"reader/port"_s).toString(), pico.name);
+    connection->close();
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
+}
+
+void TestMainWindow::lastReaderNotAtStart_data()
+{
+    QTest::addColumn<QString>("saved");  // instead of its device
+    QTest::addColumn<QVariant>("known"); // instead of its board and chip
+    QTest::addColumn<bool>("plugged");
+    const QVariant reader = QStringList{u"rp2040"_s, u"MFRC522"_s};
+    const QString device = UsbReader::device(picoOn({}));
+    QTest::newRow("nothing saved") << QString() << reader << true;
+    QTest::newRow("other device") << u"303a-1001-AABBCCDDEEFF%3A"_s << reader << true;
+    QTest::newRow("may be, in another socket") << u"1a86-7523-1-9.2%3A1.0"_s << reader << true;
+    QTest::newRow("never answered") << device << QVariant() << true;
+    QTest::newRow("damaged") << device << QVariant(u"rp2040"_s) << true;
+    QTest::newRow("unknown board") << device << QVariant(QStringList{u"nothing"_s, u"MFRC522"_s}) << true;
+    QTest::newRow("unplugged") << device << reader << false;
+}
+
+// Nothing is opened, nothing said
+void TestMainWindow::lastReaderNotAtStart()
+{
+#ifdef Q_OS_LINUX
+    QFETCH(QString, saved);
+    QFETCH(QVariant, known);
+    QFETCH(bool, plugged);
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    FakeSerial serial;
+    FirmwareFlasher::Port port = picoOn(serial.name());
+    if (saved.startsWith(u"1a86"_s))
+        port = {serial.name(), serial.name(), 0x1a86, 0x7523, u"3-1.4:1.0"_s};
+    QSettings().setValue(u"reader/port"_s, port.name);
+    QSettings().setValue(u"reader/portDevice"_s, saved);
+    QSettings().setValue(u"reader/usb/"_s + UsbReader::device(port), known);
+    if (plugged)
+        listPorts({port});
+    else
+        listPorts({});
+    QCOMPARE(child<QComboBox>(u"portCombo"_s)->currentData().toString(), plugged ? port.name : QString());
+    const QString before = logText();
+    m_window->connectLastReader();
+    settle();
+    QVERIFY(!m_window->connection()->isOpen());
+    QCOMPARE(serial.takeWritten(), QByteArray());
+    QCOMPARE(logText(), before);
+    QVERIFY(child<QLabel>(u"statusLabel"_s)->isHidden());
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
+}
+
+// There the user connects
+void TestMainWindow::lastReaderOverWifi()
+{
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    const FirmwareFlasher::Port board{u"OMNISPOOL_TEST_NO_PORT"_s, u"OMNISPOOL_TEST_NO_PORT"_s, 0x303a, 0x1001,
+                                      u"AABBCCDDEEFF"_s};
+    rememberReader(board, u"esp32"_s);
+    listPorts({board});
+    auto *mcu = child<QComboBox>(u"mcuCombo"_s), *transport = child<QComboBox>(u"transportCombo"_s);
+    mcu->setCurrentIndex(mcu->findData(u"esp32"_s));
+    transport->setCurrentIndex(transport->findData(u"wifi"_s));
+    const QString before = logText();
+    m_window->connectLastReader();
+    settle();
+    QVERIFY(!m_window->connection()->isOpen() && !m_window->connection()->isOpening());
+    QCOMPARE(logText(), before);
+    QVERIFY(!child<QLabel>(u"statusLabel"_s)->text().contains(u"Could not open"_s));
+}
+
+// E.g. used by another program
+void TestMainWindow::lastReaderUnavailable()
+{
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    const FirmwareFlasher::Port pico = picoOn(u"OMNISPOOL_TEST_NO_PORT"_s);
+    rememberReader(pico);
+    listPorts({pico});
+    const QString before = logText();
+    m_window->connectLastReader();
+    QVERIFY(!m_window->connection()->isOpen());
+    // Only its page tells why
+    const QString status = child<QLabel>(u"statusLabel"_s)->text();
+    QVERIFY2(status.startsWith(u"Could not open OMNISPOOL_TEST_NO_PORT: "_s), qPrintable(status));
+    QCOMPARE(logText(), before);
+    QVERIFY(!QApplication::activeModalWidget());
+    QVERIFY(!UsbReader::known(pico).name().isEmpty()); // tried again next time
+}
+
+// Released again, and not tried next time
+void TestMainWindow::lastReaderSilent()
+{
+#ifdef Q_OS_LINUX
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    FakeSerial serial;
+    const FirmwareFlasher::Port pico = picoOn(serial.name());
+    rememberReader(pico);
+    listPorts({pico});
+    ReaderConnection *connection = m_window->connection();
+    const auto waitInVain = [&] {
+        QVERIFY(connection->isOpen());
+        connection->scheduleGreeting(0, 50); // sooner than usual
+        QTRY_VERIFY(!connection->isOpen() || (!connection->isBusy() && !connection->isGreetingDue()));
+    };
+    m_window->connectLastReader();
+    waitInVain();
+    QVERIFY(!connection->isOpen());
+    QCOMPARE(lastMessage(), u"The reader did not answer."_s);
+    QVERIFY(logText().contains(u"Timeout: "_s) && logText().contains(u"Reader disconnected."_s));
+    QVERIFY(UsbReader::known(pico).name().isEmpty());
+    serial.takeWritten();
+    m_window->connectLastReader();
+    QVERIFY(!connection->isOpen() && serial.takeWritten().isEmpty());
+    // Connected by hand: stays open
+    child<QPushButton>(u"connectButton"_s)->click();
+    waitInVain();
+    QVERIFY(connection->isOpen());
+    connection->close();
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
+}
+
+// Nobody asked for this question
+void TestMainWindow::lastReaderTooOld()
+{
+#ifdef Q_OS_LINUX
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    shipFirmware(dir, u"rp2040"_s, 35, SP_PROTOCOL_VERSION);
+    QVERIFY(QFile::rename(dir.filePath(u"OmniSpool-rp2040.bin"_s), dir.filePath(u"OmniSpool-rp2040.uf2"_s)));
+    qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir.path()).toUtf8()); // init() resets it
+    const auto restore = qScopeGuard([] { FirmwareFlasher::setPortSource({}); });
+    FakeSerial serial;
+    const FirmwareFlasher::Port pico = picoOn(serial.name());
+    rememberReader(pico);
+    listPorts({pico});
+    ReaderConnection *connection = m_window->connection();
+    const auto defaultButton = [&]() -> QString {
+        if (!connection->isOpen()
+            || !serial.feed(R"({"status":"ready","device":"OmniSpool","fw":31,"proto":15,"mcu":"RP2040","cmds":["ping"]})" "\n")
+            || !QTest::qWaitFor([this] { return updateBoxShown(); }))
+            return u"no question"_s;
+        for (const QMessageBox *box : m_window->findChildren<QMessageBox *>(u"updateNeededBox"_s)) {
+            if (box->isVisible())
+                return box->defaultButton()->text();
+        }
+        return {};
+    };
+    m_window->connectLastReader();
+    QCOMPARE(defaultButton(), u"Later"_s);
+    connection->close();
+    QTRY_VERIFY(!updateBoxShown());
+    child<QPushButton>(u"connectButton"_s)->click();
+    QCOMPARE(defaultButton(), u"Update now"_s);
+    connection->close();
+#else
+    QSKIP("Needs a pseudo terminal");
+#endif
 }
 
 // Cut in the middle, whole in the tooltip
@@ -11225,6 +11480,96 @@ void TestMainWindow::databasesSends()
     connection->close();
     QTRY_VERIFY(!send->isEnabled());
     QCOMPARE(send->toolTip(), u"Connect a display with current firmware first."_s);
+}
+
+// Asks only on a click
+void TestMainWindow::versionCheck()
+{
+    FakeOriginals web;
+    fillProjects(&web);
+    qputenv("OMNISPOOL_PROJECTS_URL", web.url().toUtf8());
+    const auto restore = qScopeGuard([] { qputenv("OMNISPOOL_PROJECTS_URL", "http://127.0.0.1:9/"); });
+    FakeBrowser browser;
+    const QString latest = u"repos/DatHardie/OmniSpool/releases/latest"_s, idle = u"Check for new version"_s;
+    DatabasesPage shown(m_window);
+    auto *check = child<QPushButton>(u"versionCheck"_s);
+    QSignalSpy finished(shown.page, &SettingsPage::finished);
+    settle();
+    QVERIFY(web.requests.isEmpty() && check->isEnabled());
+    bool own = false;
+    for (const QLabel *label : check->parentWidget()->findChildren<QLabel *>())
+        own = own || label->text() == u"Version 0.0.1"_s;
+    QVERIFY(own);
+    const auto ask = [&] {
+        web.requests.clear();
+        finished.clear();
+        check->click();
+        QCOMPARE(shown.status(), u"Asking GitHub for the latest release ..."_s);
+        QVERIFY(!check->isEnabled());
+        check->click();
+        QTRY_VERIFY(check->isEnabled());
+        QCOMPARE(web.requests.count(latest), 1);
+    };
+    const auto outcome = [&] { return finished.isEmpty() ? QVariant() : finished.takeFirst().constFirst(); };
+    ask();
+    QCOMPARE(shown.status(), u"There is no release yet."_s);
+    QCOMPARE(outcome(), QVariant()); // no failure
+    QCOMPARE(check->text(), idle);
+    web.files[latest] = R"({"tag_name":"v0.0.1"})";
+    ask();
+    QCOMPARE(shown.status(), u"The latest release is version 0.0.1: no update needed."_s);
+    QCOMPARE(outcome(), QVariant(true));
+    QCOMPARE(check->text(), idle);
+    web.status = 403;
+    ask();
+    QCOMPARE(shown.status(), u"The server answered with code 403."_s);
+    QCOMPARE(outcome(), QVariant(false));
+    QCOMPARE(check->text(), idle);
+    QVERIFY(!check->property("primary").toBool());
+    QVERIFY(browser.opened.isEmpty());
+
+    // Beside a download, which goes on
+    web.status = 200;
+    web.setDate(Kind::TigerTag, u"2026-12-09T00:00:00Z"_s);
+    web.mute = QString::fromLatin1(FakeProjects::repository(Kind::TigerTag)) + u"/git-upload-pack"_s;
+    shown.load->click();
+    QTRY_VERIFY(web.requests.contains(web.mute));
+    web.files[latest] = R"({"tag_name":"v0.1.0","html_url":"https://example.com/"})";
+    ask();
+    QCOMPARE(shown.status(), u"Version 0.1.0 is available."_s);
+    QCOMPARE(outcome(), QVariant(true));
+    QVERIFY(!shown.bar->isHidden() && !shown.cancel->isHidden() && !shown.load->isEnabled());
+    shown.cancel->click();
+    QTRY_VERIFY(shown.load->isEnabled());
+
+    // Then the button opens our page
+    QCOMPARE(check->text(), u"Open download page"_s);
+    QVERIFY(check->property("primary").toBool());
+    web.requests.clear();
+    finished.clear();
+    check->click();
+    const QStringList page{u"https://github.com/DatHardie/OmniSpool/releases/latest"_s};
+    QCOMPARE(browser.opened, page);
+    settle();
+    QVERIFY(web.requests.isEmpty() && finished.isEmpty() && check->isEnabled());
+    const FakeBrowser broken("missing");
+    check->click();
+    QCOMPARE(shown.status(), u"The browser did not open: "_s + page.first());
+    QCOMPARE(outcome(), QVariant(false));
+
+    // The next start knows nothing of it
+    delete m_window;
+    m_window = new MainWindow;
+    m_device = new LoopbackDevice(m_window);
+    DatabasesPage again(m_window);
+    check = child<QPushButton>(u"versionCheck"_s);
+    QCOMPARE(check->text(), idle);
+    // No number: the user looks himself
+    web.files[latest] = R"({"tag_name":"nightly"})";
+    check->click();
+    QTRY_VERIFY(check->isEnabled());
+    QCOMPARE(again.status(), u"The latest release tells no version."_s);
+    QCOMPARE(check->text(), u"Open download page"_s);
 }
 
 void TestMainWindow::openSpoolTooLargeForTag()

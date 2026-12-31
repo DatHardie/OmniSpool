@@ -30,6 +30,7 @@ public:
     static constexpr qsizetype MaxReplyBytes = 1024 * 1024;
 
     explicit ReaderConnection(QObject *parent = nullptr);
+    ~ReaderConnection() override;
 
     // Capabilities of the connected reader
     ReaderInfo readerInfo() const;
@@ -133,6 +134,7 @@ private:
     void proceedSplit(const osc::Splitter::Next &next);
     void finishSplit(const QJsonObject &response);
     void onReadyRead();
+    void dropUnsent();
     bool openSerial(const QString &portName, QString *errorText);
     void attachSocket(QTcpSocket *socket, const QByteArray &ready);
     void onSerialError(QSerialPort::SerialPortError error);

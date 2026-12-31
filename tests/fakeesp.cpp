@@ -287,12 +287,38 @@ void delay(std::uint32_t ms)
     vTaskDelay(ms);
 }
 
-void pinMode(int, int) {}
+void pinMode(int pin, int)
+{
+    const Lock lock(fakeEsp().lock);
+    fakeEsp().pwm.erase(pin);
+}
 
 void digitalWrite(int pin, int level)
 {
     const Lock lock(fakeEsp().lock);
-    fakeEsp().pins[pin] = level;
+    if (!fakeEsp().pwm.count(pin)) // else ignored
+        fakeEsp().pins[pin] = level;
+}
+
+// esp32-hal-ledc.c, clock of 40 MHz
+bool ledcAttach(std::uint8_t pin, std::uint32_t hz, std::uint8_t bits)
+{
+    const Lock lock(fakeEsp().lock);
+    if (!hz || !bits || bits > 14 || (std::uint64_t(hz) << bits) > 40000000 || !fakeEsp().pwm.emplace(pin, bits).second)
+        return false;
+    fakeEsp().pins[pin] = 0;
+    return true;
+}
+
+bool ledcWrite(std::uint8_t pin, std::uint32_t duty)
+{
+    const Lock lock(fakeEsp().lock);
+    const auto attached = fakeEsp().pwm.find(pin);
+    if (attached == fakeEsp().pwm.end())
+        return false;
+    fakeEsp().pins[pin] = int(std::min(duty, 1u << attached->second));
+    ++fakeEsp().dutyWrites;
+    return true;
 }
 
 std::size_t Print::write(const std::uint8_t *data, std::size_t size)

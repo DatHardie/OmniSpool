@@ -1,5 +1,7 @@
 #include "OsdFilaments.h"
 
+#include <OscFilamentTag.h>
+
 #include <cstdio>
 
 namespace osd::filaments {
@@ -43,9 +45,8 @@ int findMaker(const Table &t, const std::string &name)
             return i;
     }
     // Typed without capitals or umlauts
-    const std::string folded = fold(name);
-    for (int i = 0; i < t.makerCount && !folded.empty(); ++i) {
-        if (folded == fold(t.makers[i].name))
+    for (int i = 0; i < t.makerCount && !fold(name).empty(); ++i) {
+        if (osc::filamenttag::sameBrand(name, t.makers[i].name))
             return i;
     }
     return -1;

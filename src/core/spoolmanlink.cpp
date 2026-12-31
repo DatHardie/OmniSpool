@@ -171,6 +171,7 @@ void SpoolmanLink::step(const std::shared_ptr<Flow> &flow, const Flow::Next &nex
     result.version = corebridge::fromStd(o.version);
     result.spools = SpoolmanClient::fromCore(o.spools);
     result.filaments = SpoolmanClient::fromCore(o.filaments);
+    result.locations = corebridge::toQStringList(o.locations);
     result.holder = o.holder;
     result.moveTried = o.moveTried;
     result.sent = o.sent;
@@ -211,6 +212,20 @@ void SpoolmanLink::retire(const SpoolmanSpool &spool, Done done)
 {
     const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
     flow->retire(spool.core);
+    run(flow, done);
+}
+
+void SpoolmanLink::locations(Done done)
+{
+    const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
+    flow->locations();
+    run(flow, done);
+}
+
+void SpoolmanLink::relocate(int spoolId, const QString &location, Done done)
+{
+    const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
+    flow->relocate(spoolId, corebridge::toStd(location));
     run(flow, done);
 }
 

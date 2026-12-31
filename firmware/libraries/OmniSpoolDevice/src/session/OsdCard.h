@@ -18,7 +18,8 @@ struct Card
     osc::Text chip;
     bool fitsTigerTag = false; // its kind
     osc::taganalysis::Content content = osc::taganalysis::Content::Unknown;
-    // Filament on the tag, as far as known
+    osc::filamenttag::TagValues values; // its filament, for another tag
+    // The same as shown
     std::string brand;
     std::string material;
     std::string colorName;
