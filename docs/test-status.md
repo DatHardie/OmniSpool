@@ -50,9 +50,8 @@ NTAG means clones of NTAG213, NTAG215 and NTAG216.
 ### LCDWIKI ES3C40P
 
 From its screens, OpenSpool, OpenPrintTag, TigerTag, Bambu Lab clones, reset and Spoolman work, and so do the
-microSD card, Wi-Fi and updates. Not tested: permanent lock, reading an original Bambu Lab tag, writing the tag
-of a spool, creating, weighing, moving and emptying a spool, microSD cards over 32 GB, WPA3, whether the speaker can be
-heard.
+microSD card, Wi-Fi and updates. Not tested: permanent lock, reading an original Bambu Lab tag, microSD cards over
+32 GB, WPA3, whether the speaker can be heard.
 
 ## Computers
 
