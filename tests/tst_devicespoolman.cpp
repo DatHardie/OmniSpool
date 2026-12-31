@@ -22,6 +22,7 @@ using osd::SpoolmanView;
 using State = SpoolmanView::State;
 using Action = SpoolmanView::Action;
 using Secret = Secrets::State;
+using osc::spoolman::Choice;
 
 namespace {
 
@@ -33,6 +34,24 @@ std::string pla(const std::string &name = "Jade White")
 {
     return R"("name":")" + name + R"(","material":"PLA","color_hex":"FFFFFF","vendor":{"name":"Bambu Lab"})";
 }
+
+// Read from a tag: fits the spool 42
+osc::filamenttag::TagValues whiteTag()
+{
+    osc::filamenttag::TagValues tag;
+    tag.brand = "Bambu Lab";
+    tag.material = "PLA";
+    tag.color = "Jade White";
+    tag.hex = "FFFFFF";
+    tag.weight = "1000";
+    tag.diameter = "1.75";
+    return tag;
+}
+
+const char WhiteCatalog[] = R"({"id":"white","manufacturer":"Bambu Lab","name":"Jade White","material":"PLA",)"
+                            R"("density":1.24,"weight":1000,"diameter":1.75,"color_hex":"FFFFFF"})";
+const std::string Searched =
+    "GET /api/v1/external/filament/search?query=Bambu%20Lab%20PLA&limit=100&offset=0";
 
 // Device after its start
 struct Setup
@@ -86,6 +105,20 @@ struct Setup
         spoolman.load(false);
         run();
         QCOMPARE(view().spools.size(), std::size_t(2));
+        server.calls();
+    }
+    // Filament in Spoolman, else in SpoolmanDB
+    void offered(bool known)
+    {
+        if (known)
+            server.filaments.push_back({142, pla(), false, {}, {}});
+        else
+            server.catalog = {WhiteCatalog};
+        listed();
+        spoolman.offer(Uid, whiteTag());
+        run();
+        QCOMPARE(view().state, State::Done);
+        QCOMPARE(view().offer.chosen, 0);
         server.calls();
     }
     // As the start screen does: again and again
@@ -180,6 +213,22 @@ private slots:
     void retire();
     void retireFails();
     void cancel();
+    void offer();
+    void offerOwner_data();
+    void offerOwner();
+    void offerFails_data();
+    void offerFails();
+    void offerCancelled();
+    void offerCardInserted();
+    void createSpool();
+    void createFilament();
+    void createLinks();
+    void createUndisturbed();
+    void createTriedAgain_data();
+    void createTriedAgain();
+    void createMoveDeclined();
+    void createTakenMeanwhile();
+    void createOtherServer();
     void search_data();
     void search();
     void withoutTag_data();
@@ -1883,6 +1932,401 @@ void TestDeviceSpoolman::cancel()
     s.run();
     QCOMPARE(s.view().state, State::Idle);
     QVERIFY(s.server.calls().empty() && !s.view().ownerKnown);
+}
+
+// Only reads
+void TestDeviceSpoolman::offer()
+{
+    Setup s;
+    s.server.filaments.push_back({142, pla(), false, {}, {}});
+    s.listed();
+    s.spoolman.offer("04:a1:b2:c3:d4:e5:f6", whiteTag());
+    QCOMPARE(s.view().state, State::Working);
+    QCOMPARE(s.view().action, Action::Offer);
+    QVERIFY(!s.spoolman.isWriting() && s.view().offer.uid.empty());
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.server.calls(),
+             "GET /api/v1/info, GET /api/v1/spool?allow_archived=true, GET /api/v1/filament, " + Searched);
+    QVERIFY(s.view().ownerKnown && !s.view().spool && !s.view().filament && s.text().empty());
+    const osc::spoolman::Offer &offer = s.view().offer;
+    QCOMPARE(offer.uid, Uid);
+    QCOMPARE(offer.tag.color, "Jade White");
+    QCOMPARE(offer.choices.size(), std::size_t(2));
+    QVERIFY(offer.choices[0].kind == Choice::Kind::Filament && offer.choices[0].filament.id == 142);
+    QVERIFY(offer.choices[1].kind == Choice::Kind::Spool && offer.choices[1].spool.id == 42);
+    QCOMPARE(offer.chosen, 0);
+    QCOMPARE(offer.filaments.size(), std::size_t(2));
+    // No search for its owner behind it
+    s.run();
+    QVERIFY(s.server.calls().empty() && s.view().listed);
+    QCOMPARE(s.view().spools.size(), std::size_t(2));
+    // Not in Spoolman: read element by element, too
+    s.server.filaments.pop_back();
+    s.server.catalog = {WhiteCatalog, R"({"id":"other","manufacturer":"Acme","name":"Red","material":"PLA"})"};
+    s.spoolman.offer(Uid, whiteTag());
+    QVERIFY(s.view().offer.choices.empty()); // the old one is gone
+    s.run();
+    QCOMPARE(s.view().offer.choices.size(), std::size_t(1));
+    QVERIFY(s.view().offer.choices[0].kind == Choice::Kind::New);
+    QCOMPARE(s.view().offer.choices[0].filament.externalId, "white");
+    QCOMPARE(s.view().offer.chosen, 0);
+    // Broken catalog: as none
+    s.server.catalog = {"\"Bambu Lab PLA\""}; // no entry
+    s.server.materials = R"([{"material":"PLA","density":1.24}])";
+    s.spoolman.offer(Uid, whiteTag());
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.view().offer.choices.size(), std::size_t(1));
+    QVERIFY(s.view().offer.choices[0].filament.externalId.empty());
+}
+
+void TestDeviceSpoolman::offerOwner_data()
+{
+    QTest::addColumn<QByteArray>("uid");
+    QTest::addColumn<int>("spool");
+    QTest::addColumn<int>("filament");
+    QTest::addColumn<QByteArray>("text");
+    QTest::newRow("spool") << "04AAAAAAAAAAAA"_ba << 17 << 0 << "Tag 04AAAAAAAAAAAA belongs to spool 17."_ba;
+    QTest::newRow("archived") << "04BBBBBBBBBBBB"_ba << 9 << 0 << "Tag 04BBBBBBBBBBBB belongs to spool 9."_ba;
+    QTest::newRow("filament") << "04CCCCCCCCCCCC"_ba << 0 << 7
+                              << "Tag 04CCCCCCCCCCCC belongs to filament 7 (Vendor A - Silk)."_ba;
+}
+
+void TestDeviceSpoolman::offerOwner()
+{
+    QFETCH(QByteArray, uid);
+    QFETCH(int, spool);
+    QFETCH(int, filament);
+    QFETCH(QByteArray, text);
+    Setup s;
+    s.listed();
+    s.spoolman.offer(uid.toStdString(), whiteTag());
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.text(), text.toStdString());
+    QCOMPARE(s.view().spool ? s.view().spool->id : 0, spool);
+    QCOMPARE(s.view().filament ? s.view().filament->id : 0, filament);
+    QVERIFY(s.view().ownerKnown && s.view().offer.uid.empty());
+    s.server.calls();
+    // Nothing to create then
+    s.spoolman.create({}, 1000);
+    s.run();
+    QCOMPARE(s.view().action, Action::Offer);
+    QVERIFY(s.server.calls().empty() && s.server.posted.empty());
+}
+
+void TestDeviceSpoolman::offerFails_data()
+{
+    QTest::addColumn<int>("kind"); // -1: no Wi-Fi, -2: too old
+    QTest::addColumn<int>("at");   // failing request, 0: none
+    QTest::addColumn<QByteArray>("code");
+    const int answer = int(Response::Kind::Answer);
+    QTest::newRow("no Wi-Fi") << -1 << 0 << "offline"_ba;
+    QTest::newRow("too old") << -2 << 0 << "too_old"_ba;
+    QTest::newRow("unreachable") << int(Response::Kind::Unreachable) << 0 << "network"_ba;
+    QTest::newRow("timeout") << int(Response::Kind::Timeout) << 0 << "timeout"_ba;
+    QTest::newRow("version") << answer << 1 << "http"_ba;
+    QTest::newRow("spools") << answer << 2 << "http"_ba;
+    QTest::newRow("filaments") << answer << 3 << "http"_ba;
+}
+
+void TestDeviceSpoolman::offerFails()
+{
+    QFETCH(int, kind);
+    QFETCH(int, at);
+    QFETCH(QByteArray, code);
+    Setup s;
+    s.server.filaments.push_back({142, pla(), false, {}, {}});
+    s.listed();
+    if (kind == -1)
+        s.online = false;
+    else if (kind == -2)
+        s.server.version = "0.26.1";
+    else
+        s.server.kind = Response::Kind(kind);
+    s.run();
+    s.server.calls();
+    s.server.failAt = at;
+    s.spoolman.offer(Uid, whiteTag());
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.view().action, Action::Offer);
+    QCOMPARE(s.view().code, code.toStdString());
+    QVERIFY(!s.text().empty() && s.view().offer.uid.empty() && !s.view().ownerKnown);
+    QVERIFY(s.view().listed); // nothing was changed
+    s.run(); // not again by itself
+    QCOMPARE(int(s.server.lines.size()), kind == -1 ? 0 : at ? at : 1);
+    // The same tag and values once more
+    s.online = true;
+    s.server.kind = Response::Kind::Answer;
+    s.server.version = "0.27.1";
+    s.run();
+    s.spoolman.retry();
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.view().offer.uid, Uid);
+    QCOMPARE(s.view().offer.choices.size(), std::size_t(2));
+    QVERIFY(s.server.posted.empty());
+}
+
+void TestDeviceSpoolman::offerCancelled()
+{
+    Setup s;
+    s.listed();
+    s.server.silent = true;
+    s.spoolman.offer(Uid, whiteTag());
+    s.run();
+    s.spoolman.cancel();
+    QCOMPARE(s.view().state, State::Idle);
+    QCOMPARE(s.server.abandoned, 1);
+    s.server.silent = false;
+    s.server.calls();
+    s.run();
+    QVERIFY(s.server.calls().empty() && s.view().offer.uid.empty() && !s.view().ownerKnown);
+    // Left later: it only takes memory
+    s.spoolman.offer(Uid, whiteTag());
+    s.run();
+    QVERIFY(!s.view().offer.filaments.empty());
+    s.spoolman.cancel();
+    QVERIFY(s.view().offer.uid.empty() && s.view().offer.filaments.empty());
+    // A tag without filament data
+    s.server.calls();
+    s.spoolman.offer(Uid, {});
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.text(), "There is no filament data on this tag.");
+    QVERIFY(s.server.calls().empty());
+}
+
+// The start was without it
+void TestDeviceSpoolman::offerCardInserted()
+{
+    Setup s;
+    s.setUp();
+    s.card.state = osd::Storage::State::NoCard;
+    Spoolman again(s.server.http(), s.secrets(), s.card.storage());
+    again.begin();
+    again.tick(true, 0);
+    again.offer(Uid, whiteTag());
+    QCOMPARE(again.view().state, State::Failed);
+    QCOMPARE(again.view().code, "secret");
+    s.card.state = osd::Storage::State::Ready;
+    again.retry();
+    for (int i = 0; i < 20; ++i)
+        again.tick(true, 0);
+    QCOMPARE(again.view().state, State::Done);
+    QCOMPARE(again.view().offer.uid, Uid);
+}
+
+void TestDeviceSpoolman::createSpool()
+{
+    Setup s;
+    s.offered(true);
+    s.spoolman.create(s.view().offer.choices[0], 750);
+    QVERIFY(s.spoolman.isWriting());
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.view().action, Action::Create);
+    QCOMPARE(s.text(), "Spool #43 created and linked to the tag.");
+    QCOMPARE(s.server.calls(),
+             "GET /api/v1/spool?allow_archived=true, POST /api/v1/spool, POST /api/v1/spool/43/tag");
+    QCOMPARE(s.server.posted.size(), std::size_t(1));
+    osc::JsonObject body;
+    QVERIFY(corebridge::parseJsonObject(s.server.posted[0], &body));
+    QCOMPARE(osc::intAt(body, "filament_id"), 142);
+    QCOMPARE(osc::intAt(body, "initial_weight"), 750);
+    // Known before the list is loaded
+    const osc::spoolman::Spool saved = s.spoolman.saved();
+    QCOMPARE(saved.id, 43);
+    QCOMPARE(saved.filamentId, 142);
+    QCOMPARE(saved.filament, "Jade White");
+    QCOMPARE(saved.vendor, "Bambu Lab");
+    QVERIFY(saved.fullWeight == 750 && !saved.weightOfFilament);
+    QCOMPARE(saved.tags, std::vector<std::string>{Uid});
+    QCOMPARE(s.view().spool->id, 43);
+    QVERIFY(s.view().ownerKnown && !s.view().listed && s.view().offer.uid.empty());
+    s.spoolman.reload();
+    s.run();
+    QCOMPARE(s.view().spool->id, 43);
+    QVERIFY(osd::hasTag(s.spool(43), Uid) && s.spool(43).remainingWeight == 750.0);
+}
+
+// With maker and filament
+void TestDeviceSpoolman::createFilament()
+{
+    Setup s;
+    s.offered(false);
+    QVERIFY(s.view().offer.choices[0].kind == Choice::Kind::New);
+    s.spoolman.create(s.view().offer.choices[0], 1000);
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.server.calls(), "GET /api/v1/filament, GET /api/v1/spool?allow_archived=true, GET /api/v1/vendor, "
+                               "POST /api/v1/vendor, POST /api/v1/filament, POST /api/v1/spool, "
+                               "POST /api/v1/spool/43/tag");
+    QCOMPARE(s.server.vendors, std::vector<std::string>{"Bambu Lab"});
+    QCOMPARE(s.server.filaments.back().id, 8);
+    QCOMPARE(s.spoolman.saved().id, 43);
+    QCOMPARE(s.spoolman.saved().filament, "Jade White");
+    s.spoolman.reload();
+    s.run();
+    QCOMPARE(s.view().spool->id, 43);
+    QCOMPARE(s.view().spool->filamentId, 8);
+}
+
+// Only the tag is added
+void TestDeviceSpoolman::createLinks()
+{
+    Setup s;
+    s.offered(true);
+    s.spoolman.create(s.view().offer.choices[1], 1000);
+    QVERIFY(s.spoolman.isWriting());
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.text(), "Tag 04A1B2C3D4E5F6 linked to spool 42.");
+    QCOMPARE(s.server.calls(), "GET /api/v1/info, POST /api/v1/spool/42/tag");
+    QVERIFY(s.server.posted.empty());
+    QCOMPARE(s.server.spools.size(), std::size_t(3));
+    QCOMPARE(s.spoolman.saved().id, 42);
+    QCOMPARE(s.spoolman.saved().remainingWeight.value_or(0), 812.4);
+    QCOMPARE(s.spoolman.saved().tags, std::vector<std::string>{Uid});
+    QCOMPARE(s.view().spool->id, 42);
+    QVERIFY(!s.view().listed);
+}
+
+void TestDeviceSpoolman::createUndisturbed()
+{
+    Setup s;
+    s.offered(true);
+    s.server.silent = true;
+    s.spoolman.create(s.view().offer.choices[0], 1000);
+    s.run();
+    s.spoolman.cancel();
+    s.spoolman.setTag("04CCCCCCCCCCCC");
+    s.spoolman.offer("04CCCCCCCCCCCC", whiteTag());
+    s.spoolman.create(s.view().offer.choices[1], 1000);
+    s.spoolman.retry();
+    QVERIFY(s.spoolman.isWriting());
+    QCOMPARE(s.view().uid, Uid);
+    QCOMPARE(s.server.abandoned, 0);
+    s.server.silent = false;
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.server.spools.back().id, 43);
+    QCOMPARE(s.server.spools.back().tags, std::vector<std::string>{Uid});
+}
+
+void TestDeviceSpoolman::createTriedAgain_data()
+{
+    QTest::addColumn<bool>("known"); // its filament
+    QTest::addColumn<int>("at");     // failing request
+    QTest::addColumn<bool>("lost");  // done, but no answer
+    for (const bool known : {true, false}) {
+        for (int at = 1; at <= (known ? 3 : 7); ++at) {
+            for (const bool lost : {false, true})
+                QTest::addRow("%s, request %d, %s", known ? "known" : "new", at, lost ? "lost" : "refused")
+                    << known << at << lost;
+        }
+    }
+}
+
+// Nothing comes twice
+void TestDeviceSpoolman::createTriedAgain()
+{
+    QFETCH(bool, known);
+    QFETCH(int, at);
+    QFETCH(bool, lost);
+    Setup s;
+    s.offered(known);
+    s.server.failAt = at;
+    s.server.isLost = lost;
+    s.spoolman.create(s.view().offer.choices[0], 1000);
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.view().action, Action::Create);
+    QCOMPARE(s.view().code, lost ? "timeout" : "http");
+    QCOMPARE(int(s.server.lines.size()), at);
+    QCOMPARE(s.view().offer.uid, Uid); // for the next try
+    // The last one links it
+    const bool isMade = at == (known ? 3 : 7);
+    QCOMPARE(s.spoolman.saved().id, isMade ? 43 : 0);
+    QVERIFY(s.spoolman.saved().tags.empty());
+    QCOMPARE(s.text().rfind("Spool #43 was created, but the tag is not linked: ", 0) == 0, isMade);
+    // Without an answer to a GET nothing changed
+    QCOMPARE(s.view().listed, lost && at <= (known ? 1 : 3));
+    s.spoolman.retry();
+    QVERIFY(s.spoolman.isWriting());
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.text(), "Spool #43 created and linked to the tag.");
+    QCOMPARE(s.spoolman.saved().id, 43);
+    QCOMPARE(s.server.spools.size(), std::size_t(4));
+    QCOMPARE(s.server.filaments.size(), std::size_t(2));
+    QCOMPARE(s.server.vendors.size(), std::size_t(known ? 0 : 1));
+    QCOMPARE(s.server.spools.back().tags, std::vector<std::string>{Uid});
+    QVERIFY(s.view().offer.uid.empty() && !s.view().listed);
+}
+
+// Linked elsewhere since the offer
+void TestDeviceSpoolman::createMoveDeclined()
+{
+    Setup s;
+    s.offered(true);
+    s.server.spools[1].tags = {Uid};
+    s.spoolman.create(s.view().offer.choices[1], 1000);
+    s.run();
+    QCOMPARE(s.view().state, State::Ask);
+    QCOMPARE(s.view().question.id, "spoolman-move");
+    s.spoolman.answer(false);
+    s.run();
+    QCOMPARE(s.view().state, State::Idle);
+    QCOMPARE(s.view().action, Action::Create);
+    QCOMPARE(s.spoolman.saved().id, 0);
+    QCOMPARE(s.view().offer.choices.size(), std::size_t(2)); // still to be chosen
+    s.spoolman.create(s.view().offer.choices[1], 1000);
+    s.run();
+    s.spoolman.answer(true);
+    QVERIFY(s.spoolman.isWriting());
+    s.run();
+    QCOMPARE(s.view().state, State::Done);
+    QCOMPARE(s.spoolman.saved().id, 42);
+    QVERIFY(s.server.spools[1].tags.empty());
+    QCOMPARE(s.server.spools[0].tags, std::vector<std::string>{Uid});
+}
+
+void TestDeviceSpoolman::createTakenMeanwhile()
+{
+    Setup s;
+    s.offered(true);
+    s.server.spools[1].tags = {Uid};
+    s.spoolman.create(s.view().offer.choices[0], 1000);
+    s.run();
+    QCOMPARE(s.view().state, State::Failed);
+    QCOMPARE(s.view().code, "conflict");
+    QCOMPARE(s.text(), "Tag 04A1B2C3D4E5F6 is already linked to spool 17.");
+    QVERIFY(s.server.posted.empty() && s.spoolman.saved().id == 0);
+    QVERIFY(!s.view().ownerKnown && !s.view().listed);
+}
+
+// Its numbers mean nothing there
+void TestDeviceSpoolman::createOtherServer()
+{
+    for (const bool fromPc : {false, true}) {
+        Setup s;
+        s.offered(true);
+        const Choice choice = s.view().offer.choices[0];
+        if (fromPc)
+            QCOMPARE(s.spoolman.take("http://other:7912", {}, {}, true), Secret::Ok);
+        else
+            s.spoolman.setUp("http://other:7912", {}, {});
+        s.run();
+        QVERIFY(s.view().offer.uid.empty() && s.view().offer.filaments.empty());
+        s.server.calls();
+        s.spoolman.create(choice, 1000);
+        s.run();
+        QVERIFY(s.view().action != Action::Create);
+        QVERIFY(s.server.calls().empty() && s.server.posted.empty());
+    }
 }
 
 void TestDeviceSpoolman::search_data()

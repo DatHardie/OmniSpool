@@ -81,6 +81,7 @@ void readBambu(const bambu::Dump &dump, TagValues *out)
 {
     const bambu::Values v = dump.values();
     out->brand = "Bambu Lab";
+    out->twoTags = true; // one at each side
     out->material = dump.material();
     out->detail = dump.filamentName();
     out->hex = openspool::normalizeHex(dump.colorRgba());

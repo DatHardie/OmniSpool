@@ -52,6 +52,7 @@ struct TagValues
     std::uint16_t tigerMaterial = 0, tigerBrand = 0;
     std::uint8_t tigerAspect = tiger::BasicAspect;
     std::uint32_t tigerProduct = tiger::NoProduct;
+    bool twoTags = false; // its spool has a second one
     Text problem; // why its data cannot be read
 
     // RRGGBB; empty: none, or colorless

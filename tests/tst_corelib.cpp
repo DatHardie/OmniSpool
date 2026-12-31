@@ -265,8 +265,10 @@ public:
     {
         for (qsizetype i = 0; i < spools.size(); ++i) {
             QJsonObject s = spools.at(i).toObject();
+            QJsonArray tags = s.value("tags"_L1).toArray(); // beside those it has
+            tags.append(QJsonObject{{u"uid"_s, QString::fromLatin1(uid)}});
             if (s.value("id"_L1).toInt() == spool)
-                s.insert("tags"_L1, QJsonArray{QJsonObject{{u"uid"_s, QString::fromLatin1(uid)}}});
+                s.insert("tags"_L1, tags);
             spools[i] = s;
         }
     }
@@ -508,6 +510,10 @@ private slots:
     void urlEncoding();
     void catalogEntries();
     void newSpoolOffers();
+    void newSpoolSecondTag();
+    void newSpoolTwins();
+    void searchFilaments_data();
+    void searchFilaments();
     void newSpoolSizes();
     void newSpoolFromTag();
     void newSpoolDensity_data();
@@ -2273,6 +2279,7 @@ void TestCoreLib::tagValuesBambu()
         of("PLA", "PLA Matte", "112233FFE80300000000E03F00000000", "3700080001002300E600BE0000000000");
     QVERIFY(v.usable());
     QCOMPARE(v.brand, std::string("Bambu Lab"));
+    QVERIFY(v.twoTags);
     QCOMPARE(v.material, std::string("PLA"));
     QCOMPARE(v.detail, std::string("PLA Matte"));
     QCOMPARE(v.product(), std::string("PLA Matte"));
@@ -2795,6 +2802,101 @@ void TestCoreLib::newSpoolOffers()
     QVERIFY(o.offer.problem.isEmpty());
 }
 
+// The other side of a known spool
+void TestCoreLib::newSpoolSecondTag()
+{
+    SmallSpoolman server;
+    server.vendors = jsonArray(R"([{"id":1,"name":"Bambu Lab"}])");
+    server.filaments = jsonArray(R"([
+        {"id":7,"vendor_id":1,"name":"Matte Charcoal","material":"PLA","color_hex":"000000"},
+        {"id":9,"vendor_id":1,"name":"Black","material":"PETG","color_hex":"000000"}])");
+    server.spools = jsonArray(R"([{"id":42,"filament_id":7,"tags":[{"uid":"AA01"}]},{"id":43,"filament_id":7},
+        {"id":44,"filament_id":7,"tags":[{"uid":"AA02"},{"uid":"AA03"}]},
+        {"id":45,"filament_id":7,"tags":[{"uid":"AA04"}],"archived":true},
+        {"id":46,"filament_id":9,"tags":[{"uid":"AA05"}]}])");
+    osc::filamenttag::TagValues tag = matteTag();
+    QCOMPARE(rowsOf(offerFor(&server, tag).offer),
+             QStringList({u"*filament 7: Matte Charcoal"_s, u"spool 43: Matte Charcoal"_s}));
+    tag.twoTags = true;
+    Offer offer = offerFor(&server, tag).offer;
+    QCOMPARE(rowsOf(offer), QStringList({u"filament 7: Matte Charcoal"_s, u"spool 43: Matte Charcoal"_s,
+                                         u"spool 42: Matte Charcoal"_s}));
+    QCOMPARE(offer.problem.render(), std::string("Bambu Lab spools have two tags. If this is the second one, choose "
+                                                 "its spool, else the filament."));
+    // Another filament, by hand
+    const std::vector<Choice> other = osc::spoolman::choicesOf(offer, offer.filaments.front());
+    QCOMPARE(offer.filaments.front().id, 9);
+    QCOMPARE(other.size(), std::size_t(2));
+    QCOMPARE(other.back().spool.id, 46);
+    // It keeps the first one
+    const SpoolFlow::Outcome o = createFrom(&server, offer, offer.choices.back(), 1000);
+    QVERIFY(o.ok());
+    QCOMPARE(o.message.render(), std::string("Tag 04A1B2C3 linked to spool 42."));
+    QCOMPARE(server.spools.size(), 5);
+    QVERIFY(server.tagsOf(42).contains("AA01"_L1) && server.tagsOf(42).contains("04A1B2C3"_L1));
+    // No such spool: nothing to ask
+    server.spools = jsonArray(R"([{"id":46,"filament_id":9,"tags":[{"uid":"AA05"}]}])");
+    offer = offerFor(&server, tag).offer;
+    QCOMPARE(rowsOf(offer), QStringList{u"*filament 7: Matte Charcoal"_s});
+    QVERIFY(offer.problem.isEmpty());
+}
+
+// Same name and size: the number differs
+void TestCoreLib::newSpoolTwins()
+{
+    SmallSpoolman server;
+    server.vendors = jsonArray(R"([{"id":1,"name":"Acme"}])");
+    server.filaments = jsonArray(R"([
+        {"id":2,"vendor_id":1,"name":"Moss","material":"PETG","color_hex":"1B7A3E","weight":1000,"diameter":1.75},
+        {"id":5,"vendor_id":1,"name":"Moss","material":"PETG","color_hex":"1B7A3E","weight":750,"diameter":1.75},
+        {"id":9,"vendor_id":1,"name":"moss","material":"PETG","color_hex":"1C7A3E","weight":1000,"diameter":1.75}])");
+    server.spools = jsonArray(R"([{"id":40,"filament_id":9}])");
+    const osc::filamenttag::TagValues tag = tagOf("Acme", "PETG", "", "Moss", "1B7A3E");
+    QCOMPARE(rowsOf(offerFor(&server, tag).offer),
+             QStringList({u"filament 2: Moss, 1000 g, #2"_s, u"filament 9: moss, 1000 g, #9"_s,
+                          u"filament 5: Moss, 750 g"_s, u"spool 40: moss, 1000 g, #9"_s}));
+    server.filaments = server.spools = {};
+    server.catalog = jsonArray(R"([
+        {"id":"a","manufacturer":"Acme","name":"Moss","material":"PETG","density":1.27,"weight":1000,"diameter":1.75,
+         "color_hex":"1b7a3e"},
+        {"id":"b","manufacturer":"Acme","name":"Moss","material":"PETG","density":1.27,"weight":1000,"diameter":1.75,
+         "color_hex":"445566"}])");
+    QCOMPARE(rowsOf(offerFor(&server, tag).offer), QStringList({u"new: Moss, #1B7A3E"_s, u"new: Moss, #445566"_s}));
+}
+
+void TestCoreLib::searchFilaments_data()
+{
+    QTest::addColumn<QString>("text");
+    QTest::addColumn<QList<int>>("found"); // places
+    QTest::newRow("nothing typed") << QString() << QList<int>{0, 1, 2};
+    QTest::newRow("only spaces") << u"  "_s << QList<int>{0, 1, 2};
+    QTest::newRow("name") << u"moss"_s << QList<int>{0, 1};
+    QTest::newRow("name and weight") << u"250 moss"_s << QList<int>{0};
+    QTest::newRow("as shown") << u"Acme PETG Moss, 250 g"_s << QList<int>{};
+    QTest::newRow("number") << u"#25"_s << QList<int>{2};
+    QTest::newRow("accent") << u"grun"_s << QList<int>{2};
+    QTest::newRow("neither") << u"moss abs"_s << QList<int>{};
+}
+
+void TestCoreLib::searchFilaments()
+{
+    QFETCH(QString, text);
+    QFETCH(QList<int>, found);
+    const auto filament = [](int id, const char *vendor, const char *material, const char *name, double weight) {
+        osc::spoolman::Filament f;
+        f.id = id;
+        f.vendor = vendor;
+        f.material = material;
+        f.name = name;
+        f.values.weight = weight;
+        return f;
+    };
+    const std::vector<int> places = osc::spoolman::searchFilaments(
+        {filament(3, "Acme", "PETG", "Moss", 250), filament(4, "Acme", "PETG", "Moss", 1000),
+         filament(25, "Zeta", "ABS", "Gr\xC3\xBCn", 0)}, text.toStdString());
+    QCOMPARE(QList<int>(places.begin(), places.end()), found);
+}
+
 void TestCoreLib::newSpoolSizes()
 {
     SmallSpoolman server;
@@ -2966,7 +3068,7 @@ void TestCoreLib::newSpoolDensity()
     QCOMPARE(server.lines.contains("GET /external/material"_L1), asks);
     QCOMPARE(offer.choices.size(), std::size_t(expected > 0 ? 1 : 0));
     QCOMPARE(offer.problem.render(), expected > 0 ? std::string()
-        : std::string("Spoolman needs the density and the diameter of a new filament, and this tag does not have them. "
+        : std::string("Density or diameter of this filament is unknown, and Spoolman needs both for a new one. "
                       "Choose another filament or create it in Spoolman first."));
     if (expected > 0)
         QCOMPARE(offer.choices.front().filament.values.density, expected);
@@ -3154,9 +3256,9 @@ void TestCoreLib::newSpoolCreated()
     QCOMPARE(rowsOf(offer), QStringList{u"*filament 1: Matte Charcoal"_s});
     QCOMPARE(offer.filaments.size(), std::size_t(2));
     Offer other;
-    other.choices = osc::spoolman::choicesOf(offer, offer.filaments.back());
-    QCOMPARE(rowsOf(other), QStringList({u"filament 5: Jade, 1000 g"_s, u"spool 6: Jade, 750 g"_s}));
     other.choices = osc::spoolman::choicesOf(offer, offer.filaments.front());
+    QCOMPARE(rowsOf(other), QStringList({u"filament 5: Jade, 1000 g"_s, u"spool 6: Jade, 750 g"_s}));
+    other.choices = osc::spoolman::choicesOf(offer, offer.filaments.back());
     QCOMPARE(rowsOf(other), QStringList{u"filament 1: Matte Charcoal"_s});
     // Entered meanwhile for another tag: not taken
     server.spools.append(jsonObject(R"({"id":7,"filament_id":1,"initial_weight":1000})"));

@@ -4,10 +4,12 @@
 #include "core/spoolmanclient.h"
 #include "core/spoolmanlink.h"
 #include "core/spoolmantransfer.h"
+#include "fakentag.h"
 #include "fakeserial.h"
 #include "fakespoolman.h"
 #include "loopbackdevice.h"
 #include "ui/locationdialog.h"
+#include "ui/newspooldialog.h"
 #include "ui/spoolcard.h"
 #include "ui/spoolmantab.h"
 #include "ui/weighdialog.h"
@@ -24,6 +26,7 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
@@ -32,6 +35,7 @@
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -52,6 +56,12 @@ const auto Uid = "04A1B2C3D4E5F6"_L1;
 const QByteArray Info027 = R"({"version":"0.27.1","debug_mode":false})"_ba;
 const QByteArray ReadyWithSelect =
     R"({"status":"ready","device":"T","fw":32,"proto":16,"cmds":["ping","select"]})"_ba;
+
+// Reads whole tags
+const QByteArray ReadyForTags = R"({"status":"ready","device":"T","fw":33,"proto":)"
+    + QByteArray::number(SP_PROTOCOL_VERSION) + R"(,"cmds":["ping","select","ntagread","ntagwrite","raw"],)"
+      R"("readers":[{"chip":"MFRC522","ver":"92","rf":["14a"],"raw":["crc","bits","nocrc"]}],)"
+      R"("maxline":8192,"maxdata":8192})";
 
 // Two spools; the second is archived
 const QByteArray SpoolList = R"([
@@ -95,8 +105,54 @@ const QByteArray FilamentList = R"([
  {"id":8,"density":1.24,"diameter":1.75,"extra":{},"tags":[{"uid":"AABB"}]}
 ])"_ba;
 
+// Without a tag, one of greenTag()'s filament
+const QByteArray Rolls = R"([
+ {"id":30,"remaining_weight":640,"tags":[],
+  "filament":{"id":2,"name":"Jungle Green","material":"PETG","weight":1000,"vendor":{"id":1,"name":"Acme"}}},
+ {"id":31,"remaining_weight":215,"tags":[],
+  "filament":{"id":3,"name":"Orange","material":"ABS","weight":750,"vendor":{"id":2,"name":"Zeta"}}}
+])"_ba;
+const QByteArray Green = R"({"id":2,"name":"Jungle Green","material":"PETG","color_hex":"1B7A3E","weight":1000,
+  "diameter":1.75,"density":1.27,"vendor":{"id":1,"name":"Acme"}})"_ba;
+// None fits greenTag()
+const QByteArray Others = R"({"id":3,"name":"Orange","material":"ABS","color_hex":"FF6600","weight":750,
+  "diameter":1.75,"density":1.04,"vendor":{"id":2,"name":"Zeta"}},
+ {"id":4,"name":"Chalky Blue","material":"PETG","color_hex":"5B7FA6","weight":1000,
+  "diameter":1.75,"density":1.27,"vendor":{"id":1,"name":"Acme"}})"_ba;
+
+QByteArray listOf(const QByteArrayList &entries)
+{
+    return '[' + entries.join(',') + ']';
+}
+
+// Rolls and the one just created
+QByteArray rollsWith(int id, const QByteArray &tags)
+{
+    const QByteArray made = "{\"id\":" + QByteArray::number(id) + ",\"initial_weight\":1000,\"filament\":" + Green
+        + ",\"tags\":" + tags + '}';
+    return Rolls.chopped(1) + ',' + made + ']';
+}
+
+FakeNtag greenTag()
+{
+    OpenSpoolData d;
+    d.brand = u"Acme"_s;
+    d.type = d.material = u"PETG"_s;
+    d.colorName = u"Jungle Green"_s;
+    d.colorHex = u"1B7A3E"_s;
+    d.minTemp = 230;
+    d.maxTemp = 250;
+    d.weight = u"1000"_s;
+    d.diameter = u"1.75"_s;
+    const QByteArray content = ndef::wrapTlv(openspool::toNdefMessage(d));
+    FakeNtag tag(u"NTAG215"_s);
+    tag.data.replace(0, content.size(), content);
+    return tag;
+}
+
 using Flow = osc::spoolman::Flow;
 using Response = osc::spoolman::Response;
+using osc::spoolman::Choice;
 
 Response answered(int status, const char *body = "")
 {
@@ -361,6 +417,22 @@ private slots:
     void tabWeigh();
     void tabRetire();
     void weighDialog();
+    void tabNewSpoolButton();
+    void tabNewSpoolUnread();
+    void tabNewSpool();
+    void tabNewSpoolUnknown();
+    void tabNewSpoolSecondTag();
+    void tabNewSpoolUsed();
+    void tabNewSpoolWithoutList();
+    void tabNewSpoolChosenMeanwhile();
+    void newSpoolKeys();
+    void tabNewSpoolLinks();
+    void tabNewSpoolOther();
+    void tabNewSpoolOwner();
+    void tabNewSpoolTryAgain();
+    void tabNewSpoolOtherServer();
+    void tabNewSpoolCancel();
+    void newSpoolDialog();
     void tabFindNothing();
     void tabPlainHttpWarning();
     void tabPasswordStaysWithServer();
@@ -390,6 +462,13 @@ private:
     static QStringList inView(SpoolmanTab *tab);
     static QString chosenIn(SpoolmanTab *tab);
     static ui::Outcome markIn(SpoolmanTab *tab);
+    // Clicks "New spool"; the reader reads this tag
+    void readForNew(SpoolmanTab *tab, FakeNtag tag);
+    // The same with greenTag() and these answers
+    NewSpoolDialog *offerInTab(SpoolmanTab *tab, const QByteArrayList &answers);
+    // "*" marks the chosen one
+    static QStringList rowsIn(const NewSpoolDialog *dialog);
+    static QString noteIn(const NewSpoolDialog *dialog);
 
     QTemporaryDir m_settingsDir;
     FakeSpoolman *m_fake = nullptr;
@@ -2633,6 +2712,43 @@ ui::Outcome TestSpoolman::markIn(SpoolmanTab *tab)
     return tab->findChild<SpoolCard *>()->findChild<ui::OutcomeMark *>()->outcome();
 }
 
+void TestSpoolman::readForNew(SpoolmanTab *tab, FakeNtag tag)
+{
+    tab->findChild<QPushButton *>(u"spoolmanNew"_s)->click();
+    for (int i = 0; i < 100; ++i) {
+        const QByteArray line = m_device->takeWritten().trimmed();
+        if (line.isEmpty())
+            break;
+        QVERIFY2(!line.contains("write"), line.constData());
+        m_device->feed(QJsonDocument(tag.handle(QJsonDocument::fromJson(line).object())).toJson(QJsonDocument::Compact)
+                       + '\n');
+    }
+    QVERIFY(!m_reader->isBusy());
+}
+
+NewSpoolDialog *TestSpoolman::offerInTab(SpoolmanTab *tab, const QByteArrayList &answers)
+{
+    for (const QByteArray &answer : answers)
+        m_fake->reply(200, answer);
+    readForNew(tab, greenTag());
+    (void)QTest::qWaitFor([tab] { return tab->findChild<NewSpoolDialog *>() != nullptr; });
+    return tab->findChild<NewSpoolDialog *>();
+}
+
+QStringList TestSpoolman::rowsIn(const NewSpoolDialog *dialog)
+{
+    QStringList out;
+    for (const QAbstractButton *row : dialog->findChildren<QAbstractButton *>(u"newSpoolChoice"_s))
+        out << (row->isChecked() ? u"*"_s : QString()) + row->accessibleName() + u" | "_s
+                + row->accessibleDescription();
+    return out;
+}
+
+QString TestSpoolman::noteIn(const NewSpoolDialog *dialog)
+{
+    return dialog->findChild<QLabel *>(u"newSpoolNote"_s)->text().remove(QChar(0x200B));
+}
+
 void TestSpoolman::tabButtonsNeedReader()
 {
     SpoolmanTab tab(m_reader);
@@ -3859,6 +3975,703 @@ void TestSpoolman::tabFindArchived()
     QVERIFY(archived->isChecked());
     QCOMPARE(m_fake->requests.size(), 6);
     QCOMPARE(m_fake->lines().last(), "GET /api/v1/spool?allow_archived=true"_ba);
+}
+
+// Also without a chosen spool
+void TestSpoolman::tabNewSpoolButton()
+{
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage);
+    auto *button = tab.findChild<QPushButton *>(u"spoolmanNew"_s);
+    auto *url = tab.findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    QVERIFY(!button->isEnabled());
+    QCOMPARE(button->toolTip(), ReaderConnection::notConnectedMessage());
+    attachReader(ReadyForTags);
+    QVERIFY(!button->isEnabled());
+    QCOMPARE(button->toolTip(), u"Enter the address of the Spoolman server."_s);
+    loadListInTab(&tab);
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->clearSelection();
+    QVERIFY(button->isEnabled());
+    QCOMPARE(button->toolTip(), u"Creates the spool of the tag on the reader in Spoolman."_s);
+    // One request at a time
+    m_fake->hang();
+    tab.findChild<QPushButton *>(u"spoolmanRefresh"_s)->click();
+    QVERIFY(!button->isEnabled());
+    QTRY_COMPARE(m_fake->requests.size(), 3);
+    m_fake->dropAll();
+    QTRY_VERIFY(button->isEnabled());
+    // No usable address: no tag is read
+    url->setText(u"spoolman.local"_s);
+    QString problem;
+    QVERIFY(!SpoolmanClient::serverUrl(url->text(), &problem).isValid());
+    log.clear();
+    button->click();
+    QCOMPARE(m_device->takeWritten(), QByteArray());
+    QCOMPARE(log.size(), 1);
+    QCOMPARE(log.at(0).at(0).toString(), problem);
+}
+
+// Without filament data, or not read: no request
+void TestSpoolman::tabNewSpoolUnread()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
+    showInTab(&tab, Rolls);
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->selectRow(0);
+    const qsizetype before = m_fake->requests.size();
+    readForNew(&tab, FakeNtag(u"NTAG215"_s));
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+    QVERIFY(logContains(log, u"Tag UID read: 04A1B2C3D4E5F6"_s));
+    QVERIFY(logContains(log, u"There is no filament data on this tag."_s));
+    m_reader->setTimeout(50);
+    const QList<std::pair<QString, std::function<void()>>> endings{
+        {u"No tag on the reader."_s,
+         [this] { m_device->feedReply(R"({"status":"error","code":"no_tag","message":"No tag detected"})"_ba); }},
+        {ReaderConnection::noAnswerText(), [] {}}, // timeout
+        {ReaderConnection::lostText(), [this] { m_reader->close(); }}};
+    for (const auto &[text, ending] : endings) {
+        log.clear();
+        tab.findChild<QPushButton *>(u"spoolmanNew"_s)->click();
+        QVERIFY(logContains(log, u"Place the tag on the reader"_s));
+        ending();
+        QTRY_COMPARE(finished.count(), 1);
+        QCOMPARE(finished.takeFirst(), QVariantList{false});
+        QVERIFY2(logContains(log, text), qPrintable(text));
+        QCOMPARE(markIn(&tab), ui::Outcome::None); // not the chosen spool's
+    }
+    QTest::qWait(20);
+    QCOMPARE(m_fake->requests.size(), before);
+    QVERIFY(!tab.findChild<NewSpoolDialog *>());
+}
+
+void TestSpoolman::tabNewSpool()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
+    showInTab(&tab, Rolls);
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({Green, Others}), "[]"_ba});
+    QVERIFY(dialog);
+    QCOMPARE(m_fake->lines().sliced(2),
+             (QByteArrayList{"GET /api/v1/info"_ba, "GET /api/v1/spool?allow_archived=true"_ba,
+                             "GET /api/v1/filament"_ba,
+                             "GET /api/v1/external/filament/search?query=Acme%20PETG&limit=100&offset=0"_ba}));
+    QCOMPARE(dialog->findChild<QLabel *>(u"newSpoolName"_s)->text(), u"Jungle Green"_s);
+    QCOMPARE(dialog->findChild<QLabel *>(u"newSpoolProduct"_s)->text(),
+             u"Acme PETG, from the tag on the reader"_s);
+    // The certain one is chosen
+    QCOMPARE(rowsIn(dialog), (QStringList{u"*Acme PETG Jungle Green | in Spoolman"_s,
+                                          u"Spool 30 without a tag, 640 g left | only link"_s}));
+    QCOMPARE(noteIn(dialog), QString());
+    auto *weight = dialog->findChild<QSpinBox *>(u"newSpoolWeight"_s);
+    auto *create = dialog->findChild<QPushButton *>(u"newSpoolCreate"_s);
+    QCOMPARE(weight->value(), 1000);
+    QCOMPARE(create->text(), u"Create"_s);
+    QVERIFY(weight->isEnabled() && create->isEnabled());
+    QCOMPARE(finished.count(), 0);
+
+    m_fake->reply(200, Rolls);
+    m_fake->reply(200, R"({"id":43})"_ba);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, rollsWith(43, R"([{"uid":"04A1B2C3D4E5F6"}])"_ba));
+    create->click();
+    QVERIFY(dialog && !create->isEnabled() && !weight->isEnabled());
+    QCOMPARE(noteIn(dialog), u"Saving in Spoolman ..."_s);
+    QTRY_VERIFY(!dialog);
+    QTRY_COMPARE(chosenIn(&tab), u"43"_s);
+    QCOMPARE(m_fake->lines().sliced(6),
+             (QByteArrayList{"GET /api/v1/spool?allow_archived=true"_ba, "POST /api/v1/spool"_ba,
+                             "POST /api/v1/spool/43/tag"_ba, "GET /api/v1/spool"_ba}));
+    QCOMPARE(QJsonDocument::fromJson(m_fake->requests.at(7).body),
+             QJsonDocument::fromJson(R"({"filament_id":2,"initial_weight":1000})"));
+    QCOMPARE(QJsonDocument::fromJson(m_fake->requests.at(8).body).object().value(u"uid"_s).toString(), QString(Uid));
+    QVERIFY(logContains(log, u"Spool #43 created and linked to the tag."_s));
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{true});
+    QCOMPARE(markIn(&tab), ui::Outcome::Done);
+}
+
+// Maker, filament and spool, with a typed weight
+void TestSpoolman::tabNewSpoolUnknown()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    showInTab(&tab, Rolls);
+    const QByteArray orange = Others.left(Others.indexOf("\n {"_ba) - 1);
+    const QByteArray entry = R"([{"id":"green","manufacturer":"Acme","name":"Jungle Green","material":"PETG",)"
+                             R"("density":1.27,"weight":1000,"diameter":1.75,"color_hex":"1B7A3E"}])"_ba;
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({orange}), entry});
+    QVERIFY(dialog);
+    QCOMPARE(rowsIn(dialog), QStringList{u"*Acme PETG Jungle Green | new"_s});
+    auto *weight = dialog->findChild<QSpinBox *>(u"newSpoolWeight"_s);
+    weight->selectAll();
+    QTest::keyClicks(weight, u"750"_s);
+    QCOMPARE(dialog->weight(), 750);
+    m_fake->reply(200, listOf({orange}));
+    m_fake->reply(200, Rolls);
+    m_fake->reply(200, R"([{"id":2,"name":"Zeta"}])"_ba);
+    m_fake->reply(200, R"({"id":5,"name":"Acme"})"_ba);
+    m_fake->reply(200, R"({"id":9})"_ba);
+    m_fake->reply(200, R"({"id":43})"_ba);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, rollsWith(43, R"([{"uid":"04A1B2C3D4E5F6"}])"_ba));
+    dialog->findChild<QPushButton *>(u"newSpoolCreate"_s)->click();
+    QTRY_VERIFY(!dialog);
+    QTRY_COMPARE(chosenIn(&tab), u"43"_s);
+    QCOMPARE(m_fake->lines().sliced(6),
+             (QByteArrayList{"GET /api/v1/filament"_ba, "GET /api/v1/spool?allow_archived=true"_ba, "GET /api/v1/vendor"_ba,
+                             "POST /api/v1/vendor"_ba, "POST /api/v1/filament"_ba, "POST /api/v1/spool"_ba,
+                             "POST /api/v1/spool/43/tag"_ba, "GET /api/v1/spool"_ba}));
+    QCOMPARE(QJsonDocument::fromJson(m_fake->requests.at(9).body), QJsonDocument::fromJson(R"({"name":"Acme"})"));
+    const QJsonObject filament = QJsonDocument::fromJson(m_fake->requests.at(10).body).object();
+    QCOMPARE(filament.value(u"vendor_id"_s).toInt(), 5);
+    QCOMPARE(filament.value(u"name"_s).toString(), u"Jungle Green"_s);
+    QCOMPARE(filament.value(u"external_id"_s).toString(), u"green"_s);
+    QCOMPARE(QJsonDocument::fromJson(m_fake->requests.at(11).body),
+             QJsonDocument::fromJson(R"({"filament_id":9,"initial_weight":750})"));
+    QCOMPARE(markIn(&tab), ui::Outcome::Done);
+}
+
+// Only the user knows its spool
+void TestSpoolman::tabNewSpoolSecondTag()
+{
+    osc::spoolman::Offer offer;
+    offer.tag.brand = "Bambu Lab";
+    offer.tag.twoTags = true;
+    offer.problem = OSC_TR("SpoolmanLink", "Bambu Lab spools have two tags. If this is the second one, choose its "
+                                           "spool, else the filament.");
+    osc::spoolman::Filament black;
+    black.id = 7;
+    black.name = "Black";
+    osc::spoolman::Spool tagged;
+    tagged.id = 42;
+    tagged.tags = {"AA01"};
+    osc::spoolman::Spool weighed = tagged;
+    weighed.id = 43;
+    weighed.remainingWeight = 811.6;
+    offer.choices = {{Choice::Kind::Filament, black, {}, {}}, {Choice::Kind::Spool, black, tagged, {}},
+                     {Choice::Kind::Spool, black, weighed, {}}};
+    NewSpoolDialog dialog(offer, nullptr);
+    dialog.show();
+    QCOMPARE(rowsIn(&dialog), (QStringList{u"Black | in Spoolman"_s, u"Spool 42 | second tag"_s,
+                                           u"Spool 43, 812 g left | second tag"_s}));
+    QVERIFY(noteIn(&dialog).startsWith(u"Bambu Lab spools have two tags."_s));
+    auto *create = dialog.findChild<QPushButton *>(u"newSpoolCreate"_s);
+    QVERIFY(!create->isEnabled());
+    const auto rows = dialog.findChildren<QAbstractButton *>(u"newSpoolChoice"_s);
+    QCOMPARE(dialog.focusWidget(), rows.first()); // choosing comes first
+    rows.at(1)->click();
+    QCOMPARE(noteIn(&dialog), QString());
+    QVERIFY(create->isEnabled());
+    QCOMPARE(create->text(), u"Link"_s);
+}
+
+// The rest on the tag is saved, too
+void TestSpoolman::tabNewSpoolUsed()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    showInTab(&tab, Rolls);
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({Green}), "[]"_ba});
+    QVERIFY(dialog);
+    QCOMPARE(noteIn(dialog), QString());
+    dialog->offer().tag.remaining = 400.4;
+    const auto rows = dialog->findChildren<QAbstractButton *>(u"newSpoolChoice"_s);
+    QCOMPARE(rows.size(), 2);
+    rows.at(1)->click(); // has its own
+    QCOMPARE(noteIn(dialog), QString());
+    rows.at(0)->click();
+    QCOMPARE(noteIn(dialog), u"400 g left, from the tag"_s);
+    auto *weight = dialog->findChild<QSpinBox *>(u"newSpoolWeight"_s);
+    weight->setValue(400);
+    QCOMPARE(noteIn(dialog), QString()); // full, then
+    weight->setValue(750);
+    QCOMPARE(noteIn(dialog), u"400 g left, from the tag"_s);
+    m_fake->reply(200, Rolls);
+    m_fake->reply(200, R"({"id":43})"_ba);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, Rolls);
+    dialog->findChild<QPushButton *>(u"newSpoolCreate"_s)->click();
+    QTRY_VERIFY(!dialog);
+    QTRY_COMPARE(m_fake->requests.size(), 10);
+    QCOMPARE(QJsonDocument::fromJson(m_fake->requests.at(7).body),
+             QJsonDocument::fromJson(R"({"filament_id":2,"initial_weight":750,"remaining_weight":400.4})"));
+}
+
+// The server came after the page was opened
+void TestSpoolman::tabNewSpoolWithoutList()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    tab.findChild<QLineEdit *>(u"spoolmanUrl"_s)->setText(m_fake->url());
+    QCOMPARE(m_fake->requests.size(), 0);
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({Green}), "[]"_ba});
+    QVERIFY(dialog);
+    m_fake->reply(200, Rolls);
+    m_fake->reply(200, R"({"id":43})"_ba);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, Info027); // before the first list
+    m_fake->reply(200, rollsWith(43, R"([{"uid":"04A1B2C3D4E5F6"}])"_ba));
+    dialog->findChild<QPushButton *>(u"newSpoolCreate"_s)->click();
+    QTRY_COMPARE(chosenIn(&tab), u"43"_s);
+    QCOMPARE(markIn(&tab), ui::Outcome::Done);
+}
+
+// Another one chosen while the list loads stays
+void TestSpoolman::tabNewSpoolChosenMeanwhile()
+{
+    attachReader(ReadyForTags);
+    for (const bool other : {true, false}) {
+        SpoolmanTab tab(m_reader);
+        showInTab(&tab, Rolls);
+        auto *table = tab.findChild<QTableWidget *>(u"spoolTable"_s);
+        table->selectRow(0);
+        const QString before = chosenIn(&tab);
+        QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({Green}), "[]"_ba});
+        QVERIFY(dialog);
+        m_fake->reply(200, Rolls);
+        m_fake->reply(200, R"({"id":43})"_ba);
+        m_fake->reply(201, "{}"_ba);
+        m_fake->reply(200, rollsWith(43, R"([{"uid":"04A1B2C3D4E5F6"}])"_ba));
+        connect(dialog, &QDialog::finished, table, [table, other] {
+            if (other)
+                table->selectRow(1);
+        });
+        dialog->findChild<QPushButton *>(u"newSpoolCreate"_s)->click();
+        QTRY_COMPARE(table->rowCount(), 3);
+        QCoreApplication::processEvents();
+        QCOMPARE(chosenIn(&tab), other ? u"31"_s : u"43"_s);
+        QCOMPARE(before, u"30"_s);
+    }
+}
+
+// Nothing is created by mistake
+void TestSpoolman::newSpoolKeys()
+{
+    osc::spoolman::Offer offer;
+    offer.tag.material = "PETG";
+    offer.tag.weight = "1000";
+    osc::spoolman::Filament f;
+    for (int i = 1; i <= 8; ++i) {
+        f.id = i;
+        f.name = "Color " + std::to_string(i);
+        offer.choices.push_back({Choice::Kind::Filament, f, {}, {}});
+        offer.filaments.push_back(f);
+    }
+    offer.chosen = 0;
+    NewSpoolDialog dialog(offer, nullptr);
+    QSignalSpy wanted(&dialog, &NewSpoolDialog::createWanted);
+    dialog.show();
+    dialog.activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(&dialog));
+    // Emptied: unknown, not the digits before
+    auto *weight = dialog.findChild<QSpinBox *>(u"newSpoolWeight"_s);
+    weight->setFocus();
+    QTest::keyClick(weight, Qt::Key_End);
+    for (int i = 0; i < 8; ++i)
+        QTest::keyClick(weight, Qt::Key_Backspace);
+    QCOMPARE(dialog.weight(), 0);
+    dialog.findChild<QPushButton *>(u"newSpoolCreate"_s)->setFocus();
+    QCOMPARE(dialog.weight(), 0);
+    weight->setValue(1000);
+    weight->selectAll();
+    QTest::keyClick(weight, Qt::Key_Delete);
+    QCOMPARE(dialog.weight(), 0);
+    QTest::keyClicks(weight, u"25"_s);
+    QCOMPARE(dialog.weight(), 25);
+    // The arrow keys keep the row in sight
+    const auto rows = dialog.findChildren<QAbstractButton *>(u"newSpoolChoice"_s);
+    rows.first()->setFocus();
+    for (int i = 1; i < 8; ++i)
+        QTest::keyClick(dialog.focusWidget(), Qt::Key_Down);
+    QVERIFY(rows.last()->isChecked());
+    QCOMPARE(rows.last()->visibleRegion().boundingRect().height(), rows.last()->height());
+    // Enter opens the list
+    auto *other = dialog.findChild<QAbstractButton *>(u"newSpoolOther"_s);
+    for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter, Qt::Key_Space}) {
+        other->setFocus();
+        QTest::keyClick(other, key);
+        QPointer<QDialog> all = dialog.findChild<QDialog *>(u"filamentDialog"_s);
+        QVERIFY(all);
+        all->reject();
+        QTRY_VERIFY(!all);
+    }
+    QCOMPARE(wanted.count(), 0);
+    QTest::keyClick(rows.last(), Qt::Key_Return);
+    QCOMPARE(wanted.count(), 1); // the default button
+}
+
+// A spool without a tag gets it
+void TestSpoolman::tabNewSpoolLinks()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
+    showInTab(&tab, Rolls);
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({Green}), "[]"_ba});
+    QVERIFY(dialog);
+    dialog->findChildren<QAbstractButton *>(u"newSpoolChoice"_s).at(1)->click();
+    auto *weight = dialog->findChild<QSpinBox *>(u"newSpoolWeight"_s);
+    auto *link = dialog->findChild<QPushButton *>(u"newSpoolCreate"_s);
+    QVERIFY(!weight->isEnabled()); // it has its own
+    QCOMPARE(link->text(), u"Link"_s);
+
+    // Another spool got the tag meanwhile: not moved
+    m_fake->reply(200, Info027);
+    m_fake->reply(409, R"({"message":"m","spool_id":31,"filament_id":null})"_ba);
+    m_fake->reply(200, "[]"_ba);
+    answerNextDialog(QMessageBox::No, u"Tag 04A1B2C3D4E5F6 is linked to spool 31."_s);
+    link->click();
+    QTRY_VERIFY(dialog && link->isEnabled());
+    QCOMPARE(m_fake->requests.size(), 9);
+    QCOMPARE(link->text(), u"Link"_s);
+    QVERIFY(dialog->isVisible());
+    QCOMPARE(finished.count(), 0);
+
+    m_fake->reply(200, Info027);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, QByteArray(Rolls).replace(R"("remaining_weight":640,"tags":[])",
+                                                 R"("remaining_weight":640,"tags":[{"uid":"04A1B2C3D4E5F6"}])"));
+    link->click();
+    QTRY_VERIFY(!dialog);
+    QTRY_COMPARE(chosenIn(&tab), u"30"_s);
+    QCOMPARE(m_fake->lines().sliced(9), (QByteArrayList{"GET /api/v1/info"_ba, "POST /api/v1/spool/30/tag"_ba,
+                                                        "GET /api/v1/spool"_ba}));
+    QVERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 linked to spool 30."_s));
+    QCOMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{true});
+    QCOMPARE(markIn(&tab), ui::Outcome::Done);
+}
+
+// Nothing fits: any filament of Spoolman, by hand
+void TestSpoolman::tabNewSpoolOther()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    showInTab(&tab, Rolls);
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({Others}), "[]"_ba, "[]"_ba});
+    QVERIFY(dialog);
+    QCOMPARE(m_fake->lines().last(), "GET /api/v1/external/material"_ba);
+    QCOMPARE(rowsIn(dialog), QStringList());
+    QVERIFY(noteIn(dialog).startsWith(u"Density or diameter of this filament is unknown"_s));
+    auto *create = dialog->findChild<QPushButton *>(u"newSpoolCreate"_s);
+    QVERIFY(!create->isEnabled());
+    QCOMPARE(create->toolTip(), u"Choose a filament first."_s);
+    QCOMPARE(dialog->findChild<QSpinBox *>(u"newSpoolWeight"_s)->value(), 0);
+
+    QPointer<QDialog> all;
+    QListWidget *list = nullptr;
+    QLineEdit *search = nullptr;
+    QPushButton *choose = nullptr;
+    const auto open = [&] {
+        dialog->findChild<QAbstractButton *>(u"newSpoolOther"_s)->click();
+        all = dialog->findChild<QDialog *>(u"filamentDialog"_s);
+        QVERIFY(all);
+        list = all->findChild<QListWidget *>(u"filamentList"_s);
+        search = all->findChild<QLineEdit *>(u"filamentSearch"_s);
+        choose = all->findChild<QPushButton *>(u"filamentChoose"_s);
+    };
+    open();
+    QVERIFY(choose);
+    QCOMPARE(list->count(), 2);
+    QCOMPARE(list->item(0)->text(), u"#4 Acme PETG Chalky Blue, 1000 g"_s);
+    QCOMPARE(list->item(1)->text(), u"#3 Zeta ABS Orange, 750 g"_s);
+    QVERIFY(!choose->isEnabled());
+    search->setText(u"orange zeta"_s);
+    QCOMPARE(list->count(), 1);
+    QVERIFY(choose->isEnabled()); // the only one
+    search->setText(u"750"_s); // as shown
+    QCOMPARE(list->count(), 1);
+    QCOMPARE(list->item(0)->data(Qt::UserRole).toInt(), 3);
+    search->setText(u"nothing like it"_s);
+    QCOMPARE(list->count(), 1);
+    QCOMPARE(list->item(0)->text(), u"No filament found"_s);
+    list->setCurrentRow(0);
+    QVERIFY(!choose->isEnabled());
+    emit list->itemDoubleClicked(list->item(0));
+    QVERIFY(all->isVisible());
+    all->reject();
+    QTRY_VERIFY(!all);
+    QCOMPARE(rowsIn(dialog), QStringList());
+
+    // Its free spools come with it, only once
+    const QStringList rows{u"*Zeta ABS Orange | in Spoolman"_s, u"Spool 31 without a tag, 215 g left | only link"_s};
+    for (int i = 0; i < 2; ++i) {
+        open();
+        QVERIFY(choose);
+        search->setText(u"orange"_s);
+        choose->click();
+        QTRY_VERIFY(!all);
+        QCOMPARE(rowsIn(dialog), rows);
+    }
+    QCOMPARE(noteIn(dialog), QString());
+    QCOMPARE(dialog->findChild<QSpinBox *>(u"newSpoolWeight"_s)->value(), 1000); // the tag's
+    QVERIFY(create->isEnabled());
+    const qsizetype before = m_fake->requests.size();
+    m_fake->reply(200, Rolls);
+    m_fake->reply(200, R"({"id":44})"_ba);
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, rollsWith(44, R"([{"uid":"04A1B2C3D4E5F6"}])"_ba));
+    create->click();
+    QTRY_COMPARE(chosenIn(&tab), u"44"_s);
+    QCOMPARE(m_fake->lines().sliced(before),
+             (QByteArrayList{"GET /api/v1/spool?allow_archived=true"_ba, "POST /api/v1/spool"_ba,
+                             "POST /api/v1/spool/44/tag"_ba, "GET /api/v1/spool"_ba}));
+    QCOMPARE(QJsonDocument::fromJson(m_fake->requests.at(before + 1).body),
+             QJsonDocument::fromJson(R"({"filament_id":3,"initial_weight":1000})"));
+}
+
+// The tag has a spool or filament: shown
+void TestSpoolman::tabNewSpoolOwner()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy log(&tab, &SpoolmanTab::logMessage), finished(&tab, &SpoolmanTab::finished);
+    loadListInTab(&tab);
+    auto *archived = tab.findChild<QCheckBox *>(u"spoolmanShowArchived"_s);
+    tab.findChild<QTableWidget *>(u"spoolTable"_s)->clearSelection();
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, SpoolList);
+    readForNew(&tab, greenTag());
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{false}); // none was created
+    QVERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 belongs to spool 5."_s));
+    QCOMPARE(chosenIn(&tab), u"5"_s);
+    QCOMPARE(markIn(&tab), ui::Outcome::None);
+    QCOMPARE(m_fake->requests.size(), 4);
+
+    // Archived, so not in the list yet
+    const QByteArray all = Rolls.chopped(1)
+        + R"(,{"id":32,"archived":true,"filament":{"id":2},"tags":[{"uid":"04A1B2C3D4E5F6"}]}])"_ba;
+    showInTab(&tab, Rolls);
+    QVERIFY(!archived->isChecked());
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, all);
+    m_fake->reply(200, all);
+    readForNew(&tab, greenTag());
+    QTRY_COMPARE(chosenIn(&tab), u"32"_s);
+    QVERIFY(archived->isChecked());
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+    QCOMPARE(m_fake->lines().last(), "GET /api/v1/spool?allow_archived=true"_ba);
+
+    m_fake->reply(200, Info027);
+    m_fake->reply(200, Rolls);
+    m_fake->reply(200, FilamentList);
+    readForNew(&tab, greenTag());
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+    QVERIFY(logContains(log, u"Tag 04A1B2C3D4E5F6 belongs to filament 7 (Vendor A - Test Silk)."_s));
+    QTest::qWait(20);
+    QVERIFY(!tab.findChild<NewSpoolDialog *>());
+    for (const QByteArray &line : m_fake->lines())
+        QVERIFY2(line.startsWith("GET "), line.constData());
+}
+
+// Goes on where it failed: no second spool
+void TestSpoolman::tabNewSpoolTryAgain()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy finished(&tab, &SpoolmanTab::finished);
+    showInTab(&tab, Rolls);
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({Green}), "[]"_ba});
+    QVERIFY(dialog);
+    auto *create = dialog->findChild<QPushButton *>(u"newSpoolCreate"_s);
+    auto *buttons = dialog->findChild<QDialogButtonBox *>();
+    m_fake->reply(200, Rolls);
+    m_fake->reply(200, R"({"id":43})"_ba);
+    m_fake->reply(500, R"({"message":"made up"})"_ba);
+    create->click();
+    QTRY_COMPARE(finished.count(), 1);
+    QCOMPARE(finished.takeFirst(), QVariantList{false});
+    QVERIFY(dialog && dialog->isVisible());
+    QCOMPARE(noteIn(dialog), u"Spool #43 was created, but the tag is not linked: The Spoolman server answered with "
+                             "HTTP 500: made up"_s);
+    // Only again or close
+    QCOMPARE(create->text(), u"Try again"_s);
+    QVERIFY(create->isEnabled());
+    QVERIFY(buttons->button(QDialogButtonBox::Close)->isVisible());
+    QVERIFY(!buttons->button(QDialogButtonBox::Cancel)->isVisible());
+    QVERIFY(!dialog->findChild<QSpinBox *>(u"newSpoolWeight"_s)->isEnabled());
+    for (const QAbstractButton *row : dialog->findChildren<QAbstractButton *>(u"newSpoolChoice"_s))
+        QVERIFY(!row->isEnabled());
+    QVERIFY(!dialog->findChild<QAbstractButton *>(u"newSpoolOther"_s)->isEnabled());
+    QTest::qWait(20);
+    QCOMPARE(m_fake->requests.size(), 9); // no list in between
+
+    m_fake->reply(200, rollsWith(43, "[]"_ba));
+    m_fake->reply(201, "{}"_ba);
+    m_fake->reply(200, rollsWith(43, R"([{"uid":"04A1B2C3D4E5F6"}])"_ba));
+    create->click();
+    QTRY_VERIFY(!dialog);
+    QTRY_COMPARE(chosenIn(&tab), u"43"_s);
+    QCOMPARE(finished.takeFirst(), QVariantList{true});
+    QCOMPARE(markIn(&tab), ui::Outcome::Done);
+    QCOMPARE(m_fake->lines().sliced(9),
+             (QByteArrayList{"GET /api/v1/spool?allow_archived=true"_ba, "POST /api/v1/spool/43/tag"_ba,
+                             "GET /api/v1/spool"_ba}));
+    QCOMPARE(m_fake->lines().count("POST /api/v1/spool"_ba), 1);
+
+    // Given up: the list shows what is there
+    dialog = offerInTab(&tab, {Info027, Rolls, listOf({Green}), "[]"_ba});
+    QVERIFY(dialog);
+    const qsizetype before = m_fake->requests.size();
+    m_fake->reply(200, Rolls);
+    m_fake->reply(200, R"({"id":44})"_ba);
+    m_fake->reply(500, R"({"message":"made up"})"_ba);
+    m_fake->reply(200, rollsWith(44, "[]"_ba));
+    dialog->findChild<QPushButton *>(u"newSpoolCreate"_s)->click();
+    QTRY_COMPARE(finished.count(), 1);
+    dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Close)->click();
+    QTRY_VERIFY(!dialog);
+    QTRY_COMPARE(chosenIn(&tab), u"44"_s);
+    QCOMPARE(m_fake->requests.size(), before + 4);
+    QCOMPARE(markIn(&tab), ui::Outcome::Failed);
+}
+
+// The numbers belong to the former one
+void TestSpoolman::tabNewSpoolOtherServer()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy finished(&tab, &SpoolmanTab::finished);
+    auto *url = tab.findChild<QLineEdit *>(u"spoolmanUrl"_s);
+    showInTab(&tab, Rolls);
+    const QByteArrayList answers{Info027, Rolls, listOf({Green}), "[]"_ba};
+    // While it looks for the filament
+    for (const QByteArray &answer : answers)
+        m_fake->reply(200, answer);
+    readForNew(&tab, greenTag());
+    url->setText(m_fake->url(u"/other"_s));
+    QTRY_VERIFY(tab.findChild<QPushButton *>(u"spoolmanNew"_s)->isEnabled());
+    QCOMPARE(m_fake->requests.size(), 6);
+    QTest::qWait(20);
+    QVERIFY(!tab.findChild<NewSpoolDialog *>());
+    // While the question is open
+    url->setText(m_fake->url());
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, answers);
+    QVERIFY(dialog);
+    url->setText(m_fake->url(u"/other"_s));
+    dialog->findChild<QPushButton *>(u"newSpoolCreate"_s)->click();
+    QTRY_VERIFY(!dialog);
+    QTest::qWait(20);
+    QCOMPARE(m_fake->requests.size(), 10);
+    QCOMPARE(finished.count(), 0);
+}
+
+void TestSpoolman::tabNewSpoolCancel()
+{
+    attachReader(ReadyForTags);
+    SpoolmanTab tab(m_reader);
+    QSignalSpy finished(&tab, &SpoolmanTab::finished);
+    showInTab(&tab, Rolls);
+    QPointer<NewSpoolDialog> dialog = offerInTab(&tab, {Info027, Rolls, listOf({Green}), "[]"_ba});
+    QVERIFY(dialog);
+    dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Cancel)->click();
+    QTRY_VERIFY(!dialog);
+    QTest::qWait(20);
+    QCOMPARE(m_fake->requests.size(), 6);
+    for (const QByteArray &line : m_fake->lines())
+        QVERIFY2(line.startsWith("GET "), line.constData());
+    QCOMPARE(finished.count(), 0);
+    QVERIFY(tab.findChild<QPushButton *>(u"spoolmanNew"_s)->isEnabled());
+}
+
+void TestSpoolman::newSpoolDialog()
+{
+    osc::spoolman::Offer offer;
+    offer.tag.brand = "Acme";
+    offer.tag.material = "PETG";
+    offer.tag.hex = "1B7A3E";
+    const auto filament = [](int id, const char *name, double weight) {
+        osc::spoolman::Filament f;
+        f.id = id;
+        f.vendor = "Acme";
+        f.material = "PETG";
+        f.name = name;
+        f.values.weight = weight;
+        return f;
+    };
+    osc::spoolman::Spool bare;
+    bare.id = 30;
+    offer.choices = {{Choice::Kind::Filament, filament(2, "Jungle Green", 0), {}, {}},
+                     {Choice::Kind::Filament, filament(4, "Moss", 750), {}, {}},
+                     {Choice::Kind::Spool, filament(2, "Jungle Green", 0), bare, {}},
+                     {Choice::Kind::New, filament(0, "Lime", 1000), {}, {}}};
+    NewSpoolDialog dialog(offer, nullptr);
+    QSignalSpy wanted(&dialog, &NewSpoolDialog::createWanted);
+    dialog.show();
+    // Without a color name the product alone
+    QCOMPARE(dialog.findChild<QLabel *>(u"newSpoolName"_s)->text(), u"Acme PETG"_s);
+    QVERIFY(!dialog.findChild<QLabel *>(u"newSpoolProduct"_s));
+    QCOMPARE(rowsIn(&dialog),
+             (QStringList{u"Acme PETG Jungle Green | in Spoolman"_s, u"Acme PETG Moss | in Spoolman"_s,
+                          u"Spool 30 without a tag | only link"_s, u"Acme PETG Lime | new"_s}));
+    QVERIFY(!dialog.findChild<QAbstractButton *>(u"newSpoolOther"_s)); // Spoolman has none
+    auto *create = dialog.findChild<QPushButton *>(u"newSpoolCreate"_s);
+    auto *weight = dialog.findChild<QSpinBox *>(u"newSpoolWeight"_s);
+    QVERIFY(!create->isEnabled());
+
+    // The weight follows until one is typed
+    const QList<QAbstractButton *> rows = dialog.findChildren<QAbstractButton *>(u"newSpoolChoice"_s);
+    QCOMPARE(rows.size(), 4);
+    rows.at(0)->click();
+    QCOMPARE(dialog.weight(), 0); // unknown
+    QCOMPARE(weight->text().trimmed(), QString());
+    QVERIFY(create->isEnabled());
+    rows.at(1)->click();
+    QCOMPARE(dialog.weight(), 750);
+    rows.at(3)->click();
+    QCOMPARE(dialog.weight(), 1000);
+    QCOMPARE(dialog.choice().filament.name, std::string("Lime"));
+    weight->setValue(900);
+    rows.at(2)->click();
+    QVERIFY(!weight->isEnabled());
+    QCOMPARE(create->text(), u"Link"_s);
+    rows.at(1)->click();
+    QCOMPARE(dialog.weight(), 900);
+    QCOMPARE(create->text(), u"Create"_s);
+    weight->setValue(60000);
+    QCOMPARE(dialog.weight(), int(osc::spoolman::MaxWeight));
+
+    // Not to be closed while it saves
+    create->click();
+    QCOMPARE(wanted.count(), 1);
+    dialog.begin();
+    QVERIFY(!create->isEnabled() && !weight->isEnabled() && !rows.at(0)->isEnabled());
+    dialog.reject();
+    QVERIFY(dialog.isVisible());
+    SpoolmanLink::Result result;
+    result.code = u"declined"_s;
+    dialog.end(result, 0);
+    QVERIFY(dialog.isVisible() && create->isEnabled() && weight->isEnabled() && rows.at(0)->isEnabled());
+    QCOMPARE(create->text(), u"Create"_s);
+    QVERIFY(!dialog.isChanged());
+
+    dialog.begin();
+    result.code = u"http"_s;
+    result.message = u"made up"_s;
+    result.sent = true;
+    dialog.end(result, 0);
+    QCOMPARE(noteIn(&dialog), u"made up"_s);
+    QVERIFY(dialog.isChanged());
+    QCOMPARE(dialog.spoolId(), 0);
+    // Declining the second try opens nothing again
+    dialog.begin();
+    result = {};
+    result.code = u"declined"_s;
+    dialog.end(result, 0);
+    QCOMPARE(create->text(), u"Try again"_s);
+    QVERIFY(create->isEnabled() && !weight->isEnabled() && !rows.at(0)->isEnabled());
+    dialog.begin();
+    result = {};
+    result.spoolId = 43;
+    dialog.end(result, 43);
+    QVERIFY(!dialog.isVisible());
+    QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    QCOMPARE(dialog.spoolId(), 43);
 }
 
 void TestSpoolman::weighDialog()

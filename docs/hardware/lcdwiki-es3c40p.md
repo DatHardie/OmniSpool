@@ -51,7 +51,8 @@ load their [databases](#databases). After the language you can skip each step; t
 everything on the card; only the key to passwords the board has saved stays.
 
 Lay a tag on the reader: the start screen shows chip and filament, a tap on it the details. They stay after you take the
-tag away, until the next one; the × clears them. Tap what you want to do. The board checks the tag first and
+tag away, until the next one; the × clears them. **To a new tag** writes these values onto another tag, also in another
+format; the first one stays as it is. Tap what you want to do. The board checks the tag first and
 says why if it cannot do it. With more than four tiles the names are shorter, for example **Reset**.
 
 - **OpenSpool, OpenPrintTag**: choose brand, material and color from the [database](#databases), or
@@ -59,13 +60,20 @@ says why if it cannot do it. With more than four tiles the names are shorter, fo
   OpenPrintTag needs a [reader for NFC-V](README.md#reader-modules), without a PC that is the CLRC663; writing replaces everything on the tag.
 - **TigerTag**: choose a brand and one of its [products](#databases), or **Own values ...** at the
   end of a list. TigerTag knows no write protection. The board has no clock, so the tag gets no date.
-- **Spoolman** lists the spools of your server. Open one, then:
+- **Spoolman**: with a tag on the reader the tile names its spool, a tap opens it. For that, the display sends the UID of
+  each tag you place, and its own network name, to your server. Without a spool the tile opens the list, with buttons
+  for its order and for the spools **Without tag**. Open a spool, then:
   - **Write** fills in its data as OpenSpool, TigerTag or OpenPrintTag, whatever fits the tag. After writing, the tag
     is linked to the spool. OpenPrintTag and TigerTag also get what is left on the spool; to write a full one,
     choose its weight again.
   - **Link** and **Unlink** change only Spoolman, not the tag.
+  - **Location**: a tap changes where the spool is.
   - **Weigh**: put the spool on a scale and enter the weight. Spoolman gets what is left without the empty spool.
   - **Spool empty** puts the spool into the archive with 0 g left and unlinks its tags.
+
+  A tag without a spool: tap it on the start screen, then **New spool** creates its spool in Spoolman and links the tag.
+  You choose the filament first, or a fitting spool that has no tag yet. Bambu Lab spools have a tag on each side: for
+  the second one, choose the spool that has the first.
 - **Bambu Lab** writes a clone onto a [magic tag](../user-guide.md#bambu-lab), after a question also onto one
   in use, and needs an RC522, a PN532 or a CLRC663. Choose material and color from the [database](#databases), or one of your own scans.
   For each clone the board picks one of the saved tags of this color at random; a few colors have
@@ -77,8 +85,8 @@ says why if it cannot do it. With more than four tiles the names are shorter, fo
 
 If a question comes up, you may lift the tag to answer; put it back within 10 seconds.
 
-The gear opens the settings: Wi-Fi, Spoolman, tag passwords, databases, which tiles the start screen shows, when the
-display turns off (30 seconds as delivered), tones and the language, English or German. A touch or a new tag
+The gear opens the settings: Wi-Fi, Spoolman, tag passwords, databases, which tiles the start screen shows, brightness,
+when the display turns off (30 seconds as delivered), tones and the language, English or German. A touch or a new tag
 wakes the display; that touch does nothing else.
 
 ### Tones

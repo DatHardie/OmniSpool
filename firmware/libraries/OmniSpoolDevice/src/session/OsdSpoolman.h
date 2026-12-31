@@ -43,13 +43,13 @@ struct Http
     std::function<bool(const osc::Bytes &json, std::vector<osc::spoolman::Spool> *,
                        std::vector<osc::spoolman::Filament> *)> scan;
 };
-enum class ListKind { None, Spools, Filaments };
+enum class ListKind { None, Spools, Filaments, Catalog };
 ListKind listOf(const osc::spoolman::Request &request);
 
 struct SpoolmanView
 {
     enum class State { Idle, Working, Ask, Done, Failed };
-    enum class Action { None, Check, List, Find, Link, Unlink, Weigh, Retire, Places, Relocate };
+    enum class Action { None, Check, List, Find, Link, Unlink, Weigh, Retire, Places, Relocate, Offer, Create };
 
     State state = State::Idle;
     Action action = Action::None; // under way or the last one
@@ -71,6 +71,7 @@ struct SpoolmanView
     bool ownerKnown = false;
     std::optional<osc::spoolman::Spool> spool;
     std::optional<osc::spoolman::Filament> filament;
+    osc::spoolman::Offer offer; // see offer(); empty: none
 };
 
 // Spools on the server and the tag's link
@@ -132,13 +133,17 @@ public:
     void retire(const osc::spoolman::Spool &spool); // empty: into the archive
     void places(); // asks for view().locations, as soon as possible
     void relocate(const osc::spoolman::Spool &spool, const std::string &location);
-    // Of weigh() or relocate(), with its new values
+    // What fits a read tag, or its owner
+    void offer(const std::string &uid, const osc::filamenttag::TagValues &tag);
+    // By view().offer; weight: g when full, 0: unknown
+    void create(const osc::spoolman::Choice &choice, double weight);
+    // Of weigh(), relocate(), create(); id 0: none created
     const osc::spoolman::Spool &saved() const { return m_spool; }
     // Looks for it if it is unknown
     void checkOwner();
     void answer(bool yes);
     void retry();  // the last action
-    void cancel(); // not while writing
+    void cancel(); // not while writing; drops the offer
 
 private:
     using State = View::State;
@@ -154,6 +159,7 @@ private:
     void lookUp(bool ask);
     void forgetOwner();
     void moved(int spoolId); // 0: unlinked
+    osc::spoolman::Spool created(int id, bool isLinked) const;
     // m_spool and its copies
     void change(const std::function<void(osc::spoolman::Spool *)> &apply);
     Secrets::State read(std::string *server, std::string *user, std::string *password) const;
@@ -186,9 +192,12 @@ private:
     std::string m_readerId;
     long long m_nowMs = 0, m_quietEndMs = 0; // lookAt() waits until then
     int m_spoolId = 0;    // of link() and unlink()
-    osc::spoolman::Spool m_spool; // of weigh(), retire() and relocate()
+    osc::spoolman::Spool m_spool; // of weigh(), retire(), relocate() and create()
     double m_scale = 0, m_emptySpool = 0;
     std::string m_location; // of relocate()
+    osc::filamenttag::TagValues m_values; // of offer()
+    osc::spoolman::Choice m_choice;       // of create()
+    double m_fullWeight = 0;
 };
 
 bool hasTag(const osc::spoolman::Spool &spool, const std::string &uid);

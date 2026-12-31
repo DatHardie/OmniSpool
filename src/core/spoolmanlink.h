@@ -14,6 +14,10 @@
 
 class SecretBackend;
 
+namespace taganalysis {
+struct Report;
+}
+
 // Spoolman steps shared by GUI and CLI
 class SpoolmanLink : public QObject
 {
@@ -33,6 +37,8 @@ public:
         bool moveTried = false;
         bool sent = false; // answered, or something may be saved
         double remaining = 0; // g, after weigh()
+        osc::spoolman::Offer offer; // if the tag has no owner
+        int spoolId = 0; // linked or created, even if not linked
         bool ok() const { return code.isEmpty(); }
     };
     using Done = std::function<void(const Result &result)>;
@@ -87,6 +93,10 @@ public:
     void locations(Done done);
     // Changes nothing else; empty: none
     void relocate(int spoolId, const QString &location, Done done);
+    // The tag's owner, else what fits; changes nothing
+    void offer(const taganalysis::Report &tag, Done done);
+    // Tried again: the same offer; weight 0: unknown
+    void create(osc::spoolman::Offer &offer, const osc::spoolman::Choice &choice, double weight, Done done);
     // Asks spoolman-unlink for all tags of the spool
     void unlink(const SpoolmanSpool &spool, Done done);
     // Spool first, then filament

@@ -103,6 +103,9 @@ private slots:
     void httpBodyLimit();
     void httpLists_data();
     void httpLists();
+    void httpCatalog_data();
+    void httpCatalog();
+    void httpNoList();
     void httpErrors_data();
     void httpErrors();
     void httpSlow_data();
@@ -430,6 +433,26 @@ void TestDevicePort::jsonSpools()
         QVERIFY2(!osd::json::parseSpool(bad, &spool), bad);
         QVERIFY2(!osd::json::parseFilament(bad, &filament), bad);
     }
+    // Of SpoolmanDB: its number is a text
+    osc::spoolman::Filament entry;
+    QVERIFY(osd::json::parseCatalog(R"({"id":"acme_dual","manufacturer":"Acme","name":"Dual","material":"PLA",)"
+                                    R"("density":1.24,"weight":1000.0,"spool_weight":250.0,"diameter":1.75,)"
+                                    R"("color_hexes":["ff0000","00FF00"],"multi_color_direction":"coaxial"})", &entry));
+    QCOMPARE(entry.externalId, std::string("acme_dual"));
+    QCOMPARE(entry.vendor, std::string("Acme"));
+    QCOMPARE(entry.name, std::string("Dual"));
+    QCOMPARE(entry.material, std::string("PLA"));
+    QCOMPARE(entry.colorHex, std::string("FF0000,00FF00"));
+    QCOMPARE(entry.colorDirection, std::string("coaxial"));
+    QVERIFY(entry.id == 0 && entry.values.density == 1.24 && entry.values.weight == 1000);
+    QVERIFY(entry.values.diameter == 1.75 && entry.values.emptySpool == 250.0);
+    // Odd values are left out
+    entry = {};
+    QVERIFY(osd::json::parseCatalog(R"({"id":5,"name":null,"density":"1.2","weight":-1,"color_hex":"red"})", &entry));
+    QVERIFY(entry.externalId.empty() && entry.name.empty() && entry.colorHex.empty());
+    QVERIFY(entry.values.density == 0 && entry.values.weight == 0);
+    for (const char *bad : {"[]", "", "1", "\"x\"", "null", "{\"id\""})
+        QVERIFY2(!osd::json::parseCatalog(bad, &entry), bad);
     QCOMPARE(fakeJsonItems(), 0);
 }
 
@@ -1364,6 +1387,84 @@ void TestDevicePort::httpLists()
     QCOMPARE(reply.response.status, 500);
     QVERIFY(!reply.goodList && reply.spools.empty());
     QCOMPARE(reply.response.body, body.left(65536).toStdString());
+}
+
+void TestDevicePort::httpCatalog_data()
+{
+    QTest::addColumn<QByteArray>("body");
+    QTest::addColumn<int>("entries"); // -1: bad list
+    const auto many = [](int count) { return "[" + QByteArray("{},").repeated(count - 1) + "{}]"; };
+    const auto element = [](qsizetype size) {
+        const QByteArray start = "{\"id\":\"a\",\"x\":\"";
+        return "[" + start + QByteArray(size - start.size() - 2, 'x') + "\"}]";
+    };
+    const auto large = [](const QByteArray &start) {
+        return "[" + QByteArray(start + QByteArray(60000, 'n') + "\"},").repeated(18) + "{}]";
+    };
+    QTest::newRow("empty") << "[]"_ba << 0;
+    QTest::newRow("two") << R"([{"id":"a","name":"Blue"}, {"id":"b"}])"_ba << 2;
+    QTest::newRow("no id") << R"([{"id":"a"},{}])"_ba << 2;
+    QTest::newRow("5000") << many(5000) << 5000;
+    QTest::newRow("5001") << many(5001) << -1;
+    QTest::newRow("element of 64 KB") << element(65536) << 1;
+    QTest::newRow("larger element") << element(65537) << -1;
+    QTest::newRow("names over 1 MB") << large("{\"name\":\"") << -1;
+    QTest::newRow("ids over 1 MB") << large("{\"id\":\"") << -1;
+    QTest::newRow("directions over 1 MB")
+        << large("{\"color_hexes\":[\"ff0000\",\"00ff00\"],\"multi_color_direction\":\"") << -1;
+    QTest::newRow("unused texts over 1 MB") << large("{\"finish\":\"") << 19;
+    QTest::newRow("no object") << R"([{"id":"a"},5])"_ba << -1;
+    QTest::newRow("cut off") << R"([{"id":"a"})"_ba << -1;
+    QTest::newRow("object") << R"({"id":"a"})"_ba << -1;
+    QTest::newRow("nothing") << ""_ba << -1;
+}
+
+// Entry by entry, as the spools
+void TestDevicePort::httpCatalog()
+{
+    QFETCH(const QByteArray, body);
+    QFETCH(const int, entries);
+    std::vector<std::string> pieces;
+    for (qsizetype at = 0; at < body.size(); at += 1500)
+        pieces.push_back(body.mid(at, 1500).toStdString());
+    esp().answers = {answer(pieces)};
+    osd::Http::Reply reply = ask(call("/api/v1/external/filament/search"));
+    QCOMPARE(reply.response.kind, Response::Kind::Answer);
+    QVERIFY(reply.response.body.empty() && reply.spools.empty());
+    QCOMPARE(reply.goodList, entries >= 0);
+    if (entries >= 0)
+        QCOMPARE(int(reply.filaments.size()), entries);
+    if (entries == 2)
+        QCOMPARE(reply.filaments.front().externalId, std::string("a"));
+    QCOMPARE(esp().smallBlocks.load(), std::size_t(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL));
+    // A server without it
+    esp().answers = {answer(pieces, 404)};
+    reply = ask(call("/api/v1/external/filament/search"));
+    QCOMPARE(reply.response.status, 404);
+    QVERIFY(!reply.goodList && reply.filaments.empty());
+}
+
+// Read by the core itself
+void TestDevicePort::httpNoList()
+{
+    const std::string list = R"([{"id":1,"name":"Acme"}])", made = R"({"id":43})";
+    for (const char *path : {"/api/v1/vendor", "/api/v1/external/material"}) {
+        esp().answers = {answer({list})};
+        const osd::Http::Reply reply = ask(call(path));
+        QCOMPARE(reply.response.body, list);
+        QVERIFY(!reply.goodList && reply.filaments.empty() && reply.spools.empty());
+    }
+    for (const char *path : {"/api/v1/vendor", "/api/v1/filament", "/api/v1/spool"}) {
+        esp().requests.clear();
+        esp().answers = {answer({made})};
+        auto c = call(path);
+        c->request.verb = "POST";
+        c->request.body = R"({"name":"Acme"})";
+        const osd::Http::Reply reply = ask(std::move(c));
+        QCOMPARE(reply.response.body, made);
+        QVERIFY(!reply.goodList);
+        QCOMPARE(esp().requests.at(0).body, std::string(R"({"name":"Acme"})"));
+    }
 }
 
 void TestDevicePort::httpErrors_data()

@@ -220,7 +220,7 @@ bool Ui::givesWay(Page page) const
 void Ui::rebuild()
 {
     // Another server has another spool of this number
-    if (isPageOfSpool() && m_hooks.spoolman->view().server != m_pickedFrom)
+    if ((isPageOfSpool() || isNewSpoolPage(m_page)) && m_hooks.spoolman->view().server != m_pickedFrom)
         openSpools();
     m_stale = false;
     m_revision = m_session.revision();
@@ -286,6 +286,8 @@ std::array<int, 4> Ui::shownNow() const
         const SpoolmanView &view = m_hooks.spoolman->view();
         shown[2] = static_cast<int>(view.state);
         shown[3] = view.askKey;
+    } else if (m_page == Page::Tag) {
+        shown[2] = m_newSpoolShown; // moves the others
     } else if (m_page == Page::CloneMaterials) {
         shown[2] = m_loading;
         shown[3] = m_dumpsError.isEmpty();
@@ -376,6 +378,16 @@ void Ui::pageScreen()
         return locationScreen();
     case Page::TagFormats:
         return tagFormatsScreen();
+    case Page::NewSpool:
+        return newSpoolScreen();
+    case Page::NewSpoolFilament:
+        return choiceList(m_hooks.spoolman->view().offer.choices, true, [this] { open(Page::NewSpool); });
+    case Page::OtherFilaments:
+        return otherFilamentsScreen();
+    case Page::OtherFilament:
+        return choiceList(m_otherChoices, false, [this] { open(Page::OtherFilaments); });
+    case Page::NewSpoolWeight:
+        return newSpoolWeightScreen();
     case Page::SpoolmanResult:
         return spoolmanResultScreen();
     case Page::SpoolmanSettings:
@@ -838,6 +850,11 @@ void Ui::tagScreen()
         //: button: its values onto another tag
         buttons.emplace_back(render(OSC_TR("OsdUi", "To a new tag")),
                              [this, values = card.values, uid = card.uid] { toNewTag(values, uid); });
+    m_newSpoolShown = offersNewSpool();
+    if (m_newSpoolShown)
+        //: button and title: adds it in Spoolman
+        buttons.emplace_back(render(OSC_TR("OsdUi", "New spool")),
+                             [this, values = card.values, uid = card.uid] { openNewSpool(uid, values); });
     const int count = static_cast<int>(buttons.size()), rows = (count + 1) / 2;
     const int top = lifted ? 140 : 92;
     lv_obj_t *area = scrollArea(m_screen, 12, top, 304, (rows > 0 ? 476 - rows * 72 : 472) - top);

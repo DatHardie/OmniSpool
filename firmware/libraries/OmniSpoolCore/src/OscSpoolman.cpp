@@ -161,7 +161,49 @@ void nameSizes(std::vector<Choice> *choices)
         if (differs([](const Choice &one) { return one.filament.values.diameter; }))
             c.size += (c.size.empty() ? "" : ", ") + numberText(c.filament.values.diameter) + " mm";
     }
+    std::vector<std::string> more(choices->size()); // the names stay until all are compared
+    for (std::size_t i = 0; i < choices->size(); ++i) {
+        const Choice &c = (*choices)[i];
+        const auto isTwin = [&c](const Choice &other) {
+            return (c.kind == Choice::Kind::New) == (other.kind == Choice::Kind::New)
+                && (c.filament.id != other.filament.id || c.filament.colorHex != other.filament.colorHex)
+                && c.size == other.size && fold(choiceName(c, true)) == fold(choiceName(other, true));
+        };
+        if (std::any_of(choices->begin(), choices->end(), isTwin))
+            more[i] = '#' + (c.filament.id > 0 ? std::to_string(c.filament.id) : upperAscii(c.filament.colorHex));
+    }
+    for (std::size_t i = 0; i < choices->size(); ++i) {
+        std::string &size = (*choices)[i].size;
+        if (more[i].size() > 1)
+            size += (size.empty() ? "" : ", ") + more[i];
+    }
 }
+
+// The words of a search, in any order
+class Words
+{
+public:
+    explicit Words(const std::string &text)
+    {
+        const std::string wanted = fold(text);
+        for (std::size_t from = 0; from < wanted.size();) {
+            const std::size_t to = std::min(wanted.find(' ', from), wanted.size());
+            if (to > from)
+                m_words.push_back(wanted.substr(from, to - from));
+            from = to + 1;
+        }
+    }
+    bool isEmpty() const { return m_words.empty(); }
+    bool areIn(const std::string &text) const
+    {
+        const std::string all = fold(text);
+        return std::all_of(m_words.begin(), m_words.end(),
+                           [&all](const std::string &word) { return all.find(word) != std::string::npos; });
+    }
+
+private:
+    std::vector<std::string> m_words;
+};
 
 // Column size in Spoolman, in letters
 std::string shortened(const std::string &utf8)
@@ -262,28 +304,46 @@ Text orderText(Order order)
 
 std::vector<int> searchSpools(const std::vector<Spool> &spools, const std::string &text, bool withoutTag)
 {
-    std::vector<std::string> words;
-    const std::string wanted = fold(text);
-    for (std::size_t from = 0; from < wanted.size();) {
-        const std::size_t to = std::min(wanted.find(' ', from), wanted.size());
-        if (to > from)
-            words.push_back(wanted.substr(from, to - from));
-        from = to + 1;
-    }
+    const Words words(text);
     std::vector<int> found;
     for (std::size_t i = 0; i < spools.size(); ++i) {
         const Spool &s = spools[i];
         if (withoutTag && s.isTagged())
             continue;
-        const std::string all = words.empty()
-            ? std::string()
-            : fold("#" + std::to_string(s.id) + ' ' + s.vendor + ' ' + s.material + ' ' + s.filament + ' '
-                              + s.location);
-        if (std::all_of(words.begin(), words.end(),
-                        [&all](const std::string &word) { return all.find(word) != std::string::npos; }))
+        if (words.isEmpty()
+            || words.areIn("#" + std::to_string(s.id) + ' ' + s.vendor + ' ' + s.material + ' ' + s.filament + ' '
+                           + s.location))
             found.push_back(static_cast<int>(i));
     }
     return found;
+}
+
+std::vector<int> searchFilaments(const std::vector<Filament> &filaments, const std::string &text)
+{
+    const Words words(text);
+    std::vector<int> found;
+    for (std::size_t i = 0; i < filaments.size(); ++i) {
+        const Filament &f = filaments[i];
+        if (words.isEmpty()
+            || words.areIn("#" + std::to_string(f.id) + ' ' + f.vendor + ' ' + f.material + ' ' + f.name + ' '
+                           + numberText(std::round(f.values.weight)) + " g"))
+            found.push_back(static_cast<int>(i));
+    }
+    return found;
+}
+
+Spool spoolOf(const Filament &filament)
+{
+    Spool spool;
+    spool.filamentId = filament.id;
+    spool.filament = filament.name;
+    spool.vendor = filament.vendor;
+    spool.material = filament.material;
+    spool.colorHex = filament.colorHex;
+    spool.values = filament.values;
+    spool.fullWeight = filament.values.weight;
+    spool.weightOfFilament = spool.fullWeight > 0;
+    return spool;
 }
 
 void sortSpools(std::vector<Spool> *spools, Order order)
@@ -1025,8 +1085,11 @@ Job::Next Job::onSpools()
             return finish();
         for (const Spool &s : spools)
             m_offer.lastSpool = std::max(m_offer.lastSpool, s.id);
+        const std::size_t most = m_offer.tag.twoTags ? 1 : 0; // tags it may have
         std::copy_if(std::make_move_iterator(spools.begin()), std::make_move_iterator(spools.end()),
-                     std::back_inserter(m_spools), [](const Spool &s) { return !s.isTagged() && !s.archived; });
+                     std::back_inserter(m_spools),
+                     [most](const Spool &s) { return s.tags.size() <= most && !s.archived; });
+        std::stable_partition(m_spools.begin(), m_spools.end(), [](const Spool &s) { return !s.isTagged(); });
         return send(State::Filaments, "GET", "/filament");
     }
     const std::vector<Spool> owners = std::move(m_spools);
@@ -1265,9 +1328,9 @@ Job::Next Job::finishOffer()
         const Filament own = newFilament(nullptr);
         add(own, false);
         if (made.empty() && (own.values.density <= 0 || own.values.diameter <= 0))
-            offer.problem = OSC_TR("SpoolmanLink", "Spoolman needs the density and the diameter of a new filament, and "
-                                                   "this tag does not have them. Choose another filament or create it "
-                                                   "in Spoolman first.");
+            offer.problem = OSC_TR("SpoolmanLink", "Density or diameter of this filament is unknown, and Spoolman "
+                                                   "needs both for a new one. Choose another filament or create it in "
+                                                   "Spoolman first.");
     }
 
     for (const Filament *f : known) {
@@ -1289,12 +1352,25 @@ Job::Next Job::finishOffer()
             s.id = 0; // moved
         }
     }
+    if (std::any_of(offer.choices.begin(), offer.choices.end(), [](const Choice &c) { return c.spool.isTagged(); })) {
+        offer.chosen = -1; // only the user knows
+        offer.problem = OSC_TR("SpoolmanLink", "Bambu Lab spools have two tags. If this is the second one, choose its "
+                                               "spool, else the filament.");
+    }
     if (offer.choices.empty() && made.size() == 1 && m_rank != Proposal)
         offer.chosen = 0;
     for (Filament &f : made)
         offer.choices.push_back({Choice::Kind::New, std::move(f), {}, {}});
     nameSizes(&offer.choices);
-    offer.filaments = std::move(m_filaments);
+    std::vector<Spool> order;
+    order.reserve(m_filaments.size());
+    for (const Filament &f : m_filaments) {
+        order.push_back(spoolOf(f));
+        order.back().id = static_cast<int>(order.size()) - 1; // its place
+    }
+    sortSpools(&order, Order::Brand);
+    for (const Spool &s : order)
+        offer.filaments.push_back(std::move(m_filaments[static_cast<std::size_t>(s.id)]));
     m_filaments.clear();
     m_spools.clear();
     m_catalog.clear();

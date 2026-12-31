@@ -21,6 +21,7 @@ public:
         std::string colorHex; // of the dot
         bool dot = false;
         bool selected = false;
+        bool good = false; // detail in green
         int bars = -1; // signal, 0 to 4
     };
     using Fill = std::function<void(int index, Row *row)>;

@@ -75,13 +75,13 @@ struct Choice
 {
     enum class Kind {
         Filament, // of Spoolman, gets a new spool
-        Spool,    // has no tag yet, is only linked
+        Spool,    // only linked; tagged: gets its second tag
         New,      // filament and spool are created
     };
     Kind kind = Kind::New;
     Filament filament; // also of Spool; New: id 0
     Spool spool;       // of Spool
-    std::string size;  // "2000 g", if only this differs
+    std::string size;  // "2000 g" or "#9", if only this differs
 };
 // "Galaxy Black, 2000 g"; withMaker: the full name
 std::string choiceName(const Choice &choice, bool withMaker);
@@ -93,9 +93,9 @@ struct Offer
     filamenttag::TagValues tag;
     std::vector<Choice> choices;     // filaments, spools, new ones
     int chosen = -1;                 // the certain one; -1: none
-    Text problem;                    // why the tag gives no new filament
-    std::vector<Filament> filaments; // all of Spoolman
-    std::vector<Spool> spools;       // without a tag, of filaments not above
+    Text problem;                    // why none is chosen, if known
+    std::vector<Filament> filaments; // all of Spoolman, sorted
+    std::vector<Spool> spools;       // as choices, of filaments not above
     int lastSpool = 0, lastFilament = 0; // highest numbers so far
     bool tried = false;                  // set by create()
 };
@@ -131,6 +131,10 @@ Order orderOf(const std::string &id); // unknown: Number
 Text orderText(Order order);
 // Rows by number, maker, material, name, location
 std::vector<int> searchSpools(const std::vector<Spool> &spools, const std::string &text, bool withoutTag = false);
+// The same for filaments, also by their weight
+std::vector<int> searchFilaments(const std::vector<Filament> &filaments, const std::string &text);
+// A spool of it, as far as known
+Spool spoolOf(const Filament &filament);
 // Unknown values last, equal ones by number
 void sortSpools(std::vector<Spool> *spools, Order order);
 // Why no row of the loaded spools shows

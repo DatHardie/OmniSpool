@@ -212,7 +212,10 @@ private:
         }
         m_filaments.emplace_back();
         osc::spoolman::Filament &filament = m_filaments.back();
-        return json::parseFilament(json, &filament) && (m_kept += kept(filament, filament.name)) <= MaxKept;
+        const auto parse = m_kind == ListKind::Catalog ? json::parseCatalog : json::parseFilament;
+        return parse(json, &filament)
+            && (m_kept += kept(filament, filament.name) + filament.externalId.size() + filament.colorDirection.size())
+            <= MaxKept;
     }
 
     ListKind m_kind;

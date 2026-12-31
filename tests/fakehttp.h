@@ -8,6 +8,8 @@
 #include <OscJsonList.h>
 #include <OsdSpoolman.h>
 
+#include <QUrlQuery>
+
 #include <algorithm>
 #include <memory>
 #include <string>
@@ -68,6 +70,7 @@ public:
         std::vector<std::string> tags;
         std::string rest; // more JSON members
         std::string location = {};
+        int filamentId = 0; // of a spool, 0: 100 + id
     };
     std::vector<Entry> spools, filaments;
     std::string version = "0.27.1";
@@ -76,11 +79,16 @@ public:
     Response::Kind kind = Response::Kind::Answer; // else no connection
     int failAt = 0;            // 1: the next request fails
     int failStatus = 500;
+    bool isLost = false;       // done, only its answer fails
     std::string badList;       // instead of a list
     std::vector<std::string> locations; // Spoolman's own
     std::string scanned;       // body of the last scan
     std::vector<std::string> lines;
     std::vector<std::string> bodies; // of PATCH and PUT
+    std::vector<std::string> posted; // new vendors, filaments and spools
+    std::vector<std::string> vendors; // names, numbered from 1
+    std::vector<std::string> catalog; // JSON objects of SpoolmanDB
+    std::string materials = "[]";
     double measured = 215;           // left, answer to a PUT
     std::string server, user, password, ca; // of the last call
     int abandoned = 0;
@@ -98,7 +106,8 @@ private:
     {
         std::string text = "{\"id\":" + std::to_string(e.id);
         if (isSpool)
-            text += ",\"filament\":{\"id\":" + std::to_string(100 + e.id) + ',' + e.filament + "},\"archived\":"
+            text += ",\"filament\":{\"id\":" + std::to_string(e.filamentId ? e.filamentId : 100 + e.id) + ','
+                + e.filament + "},\"archived\":"
                 + (e.archived ? "true" : "false");
         else
             text += ',' + e.filament;
@@ -139,10 +148,84 @@ private:
         return '[' + text + ']';
     }
 
+    std::string vendor(std::size_t number) const // from 1
+    {
+        return "{\"id\":" + std::to_string(number) + ",\"name\":\"" + vendors.at(number - 1) + "\"}";
+    }
+
+    std::string vendorList() const
+    {
+        std::string text;
+        for (std::size_t i = 1; i <= vendors.size(); ++i)
+            text += (i > 1 ? "," : "") + vendor(i);
+        return '[' + text + ']';
+    }
+
+    // As search_filaments() of Spoolman
+    std::string searched(const std::string &query) const
+    {
+        const QUrlQuery q(QString::fromStdString(query));
+        const QString wanted = q.queryItemValue(QStringLiteral("query"), QUrl::FullyDecoded);
+        const QStringList words = wanted.split(u' ', Qt::SkipEmptyParts);
+        const int limit = q.queryItemValue(QStringLiteral("limit")).toInt();
+        const int offset = q.queryItemValue(QStringLiteral("offset")).toInt();
+        std::string page;
+        int found = 0, given = 0;
+        for (const std::string &one : catalog) {
+            const QString text = QString::fromStdString(one);
+            const bool fits = std::all_of(words.begin(), words.end(), [&text](const QString &word) {
+                return text.contains(word, Qt::CaseInsensitive);
+            });
+            if (fits && ++found > offset && given < limit)
+                page += (given++ ? "," : "") + one;
+        }
+        return '[' + page + ']';
+    }
+
+    // POST of a vendor, filament or spool
+    Response made(const osc::spoolman::Request &r)
+    {
+        posted.push_back(r.body);
+        osc::JsonObject body;
+        corebridge::parseJsonObject(r.body, &body);
+        const auto nextOf = [](const std::vector<Entry> &entries) {
+            int last = 0;
+            for (const Entry &e : entries)
+                last = std::max(last, e.id);
+            return last + 1;
+        };
+        std::string values = r.body.substr(1, r.body.size() - 2);
+        int id = 0;
+        if (r.path == "/api/v1/vendor") {
+            vendors.push_back(osc::stringAt(body, "name"));
+            id = int(vendors.size());
+        } else if (r.path == "/api/v1/filament") {
+            if (const int of = osc::intAt(body, "vendor_id"); of > 0)
+                values += ",\"vendor\":" + vendor(std::size_t(of));
+            id = nextOf(filaments);
+            filaments.push_back({id, values, false, {}, {}});
+        } else {
+            const int of = osc::intAt(body, "filament_id");
+            const auto f = std::find_if(filaments.begin(), filaments.end(),
+                                        [of](const Entry &e) { return e.id == of; });
+            if (f == filaments.end())
+                return {Response::Kind::Answer, 404, R"({"message":"no filament"})", {}, {}};
+            const std::string full = osc::jsonValue(body, "initial_weight").text;
+            if (!full.empty() && values.find("remaining_weight") == std::string::npos)
+                values += ",\"remaining_weight\":" + full;
+            id = nextOf(spools);
+            spools.push_back({id, f->filament, false, {}, values, {}, of});
+        }
+        return {Response::Kind::Answer, 200, "{\"id\":" + std::to_string(id) + '}', {}, {}};
+    }
+
     osd::Http::Reply answer(const osc::spoolman::Request &r)
     {
         osd::Http::Reply reply;
+        const bool lost = isLost && failAt > 0 && --failAt == 0;
         reply.response = respond(r);
+        if (lost)
+            reply.response = {Response::Kind::Timeout, 0, {}, {}, osc::Text("", "10")};
         const osd::ListKind kindOfList = osd::listOf(r);
         if (kindOfList == osd::ListKind::None || reply.response.status != 200)
             return reply;
@@ -157,7 +240,8 @@ private:
                 return good;
             }
             std::vector<osc::spoolman::Filament> one;
-            const bool good = parser.filaments('[' + json + ']', &one) && one.size() == 1;
+            const auto &parse = kindOfList == osd::ListKind::Catalog ? parser.catalog : parser.filaments;
+            const bool good = parse('[' + json + ']', &one) && one.size() == 1;
             if (good)
                 reply.filaments.push_back(std::move(one.front()));
             return good;
@@ -188,7 +272,7 @@ private:
     {
         if (kind != Response::Kind::Answer)
             return {kind, 0, {}, {}, osc::Text("", kind == Response::Kind::Timeout ? "10" : "Connection refused")};
-        if (failAt > 0 && --failAt == 0)
+        if (!isLost && failAt > 0 && --failAt == 0)
             return {Response::Kind::Answer, failStatus, R"({"message":"made up"})", {}, {}};
         if (!needsPassword.empty() && password != needsPassword)
             return {Response::Kind::Answer, 401, {}, {}, osc::Text("", "Unauthorized")};
@@ -210,8 +294,18 @@ private:
                 names += (names.empty() ? "" : ",") + ("\\\"" + name + "\\\"");
             return ok(200, "{\"value\":\"[" + names + "]\",\"is_set\":true,\"type\":\"array\"}");
         }
+        if (r.verb == "GET" && badList.empty()) {
+            if (r.path == "/api/v1/vendor")
+                return ok(200, vendorList());
+            if (r.path == "/api/v1/external/material")
+                return ok(200, materials);
+            if (r.path == "/api/v1/external/filament/search")
+                return ok(200, searched(r.query));
+        }
         if (r.verb == "GET")
             return ok(200, !badList.empty() ? badList : list(r, r.path == "/api/v1/spool"));
+        if (r.path == "/api/v1/vendor" || r.path == "/api/v1/filament" || r.path == "/api/v1/spool")
+            return made(r);
         // /api/v1/spool/5/tag or .../tag/04A1
         const bool ofSpool = r.path.rfind("/api/v1/spool/", 0) == 0;
         const std::size_t from = ofSpool ? 14 : 17, slash = r.path.find('/', from);

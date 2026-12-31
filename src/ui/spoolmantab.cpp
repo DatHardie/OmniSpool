@@ -5,9 +5,11 @@
 #include "core/readeraction.h"
 #include "core/readerconnection.h"
 #include "core/spoolmantransfer.h"
+#include "core/taganalyzer.h"
 #include "core/tagidentity.h"
 #include "core/usedtags.h"
 #include "locationdialog.h"
+#include "newspooldialog.h"
 #include "spoolcard.h"
 #include "theme.h"
 #include "uihelpers.h"
@@ -228,6 +230,7 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     : QWidget(parent)
     , m_connection(connection)
     , m_uidReader(new ReaderAction(connection, u"spoolman-uid"_s, this))
+    , m_tagReader(new TagAnalyzer(connection, nullptr, this))
     , m_spoolman(new SpoolmanLink(&m_asker, this))
     , m_transfer(new SpoolmanTransfer(connection, m_spoolman, &m_asker, this))
     , m_secrets(SecretBackend::createSystemBackend())
@@ -295,8 +298,10 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     m_card->setFactButton(tr("Location"), m_relocate);
     m_write = new QPushButton(ui::icon(ui::Icon::Write), tr("Write tag"), m_card);
     m_write->setObjectName(u"spoolmanWrite"_s);
-    m_link = new QPushButton(ui::icon(ui::Icon::Link), tr("Link tag"), m_card);
+    m_link = new QPushButton(tr("Link tag"), m_card); // no icons: too wide in German
     m_link->setObjectName(u"spoolmanLink"_s);
+    m_new = new QPushButton(tr("New spool..."), m_card);
+    m_new->setObjectName(u"spoolmanNew"_s);
     m_unlink = new QPushButton(tr("Unlink tag"), m_card);
     m_unlink->setObjectName(u"spoolmanUnlink"_s);
     m_find = new QPushButton(ui::icon(ui::Icon::Search), tr("Find by tag"), m_card);
@@ -306,7 +311,7 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     m_retire = new QPushButton(ui::icon(ui::Icon::Archive), tr("Spool empty..."), m_card);
     m_retire->setObjectName(u"spoolmanEmpty"_s);
     m_card->addButton(m_write, true);
-    m_card->addButton(m_link);
+    m_card->addButtons(m_link, m_new);
     m_card->addButtons(m_weigh, m_retire);
     m_card->addButtonLine();
     m_card->addButtons(m_find, m_unlink);
@@ -348,6 +353,7 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     connect(m_spools, &QTableWidget::itemSelectionChanged, this, &SpoolmanTab::updateButtons);
     connect(m_spools, &QTableWidget::customContextMenuRequested, this, &SpoolmanTab::showSpoolMenu);
     connect(m_link, &QPushButton::clicked, this, [this] { readUid(TagAction::Link); });
+    connect(m_new, &QPushButton::clicked, this, &SpoolmanTab::newSpool);
     connect(m_write, &QPushButton::clicked, this, &SpoolmanTab::offerWriting);
     connect(m_weigh, &QPushButton::clicked, this, &SpoolmanTab::weighSpool);
     connect(m_retire, &QPushButton::clicked, this, &SpoolmanTab::retireSpool);
@@ -362,6 +368,8 @@ SpoolmanTab::SpoolmanTab(ReaderConnection *connection, QWidget *parent)
     updateButtons();
     showSpool();
     connect(m_uidReader, &ReaderAction::finished, this, &SpoolmanTab::onUidRead);
+    m_tagReader->setProcessName(tr("Read tag"));
+    connect(m_tagReader, &TagAnalyzer::finished, this, &SpoolmanTab::onTagRead);
 }
 
 void SpoolmanTab::buildServerDialog()
@@ -564,6 +572,10 @@ void SpoolmanTab::updateButtons()
     m_find->setEnabled(free);
     const bool possible = SpoolmanTransfer::isSupported(m_connection->readerInfo());
     const bool any = !m_serverUrl->text().trimmed().isEmpty();
+    m_new->setEnabled(free && any);
+    m_new->setToolTip(!reason.isEmpty() ? reason
+                      : any             ? tr("Creates the spool of the tag on the reader in Spoolman.")
+                                        : SpoolmanTransfer::addressProblem({}));
     m_send->setEnabled(free && possible && any);
     m_send->setToolTip(!reason.isEmpty() ? reason
                        : !possible       ? SpoolmanTransfer::notSupportedMessage()
@@ -762,7 +774,9 @@ void SpoolmanTab::showMark()
 void SpoolmanTab::end(bool ok, const QString &code, int spoolId)
 {
     const ui::Outcome outcome = ui::outcomeOf(ok, code);
-    setMark(m_listServer == m_serverUrl->text() ? spoolId : 0, outcome); // else of another server
+    // No list yet: the answer's server counts
+    const QString &server = m_listServer.isEmpty() ? m_spoolman->server() : m_listServer;
+    setMark(server == m_serverUrl->text() ? spoolId : 0, outcome); // else of another server
     if (outcome != ui::Outcome::None)
         emit finished(ok);
 }
@@ -869,20 +883,22 @@ void SpoolmanTab::changed(const SpoolmanLink::Result &result, int spoolId)
 // ---------------------------------------------------------------------------
 // Tags
 // ---------------------------------------------------------------------------
+bool SpoolmanTab::readyToRead()
+{
+    QString problem = m_connection->blockedMessage();
+    if (problem.isEmpty() && SpoolmanClient::serverUrl(m_serverUrl->text(), &problem).isValid())
+        return true;
+    emit logMessage(problem);
+    return false;
+}
+
 void SpoolmanTab::readUid(TagAction action)
 {
     const int row = action == TagAction::Find ? -1 : selectedRow();
     m_tagSpool = row < 0 ? 0 : m_spoolList.at(row).id;
     setMark(m_tagSpool, ui::Outcome::None);
-    if (const QString reason = m_connection->blockedMessage(); !reason.isEmpty()) {
-        emit logMessage(reason);
+    if (!readyToRead())
         return;
-    }
-    QString error;
-    if (!SpoolmanClient::serverUrl(m_serverUrl->text(), &error).isValid()) {
-        emit logMessage(error);
-        return;
-    }
     const QJsonObject cmd{{proto::str(SP_KEY_CMD), proto::str(SP_CMD_SELECT)}};
     m_tagAction = action;
     if (m_uidReader->start(tr("Read tag UID"), cmd))
@@ -1020,16 +1036,104 @@ void SpoolmanTab::findSpool(const QString &uid)
         self->end(r.ok() && !r.spools.isEmpty(), r.code, 0);
         if (!r.ok() || r.spools.isEmpty())
             return;
-        const SpoolmanSpool spool = r.spools.first();
-        if (self->selectSpool(spool.id))
+        self->showFound(r.spools.first());
+    });
+}
+
+void SpoolmanTab::showFound(const SpoolmanSpool &spool)
+{
+    if (selectSpool(spool.id))
+        return;
+    if (spool.archived) {
+        const QSignalBlocker once(m_showArchived); // loaded below
+        m_showArchived->setChecked(true);
+    }
+    loadSpools([self = QPointer<SpoolmanTab>(this), id = spool.id] {
+        if (self)
+            self->selectSpool(id);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// A new spool from its tag
+// ---------------------------------------------------------------------------
+void SpoolmanTab::newSpool()
+{
+    setMark(0, ui::Outcome::None);
+    if (!readyToRead())
+        return;
+    QString error;
+    emit logMessage(m_tagReader->start(&error) ? tr("Place the tag on the reader ...") : error);
+}
+
+void SpoolmanTab::onTagRead(bool ok, const QString &error)
+{
+    if (!ok) {
+        if (!error.isEmpty())
+            emit logMessage(error);
+        return end(false, {}, 0);
+    }
+    const taganalysis::Report &tag = m_tagReader->report();
+    emit logMessage(QCoreApplication::translate("Cli", "Tag UID read: %1").arg(tag.identity.uid));
+    if (!beginNetOrTell())
+        return end(false, {}, 0);
+    QPointer<SpoolmanTab> self(this);
+    m_spoolman->offer(tag, [self](const SpoolmanLink::Result &r) {
+        if (!self)
             return;
-        if (spool.archived) {
-            const QSignalBlocker once(self->m_showArchived); // loaded below
-            self->m_showArchived->setChecked(true);
-        }
-        self->loadSpools([self, id = spool.id] {
-            if (self)
+        self->setNetBusy(false);
+        if (!r.ok())
+            return self->end(false, r.code, 0);
+        // Its numbers belong to the former server
+        if (self->m_spoolman->server() != self->m_serverUrl->text())
+            return;
+        if (r.spools.isEmpty() && r.filaments.isEmpty())
+            return self->openNewSpool(r.offer);
+        self->end(false, {}, 0); // it has an owner
+        if (!r.spools.isEmpty())
+            self->showFound(r.spools.first());
+    });
+}
+
+void SpoolmanTab::openNewSpool(const spoolman::Offer &offer)
+{
+    auto *dialog = new NewSpoolDialog(offer, this);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    const auto sameServer = [this, server = m_serverUrl->text()] { return server == m_serverUrl->text(); };
+    connect(dialog, &NewSpoolDialog::createWanted, this, [this, dialog, sameServer] {
+        if (sameServer())
+            createSpool(dialog);
+        else
+            dialog->reject();
+    });
+    connect(dialog, &QDialog::finished, this, [this, dialog, sameServer] {
+        if (!dialog->isChanged() || !sameServer())
+            return;
+        const auto chosen = [this] { return selectedRow() < 0 ? 0 : m_spoolList.at(selectedRow()).id; };
+        loadSpools([self = QPointer<SpoolmanTab>(this), chosen, before = chosen(), id = dialog->spoolId()] {
+            // Another one chosen meanwhile stays
+            if (self && (chosen() == before || chosen() == 0))
                 self->selectSpool(id);
         });
+    });
+    dialog->open();
+}
+
+void SpoolmanTab::createSpool(NewSpoolDialog *dialog)
+{
+    if (!beginNetOrTell())
+        return;
+    dialog->begin();
+    QPointer<SpoolmanTab> self(this);
+    const int linked = dialog->choice().spool.id; // 0: a new one
+    m_spoolman->create(dialog->offer(), dialog->choice(), dialog->weight(),
+                       [self, dialog = QPointer<NewSpoolDialog>(dialog), linked](const SpoolmanLink::Result &r) {
+        if (!self)
+            return;
+        const int id = r.spoolId > 0 ? r.spoolId : linked;
+        self->setNetBusy(false);
+        self->end(r.ok(), r.code, id);
+        if (dialog)
+            dialog->end(r, id);
     });
 }

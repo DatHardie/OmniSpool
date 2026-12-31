@@ -2,13 +2,13 @@
 
 ## 0.0.1 (not released yet)
 
-First release. Reader firmware 64, protocol 24, command line level 27. LCDWIKI ES3C40P: firmware 1061.
+First release. Reader firmware 65, protocol 24, command line level 27. LCDWIKI ES3C40P: firmware 1062.
 The program needs reader firmware 32 or newer and offers the update after connecting.
 What we have tried on real hardware: [test status](docs/test-status.md).
 
 **Tags**
-- **Spoolman**: write the tag of a spool and link it, find the spool by its tag, save what is left by weighing, put
-  empty spools into the archive
+- **Spoolman**: write the tag of a spool and link it, find the spool by its tag, create a new spool from its tag,
+  save what is left by weighing, set the location, put empty spools into the archive
 - **OpenSpool** on NTAG213, NTAG215, NTAG216 and MIFARE Classic 1K/4K: read and write, with password or
   permanent lock
 - **OpenPrintTag** on NFC-V tags: read and write, with password or permanent lock on ICODE SLIX2

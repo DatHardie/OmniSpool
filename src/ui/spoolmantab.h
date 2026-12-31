@@ -23,10 +23,12 @@ class QLineEdit;
 class QPoint;
 class QPushButton;
 class QTableWidget;
+class NewSpoolDialog;
 class ReaderAction;
 class ReaderConnection;
 class SpoolCard;
 class SpoolmanTransfer;
+class TagAnalyzer;
 
 // Link tag UIDs to Spoolman spools (native tags)
 class SpoolmanTab : public QWidget
@@ -78,6 +80,8 @@ private:
     void showMark();
     // An action ended; declined: no finished()
     void end(bool ok, const QString &code, int spoolId);
+    // false: told why
+    bool readyToRead();
     void readUid(TagAction action);
     void onUidRead(const QJsonObject &response);
     // written: just now, for this spool
@@ -87,6 +91,12 @@ private:
     void unlinkSpool(const SpoolmanSpool &spool);
     void showSpoolMenu(const QPoint &pos);
     void findSpool(const QString &uid);
+    // In the list, loaded again if needed
+    void showFound(const SpoolmanSpool &spool);
+    void newSpool();
+    void onTagRead(bool ok, const QString &error);
+    void openNewSpool(const osc::spoolman::Offer &offer);
+    void createSpool(NewSpoolDialog *dialog);
     void offerWriting();
     void weighSpool();
     void retireSpool();
@@ -96,6 +106,7 @@ private:
 
     ReaderConnection *m_connection;
     ReaderAction *m_uidReader;
+    TagAnalyzer *m_tagReader; // for a new spool
     TagAction m_tagAction = TagAction::Link; // for the UID
     DialogAsker m_asker{this};
     SpoolmanLink *m_spoolman;
@@ -128,6 +139,7 @@ private:
     QPushButton *m_relocate;
     QPushButton *m_write;
     QPushButton *m_link;
+    QPushButton *m_new;
     QPushButton *m_weigh;
     QPushButton *m_retire;
     QPushButton *m_unlink;

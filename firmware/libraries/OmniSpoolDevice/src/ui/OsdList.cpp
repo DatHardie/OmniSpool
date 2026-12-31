@@ -109,6 +109,7 @@ void List::bind(Slot *slot, int index)
     lv_obj_set_pos(slot->name, x, row.detail.empty() ? 15 : 5);
     lv_obj_set_width(slot->name, right - x);
     lv_label_set_text(slot->detail, row.detail.c_str());
+    lv_obj_set_style_text_color(slot->detail, lv_color_hex(row.good ? color::GoodLight : color::Muted), 0);
     lv_obj_set_x(slot->detail, x);
     lv_obj_set_width(slot->detail, right - x);
     lv_label_set_text(slot->value, row.value.c_str());

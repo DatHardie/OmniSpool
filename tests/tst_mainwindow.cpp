@@ -42,6 +42,7 @@
 #include "ui/filamentchecks.h"
 #include "ui/locationdialog.h"
 #include "ui/messageline.h"
+#include "ui/newspooldialog.h"
 #include "ui/ntagprotectionbox.h"
 #include "ui/openprinttagtab.h"
 #include "ui/openspooltab.h"
@@ -441,6 +442,7 @@ private slots:
     void spoolToTagOther();
     void spoolToTagKeepsMode();
     void spoolToTagGapFromList();
+    void newSpoolOfProduct();
     void spoolLinkAfterServerChange();
     void appearance();
     void settingsNewPassword();
@@ -6223,6 +6225,38 @@ void TestMainWindow::dialogsFitFullHd()
         dialog.findChild<QComboBox *>(u"locationPlace"_s)->setCurrentIndex(0);
         dialog.exec();
     });
+    // More rows than shown, very long names
+    osc::spoolman::Offer offer;
+    offer.uid = "04A1B2C3D4E5F6";
+    offer.tag.brand = offer.tag.material = offer.tag.color = std::string(64, 'W');
+    offer.tag.weight = "50000";
+    osc::spoolman::Filament wide;
+    wide.id = 1;
+    wide.vendor = wide.material = wide.name = std::string(64, 'W');
+    for (int i = 0; i < 4; ++i) {
+        offer.choices.push_back({osc::spoolman::Choice::Kind::Filament, wide, {}, {}});
+        offer.choices.push_back({osc::spoolman::Choice::Kind::Spool, wide, heavy.core, {}});
+        offer.choices.push_back({osc::spoolman::Choice::Kind::New, wide, {}, {}});
+    }
+    offer.filaments.assign(100, wide);
+    opens("new spool", [this, &offer] { NewSpoolDialog(offer, m_window).exec(); });
+    offer.chosen = 11;
+    opens("new spool, failed", [this, &offer] {
+        NewSpoolDialog dialog(offer, m_window);
+        dialog.begin();
+        SpoolmanLink::Result failed;
+        failed.code = u"http"_s;
+        failed.message = u"Spool #99999 was created, but the tag is not linked: "_s.repeated(4);
+        dialog.end(failed, 0);
+        dialog.exec();
+    });
+    opens("other filament", [this, &offer] {
+        NewSpoolDialog dialog(offer, m_window);
+        dialog.open();
+        dialog.findChild<QAbstractButton *>(u"newSpoolOther"_s)->click();
+        QVERIFY(dialog.findChild<QDialog *>(u"filamentDialog"_s)->isVisible());
+        QTRY_VERIFY(!dialog.isVisible()); // closed one by one
+    });
     opens("empty spool", [this, heavy] {
         DialogAsker asker(m_window);
         SpoolmanLink link(&asker);
@@ -10804,6 +10838,43 @@ void TestMainWindow::spoolToTag()
     QTest::qWait(50);
     QVERIFY(fake.requests.isEmpty());
     QCOMPARE(pages->currentIndex(), int(page));
+
+    // And back: enough data for a new spool
+    for (const char *answer : {R"({"version":"0.27.1"})", "[]", "[]"})
+        fake.reply(200, answer);
+    child<QPushButton>(u"spoolmanNew"_s)->click();
+    answer();
+    QTRY_VERIFY(m_window->findChild<NewSpoolDialog *>());
+    auto *made = m_window->findChild<NewSpoolDialog *>();
+    QVERIFY(!made->offer().tag.material.empty());
+    QCOMPARE(QString::fromStdString(made->offer().uid), QString::fromLatin1(uid));
+    made->reject();
+}
+
+// The database knows the product's name
+void TestMainWindow::newSpoolOfProduct()
+{
+    auto *tiger = child<TigerTagTab>({});
+    auto *brand = child<QComboBox>(u"tigerBrand"_s);
+    brand->setCurrentIndex(brand->findText(u"Acme 3D"_s));
+    pickProduct(tiger, u"Three colours"_s);
+    QCOMPARE(tiger->data().kind, osc::tiger::Kind::Plus);
+    const QByteArray content = QByteArray::fromStdString(osc::tiger::build(tiger->data()));
+    FakeNtag tag = ntagFake("NTAG215", "E1103E00", 255, content.leftJustified(504, '\0'));
+    FakeSpoolman fake;
+    QVERIFY(fake.isListening());
+    for (const char *answer : {R"({"version":"0.27.1"})", "[]", "[]"})
+        fake.reply(200, answer);
+    child<QLineEdit>(u"spoolmanUrl"_s)->setText(fake.url());
+    connectLoopback();
+    feedReader();
+    child<QPushButton>(u"spoolmanNew"_s)->click();
+    answerAllLines([&tag](const QJsonObject &cmd) { return tag.handle(cmd); });
+    QTRY_VERIFY(m_window->findChild<NewSpoolDialog *>());
+    auto *dialog = m_window->findChild<NewSpoolDialog *>();
+    QCOMPARE(QString::fromStdString(dialog->offer().tag.brand), u"Acme 3D"_s);
+    QCOMPARE(QString::fromStdString(dialog->offer().tag.color), u"Three colours"_s);
+    dialog->reject();
 }
 
 // The mark belongs to the spool before

@@ -186,10 +186,12 @@ says `NOT CLEAN` and names what is needed by hand: the passwords, always the two
 cloned tag. The summary, also in `build-release/summary.txt`, names what failed and what did not run. The exit code is 1 if
 something failed. Update firmware and date in the [test status](test-status.md), without a log of the test; hardware you do not have is no obstacle.
 
+Tag a release with the version in `CMakeLists.txt`, for example `v0.0.1`: OmniSpool compares its own version with that tag.
+
 #### By hand
 
 Not in `release_tests.py`: cloning between two tags, two tags side by side, a tag lifted while it is written, the
-sector scan, Wi-Fi (joining, access password), updates by the running firmware over USB and Wi-Fi, updating
+sector scan, connecting at the start of OmniSpool, the page Spoolman except linking, Wi-Fi (joining, access password), updates by the running firmware over USB and Wi-Fi, updating
 databases, sending them, passwords and the Spoolman server to a display board, and the screen of the LCDWIKI ES3C40P.
 
 ### Screens of a real display board
@@ -244,7 +246,7 @@ Environment variables, also honored by the programs:
 - `OMNISPOOL_NO_KEYCHAIN=1`: do not use the system keychain.
 - `OMNISPOOL_SETTINGS_DIR`: other folder for the settings, only `omnispool-cli`.
 - `OMNISPOOL_BAMBU_SCANS_DIR`: other folder of the own scans.
-- `OMNISPOOL_PROJECTS_URL`: this server (address with `/` at the end) in place of those of the original projects, also while building.
+- `OMNISPOOL_PROJECTS_URL`: this server (address with `/` at the end) in place of those of the original projects, also while building, and in place of GitHub for **Check for new version**.
 - `OMNISPOOL_ORIGINALS_DIR`: other folder of the loaded databases.
 - `OMNISPOOL_SHIPPED_ORIGINALS_DIR`: other folder of the shipped databases.
 - `OMNISPOOL_ESPTOOL`, `OMNISPOOL_AVRDUDE`, `OMNISPOOL_DFU_UTIL`, `OMNISPOOL_BOSSAC`: other flashing tools.

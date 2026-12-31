@@ -208,6 +208,12 @@ bool parseFilament(const std::string &json, osc::spoolman::Filament *filament)
     return osc::spoolman::json::readFilament(Value(root.get()), filament);
 }
 
+bool parseCatalog(const std::string &json, osc::spoolman::Filament *filament)
+{
+    const Tree root = parse(json);
+    return osc::spoolman::json::readCatalog(Value(root.get()), filament);
+}
+
 bool parseScan(const osc::Bytes &json, std::vector<osc::spoolman::Spool> *spools,
                std::vector<osc::spoolman::Filament> *filaments)
 {

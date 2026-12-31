@@ -142,6 +142,7 @@ qt_add_library(omnispool_lib STATIC
     src/ui/locationdialog.cpp src/ui/locationdialog.h
     src/ui/logview.cpp src/ui/logview.h
     src/ui/messageline.cpp src/ui/messageline.h
+    src/ui/newspooldialog.cpp src/ui/newspooldialog.h
     src/ui/ntagprotectionbox.cpp src/ui/ntagprotectionbox.h
     src/ui/openprinttagtab.cpp src/ui/openprinttagtab.h
     src/ui/openspooltab.cpp src/ui/openspooltab.h

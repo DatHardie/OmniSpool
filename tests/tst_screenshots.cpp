@@ -254,10 +254,11 @@ void TestScreenshots::spoolman()
         const char *color;
         double rest;
         bool tag;
-    } spools[] = {{12, "Jungle Green", "007850", 640, true},   {14, "Prusa Orange", "F25A0C", 1000, false},
-                  {17, "Chalky Blue", "7A9FAE", 215, true},    {18, "Mango Yellow", "F8BC0E", 870, true},
-                  {21, "Lipstick Red", "BE2A33", 90, true},    {22, "Signal White", "ECE9E8", 1000, false},
-                  {23, "Prusa Galaxy Black", "4E4849", 455, true}, {25, "Pistachio Green", "9AAA85", 730, false}};
+        const char *location;
+    } spools[] = {{12, "Jungle Green", "007850", 640, true, "Shelf 1"},   {14, "Prusa Orange", "F25A0C", 1000, false, "Shelf 2"},
+                  {17, "Chalky Blue", "7A9FAE", 215, true, "Dry box"},    {18, "Mango Yellow", "F8BC0E", 870, true, "Shelf 1"},
+                  {21, "Lipstick Red", "BE2A33", 90, true, ""},           {22, "Signal White", "ECE9E8", 1000, false, "Shelf 2"},
+                  {23, "Prusa Galaxy Black", "4E4849", 455, true, "Shelf 2"}, {25, "Pistachio Green", "9AAA85", 730, false, ""}};
     QJsonArray list;
     for (const auto &s : spools) {
         QJsonArray tags;
@@ -268,7 +269,8 @@ void TestScreenshots::spoolman()
                                                             {u"material"_s, u"PETG"_s}, {u"weight"_s, 1000},
                                                             {u"color_hex"_s, QLatin1StringView(s.color)},
                                                             {u"vendor"_s, QJsonObject{{u"id"_s, 1}, {u"name"_s, u"Prusament"_s}}}}},
-                                {u"remaining_weight"_s, s.rest}, {u"tags"_s, tags}});
+                                {u"remaining_weight"_s, s.rest}, {u"location"_s, QLatin1StringView(s.location)},
+                                {u"tags"_s, tags}});
     }
     FakeSpoolman server;
     server.reply(200, R"({"version":"0.27.1"})");

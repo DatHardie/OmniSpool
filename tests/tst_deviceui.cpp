@@ -570,6 +570,27 @@ private slots:
     void newTagLinked();
     void newTagNotLinked_data();
     void newTagNotLinked();
+    void newSpoolButton();
+    void newSpoolScreens_data();
+    void newSpoolScreens();
+    void newSpoolStates_data();
+    void newSpoolStates();
+    void newSpoolLifted();
+    void newSpoolNoneChosen();
+    void newSpoolWeights_data();
+    void newSpoolWeights();
+    void newSpoolLinks();
+    void newSpoolSecondTag_data();
+    void newSpoolSecondTag();
+    void newSpoolUsed();
+    void newSpoolOther();
+    void newSpoolNew();
+    void newSpoolLeft();
+    void newSpoolSaving();
+    void newSpoolAgain();
+    void newSpoolNotLinked();
+    void newSpoolOtherServer();
+    void newSpoolLateTap();
     void setupScreens_data();
     void setupScreens();
     void setupCard_data();
@@ -8017,6 +8038,750 @@ void TestDeviceUi::newTagNotLinked()
     QCOMPARE(old.writes, 0);
 }
 
+// ---- New spool for a read tag
+
+namespace {
+
+const osc::Text NewSpool = OSC_TR("OsdUi", "New spool"), Create = OSC_TR("OsdUi", "Create"),
+                Link = OSC_TR("OsdUi", "Link"), InSpoolman = OSC_TR("OsdUi", "in Spoolman"),
+                CreateNew = OSC_TR("OsdUi", "create new"), OnlyLink = OSC_TR("OsdUi", "only link"),
+                Other = OSC_TR("OsdUi", "Other filament ..."), Choose = OSC_TR("OsdUi", "Choose filament"),
+                WeightRow = OSC_TR("OsdUi", "Weight");
+constexpr char InServer[] = "Filament in Spoolman"; // the row
+
+constexpr char Pink[] = R"("name":"Pink","material":"PLA","color_hex":"FF00AA","weight":1000,"diameter":1.75,)"
+                        R"("vendor":{"name":"Acme"})";
+constexpr char Blue[] = R"("name":"Blue","material":"PETG","color_hex":"0000FF","weight":1000,)"
+                        R"("vendor":{"name":"Other"})";
+constexpr char PinkEntry[] = R"({"id":"pink","manufacturer":"Acme","name":"Pink","material":"PLA","density":1.24,)"
+                             R"("weight":1000,"diameter":1.75,"color_hex":"FF00AA"})";
+
+FakeNtag pinkTag(const QString &weight = u"1000"_s)
+{
+    FakeNtag tag(u"NTAG215"_s);
+    tag.uid = QString::fromUtf8(Uid);
+    osc::openspool::Data data = openSpoolData();
+    data.material.clear();
+    data.weight = weight.toStdString();
+    writeOpenSpool(&tag, data);
+    return tag;
+}
+
+// known: the tag's filament, with a free spool
+void pinkServer(Screens *s, bool known = true)
+{
+    s->server.filaments = {{14, Blue, false, {}, {}}, {15, R"("name":"Green","material":"PLA")", false, {}, {}}};
+    s->server.spools = {{33, Blue, false, {}, R"("remaining_weight":500)", {}, 14}};
+    if (known) {
+        s->server.filaments.push_back({8, Pink, false, {}, {}});
+        s->server.spools.push_back({31, Pink, false, {}, R"("remaining_weight":812.4)", {}, 8});
+    }
+    storeServer(s);
+    s->net();
+}
+
+osc::Text freeSpool(int id)
+{
+    return OSC_TR("OsdUi", "Spool %1 without a tag").arg("#" + std::to_string(id));
+}
+
+QString leftToLink(const char *grams)
+{
+    return rendered(OSC_TR("OsdUi", "%1 g left").arg(grams)) + u", "_s + rendered(OnlyLink);
+}
+
+// From the start screen to its values
+template <typename Fake>
+void openNewSpool(Screens *s, Fake *tag)
+{
+    openTag(s, tag);
+    QVERIFY(s->tap(NewSpool));
+    s->net();
+    QCOMPARE(s->ui->page(), Page::NewSpool);
+    s->server.calls();
+}
+
+// One of its pages
+void openNewSpoolPage(Screens *s, FakeNtag *tag, Page page)
+{
+    openNewSpool(s, tag);
+    if (page == Page::NewSpoolWeight)
+        QVERIFY(s->tap(WeightRow));
+    if (page == Page::NewSpoolFilament || page == Page::OtherFilaments || page == Page::OtherFilament)
+        QVERIFY(s->tap(plain(InServer)));
+    if (page == Page::OtherFilaments || page == Page::OtherFilament)
+        QVERIFY(s->tap(Other));
+    if (page == Page::OtherFilament)
+        QVERIFY(tapStart(s, "#14 ·"));
+    if (page == Page::SpoolmanResult) {
+        s->server.failAt = 1;
+        QVERIFY(s->tap(Create));
+        s->net();
+    }
+    QCOMPARE(s->ui->page(), page);
+}
+
+// "#14 · ..." in sight, from the top
+QStringList filamentRows()
+{
+    QMap<int, QString> rows;
+    for (lv_obj_t *label : Screens::labels()) {
+        lv_area_t a;
+        lv_obj_get_coords(label, &a);
+        if (lv_obj_is_visible(label) && Screens::text(label).startsWith(u'#'))
+            rows[a.y1] = Screens::text(label).section(u' ', 0, 0);
+    }
+    return rows.values();
+}
+
+} // namespace
+
+// Only where it can do something
+void TestDeviceUi::newSpoolButton()
+{
+    FakeNtag tag = pinkTag();
+    {
+        Screens s; // no Spoolman
+        openTag(&s, &tag);
+        QVERIFY(showsText(ToNewTag) && !showsText(NewSpool));
+    }
+    {
+        Screens s(Language::English, Rc522, false, true); // no server
+        openTag(&s, &tag);
+        QVERIFY(showsText(ToNewTag) && !showsText(NewSpool));
+    }
+    {
+        Screens s(Language::English, Rc522, false, true, osd::FirmwareNote::None, false, osd::ui::mode::Spoolman);
+        pinkServer(&s);
+        openTag(&s, &tag);
+        QVERIFY(!showsText(NewSpool));
+    }
+    {
+        Screens s(Language::English, Rc522, false, true);
+        pinkServer(&s);
+        FakeNtag empty(u"NTAG215"_s);
+        openTag(&s, &empty);
+        QVERIFY(!showsText(NewSpool));
+        s.device->noTag();
+        QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::None; }));
+        openTag(&s, &tag);
+        QVERIFY(showsText(NewSpool));
+        s.device->noTag();
+        QVERIFY(s.until([&] { return s.device->session.view().lifted; }));
+        QCOMPARE(s.ui->page(), Page::Tag);
+        QVERIFY(showsText(NewSpool));
+    }
+    for (const char *owner : {"spool", "archived", "filament"}) {
+        Screens s(Language::English, Rc522, false, true);
+        pinkServer(&s);
+        (owner == "filament"s ? s.server.filaments : s.server.spools)[0].tags = {Uid};
+        s.server.spools[0].archived = owner == "archived"s;
+        openTag(&s, &tag);
+        QVERIFY2(showsText(ToNewTag) && !showsText(NewSpool), owner);
+    }
+    // Its owner comes while the page is open
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    s.server.spools[0].tags = {Uid};
+    s.server.silent = true;
+    s.device->place(&tag);
+    QVERIFY(s.until([&] { return s.device->session.view().tag == Tag::Present; }));
+    s.net();
+    s.ui->open(Page::Tag);
+    s.show();
+    QVERIFY(showsText(NewSpool));
+    s.server.silent = false;
+    s.net();
+    QCOMPARE(s.ui->page(), Page::Tag);
+    QVERIFY(!showsText(NewSpool) && showsText(ToNewTag));
+}
+
+void TestDeviceUi::newSpoolScreens_data()
+{
+    screens_data();
+}
+
+// The usual way, then every other choice
+void TestDeviceUi::newSpoolScreens()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"newspool-"_s + QString::fromUtf8(name) + suffix); };
+    Screens s(language, Rc522, false, true);
+    pinkServer(&s);
+    FakeNtag tag = pinkTag();
+    openTag(&s, &tag);
+    shot("tag");
+    s.server.calls();
+    s.server.silent = true;
+    QVERIFY(s.tap(NewSpool));
+    s.net();
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QVERIFY(showsText(OSC_TR("OsdUi", "Looking in Spoolman ...")) && !showsText(Create));
+    shot("looking");
+    s.server.silent = false;
+    s.net();
+    QVERIFY(s.shows("Acme") && s.shows("PLA · Pink") && s.shows("#FF00AA"));
+    QVERIFY(s.shows(InServer) && s.shows("Pink") && isGreen(rendered(InSpoolman)));
+    QVERIFY(s.shows("1000 g") && showsText(Create) && !showsText(Link));
+    shot("form");
+    QVERIFY(s.tap(plain(InServer)));
+    QCOMPARE(s.ui->page(), Page::NewSpoolFilament);
+    QVERIFY(s.shows("Pink") && isGreen(rendered(InSpoolman)));
+    QVERIFY(showsText(freeSpool(31)) && s.find(leftToLink("812")) && !isGreen(leftToLink("812")));
+    QVERIFY(showsText(Other) && showsText(OSC_TR("OsdUi", "search in Spoolman")));
+    shot("filaments");
+    QVERIFY(s.tap(Other));
+    QCOMPARE(s.ui->page(), Page::OtherFilaments);
+    QCOMPARE(filamentRows(), QStringList({u"#8"_s, u"#14"_s, u"#15"_s}));
+    shot("others");
+    QVERIFY(tapStart(&s, "#14 ·"));
+    QCOMPARE(s.ui->page(), Page::OtherFilament);
+    QVERIFY(s.shows("Other PETG Blue") && showsText(freeSpool(33)) && s.find(leftToLink("500")));
+    shot("other");
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::OtherFilaments);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::NewSpoolFilament);
+    QVERIFY(s.tap(freeSpool(31)));
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QVERIFY(showsText(freeSpool(31)) && showsText(Link) && !showsText(Create) && !showsText(WeightRow));
+    shot("link");
+    QVERIFY(s.tap(plain(InServer)));
+    QVERIFY(s.tap(plain("Pink")));
+    QVERIFY(s.tap(WeightRow));
+    QCOMPARE(s.ui->page(), Page::NewSpoolWeight);
+    shot("weight");
+    s.tap(28, 56);
+    QVERIFY(s.shows("1000 g"));
+    // Up to here it only asked
+    QVERIFY(s.server.posted.empty() && s.server.spools.size() == 2);
+    s.server.silent = true;
+    QVERIFY(s.tap(Create));
+    s.net();
+    QCOMPARE(s.ui->page(), Page::SpoolmanResult);
+    shot("saving");
+    s.server.silent = false;
+    s.net();
+    QVERIFY(showsText(OSC_TR("SpoolmanLink", "Spool #%1 created and linked to the tag.").arg(34)));
+    shot("created");
+    QCOMPARE(s.server.posted.size(), size_t(1));
+    QCOMPARE(s.server.spools.back().tags, std::vector<std::string>{Uid});
+    QVERIFY(s.tap(plain("OK")));
+    QCOMPARE(s.ui->page(), Page::Spool);
+    QVERIFY(s.shows("#34"));
+    s.net();
+    QCOMPARE(s.ui->page(), Page::Spool);
+    QVERIFY(s.shows("#34") && showsText(OSC_TR("OsdUi", "Unlink")));
+    shot("spool");
+}
+
+void TestDeviceUi::newSpoolStates_data()
+{
+    screens_data();
+}
+
+// What else may come instead
+void TestDeviceUi::newSpoolStates()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    const auto shot = [&](const char *name) { check(u"newspool-"_s + QString::fromUtf8(name) + suffix); };
+    const osc::Text again = OSC_TR("OsdUi", "Try again"), known = OSC_TR("OsdUi", "Already in Spoolman");
+    FakeNtag tag = pinkTag();
+    {
+        Screens s(language, EveryMode, false, true, osd::FirmwareNote::None, true);
+        pinkServer(&s);
+        FakeClassic bambu = bambuTag();
+        openTag(&s, &bambu);
+        QVERIFY(showsText(OSC_TR("OsdUi", "Save scan")) && showsText(ToNewTag) && showsText(NewSpool));
+        shot("tag-bambu");
+        s.device->noTag();
+        QVERIFY(s.until([&] { return s.device->session.view().lifted; }));
+        QVERIFY(showsText(NewSpool));
+        shot("tag-lifted");
+    }
+    {
+        Screens s(language, Rc522, false, true); // the filament is not there
+        pinkServer(&s, false);
+        openNewSpool(&s, &tag);
+        QVERIFY(showsText(Choose) && !showsText(WeightRow));
+        QVERIFY(showsText(s.spoolman->view().offer.problem) && !s.spoolman->view().offer.problem.isEmpty());
+        shot("none");
+        s.server.filaments.clear();
+        s.server.spools.clear();
+        s.tap(28, 56);
+        openNewSpool(&s, &tag);
+        QVERIFY(!s.shows(InServer) && !showsText(Create));
+        shot("impossible");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+        QCOMPARE(s.ui->page(), Page::Tag);
+        // The server fails
+        s.server.kind = osc::spoolman::Response::Kind::Timeout;
+        openNewSpool(&s, &tag);
+        QVERIFY(showsText(again) && showsText(OSC_TR("OsdUi", "No connection")));
+        shot("failed");
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Settings")));
+        QCOMPARE(s.ui->page(), Page::SpoolmanSettings);
+        s.tap(28, 56);
+        QCOMPARE(s.ui->page(), Page::Tag);
+        s.server.kind = osc::spoolman::Response::Kind::Answer;
+        s.net(false);
+        QVERIFY(s.tap(NewSpool));
+        s.net(false);
+        QVERIFY(showsText(OSC_TR("OsdUi", "Wi-Fi")));
+        shot("offline");
+        s.net();
+        QVERIFY(s.tap(again));
+        s.net();
+        QCOMPARE(s.ui->page(), Page::NewSpool);
+        QVERIFY(!showsText(again));
+    }
+    // Linked by another client since
+    for (const bool toSpool : {true, false}) {
+        Screens s(language, Rc522, false, true);
+        pinkServer(&s);
+        openTag(&s, &tag);
+        (toSpool ? s.server.spools : s.server.filaments)[0].tags = {Uid};
+        QVERIFY(s.tap(NewSpool));
+        s.net();
+        QVERIFY(showsText(known) && !showsText(Create) && !s.shows(InServer));
+        shot(toSpool ? "owner" : "owner-filament");
+        QVERIFY(s.tap(toSpool ? plain("OK") : OSC_TR("OsdUi", "Back")));
+        QCOMPARE(s.ui->page(), toSpool ? Page::Spool : Page::Tag);
+        if (toSpool)
+            QVERIFY(s.shows("#33"));
+        else
+            QVERIFY(!showsText(NewSpool));
+    }
+    Screens s(language, Rc522, false, true);
+    pinkServer(&s);
+    openNewSpoolPage(&s, &tag, Page::SpoolmanResult);
+    QVERIFY(showsText(again) && showsText(OSC_TR("OsdUi", "Back")));
+    shot("create-failed");
+}
+
+// Tag and values of the tap
+void TestDeviceUi::newSpoolLifted()
+{
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    FakeNtag tag = pinkTag(), other(u"NTAG215"_s);
+    other.uid = u"04AABBCCDDEE80"_s;
+    openTag(&s, &tag);
+    s.device->noTag();
+    QVERIFY(s.until([&] { return s.device->session.view().lifted; }));
+    QVERIFY(s.tap(NewSpool));
+    s.net();
+    s.device->place(&other);
+    QVERIFY(s.until([&] { return s.device->session.view().card.uid == "04AABBCCDDEE80"; }));
+    s.net();
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QVERIFY(s.shows("PLA · Pink"));
+    QCOMPARE(s.spoolman->view().offer.uid, Uid);
+    QVERIFY(s.tap(Create));
+    s.net();
+    QCOMPARE(s.server.spools.back().id, 34);
+    QCOMPARE(s.server.spools.back().tags, std::vector<std::string>{Uid});
+}
+
+void TestDeviceUi::newSpoolNoneChosen()
+{
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s, false);
+    FakeNtag tag = pinkTag();
+    openNewSpool(&s, &tag);
+    QVERIFY(s.tap(Create)); // is off
+    s.net();
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QCOMPARE(s.server.calls(), "");
+    // No rows of its own: all filaments
+    QVERIFY(s.tap(plain(InServer)));
+    QCOMPARE(s.ui->page(), Page::OtherFilaments);
+    s.tap(28, 56);
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    // One that only looks like it
+    s.server.filaments.push_back(
+        {9, R"("name":"Rose","material":"PLA","color_hex":"FF00AA","vendor":{"name":"Acme"})", false, {}, {}});
+    openNewSpool(&s, &tag);
+    QVERIFY(showsText(Choose));
+    QVERIFY(s.tap(plain(InServer)));
+    QCOMPARE(s.ui->page(), Page::NewSpoolFilament);
+    QVERIFY(s.tap(plain("Rose")));
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QVERIFY(s.shows("Rose") && !showsText(Choose) && showsText(WeightRow));
+    QVERIFY(!showsText(s.spoolman->view().offer.problem));
+    QVERIFY(s.tap(Create));
+    s.net();
+    QVERIFY(s.shows("Done"));
+    QCOMPARE(s.server.spools.back().filamentId, 9);
+}
+
+void TestDeviceUi::newSpoolWeights_data()
+{
+    QTest::addColumn<QString>("onTag");
+    QTest::addColumn<QString>("typed"); // empty: not opened
+    QTest::addColumn<QString>("shown"); // empty: not possible
+    QTest::addColumn<QString>("body");
+    const auto body = [](const char *weight) {
+        return u"\"initial_weight\":"_s + QString::fromUtf8(weight) + u'}';
+    };
+    QTest::newRow("of the tag") << u"999"_s << QString() << u"999 g"_s << body("999");
+    QTest::newRow("of the filament") << QString() << QString() << u"1000 g"_s << body("1000");
+    QTest::newRow("typed") << u"1000"_s << u"250"_s << u"250 g"_s << body("250");
+    QTest::newRow("least") << u"1000"_s << u"1"_s << u"1 g"_s << body("1");
+    QTest::newRow("most") << u"1000"_s << u"50000"_s << u"50000 g"_s << body("50000");
+    QTest::newRow("too much") << u"1000"_s << u"50001"_s << QString() << body("1000");
+    QTest::newRow("zero") << u"1000"_s << u"0"_s << QString() << body("1000");
+    QTest::newRow("leading zeros") << u"1000"_s << u"00250"_s << u"250 g"_s << body("250");
+    QTest::newRow("five digits at most") << u"1000"_s << u"123456"_s << u"12345 g"_s << body("12345");
+}
+
+void TestDeviceUi::newSpoolWeights()
+{
+    QFETCH(QString, onTag);
+    QFETCH(QString, typed);
+    QFETCH(QString, shown);
+    QFETCH(QString, body);
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    FakeNtag tag = pinkTag(onTag);
+    openNewSpool(&s, &tag);
+    if (!typed.isEmpty()) {
+        QVERIFY(s.tap(WeightRow));
+        QVERIFY(s.key(u"OK"_s)); // is off
+        QCOMPARE(s.ui->page(), Page::NewSpoolWeight);
+        QVERIFY(s.type(typed));
+        QVERIFY(s.key(u"OK"_s));
+        QCOMPARE(s.ui->page(), shown.isEmpty() ? Page::NewSpoolWeight : Page::NewSpool);
+        if (shown.isEmpty())
+            s.tap(28, 56); // keeps the old one
+    }
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QVERIFY(s.find(shown.isEmpty() ? u"1000 g"_s : shown));
+    QVERIFY(s.tap(Create));
+    s.net();
+    QCOMPARE(s.server.posted.size(), size_t(1));
+    const QString posted = QString::fromStdString(s.server.posted.front());
+    QVERIFY2(posted.contains(body) || posted.contains(body.chopped(1) + u','), qPrintable(posted));
+}
+
+// Nothing new, only the tag
+void TestDeviceUi::newSpoolLinks()
+{
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    FakeNtag tag = pinkTag();
+    openNewSpool(&s, &tag);
+    QVERIFY(s.tap(plain(InServer)));
+    QVERIFY(s.tap(freeSpool(31)));
+    // Taken by another one since: asks
+    s.server.spools[0].tags = {Uid};
+    QVERIFY(s.tap(Link));
+    s.net();
+    QCOMPARE(s.spoolman->view().question.id, "spoolman-move");
+    QVERIFY(s.tap(OSC_TR("OsdUi", "No")));
+    s.net();
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QVERIFY(showsText(freeSpool(31)) && showsText(Link));
+    QVERIFY(s.tap(Link));
+    s.net();
+    QVERIFY(s.tap(OSC_TR("OsdUi", "Yes")));
+    s.net();
+    QVERIFY(s.shows("Done"));
+    QVERIFY(s.server.posted.empty() && s.server.spools[0].tags.empty());
+    QCOMPARE(s.server.spools.size(), size_t(2));
+    QCOMPARE(s.server.spools[1].tags, std::vector<std::string>{Uid});
+    QVERIFY(s.tap(plain("OK")));
+    QCOMPARE(s.ui->page(), Page::Spool);
+    QVERIFY(s.shows("#31"));
+}
+
+void TestDeviceUi::newSpoolSecondTag_data()
+{
+    screens_data();
+}
+
+// Of a known Bambu Lab spool
+void TestDeviceUi::newSpoolSecondTag()
+{
+    QFETCH(Language, language);
+    const QString suffix = u"-"_s + QString::fromUtf8(QTest::currentDataTag());
+    Screens s(language, Rc522, false, true);
+    const char *black = R"("name":"Black","material":"PLA","color_hex":"112233","vendor":{"name":"Bambu Lab"})";
+    s.server.filaments = {{5, black, false, {}, {}}};
+    s.server.spools = {{42, black, false, {"AABBCCDD"}, R"("remaining_weight":812.4)", {}, 5}};
+    storeServer(&s);
+    s.net();
+    FakeClassic bambu = bambuTag();
+    openNewSpool(&s, &bambu);
+    QVERIFY(showsText(Choose) && showsText(s.spoolman->view().offer.problem));
+    check(u"newspool-second"_s + suffix);
+    QVERIFY(s.tap(plain(InServer)));
+    const osc::Text spool = OSC_TR("OsdUi", "Spool %1").arg("#42");
+    QVERIFY(showsText(spool));
+    QVERIFY(s.find(rendered(OSC_TR("OsdUi", "%1 g left").arg("812")) + u", "_s + rendered(OSC_TR("OsdUi", "second tag"))));
+    check(u"newspool-second-rows"_s + suffix);
+    QVERIFY(s.tap(spool));
+    QVERIFY(s.tap(Link));
+    s.net();
+    QVERIFY(s.server.posted.empty());
+    QCOMPARE(s.server.spools.size(), size_t(1));
+    QCOMPARE(s.server.spools[0].tags, (std::vector<std::string>{"AABBCCDD", "3A1C6DAE"}));
+}
+
+// The rest on the tag
+void TestDeviceUi::newSpoolUsed()
+{
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    FakeNtag tag = pinkTag();
+    openNewSpool(&s, &tag);
+    osc::filamenttag::TagValues used = s.spoolman->view().offer.tag;
+    used.remaining = 400;
+    s.spoolman->offer(Uid, used);
+    s.net();
+    QVERIFY(s.shows("400 of 1000 g"));
+    QVERIFY(s.tap(Create));
+    s.net();
+    QCOMPARE(s.server.posted.size(), size_t(1));
+    QVERIFY(s.server.posted.front().find("\"remaining_weight\":400") != std::string::npos);
+}
+
+// Free spools before a new one
+void TestDeviceUi::newSpoolOther()
+{
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    FakeNtag tag = pinkTag();
+    openNewSpoolPage(&s, &tag, Page::OtherFilaments);
+    // Searched as the spools
+    s.tap(160, 116);
+    QVERIFY(s.type(u"pe"_s));
+    QCOMPARE(filamentRows(), QStringList{u"#14"_s});
+    QVERIFY(s.type(u"x"_s));
+    QVERIFY(filamentRows().isEmpty() && s.shows("No filament found"));
+    QVERIFY(s.key(u"OK"_s));
+    QVERIFY(s.tap(plain("No filament found"))); // only a text
+    QCOMPARE(s.ui->page(), Page::OtherFilaments);
+    s.tap(28, 56);
+    QVERIFY(s.tap(Other));
+    QCOMPARE(filamentRows().size(), 3); // a new search
+    // Offered before: with its free spool
+    QVERIFY(tapStart(&s, "#8 ·"));
+    QCOMPARE(s.ui->page(), Page::OtherFilament);
+    QVERIFY(s.shows("Acme PLA Pink") && showsText(freeSpool(31)));
+    s.tap(28, 56);
+    // No free spool: nothing to choose
+    QVERIFY(tapStart(&s, "#15 ·"));
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QVERIFY(s.shows("PLA Green") && isGreen(rendered(InSpoolman)));
+    QVERIFY(s.tap(plain(InServer)));
+    QVERIFY(s.tap(Other));
+    QVERIFY(tapStart(&s, "#14 ·"));
+    QVERIFY(s.tap(freeSpool(33)));
+    QCOMPARE(s.ui->page(), Page::NewSpool);
+    QVERIFY(showsText(freeSpool(33)) && s.contains("Other PETG Blue") && showsText(Link));
+    QVERIFY(s.tap(Link));
+    s.net();
+    QVERIFY(s.shows("Done") && s.server.posted.empty());
+    QCOMPARE(s.server.spools[0].tags, std::vector<std::string>{Uid});
+}
+
+// With maker and filament
+void TestDeviceUi::newSpoolNew()
+{
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s, false);
+    s.server.catalog = {PinkEntry};
+    FakeNtag tag = pinkTag();
+    openNewSpool(&s, &tag);
+    QVERIFY(s.shows("Pink") && showsText(CreateNew) && !isGreen(rendered(CreateNew)));
+    QVERIFY(s.tap(Create));
+    s.net();
+    QVERIFY(s.shows("Done"));
+    QCOMPARE(s.server.posted.size(), size_t(3));
+    QCOMPARE(s.server.vendors, std::vector<std::string>{"Acme"});
+    QCOMPARE(s.server.filaments.back().id, 16);
+    QCOMPARE(s.server.spools.back().filamentId, 16);
+    QCOMPARE(s.server.spools.back().tags, std::vector<std::string>{Uid});
+    QVERIFY(s.tap(plain("OK")));
+    s.net();
+    QCOMPARE(s.ui->page(), Page::Spool);
+    QVERIFY(s.shows("#34"));
+}
+
+// Before anything is saved
+void TestDeviceUi::newSpoolLeft()
+{
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    FakeNtag tag = pinkTag();
+    const auto leave = [&s](bool byButton) {
+        if (byButton)
+            QVERIFY(s.tap(OSC_TR("OsdUi", "Cancel")));
+        else
+            s.tap(28, 56);
+    };
+    openTag(&s, &tag);
+    for (const bool byButton : {true, false}) {
+        s.server.silent = true;
+        QVERIFY(s.tap(NewSpool));
+        s.net();
+        const int before = s.server.abandoned;
+        leave(byButton);
+        QCOMPARE(s.ui->page(), Page::Tag);
+        QCOMPARE(s.server.abandoned, before + 1);
+        s.server.silent = false;
+        s.server.calls();
+        s.net();
+        QCOMPARE(s.server.calls(), "");
+        QVERIFY(showsText(NewSpool));
+        openNewSpool(&s, &tag);
+        leave(byButton);
+        QCOMPARE(s.ui->page(), Page::Tag);
+        QVERIFY(s.spoolman->view().offer.uid.empty()); // only takes memory
+    }
+    QVERIFY(s.server.posted.empty() && s.server.spools.size() == 2);
+}
+
+void TestDeviceUi::newSpoolSaving()
+{
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    FakeNtag tag = pinkTag();
+    openNewSpool(&s, &tag);
+    s.server.silent = true;
+    QVERIFY(s.tap(Create));
+    s.net();
+    QVERIFY(s.shows("Saving in Spoolman ...") && s.spoolman->isWriting());
+    for (const QPoint at : {QPoint(28, 56), QPoint(80, 440), QPoint(240, 440), QPoint(160, 440)}) {
+        s.tap(at.x(), at.y());
+        QCOMPARE(s.ui->page(), Page::SpoolmanResult);
+    }
+    QVERIFY(!s.ui->placedInTheDark());
+    QVERIFY(s.spoolman->isWriting() && s.server.abandoned == 0);
+    s.server.silent = false;
+    s.net();
+    QVERIFY(s.shows("Done"));
+    QCOMPARE(s.server.spools.size(), size_t(3));
+}
+
+// The values stay, the spool comes once
+void TestDeviceUi::newSpoolAgain()
+{
+    for (int at = 1; at <= 3; ++at) {
+        for (const bool lost : {false, true}) {
+            const QByteArray name = u"request %1, lost %2"_s.arg(at).arg(lost).toUtf8();
+            Screens s(Language::English, Rc522, false, true);
+            pinkServer(&s);
+            FakeNtag tag = pinkTag();
+            openNewSpool(&s, &tag);
+            s.server.failAt = at;
+            s.server.isLost = lost;
+            QVERIFY(s.tap(Create));
+            s.net();
+            QVERIFY2(s.shows("Not done"), name.constData());
+            s.tap(28, 56); // no way to other values
+            QCOMPARE(s.ui->page(), Page::SpoolmanResult);
+            QVERIFY(s.tap(OSC_TR("OsdUi", "Try again")));
+            s.net();
+            QVERIFY2(s.shows("Done"), name.constData());
+            QCOMPARE(s.server.spools.size(), size_t(3));
+            QCOMPARE(s.server.spools.back().tags, std::vector<std::string>{Uid});
+            QVERIFY(s.tap(plain("OK")));
+            QCOMPARE(s.ui->page(), Page::Spool);
+            QVERIFY(s.shows("#34"));
+        }
+    }
+}
+
+void TestDeviceUi::newSpoolNotLinked()
+{
+    const osc::Text back = OSC_TR("OsdUi", "Back");
+    FakeNtag tag = pinkTag();
+    {
+        Screens s(Language::English, Rc522, false, true);
+        pinkServer(&s);
+        openNewSpool(&s, &tag);
+        s.server.failAt = 3; // the spool is there
+        QVERIFY(s.tap(Create));
+        s.net();
+        QVERIFY(s.contains("Spool #34 was created"));
+        QVERIFY(s.tap(back));
+        s.net();
+        QCOMPARE(s.ui->page(), Page::Spool);
+        QVERIFY(s.shows("#34") && showsText(Link));
+        QVERIFY(s.server.spools.back().tags.empty());
+    }
+    Screens s(Language::English, Rc522, false, true);
+    pinkServer(&s);
+    openNewSpoolPage(&s, &tag, Page::SpoolmanResult); // nothing is there
+    QVERIFY(s.tap(back));
+    QCOMPARE(s.ui->page(), Page::Tag);
+    QVERIFY(s.spoolman->view().offer.uid.empty() && showsText(NewSpool));
+    QCOMPARE(s.server.spools.size(), size_t(2));
+}
+
+// The PC sends it: other numbers there
+void TestDeviceUi::newSpoolOtherServer()
+{
+    const std::string other = "http://10.0.0.7:7912";
+    for (const Page page : {Page::NewSpool, Page::NewSpoolFilament, Page::OtherFilaments, Page::OtherFilament,
+                            Page::NewSpoolWeight, Page::SpoolmanResult}) {
+        for (const bool save : {true, false}) {
+            Screens s(Language::English, Rc522, false, true);
+            pinkServer(&s);
+            FakeNtag tag = pinkTag();
+            openNewSpoolPage(&s, &tag, page);
+            addServer(&s, other, {});
+            QVERIFY(s.tap(save ? OSC_TR("OsdUi", "Save") : OSC_TR("OsdUi", "Cancel")));
+            QCOMPARE(s.spoolman->view().server, save ? other : std::string(Address));
+            QCOMPARE(s.ui->page(), save ? Page::Spools : page);
+            QCOMPARE(s.spoolman->view().offer.uid, save ? "" : Uid);
+            QVERIFY(s.server.posted.empty());
+        }
+    }
+    // The same one, by way of the databases
+    for (const Page page : {Page::NewSpool, Page::NewSpoolFilament, Page::OtherFilaments, Page::OtherFilament,
+                            Page::NewSpoolWeight}) {
+        Screens s(Language::English, Rc522, false, true);
+        pinkServer(&s);
+        FakeNtag tag = pinkTag();
+        openNewSpoolPage(&s, &tag, page);
+        s.dataPort.pc = {true, 1, 0, {osd::DataKind::OpenSpool, 0, 100000}};
+        s.databases.tick(100);
+        s.show();
+        QCOMPARE(s.ui->page(), Page::Databases);
+        addServer(&s, Address, {});
+        QVERIFY(s.tap(OSC_TR("OsdUi", "Save")));
+        s.tap(28, 56);
+        s.show();
+        QCOMPARE(s.ui->page(), Page::Start); // no form without an offer
+    }
+}
+
+// The offer goes between tap and action
+void TestDeviceUi::newSpoolLateTap()
+{
+    for (const Page page : {Page::NewSpool, Page::NewSpoolFilament, Page::OtherFilaments, Page::OtherFilament}) {
+        Screens s(Language::English, Rc522, false, true);
+        pinkServer(&s);
+        FakeNtag tag = pinkTag();
+        openNewSpoolPage(&s, &tag, page);
+        if (page == Page::NewSpool)
+            s.press(237, 440); // "Create"
+        else
+            s.press(100, page == Page::OtherFilaments ? 176 : 120); // first row
+        s.spoolman->begin();
+        s.show();
+        s.net();
+        QCOMPARE(s.ui->page(), page);
+        QVERIFY(s.server.posted.empty() && s.server.calls().empty());
+        QVERIFY(misplaced().isEmpty());
+    }
+}
+
 namespace {
 
 // Newer data on the card, made up
@@ -8918,6 +9683,11 @@ std::optional<bool> givesWay(Page page)
     case Page::Locations:
     case Page::Location:
     case Page::TagFormats:
+    case Page::NewSpool:
+    case Page::NewSpoolFilament:
+    case Page::OtherFilaments:
+    case Page::OtherFilament:
+    case Page::NewSpoolWeight:
         return false;
     }
     return {};
@@ -8963,7 +9733,7 @@ void TestDeviceUi::placedInTheDark()
         QVERIFY2(s.ui->page() == (*gives ? Page::Start : Page(count)), number.constData());
         ++count;
     }
-    QVERIFY(count > int(Page::TagFormats));
+    QVERIFY(count > int(Page::NewSpoolWeight));
     // Never during the first start
     s.ui->startSetup();
     QCOMPARE(firstToGive(&s), -1);

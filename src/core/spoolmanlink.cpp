@@ -1,7 +1,12 @@
 #include "spoolmanlink.h"
 
 #include "corebridge.h"
+#include "openprinttag.h"
 #include "secretbackend.h"
+#include "taganalysis.h"
+#include "tigertagdb.h"
+
+#include <OscFilamentTag.h>
 
 #include <QPointer>
 #include <QSettings>
@@ -17,6 +22,22 @@ namespace {
 std::string address(const QString &server)
 {
     return corebridge::toStd(SpoolmanClient::serverUrl(server).toString());
+}
+
+osc::filamenttag::TagValues valuesOf(const osc::taganalysis::Report &tag)
+{
+    osc::filamenttag::TagTables tables{corebridge::parseJsonObject, &opt::Spec::shipped().core()};
+    TigerTagDb db;
+    if (tag.content == osc::taganalysis::Content::TigerTag && db.load()) { // read only when needed
+        tables.tiger = &db.tables();
+        tables.tigerProduct = [&db](std::uint16_t brand, std::uint32_t id, osc::tigerdb::Product *product) {
+            const std::optional<osc::tigerdb::Product> found = db.product(brand, id);
+            if (found)
+                *product = *found;
+            return found.has_value();
+        };
+    }
+    return osc::filamenttag::tagValues(tag, tables);
 }
 
 } // namespace
@@ -176,6 +197,8 @@ void SpoolmanLink::step(const std::shared_ptr<Flow> &flow, const Flow::Next &nex
     result.moveTried = o.moveTried;
     result.sent = o.sent;
     result.remaining = o.remaining;
+    result.offer = o.offer;
+    result.spoolId = o.spoolId;
     m_busy = false;
     done(result);
 }
@@ -226,6 +249,21 @@ void SpoolmanLink::relocate(int spoolId, const QString &location, Done done)
 {
     const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
     flow->relocate(spoolId, corebridge::toStd(location));
+    run(flow, done);
+}
+
+void SpoolmanLink::offer(const taganalysis::Report &tag, Done done)
+{
+    const osc::taganalysis::Report report = taganalysis::toCore(tag);
+    const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
+    flow->offer(report.identity.uid, valuesOf(report));
+    run(flow, done);
+}
+
+void SpoolmanLink::create(osc::spoolman::Offer &offer, const osc::spoolman::Choice &choice, double weight, Done done)
+{
+    const auto flow = std::make_shared<Flow>(SpoolmanClient::parser());
+    flow->create(offer, choice, weight);
     run(flow, done);
 }
 

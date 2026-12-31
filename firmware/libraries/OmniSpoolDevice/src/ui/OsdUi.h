@@ -87,7 +87,7 @@ struct Hooks
 
 // Last row of a list: own entry
 inline constexpr int OwnRow = -1;
-inline constexpr int NothingRow = -2; // of the spools: only a text
+inline constexpr int NothingRow = -2; // only a text
 
 class Ui
 {
@@ -108,7 +108,8 @@ public:
         WriteSpool, Weigh, EmptySpool, // of page Spool
         Brightness,
         SpoolOrder, Locations, Location,
-        TagFormats // of page Tag
+        TagFormats, // of page Tag
+        NewSpool, NewSpoolFilament, OtherFilaments, OtherFilament, NewSpoolWeight // for its tag
     };
     enum class Format { OpenSpool, OpenPrintTag, TigerTag };
     static constexpr size_t MaxMakers = 5; // last used
@@ -211,6 +212,7 @@ private:
 
     // Data to write (OsdUiForm.cpp)
     void formScreen();
+    // pick may be empty: only shown
     void filamentCard(const std::string &colorHex, const std::string &brand, const std::string &product, Action pick);
     bool hasFilament() const;
     void dataChanged();
@@ -298,6 +300,22 @@ private:
     std::string tagLine() const;
     void spoolScreen();
     void backToSpool();
+    // Of a read tag, in Spoolman
+    static bool isNewSpoolPage(Page page);
+    bool offersNewSpool() const; // for the shown tag
+    bool hasOffer() const;
+    void openNewSpool(const std::string &uid, const osc::filamenttag::TagValues &values);
+    void newSpoolScreen();
+    void newSpoolForm(Action leave);
+    double newSpoolWeight() const; // g, 0: unknown
+    void choiceList(const std::vector<osc::spoolman::Choice> &choices, bool isOffer, Action back);
+    void pickChoice(const osc::spoolman::Choice &choice, int row);
+    void openOtherFilaments();
+    void otherFilamentsScreen();
+    void newSpoolWeightScreen();
+    void leaveNewSpool(); // to its page, else to the tag
+    // Settings lead back to that page
+    void spoolmanFailure(Page from, Action again);
     std::vector<Format> spoolFormats() const; // that fit the tag
     void writeSpool();
     void writeSpoolScreen();
@@ -495,7 +513,7 @@ private:
     bool m_withoutTag = false; // its filter
     bool m_wantsReason = false; // loaded by hand: a failure in full
     std::string m_spoolShown;  // spoolState() of the page, text of the tile
-    std::string m_pickedFrom;  // server of m_spool
+    std::string m_pickedFrom;  // server of m_spool or the offer
     std::string m_hint;
     std::function<bool()> m_valid;
     bool m_changed = false;
@@ -516,6 +534,11 @@ private:
     unsigned m_spoolmanRevision = 0;
     osc::spoolman::Spool m_spool; // of its page
     int m_formSpool = 0; // the form was filled for it, 0: none
+    std::optional<osc::spoolman::Choice> m_choice; // for a new spool
+    int m_choiceRow = -1; // in the offer, -1: another filament
+    std::vector<osc::spoolman::Choice> m_otherChoices; // of page OtherFilament
+    std::optional<double> m_newWeight; // entered, g
+    bool m_newSpoolShown = false;      // the button of page Tag
     enum class Link { None, Wanted, Started };
     Link m_link = Link::None; // of the tag being written
     std::string m_scale; // entered

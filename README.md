@@ -19,7 +19,7 @@ The [LCDWIKI ES3C40P](docs/hardware/lcdwiki-es3c40p.md) with a touch display wor
 ## Features
 
 - **Spoolman**: write and link the tags of the spools on your [Spoolman](https://github.com/Donkie/Spoolman)
-  server, find a spool by its tag, save what is left by weighing
+  server, find a spool by its tag or create it from the tag, save what is left by weighing
 - **OpenSpool**: write and read filament data in the
   [OpenSpool](https://github.com/spuder/OpenSpool) format, with password or permanent lock
 - **OpenPrintTag**: write and read material data in the [OpenPrintTag](https://openprinttag.org)

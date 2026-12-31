@@ -33,9 +33,10 @@ ListKind listOf(const osc::spoolman::Request &request)
 {
     if (request.verb != "GET")
         return ListKind::None;
-    return request.path == "/api/v1/spool"      ? ListKind::Spools
-           : request.path == "/api/v1/filament" ? ListKind::Filaments
-                                                : ListKind::None;
+    return request.path == "/api/v1/spool"                      ? ListKind::Spools
+           : request.path == "/api/v1/filament"                 ? ListKind::Filaments
+           : request.path == "/api/v1/external/filament/search" ? ListKind::Catalog
+                                                                : ListKind::None;
 }
 
 bool hasTag(const Spool &spool, const std::string &uid)
@@ -64,6 +65,7 @@ osc::spoolman::Parser Spoolman::parser()
         *filaments = std::move(m_reply.filaments);
         return m_reply.goodList;
     };
+    p.catalog = p.filaments;
     p.scan = m_http.scan;
     return p;
 }
@@ -73,7 +75,7 @@ bool Spoolman::isWriting() const
     const Action a = m_view.action;
     return m_view.state == State::Working
         && (a == Action::Link || a == Action::Unlink || a == Action::Weigh || a == Action::Retire
-            || a == Action::Relocate);
+            || a == Action::Relocate || a == Action::Create);
 }
 
 // ---- Server and login
@@ -359,6 +361,31 @@ void Spoolman::relocate(const Spool &spool, const std::string &location)
     start(Action::Relocate);
 }
 
+void Spoolman::offer(const std::string &uid, const osc::filamenttag::TagValues &tag)
+{
+    if (isWriting() || m_view.state == State::Ask)
+        return;
+    if (m_view.server.empty()) // card inserted meanwhile?
+        begin();
+    setTag(uid);
+    m_values = tag;
+    m_looked = m_tag; // no search behind the result
+    m_view.offer = {};
+    forgetOwner();
+    start(Action::Offer);
+}
+
+void Spoolman::create(const osc::spoolman::Choice &choice, double weight)
+{
+    if (isWriting() || m_view.offer.uid.empty())
+        return;
+    m_choice = choice;
+    m_fullWeight = weight;
+    m_spool = {};
+    m_looked = m_tag; // no search behind the result
+    start(Action::Create);
+}
+
 void Spoolman::checkOwner()
 {
     if (!m_view.ownerKnown && !isWriting())
@@ -369,6 +396,8 @@ void Spoolman::retry()
 {
     if (isWriting() || m_view.state == State::Ask)
         return;
+    if (m_view.action == Action::Offer)
+        return offer(m_tag, m_values);
     if (m_view.server.empty() || m_view.action == Action::None)
         return begin();
     if (m_view.action != Action::Find)
@@ -386,6 +415,7 @@ void Spoolman::cancel()
         return begin(); // the stored server
     m_http.abandon();
     m_placesWanted = false;
+    m_view.offer = {};
     if (m_view.stored)
         dropPassword();
     if (m_view.state == State::Working || m_view.state == State::Ask) {
@@ -447,6 +477,12 @@ void Spoolman::start(Action action)
         break;
     case Action::Relocate:
         m_flow.relocate(m_spool.id, m_location);
+        break;
+    case Action::Offer:
+        m_flow.offer(m_tag, m_values);
+        break;
+    case Action::Create: // the same offer again: nothing comes twice
+        m_flow.create(m_view.offer, m_choice, m_fullWeight);
         break;
     }
     step(m_flow.begin(osc::spoolman::plainServer(m_view.server, m_view.user, m_plain)));
@@ -561,11 +597,14 @@ void Spoolman::finished()
         forgetOwner(); // maybe moved meanwhile
         return;
     case Action::Find:
+    case Action::Offer:
         if (!o.ok())
             return;
         m_view.ownerKnown = true;
         if (!o.filaments.empty())
             m_view.filament = std::move(o.filaments.front());
+        else if (o.spools.empty())
+            m_view.offer = std::move(o.offer);
         if (o.spools.empty())
             return;
         m_view.spool = std::move(o.spools.front());
@@ -612,7 +651,39 @@ void Spoolman::finished()
             return change([this](Spool *spool) { spool->location = m_location; });
         m_view.listed = false; // deleted, or maybe saved
         return;
+    case Action::Create:
+        if (m_view.state == State::Idle)
+            return; // not moved: the offer stays
+        if (o.spoolId > 0)
+            m_spool = created(o.spoolId, o.ok());
+        if (o.sent || o.spoolId > 0) {
+            forgetOwner();
+            m_view.listed = false;
+        }
+        if (o.ok()) {
+            m_view.spool = m_spool;
+            m_view.ownerKnown = true;
+            m_view.offer = {};
+        }
+        return;
     }
+}
+
+// As sent; the list brings the rest
+Spool Spoolman::created(int id, bool isLinked) const
+{
+    const bool isNew = m_choice.kind != osc::spoolman::Choice::Kind::Spool;
+    Spool spool = isNew ? osc::spoolman::spoolOf(m_choice.filament) : m_choice.spool;
+    spool.id = id;
+    if (isNew && m_fullWeight > 0) {
+        spool.fullWeight = m_fullWeight;
+        spool.weightOfFilament = false;
+    }
+    if (isNew && m_view.offer.tag.emptySpool)
+        spool.values.emptySpool = m_view.offer.tag.emptySpool;
+    if (isLinked)
+        spool.tags.push_back(m_view.offer.uid);
+    return spool;
 }
 
 void Spoolman::change(const std::function<void(Spool *)> &apply)

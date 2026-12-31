@@ -21,6 +21,7 @@ osc::bambu::Dump parseDump(const osc::Bytes &text);
 // One element of a list; false: not usable
 bool parseSpool(const std::string &json, osc::spoolman::Spool *spool);
 bool parseFilament(const std::string &json, osc::spoolman::Filament *filament);
+bool parseCatalog(const std::string &json, osc::spoolman::Filament *filament); // of SpoolmanDB
 // Answer to a scan: one owner or none
 bool parseScan(const osc::Bytes &json, std::vector<osc::spoolman::Spool> *spools,
                std::vector<osc::spoolman::Filament> *filaments);

@@ -16,6 +16,7 @@ namespace {
 using texts::render;
 using State = SpoolmanView::State;
 using Job = SpoolmanView::Action;
+using osc::spoolman::Choice;
 
 constexpr int ArchivedRow = OwnRow;
 
@@ -46,12 +47,54 @@ std::string grams(double weight)
     return std::to_string(static_cast<long>(weight + 0.5));
 }
 
+// others: all rows; full: with its maker
+List::Row rowOf(const Choice &choice, const std::vector<Choice> &others, bool full)
+{
+    const osc::spoolman::Filament &f = choice.filament;
+    const auto any = [&others](auto is) { return std::any_of(others.begin(), others.end(), is); };
+    List::Row row;
+    if (choice.kind == Choice::Kind::Spool) {
+        const bool mixed = full || any([&f](const Choice &c) {
+            return c.kind == Choice::Kind::Filament && c.filament.id != f.id;
+        });
+        const bool tagged = choice.spool.isTagged();
+        //: %1 = "#17"
+        const osc::Text name = tagged ? OSC_TR("OsdUi", "Spool %1") : OSC_TR("OsdUi", "Spool %1 without a tag");
+        row.name = render(osc::Text(name).arg("#" + std::to_string(choice.spool.id)));
+        std::string link = render(OSC_TR("OsdUi", "only link"));
+        if (tagged)
+            //: the spool gets this one, too
+            link = render(OSC_TR("OsdUi", "second tag"));
+        if (choice.spool.remainingWeight)
+            row.detail = render(OSC_TR("OsdUi", "%1 g left").arg(grams(*choice.spool.remainingWeight))) + ", ";
+        row.detail += tagged || !mixed ? link : osc::spoolman::choiceName(choice, full);
+        return row;
+    }
+    row.name = osc::spoolman::choiceName(choice, full);
+    // Else only their material differs
+    if (any([&](const Choice &c) {
+            return c.kind != Choice::Kind::Spool && c.filament.material != f.material
+                && osc::spoolman::choiceName(c, false) == row.name;
+        }))
+        row.name = osc::spoolman::choiceName(choice, true);
+    if (row.name.empty())
+        row.name = render(OSC_TR("OsdUi", "filament %1").arg("#" + std::to_string(f.id)));
+    row.good = choice.kind == Choice::Kind::Filament;
+    if (row.good)
+        //: a filament that is there already
+        row.detail = render(OSC_TR("OsdUi", "in Spoolman"));
+    else
+        //: a filament that is not there yet
+        row.detail = render(OSC_TR("OsdUi", "create new"));
+    return row;
+}
+
 } // namespace
 
 bool Ui::isSpoolmanPage() const
 {
     return m_page == Page::Spools || m_page == Page::Spool || m_page == Page::SpoolmanResult
-        || m_page == Page::SpoolmanSettings;
+        || m_page == Page::SpoolmanSettings || isNewSpoolPage(m_page);
 }
 
 bool Ui::isPageOfSpool() const
@@ -75,6 +118,11 @@ void Ui::spoolmanChanged()
         return; // nothing of it changed
     else if (m_page == Page::Start)
         m_stale = m_stale || (isOffered(mode::Spoolman) && m_spoolShown != spoolmanTile().text);
+    else if (m_page == Page::Tag)
+        m_stale = m_stale || m_newSpoolShown != offersNewSpool();
+    else if (m_page == Page::NewSpool && m_hooks.spoolman->view().state == State::Working
+             && m_shown[2] == static_cast<int>(State::Working))
+        return; // only the next request
     else if (isSpoolmanPage() || m_page == Page::Settings)
         m_stale = true;
 }
@@ -220,11 +268,21 @@ void Ui::spoolsScreen()
     }
     statusBar();
     header("Spoolman", back);
-    const std::string &server = view.server;
     if (view.state != State::Failed) {
         emblem(120, Tone::Neutral, LV_SYMBOL_DOWNLOAD, render(OSC_TR("OsdUi", "Loading spools ...")));
         return;
     }
+    spoolmanFailure(Page::Start, [this] {
+        // As asked before, e.g. with archived spools
+        m_hooks.spoolman->view().server.empty() ? loadSpools() : m_hooks.spoolman->retry();
+    });
+}
+
+// Below a header
+void Ui::spoolmanFailure(Page from, Action again)
+{
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    const std::string &server = view.server;
     const bool offline = view.code == "offline";
     emblem(88, Tone::Warning, LV_SYMBOL_WARNING,
            isUnreachable(view) ? render(OSC_TR("OsdUi", "No connection")) : render(OSC_TR("OsdUi", "Not done")));
@@ -234,11 +292,8 @@ void Ui::spoolsScreen()
         actionButton(0, 2, render(OSC_TR("OsdUi", "Wi-Fi")), color::Raised, [this] { openWifi(); });
     else
         actionButton(0, 2, render(OSC_TR("OsdUi", "Settings")), color::Raised,
-                     [this] { openSpoolmanSettings(Page::Start); });
-    actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary, [this] {
-        // As asked before, e.g. with archived spools
-        m_hooks.spoolman->view().server.empty() ? loadSpools() : m_hooks.spoolman->retry();
-    });
+                     [this, from] { openSpoolmanSettings(from); });
+    actionButton(1, 2, render(OSC_TR("OsdUi", "Try again")), color::Primary, std::move(again));
 }
 
 void Ui::spoolButtons()
@@ -745,17 +800,257 @@ void Ui::fillForm(const osc::spoolman::Spool &spool, Format format)
              });
 }
 
+// ---- New spool for a read tag
+
+bool Ui::isNewSpoolPage(Page page)
+{
+    return page == Page::NewSpool || page == Page::NewSpoolFilament || page == Page::OtherFilaments
+        || page == Page::OtherFilament || page == Page::NewSpoolWeight;
+}
+
+bool Ui::offersNewSpool() const
+{
+    const Card *card = shownCard();
+    if (!card || !card->values.usable() || !m_hooks.spoolman || !isOffered(mode::Spoolman))
+        return false;
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    const bool owned = (view.spool || view.filament) && view.uid == osc::spoolman::normalizeUid(card->uid);
+    return (view.stored || !view.server.empty()) && !owned;
+}
+
+// Maybe gone since the tap
+bool Ui::hasOffer() const
+{
+    return !m_hooks.spoolman->view().offer.uid.empty();
+}
+
+// The next tag changes nothing
+void Ui::openNewSpool(const std::string &uid, const osc::filamenttag::TagValues &values)
+{
+    m_choice.reset();
+    m_newWeight.reset();
+    m_hooks.spoolman->offer(uid, values);
+    m_pickedFrom = m_hooks.spoolman->view().server;
+    open(Page::NewSpool);
+}
+
+void Ui::newSpoolScreen()
+{
+    const SpoolmanView &view = m_hooks.spoolman->view();
+    if (view.state == State::Ask)
+        return questionScreen(view.question, [this](bool yes) { m_hooks.spoolman->answer(yes); });
+    const Action leave = [this] {
+        m_hooks.spoolman->cancel();
+        open(Page::Tag);
+    };
+    statusBar();
+    header(render(OSC_TR("OsdUi", "New spool")), leave);
+    if (view.state == State::Working) {
+        emblem(120, Tone::Neutral, LV_SYMBOL_DOWNLOAD, render(OSC_TR("OsdUi", "Looking in Spoolman ...")));
+        return void(actionButton(0, 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, leave));
+    }
+    if (view.state == State::Failed)
+        return spoolmanFailure(Page::Tag, [this] {
+            m_hooks.spoolman->retry();
+            m_pickedFrom = m_hooks.spoolman->view().server; // card inserted meanwhile
+        });
+    if (!view.spool && !view.filament)
+        return newSpoolForm(leave);
+    //: the tag has a spool or filament there
+    emblem(88, Tone::Neutral, LV_SYMBOL_OK, render(OSC_TR("OsdUi", "Already in Spoolman")));
+    lv_obj_t *area = scrollArea(m_screen, 12, 232, 304, 168);
+    lv_obj_set_style_text_align(label(area, 4, 0, 288, render(view.message), Size::Small, color::Text),
+                                LV_TEXT_ALIGN_CENTER, 0);
+    if (view.spool)
+        actionButton(0, 1, "OK", color::Primary, [this, spool = *view.spool] { openSpool(spool); });
+    else
+        actionButton(0, 1, render(OSC_TR("OsdUi", "Back")), color::Raised, leave);
+}
+
+// Always shown before anything is saved
+void Ui::newSpoolForm(Action leave)
+{
+    const osc::spoolman::Offer &offer = m_hooks.spoolman->view().offer;
+    if (!m_choice && offer.chosen >= 0) {
+        m_choiceRow = offer.chosen;
+        m_choice = offer.choices[static_cast<size_t>(m_choiceRow)];
+    }
+    std::string product = offer.tag.product();
+    append(&product, offer.tag.color);
+    filamentCard(offer.tag.hex, offer.tag.brand, product, {});
+    const bool any = !offer.choices.empty() || !offer.filaments.empty();
+    if (any) {
+        List::Row shown;
+        if (m_choice)
+            shown = rowOf(*m_choice, offer.choices, m_choiceRow < 0);
+        else
+            shown.name = render(OSC_TR("OsdUi", "Choose filament"));
+        lv_obj_t *r = box(m_screen, 12, 180, 296, 86, color::Background);
+        label(r, 12, 8, 0, "Filament in Spoolman", Size::Small, color::Muted);
+        line(r, 12, 29, 250, shown.name, Size::Medium, color::Text);
+        line(r, 12, 57, 250, shown.detail, Size::Small, shown.good ? color::GoodLight : color::Muted);
+        label(r, 272, 30, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
+        box(m_screen, 12, 266, 296, 1, color::Line);
+        tapped(r, [this] {
+            m_hooks.spoolman->view().offer.choices.empty() ? openOtherFilaments() : open(Page::NewSpoolFilament);
+        });
+    }
+    const bool links = m_choice && m_choice->kind == Choice::Kind::Spool; // has its weight
+    if (m_choice && !links) {
+        const double full = newSpoolWeight();
+        const std::string size = full > 0 ? grams(full) : std::string();
+        const std::optional<int> left = osc::filamenttag::gramsLeft(size, offer.tag.remaining);
+        lv_obj_t *list = box(m_screen, 12, 267, 296, 52, color::Background);
+        row(list, 0, 52, render(OSC_TR("OsdUi", "Weight")),
+            size.empty() ? render(OSC_TR("OpenSpoolTab", "not set"))
+                         : weight(size, left ? std::to_string(*left) : std::string()),
+            true, [this] { openInput(Page::NewSpoolWeight, {}, Keys::Layout::Number); });
+    }
+    if (!m_choice) {
+        const int top = any ? 276 : 184;
+        lv_obj_t *area = scrollArea(m_screen, 12, top, 304, 404 - top);
+        label(area, 4, 0, 288, render(offer.problem), Size::Small, color::Warning);
+    }
+    actionButton(0, any ? 2 : 1, render(OSC_TR("OsdUi", "Cancel")), color::Raised, std::move(leave));
+    if (!any)
+        return;
+    std::string text = render(OSC_TR("OsdUi", "Link"));
+    if (!links)
+        //: button: a new spool in Spoolman
+        text = render(OSC_TR("OsdUi", "Create"));
+    if (m_choice)
+        return void(actionButton(1, 2, text, color::Primary, [this] {
+            if (!hasOffer())
+                return;
+            m_hooks.spoolman->create(*m_choice, newSpoolWeight());
+            open(Page::SpoolmanResult);
+        }));
+    lv_obj_t *off = button(m_screen, 166, 412, 142, 56, text, color::Surface);
+    lv_obj_set_style_text_color(lv_obj_get_child(off, 0), lv_color_hex(color::Disabled), 0);
+}
+
+double Ui::newSpoolWeight() const
+{
+    return m_newWeight ? *m_newWeight : osc::spoolman::startWeight(m_hooks.spoolman->view().offer, *m_choice);
+}
+
+// isOffer: any other filament is the last row
+void Ui::choiceList(const std::vector<Choice> &choices, bool isOffer, Action back)
+{
+    statusBar();
+    header("Filament", std::move(back));
+    const int count = static_cast<int>(choices.size());
+    const bool others = isOffer && !m_hooks.spoolman->view().offer.filaments.empty();
+    const auto fill = [this, all = &choices, count, isOffer](int index, List::Row *r) {
+        if (index == count) {
+            r->name = render(OSC_TR("OsdUi", "Other filament ..."));
+            r->detail = render(OSC_TR("OsdUi", "search in Spoolman"));
+            r->selected = m_choice && m_choiceRow < 0;
+            return;
+        }
+        const Choice &choice = (*all)[static_cast<size_t>(index)];
+        *r = rowOf(choice, *all, !isOffer && choice.kind != Choice::Kind::Spool);
+        r->selected = isOffer && m_choice && m_choiceRow == index;
+    };
+    m_list = std::make_unique<List>(m_screen, 92, 388, fill, [this, all = &choices, count, isOffer](int index) {
+        if (index == count)
+            m_pending = [this] { openOtherFilaments(); };
+        else
+            m_pending = [this, all, isOffer, index] {
+                if (hasOffer())
+                    pickChoice((*all)[static_cast<size_t>(index)], isOffer ? index : -1);
+            };
+    });
+    m_list->setCount(count + (others ? 1 : 0), 0);
+}
+
+void Ui::pickChoice(const Choice &choice, int row)
+{
+    m_choice = choice;
+    m_choiceRow = row;
+    open(Page::NewSpool);
+}
+
+void Ui::openOtherFilaments()
+{
+    m_text.clear();
+    m_searching = false;
+    open(Page::OtherFilaments);
+}
+
+void Ui::otherFilamentsScreen()
+{
+    const auto back = [this] {
+        open(m_hooks.spoolman->view().offer.choices.empty() ? Page::NewSpool : Page::NewSpoolFilament);
+    };
+    const auto fill = [this](int index, List::Row *r) {
+        const int found = m_found[static_cast<size_t>(index)];
+        if (found == NothingRow) {
+            r->name = render(OSC_TR("OsdUi", "No filament found"));
+            return;
+        }
+        const osc::spoolman::Spool f = osc::spoolman::spoolOf(m_hooks.spoolman->view().offer.filaments[static_cast<size_t>(found)]);
+        r->name = "#" + std::to_string(f.filamentId);
+        append(&r->name, f.vendor.empty() || f.material.empty() ? f.vendor + f.material : f.vendor + ' ' + f.material);
+        r->detail = f.fullWeight > 0 ? grams(f.fullWeight) + " g" : std::string();
+        append(&r->detail, f.filament);
+        r->dot = true;
+        r->colorHex = f.firstColor();
+        r->selected = m_choice && m_choiceRow < 0 && m_choice->filament.id == f.filamentId;
+    };
+    searchList("Filament", {}, back, fill, [this](int found) {
+        if (found == NothingRow || !hasOffer())
+            return;
+        const osc::spoolman::Offer &offer = m_hooks.spoolman->view().offer;
+        const osc::spoolman::Filament &f = offer.filaments[static_cast<size_t>(found)];
+        m_otherChoices.clear();
+        // Offered already: the same rows, with its spools
+        for (const Choice &choice : offer.choices) {
+            if (choice.kind != Choice::Kind::New && choice.filament.id == f.id)
+                m_otherChoices.push_back(choice);
+        }
+        if (m_otherChoices.empty())
+            m_otherChoices = osc::spoolman::choicesOf(offer, f);
+        m_otherChoices.size() == 1 ? pickChoice(m_otherChoices.front(), -1) : open(Page::OtherFilament);
+    });
+}
+
+void Ui::newSpoolWeightScreen()
+{
+    statusBar();
+    header(render(OSC_TR("OsdUi", "Weight")), [this] { open(Page::NewSpool); });
+    field(92, 296, render(OSC_TR("OsdUi", "Grams without the spool")), {});
+    keys(5, [this] {
+        const int weight = osc::toInt(m_text);
+        return weight >= osc::spoolman::MinWeight && weight <= osc::spoolman::MaxWeight;
+    }, [this] {
+        m_newWeight = osc::toInt(m_text);
+        open(Page::NewSpool);
+    });
+}
+
+void Ui::leaveNewSpool()
+{
+    m_hooks.spoolman->cancel();
+    const osc::spoolman::Spool spool = m_hooks.spoolman->saved();
+    spool.id > 0 ? openSpool(spool) : open(Page::Tag);
+}
+
 // ---- Result of an action
 
 void Ui::spoolmanResultScreen()
 {
     Spoolman &spoolman = *m_hooks.spoolman;
     const SpoolmanView &view = spoolman.view();
-    const bool check = view.action == Job::Check;
+    const bool check = view.action == Job::Check, create = view.action == Job::Create;
     if (view.askKey)
         return questionScreen(withPasswordHint(keyQuestion()), [this](bool yes) { m_hooks.spoolman->answerKey(yes); });
     if (view.state == State::Ask)
         return questionScreen(view.question, [this](bool yes) { m_hooks.spoolman->answer(yes); });
+    if (view.state == State::Idle && create) { // not moved, nothing saved
+        m_page = Page::NewSpool;
+        return newSpoolScreen();
+    }
     if (view.state == State::Idle) { // not moved
         if (spoolman.awaitsList())
             spoolman.reload(); // stopped by the action
@@ -784,7 +1079,9 @@ void Ui::spoolmanResultScreen()
     if (working && !check)
         return;
     const bool kept = view.action == Job::Weigh || view.action == Job::Relocate; // still in the list
-    const Action back = [this, check, kept] {
+    const Action back = [this, check, create, kept] {
+        if (create)
+            return leaveNewSpool();
         m_hooks.spoolman->cancel();
         check ? open(Page::SpoolmanSettings) : kept ? backToSpool() : backToSpools();
     };
@@ -799,7 +1096,9 @@ void Ui::spoolmanResultScreen()
                          [this, check] { check ? connectSpoolman() : m_hooks.spoolman->retry(); });
         return;
     }
-    actionButton(0, unsaved ? 2 : 1, "OK", unsaved ? color::Raised : color::Primary, [this, check, kept] {
+    actionButton(0, unsaved ? 2 : 1, "OK", unsaved ? color::Raised : color::Primary, [this, check, create, kept] {
+        if (create)
+            return leaveNewSpool();
         osc::wipe(&m_password);
         if (kept)
             m_spool = m_hooks.spoolman->saved();
@@ -981,8 +1280,9 @@ void Ui::serverTransferScreen()
             || (m_page == Page::SpoolmanResult && check);
         if (setup)
             leaveSpoolmanSettings(m_setupFrom);
-        // Spools of the old server are gone
-        if (m_databasesFrom == Page::Spools || m_databasesFrom == Page::SpoolmanResult)
+        // Spools and the offer are gone
+        if (m_databasesFrom == Page::Spools || m_databasesFrom == Page::SpoolmanResult
+            || isNewSpoolPage(m_databasesFrom))
             m_databasesFrom = Page::Start;
         if (setup ? m_setupFrom == Page::Start : isPageOfSpool() || isSpoolmanPage() || m_page == Page::SpoolOrder)
             openSpools();

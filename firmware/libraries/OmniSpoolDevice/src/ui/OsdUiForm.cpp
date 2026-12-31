@@ -126,15 +126,17 @@ void Ui::filamentCard(const std::string &colorHex, const std::string &brand, con
     outline(dot, 2, color::Line);
     if (colorHex.empty())
         lv_obj_center(label(dot, 0, 0, 0, "?", Size::Large, color::Muted));
-    label(card, 272, 27, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
-    tapped(card, std::move(pick));
+    if (pick) {
+        label(card, 272, 27, 0, LV_SYMBOL_RIGHT, Size::Medium, color::Muted);
+        tapped(card, std::move(pick));
+    }
     if (brand.empty() && product.empty() && colorHex.empty()) {
         line(card, 72, 27, 194, render(OSC_TR("OsdUi", "Choose filament")), Size::Medium, color::Text);
         return;
     }
     line(card, 72, 8, 194, brand, Size::Small, color::Muted);
     line(card, 72, 27, 194, product, Size::Medium, color::Text);
-    line(card, 72, 54, 194, colorHex.empty() ? std::string() : "#" + colorHex, Size::Small, color::Muted);
+    line(card, 72, 54, 194, colorCode(colorHex), Size::Small, color::Muted);
 }
 
 void Ui::formScreen()
@@ -540,13 +542,18 @@ void Ui::search(bool keepPlace)
         m_found = osc::spoolman::searchSpools(m_hooks.spoolman->view().spools, m_text, m_withoutTag);
         if (m_found.empty())
             m_found.push_back(NothingRow);
+    } else if (m_page == Page::OtherFilaments) {
+        m_found = osc::spoolman::searchFilaments(m_hooks.spoolman->view().offer.filaments, m_text);
+        if (m_found.empty())
+            m_found.push_back(NothingRow);
     } else if (m_page == Page::TigerBrands || m_page == Page::TigerProducts) {
         m_found = searchTiger();
     } else {
         found = filaments::searchColors(table(), filaments::colors(table(), m_material), m_text);
     }
     m_found.insert(m_found.end(), found.begin(), found.end());
-    m_found.push_back(OwnRow);
+    if (m_page != Page::OtherFilaments)
+        m_found.push_back(OwnRow);
     const int top = keepPlace ? m_list->scrollY() : m_page == Page::Spools ? std::exchange(m_spoolsTop, 0) : 0;
     m_list->setCount(static_cast<int>(m_found.size()), top);
 }

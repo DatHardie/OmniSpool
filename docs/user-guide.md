@@ -44,15 +44,20 @@ server (0.27.0 or newer): writes their tags, links tags to them and saves how mu
 1. Click **Enter server...** and enter the address, e.g. `http://spoolman.local:7912`, with the base path
    if Spoolman runs behind a reverse proxy. **User name** and **password** are
    only needed if your proxy asks for them. The list then shows your spools; the button beside **Archived spools**
-   loads it again. Later you change the server in the [settings](#settings).
+   loads it again. **Without tag** leaves only the spools that still need one. Later you change the server in the
+   [settings](#settings).
 2. Pick a spool, then:
    - **Write tag** fills in its data as OpenSpool, OpenPrintTag or TigerTag. Look it over and write it; the tag
      is then linked to the spool. The × above the form or another filament ends that.
    - **Link tag** links the tag on the reader by its UID and writes nothing onto it. If the tag already belongs to
      another spool, OmniSpool asks before moving it. Spools with a tag have a tag symbol.
+   - The pencil beside **Location** changes where the spool is.
    - **Weigh...**: put the spool on a scale and enter the weight. Spoolman gets what is left without the empty spool.
    - **Spool empty...** puts the spool into the archive with 0 g left and unlinks its tags.
-3. **Find by tag** shows which spool or filament the tag on the reader belongs to,
+3. **New spool...** creates the spool of the tag on the reader in Spoolman and links the tag. You choose the filament
+   first; if Spoolman already has a fitting spool without a tag, you can link that one instead. Bambu Lab spools
+   have a tag on each side: for the second one, choose the spool that has the first.
+4. **Find by tag** shows which spool or filament the tag on the reader belongs to,
    **Unlink tag** removes it from its spool. Tag lost or broken? Right-click the
    spool and choose **Unlink the tags of this spool...**; this needs no reader.
 
@@ -200,6 +205,7 @@ Brands, products and Bambu Lab dumps are shipped with OmniSpool. The [settings](
 - **Tags I use**: a tag type that is off has no page, and its database is neither updated nor sent. If you turn one on
   whose database is missing, OmniSpool asks whether to load it.
 - **Appearance**: dark, light or as your system. **Language**: English or German, after a restart.
+- **Check for new version** asks GitHub for the latest release. OmniSpool never does that on its own.
 - **Spoolman server**: address and login. **Tag passwords**: see [above](#write-protection-and-passwords).
 - **Send to the display** saves [databases](#databases), the Spoolman server or tag passwords on an
   [LCDWIKI ES3C40P](hardware/lcdwiki-es3c40p.md), with its microSD card inserted. Server and passwords go over USB only,
