@@ -3,12 +3,14 @@
 
     python3 tests/package_tests.py build/package/OmniSpool-0.0.1-linux-x86_64.tar.gz
 
-Takes .tar.gz and .AppImage on Linux, .zip on Windows, .dmg on macOS. Needs Python 3.12.
+Takes .tar.gz and .AppImage on Linux, .zip and .exe on Windows, .dmg on macOS. An installer (.exe) replaces an
+installed OmniSpool of this user and is removed at the end. Needs Python 3.12.
 """
 import json
 import os
 import pathlib
 import platform
+import plistlib
 import re
 import shutil
 import subprocess
@@ -20,14 +22,16 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
-TOOLS = {"esptool": ["version"], "avrdude": ["--version"], "dfu-util": ["--version"], "bossac": ["--help"]}
+TOOLS = {"esptool": ("version", "esptool v"), "avrdude": ("--version", "avrdude version"),
+         "dfu-util": ("--version", "dfu-util 0."), "bossac": ("--help", "usage: bossac")}
 if MAC and platform.machine() == "arm64":
     del TOOLS["avrdude"]  # no release for it
 TEXTS = ("LICENSE", "THIRD_PARTY_NOTICES.md", "LGPL-3.0-only.txt")
 # Every Linux desktop has these
-SYSTEM = re.compile(r"(ld-linux.*|linux-vdso|lib(c|m|dl|rt|pthread|resolv|stdc\+\+|gcc_s|z|expat|dbus-1|EGL|GL|GLX|OpenGL|"
+SYSTEM = re.compile(r"(ld-linux.*|linux-vdso|lib(c|m|dl|rt|pthread|resolv|stdc\+\+|gcc_s|z|expat|dbus-1|EGL|GL|GLX|"
                     r"X11|X11-xcb|xcb|xcb-glx|Xau|wayland-.*|fontconfig|freetype|drm|gbm|udev|glib-2\.0|gobject-2\.0|gthread-2\.0|"
-                    r"gssapi_krb5|brotli.*|zstd))\.so")
+                    r"gssapi_krb5|brotli.*|zstd|uuid))\.so")
+SILENT = ("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART")
 failures = []
 
 
@@ -70,9 +74,13 @@ def unpack(archive, folder):
         subprocess.run(["hdiutil", "attach", "-nobrowse", "-readonly", "-mountpoint", mount, archive], check=True,
                        stdout=subprocess.DEVNULL)
         try:
+            extra = {p.name for p in mount.iterdir() if p.name[0] != "."} - {"OmniSpool.app", "Applications"}
+            check("only the app in the image", sorted(extra))
             subprocess.run(["ditto", mount / "OmniSpool.app", folder / "OmniSpool.app"], check=True)
         finally:
             subprocess.run(["hdiutil", "detach", "-force", mount], check=True, stdout=subprocess.DEVNULL)
+    elif archive.suffix == ".exe":
+        subprocess.run([archive, *SILENT, f"/DIR={folder / 'OmniSpool'}"], check=True)
     elif archive.suffix == ".AppImage":
         subprocess.run([archive, "--appimage-extract"], cwd=folder, check=True, stdout=subprocess.DEVNULL)
     else:
@@ -116,12 +124,12 @@ def answer(env, cli, *arguments):
 
 
 def tools(package, env):
-    for name, arguments in TOOLS.items():
+    for name, (argument, told) in TOOLS.items():
         if not package.tool(name).is_file():
             yield f"{name} is missing"
             continue
-        ended = run(env, package.tool(name), *arguments)
-        if name not in (ended.stdout + ended.stderr).lower() and ended.returncode:
+        ended = run(env, package.tool(name), argument)
+        if told not in (ended.stdout + ended.stderr).lower():
             yield f"{name} ended with {ended.returncode}: {ended.stderr[:300]}"
 
 
@@ -183,6 +191,31 @@ def missing_dlls(package):
                     and not any((folder / name).is_file() for folder in (package.top, system)))
 
 
+def languages(package):
+    """Qt's German texts; macOS: both languages, else it takes the only one."""
+    if not [*package.top.rglob("qt*_de.qm")]:
+        yield "Qt's German texts are missing"
+    if MAC:
+        told = plistlib.loads((package.top / "Contents/Info.plist").read_bytes())
+        if told.get("CFBundleLocalizations") != ["en", "de"]:
+            yield f"the bundle names {told.get('CFBundleLocalizations')}"
+        if not told.get("NSLocalNetworkUsageDescription"):
+            yield "no reason for the local network"
+
+
+def uninstalled(package):
+    """Windows: the entry in the start menu and every file go, too."""
+    entry = pathlib.Path(os.environ["APPDATA"], "Microsoft/Windows/Start Menu/Programs/OmniSpool/OmniSpool.lnk")
+    if not entry.exists():
+        yield "no entry in the start menu"
+    subprocess.run([package.top / "unins000.exe", *SILENT], check=True)
+    for _ in range(60):  # it goes on in a copy of itself
+        if not entry.exists() and not package.top.exists():
+            return
+        time.sleep(1)
+    yield from (f"{path} stays" for path in (entry, package.top) if path.exists())
+
+
 def window(env, package):
     """Starts and stays, on Linux with the package's own Qt."""
     with subprocess.Popen([str(package.app)], env=env, stderr=subprocess.PIPE, text=True) as process:
@@ -205,7 +238,8 @@ def local_paths(package):
     folders = {str(f) for f in (pathlib.Path.home(), ROOT)}
     traces = [t.encode() for f in folders for t in {f + os.sep, f.replace("\\", "/") + "/"}]
     for file in package.top.rglob("*"):
-        if file.is_file() and any(t in file.read_bytes() for t in traces):
+        # The uninstaller notes where it is
+        if file.is_file() and file.stem != "unins000" and any(t in file.read_bytes() for t in traces):
             yield f"{file.relative_to(package.top)} names a folder of this computer"
 
 
@@ -216,11 +250,12 @@ def main():
     try:
         folder = temporary / "Häuser & Spulen"  # no plain path
         folder.mkdir()
-        package = unpack(pathlib.Path(sys.argv[1]).resolve(), folder)
+        archive = pathlib.Path(sys.argv[1]).resolve()
+        package = unpack(archive, folder)
         env = environment(temporary / "home")
         check("firmware", differences(package.shared / "firmware", ROOT / "firmware" / "images"))
         status = answer(env, package.cli, "database", "status")
-        known = {d.get("name") for d in status.get("result", {}).get("databases", [])}
+        known = {d.get("name") for d in status.get("result", {}).get("databases", []) if d.get("date")}
         check("databases", sorted({"openspool", "openprinttag", "tigertag", "bambu"} - known) + [*filter(None, [status.get("code")])])
         same = json.loads((package.shared / "data/originals/sources.json").read_text("utf-8")) \
             == json.loads((ROOT / "data/sources.json").read_text("utf-8"))
@@ -230,9 +265,12 @@ def main():
         check("firmware found", [] if asked == "declined" else [f"firmware flash says {asked}"])
         check("tools", tools(package, env))
         check("licenses", licenses(package))
+        check("languages", languages(package))
         check("libraries", missing_dlls(package) if WINDOWS else libraries(package, env))
         check("window", window(env, package))
         check("no local paths", local_paths(package))
+        if archive.suffix == ".exe":
+            check("uninstalled", uninstalled(package))
     finally:
         shutil.rmtree(temporary, ignore_errors=True)
     sys.exit(bool(failures))

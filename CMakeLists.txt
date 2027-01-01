@@ -16,6 +16,11 @@ if(WIN32)
 elseif(OMNISPOOL_PACKAGE)
     set(CMAKE_INSTALL_LIBDIR lib) # also where lib64 is usual
 endif()
+if(OMNISPOOL_PACKAGE)
+    set(OpenGL_GL_PREFERENCE LEGACY) # not every desktop has libOpenGL
+else()
+    set(CMAKE_INSTALL_RPATH_USE_LINK_PATH ON) # finds the Qt used here
+endif()
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Network SerialPort LinguistTools)
 
 qt_standard_project_setup(REQUIRES 6.7
@@ -239,11 +244,14 @@ set_target_properties(OmniSpool PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_ICON_FILE omnispool.icns
+    MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/packaging/Info.plist.in
 )
 if(APPLE)
     set(_icon packaging/icons/omnispool.icns)
+    set(_texts packaging/de.lproj/InfoPlist.strings)
     set_source_files_properties(${_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-    target_sources(OmniSpool PRIVATE ${_icon})
+    set_source_files_properties(${_texts} PROPERTIES MACOSX_PACKAGE_LOCATION Resources/de.lproj)
+    target_sources(OmniSpool PRIVATE ${_icon} ${_texts})
 elseif(WIN32)
     configure_file(packaging/OmniSpool.rc.in OmniSpool.rc @ONLY)
     target_sources(OmniSpool PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/OmniSpool.rc)

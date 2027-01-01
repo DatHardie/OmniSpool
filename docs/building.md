@@ -74,7 +74,7 @@ python3 tests/package_tests.py build/package/OmniSpool-*.tar.gz
 - Linux: `.tar.gz`; `packaging/appimage.sh` makes an AppImage from it. QtKeychain is built in and needs Qt D-Bus
   and the headers of libsecret. The package runs on systems with the same or a newer glibc than the computer that
   built it.
-- Windows: `.zip` and an installer, needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6.
+- Windows: `.zip` and an installer, needs CMake 3.27 and [Inno Setup](https://jrsoftware.org/isinfo.php) 6.3.
 - macOS: `.dmg` for the processor of the computer that built it.
 - The packages are not signed: Windows and macOS warn at the first start.
 - A download that fails is an error here, not a warning.

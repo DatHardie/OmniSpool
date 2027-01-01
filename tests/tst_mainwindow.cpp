@@ -5970,9 +5970,12 @@ void TestMainWindow::formsScroll()
         const QString chosen = value();
         QVERIFY2(!takesWheel(field), qPrintable(name));
         QCOMPARE(value(), chosen);
-        // None by the wheel; macOS: nor by clicks
-        QVERIFY2((field->focusPolicy() & Qt::WheelFocus) != Qt::WheelFocus && field->focusPolicy() & Qt::TabFocus,
-                 qPrintable(name));
+        // No wheel focus; macOS: lists only by Tab
+#ifdef Q_OS_MACOS
+        QCOMPARE(field->focusPolicy(), combo && !combo->isEditable() ? Qt::TabFocus : Qt::StrongFocus);
+#else
+        QCOMPARE(field->focusPolicy(), Qt::StrongFocus);
+#endif
     }
     temp->setFocus();
     QTRY_VERIFY(temp->hasFocus());
@@ -8673,9 +8676,10 @@ void TestMainWindow::dataPathOverrides()
     const auto back = qScopeGuard([oldCwd] { QDir::setCurrent(oldCwd); });
     qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", QDir::toNativeSeparators(m_dataDir.filePath(u"missing"_s)).toUtf8());
     QVERIFY(!FilamentDb().load());
-    // Empty value: beside the program, here none
+    // Empty value: beside the program, on Windows some
     qputenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR", QByteArray());
-    QVERIFY(!FilamentDb().load());
+    QCOMPARE(FilamentDb().load(), QFile::exists(QCoreApplication::applicationDirPath()
+                                                + u"/data/originals/openspool.data"_s));
     // Empty value: user data folder, not the program's
     qputenv("OMNISPOOL_BAMBU_SCANS_DIR", QByteArray());
     const QString userData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);

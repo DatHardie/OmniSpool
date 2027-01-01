@@ -26,6 +26,11 @@ constexpr int BigExtra = 25;
 constexpr int FieldRadius = 9;
 constexpr int Side = 11; // left and right of a text
 constexpr int ArrowWidth = 30;
+#ifdef Q_OS_MACOS
+constexpr int MoreText = 3; // drawn wider there than measured
+#else
+constexpr int MoreText = 0;
+#endif
 constexpr int StepWidth = 22;
 constexpr int IconSize = 18;
 constexpr int IconGap = 9;
@@ -425,7 +430,7 @@ QSize AppStyle::sizeFromContents(ContentsType type, const QStyleOption *option, 
     case CT_LineEdit:
         return {contents.width() + 2 * (Side - 2), text + FieldExtra};
     case CT_ComboBox:
-        return {contents.width() + Side + ArrowWidth, text + FieldExtra};
+        return {contents.width() + MoreText + Side + ArrowWidth, text + FieldExtra};
     case CT_SpinBox: {
         const auto *box = qstyleoption_cast<const QStyleOptionSpinBox *>(option);
         const int steps = box && box->buttonSymbols != QAbstractSpinBox::NoButtons ? StepWidth : Side - 2;

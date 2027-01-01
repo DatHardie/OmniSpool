@@ -241,7 +241,7 @@ OpenPrintTagTab::OpenPrintTagTab(FilamentDb *database, ReaderConnection *connect
     fields->addWidget(ui::labelled(tr("Name"), nameRow, box), 0, 0, 1, 2);
     fields->addWidget(ui::labelled(tr("Color code"), hexRow, box), 0, 2);
     fields->addWidget(ui::labelled(tr("Material type"), m_type, box), 1, 0, 1, 3); // long names
-    fields->addWidget(ui::labelled(tr("Material class"), m_class, box), 2, 0);
+    fields->addWidget(ui::labelled(tr("Material class"), m_class, box), 2, 0, 1, 2);
 
     std::tie(m_temperatureFold, fields) = fold(tr("Temperatures"), u"optFoldTemperatures"_s, 3);
     box = m_temperatureFold->body();

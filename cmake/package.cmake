@@ -74,11 +74,14 @@ else()
     endforeach()
     # Besides Qt what not every desktop has
     set(_deploy_options [=[EXECUTABLE "$<TARGET_FILE:OmniSpool>"
-    POST_INCLUDE_REGEXES "/lib(Qt6|icu|xkbcommon|SM|ICE|xcb-(cursor|icccm|image|keysyms|randr|render|shape|shm|sync|util|xfixes|xkb))[^/]*$"
+    POST_INCLUDE_REGEXES "/lib(Qt6|icu|xkbcommon|SM|ICE|bsd|md|xcb-(cursor|icccm|image|keysyms|randr|render|shape|shm|sync|util|xfixes|xkb))[^/]*$"
     POST_EXCLUDE_REGEXES "."
     INCLUDE_PLUGINS qoffscreen qwayland
     EXCLUDE_PLUGINS qeglfs qlinuxfb qminimal qminimalegl qvkkhrdisplay qvnc
     EXCLUDE_PLUGIN_TYPES egldeviceintegrations generic iconengines imageformats networkinformation printsupport]=])
+endif()
+if(APPLE)
+    set(_deploy_texts "set(QT_DEPLOY_TRANSLATIONS_DIR OmniSpool.app/Contents/Resources/translations)")
 endif()
 qt_generate_deploy_script(TARGET OmniSpool OUTPUT_SCRIPT _deploy CONTENT "
 qt_deploy_runtime_dependencies(
@@ -86,6 +89,7 @@ qt_deploy_runtime_dependencies(
     GENERATE_QT_CONF
     NO_TRANSLATIONS
 )
+${_deploy_texts}
 qt_deploy_translations(CATALOGS qtbase LOCALES de)
 ")
 install(CODE "set(CMAKE_POLICY_DEFAULT_CMP0207 NEW)") # no warnings from Qt's script
@@ -113,6 +117,9 @@ elseif(WIN32)
     set(CPACK_PACKAGE_EXECUTABLES OmniSpool OmniSpool)
     set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)
     set(CPACK_INNOSETUP_ARCHITECTURE x64)
+    # Also Windows 11 on ARM, it runs them
+    set(CPACK_INNOSETUP_SETUP_ArchitecturesAllowed x64compatible)
+    set(CPACK_INNOSETUP_SETUP_ArchitecturesInstallIn64BitMode x64compatible)
     set(CPACK_INNOSETUP_LANGUAGES english german)
     set(CPACK_INNOSETUP_ICON_FILE ${CMAKE_CURRENT_SOURCE_DIR}/packaging/icons/omnispool.ico)
     set(CPACK_INNOSETUP_SETUP_AppId ${OMNISPOOL_APP_ID}) # an update replaces the old one

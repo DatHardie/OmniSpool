@@ -1192,7 +1192,7 @@ void TestFirmwareFlasher::repositoryImages()
 
     // Every license text is named and present
     QFile notices(QStringLiteral(OMNISPOOL_FIRMWARE_IMAGES "/../../THIRD_PARTY_NOTICES.md"));
-    QVERIFY(notices.open(QIODevice::ReadOnly));
+    QVERIFY(notices.open(QIODevice::ReadOnly | QIODevice::Text));
     const QString images = QString::fromUtf8(notices.readAll())
                                .section(u"\n## Reader firmware images\n"_s, 1)
                                .section(u"\n## "_s, 0, 0);

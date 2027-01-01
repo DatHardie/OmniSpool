@@ -149,7 +149,7 @@ jobs:
       - name: Check the packages
         if: '!cancelled()'
         run: |
-          for package in build/OmniSpool-*.{tar.gz,AppImage,zip,dmg}; do
+          for package in build/OmniSpool-*-*-*.{tar.gz,AppImage,zip,exe,dmg}; do
             [ -f "$package" ] || continue
             echo "== $package"
             python tests/package_tests.py "$package" || failed=1
@@ -161,10 +161,10 @@ jobs:
         with:
           name: OmniSpool-${{ matrix.name }}
           path: |
-            build/OmniSpool-*.tar.gz
-            build/OmniSpool-*.AppImage
-            build/OmniSpool-*.zip
-            build/OmniSpool-*.exe
-            build/OmniSpool-*.dmg
+            build/OmniSpool-*-linux-*.tar.gz
+            build/OmniSpool-*-linux-*.AppImage
+            build/OmniSpool-*-windows-*.zip
+            build/OmniSpool-*-windows-*.exe
+            build/OmniSpool-*-macos-*.dmg
           retention-days: 5
           if-no-files-found: error

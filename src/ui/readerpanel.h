@@ -95,8 +95,8 @@ private:
     void onMessage(const QJsonObject &message);
     void updateControls();
     void flashFirmware();
-    // Nothing shipped: says so, true: choose a file
     void startConfirmed();
+    // Nothing shipped: says so, true: choose a file
     bool askForOwnFile(const FirmwareUpdate::Request &request);
     FirmwareUpdate::Request flashRequest() const;
     void onReaderReady(const QJsonObject &message);

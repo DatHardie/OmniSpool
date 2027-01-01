@@ -747,7 +747,9 @@ void TestReaderConnection::greetingSkippedWhileBusy()
     // Made up for after the action
     QSignalSpy ready(m_conn, &ReaderConnection::readerReady);
     m_device->feed(R"({"status":"ok","id":1,"sectors":[]})" "\n");
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":2})" "\n"));
+    QByteArray sent;
+    QTRY_VERIFY(!(sent += m_device->takeWritten()).isEmpty());
+    QCOMPARE(sent, QByteArray(R"({"cmd":"ping","id":2})" "\n"));
     m_device->feed(R"({"status":"ok","id":2,"device":"X","fw":32,"proto":16})" "\n");
     QCOMPARE(ready.count(), 1);
     QVERIFY(m_conn->readerInfo().isValid());
@@ -757,7 +759,7 @@ void TestReaderConnection::greetingSkippedWhileBusy()
     m_device->takeWritten();
     m_conn->scheduleGreeting(10);
     QTRY_VERIFY(logContains(u"Timeout: User"_s));
-    QByteArray sent;
+    sent.clear();
     QTRY_VERIFY(!(sent += m_device->takeWritten()).isEmpty());
     QCOMPARE(sent, QByteArray(R"({"cmd":"ping","id":4})" "\n"));
     m_device->feed(R"({"status":"ok","id":4,"device":"X","fw":32,"proto":16})" "\n");

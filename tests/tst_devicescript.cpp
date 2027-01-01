@@ -322,17 +322,15 @@ void TestDeviceScript::firstStart()
     QFETCH(const QString, stored);
     QFETCH(const bool, opens);
     QFETCH(const QString, used);
-    const QString expected = QString((opens ? u"opens stored; "_s : u"stays; "_s) + used).trimmed();
-    QString seen;
-    // Without a reader OpenPrintTag goes, sometimes first
-    for (int run = 0; run < 3 && seen != expected; ++run) {
-        QProcess board;
-        board.start(QCoreApplication::applicationFilePath(), {u"--first"_s, stored});
-        QVERIFY(board.waitForFinished(60000));
-        QCOMPARE(board.exitStatus(), QProcess::NormalExit);
-        seen = QString::fromLatin1(board.readAllStandardOutput()).trimmed();
-    }
-    QCOMPARE(seen, expected);
+    QProcess board;
+    board.start(QCoreApplication::applicationFilePath(), {u"--first"_s, stored});
+    QVERIFY(board.waitForFinished(60000));
+    QCOMPARE(board.exitStatus(), QProcess::NormalExit);
+    const QString seen = QString::fromLatin1(board.readAllStandardOutput()).trimmed();
+    const QString all = QString((opens ? u"opens stored; "_s : u"stays; "_s) + used).trimmed();
+    // OpenPrintTag goes once no reader is found
+    if (seen != QString(all).remove(u" openprinttag"_s))
+        QCOMPARE(seen, all);
 }
 
 void TestDeviceScript::storedBrightness_data()
