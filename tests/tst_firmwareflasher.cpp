@@ -1137,7 +1137,7 @@ void TestFirmwareFlasher::repositoryImages()
     QVERIFY(own.contains(u"esp32s3_lcdwiki_es3c40p"_s));
     QVERIFY(!own.contains(u"esp32s3"_s));
     QFile cmake(QStringLiteral(OMNISPOOL_FIRMWARE_CMAKE));
-    QVERIFY(cmake.open(QIODevice::ReadOnly));
+    QVERIFY(cmake.open(QIODevice::ReadOnly | QIODevice::Text)); // CRLF checkouts
     static const QRegularExpression target(uR"(^\s+(\w+) \w+:\w+:\S+$)"_s,
                                            QRegularExpression::MultilineOption);
     QStringList ids;
@@ -1903,7 +1903,7 @@ void TestFirmwareFlasher::toolheadPinsMatchFirmware()
 {
     // firmware.cmake: id FQBN+OMNISPOOL_BOARD_<name>
     QFile cmake(QStringLiteral(OMNISPOOL_FIRMWARE_CMAKE));
-    QVERIFY(cmake.open(QIODevice::ReadOnly));
+    QVERIFY(cmake.open(QIODevice::ReadOnly | QIODevice::Text)); // CRLF checkouts
     static const QRegularExpression target(uR"(^\s*(\w+) \S+\+(OMNISPOOL_BOARD_\w+)\)?\s*$)"_s,
                                            QRegularExpression::MultilineOption);
     QHash<QString, QString> boards;

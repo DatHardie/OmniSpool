@@ -9,15 +9,11 @@ if(APPLE)
     set(_share ${_contents}/Resources)
     set(_texts ${_share}/licenses)
 elseif(WIN32)
-    set(CMAKE_INSTALL_BINDIR .) # Qt's script, too
     set(_bin .)
     set(_share .)
     set(_tools .)
     set(_texts licenses)
 else()
-    if(OMNISPOOL_PACKAGE)
-        set(CMAKE_INSTALL_LIBDIR lib) # lib64 on some
-    endif()
     include(GNUInstallDirs)
     set(_bin ${CMAKE_INSTALL_BINDIR})
     set(_share ${CMAKE_INSTALL_DATADIR}/omnispool)
@@ -68,15 +64,17 @@ if(APPLE)
 elseif(WIN32)
     # No drivers of others; the app needs none
     set(_deploy_options [=[EXECUTABLE OmniSpool.exe ADDITIONAL_EXECUTABLES omnispool-cli.exe
-    DEPLOY_TOOL_OPTIONS --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler]=])
+    DEPLOY_TOOL_OPTIONS --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler
+    EXCLUDE_PLUGIN_TYPES generic imageformats networkinformation]=])
 else()
     # QtKeychain loads libsecret itself, where there is one
+    # RPATH, not RUNPATH: also for libraries of libraries
     foreach(_program OmniSpool omnispool-cli)
-        target_link_options(${_program} PRIVATE LINKER:--as-needed)
+        target_link_options(${_program} PRIVATE LINKER:--as-needed,--disable-new-dtags)
     endforeach()
     # Besides Qt what not every desktop has
     set(_deploy_options [=[EXECUTABLE "$<TARGET_FILE:OmniSpool>"
-    POST_INCLUDE_REGEXES "/lib(Qt6|icu|xcb-|xkbcommon)[^/]*$"
+    POST_INCLUDE_REGEXES "/lib(Qt6|icu|xkbcommon|SM|ICE|xcb-(cursor|icccm|image|keysyms|randr|render|shape|shm|sync|util|xfixes|xkb))[^/]*$"
     POST_EXCLUDE_REGEXES "."
     INCLUDE_PLUGINS qoffscreen qwayland
     EXCLUDE_PLUGINS qeglfs qlinuxfb qminimal qminimalegl qvkkhrdisplay qvnc

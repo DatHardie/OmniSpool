@@ -63,7 +63,11 @@ void TestDialogAsker::yesNo()
     QFETCH(int, expected);
     const Question q{u"magic-cuid"_s, Question::Kind::Warning, u"Title"_s, u"Text"_s, {}, {}};
     const int got = ask(q, [button](QMessageBox *box) {
+#ifdef Q_OS_MACOS
+        QCOMPARE(box->windowTitle(), QString()); // none there
+#else
         QCOMPARE(box->windowTitle(), u"Title"_s);
+#endif
         QCOMPARE(box->text(), u"Text"_s);
         QCOMPARE(box->icon(), QMessageBox::Warning);
         QCOMPARE(box->standardButtons(), QMessageBox::Yes | QMessageBox::No);

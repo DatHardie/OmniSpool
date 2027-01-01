@@ -21,6 +21,7 @@
 #include "core/spoolmanclient.h"
 #include "core/spoolmanlink.h"
 #include "certifiedtiger.h"
+#include "desktopfont.h"
 #include "barcheck.h"
 #include "fakeclassic.h"
 #include "fakenetreader.h"
@@ -72,6 +73,7 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCompleter>
+#include <QDeadlineTimer>
 #include <QDesktopServices>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -93,6 +95,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
@@ -705,7 +708,8 @@ QString TestMainWindow::cutText(const QWidget *area)
             if (!onReaderPage)
                 return c->objectName() + u": "_s + c->currentText();
         } else if (!showsWholeEntry(c) && c->toolTip() != c->currentText()) {
-            return c->currentText();
+            return u"%1 (%2 of %3, hint %4)"_s.arg(c->currentText()).arg(textRoom(c)).arg(
+                c->fontMetrics().horizontalAdvance(c->currentText())).arg(c->sizeHint().width());
         }
     }
     for (const QAbstractSpinBox *s : area->findChildren<QAbstractSpinBox *>()) {
@@ -745,6 +749,7 @@ void TestMainWindow::initTestCase()
         const QSize size = QGuiApplication::primaryScreen()->size();
         QCOMPARE(u"%1x%2"_s.arg(size.width()).arg(size.height()), wanted);
     }
+    useDesktopFont();
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settingsDir.path());
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);
@@ -1204,9 +1209,11 @@ QStringList TestMainWindow::dialogsDuring(const std::function<void()> &action,
     QStringList seen;
     QTimer poll; // fires in nested dialog loops too
     poll.setInterval(5);
-    QObject::connect(&poll, &QTimer::timeout, [&seen, &answers] {
+    QPointer<QWidget> pressed; // macOS: a key closes it later
+    QDeadlineTimer closes;
+    QObject::connect(&poll, &QTimer::timeout, [&] {
         QWidget *modal = QApplication::activeModalWidget();
-        if (!modal || !modal->isVisible())
+        if (!modal || !modal->isVisible() || (modal == pressed && !closes.hasExpired()))
             return;
         if (!onScreen(modal))
             seen << u"[too large] "_s + sizeText(modal);
@@ -1220,6 +1227,10 @@ QStringList TestMainWindow::dialogsDuring(const std::function<void()> &action,
                 seen << input->labelText() + u" ["_s + input->textValue() + u']';
             else if (auto *box = qobject_cast<QMessageBox *>(modal))
                 seen << box->text();
+#ifdef Q_OS_MACOS
+            pressed = modal;
+            closes.setRemainingTime(1000);
+#endif
             QTest::keyClick(modal, answer == u"key:Escape"_s ? Qt::Key_Escape : Qt::Key_Return);
         } else if (auto *file = qobject_cast<QFileDialog *>(modal); file && answer.startsWith(u"file:"_s)) {
             file->findChild<QLineEdit *>(u"fileNameEdit"_s)->setText(answer.mid(5));
@@ -3050,6 +3061,7 @@ void TestMainWindow::networkFlash()
 {
     FakeNetReader net;
     net.restartMs = 2500; // found, but not there yet
+    net.reader.subscribeMs = 400; // confirmed before its checks end
     const QString dir = m_dataDir.filePath(u"firmware"_s);
     QVERIFY(QDir().mkpath(dir));
     qputenv("OMNISPOOL_FIRMWARE_DIR", QDir::toNativeSeparators(dir).toUtf8());
@@ -5958,7 +5970,9 @@ void TestMainWindow::formsScroll()
         const QString chosen = value();
         QVERIFY2(!takesWheel(field), qPrintable(name));
         QCOMPARE(value(), chosen);
-        QCOMPARE(field->focusPolicy(), Qt::StrongFocus); // no focus by the wheel
+        // None by the wheel; macOS: nor by clicks
+        QVERIFY2((field->focusPolicy() & Qt::WheelFocus) != Qt::WheelFocus && field->focusPolicy() & Qt::TabFocus,
+                 qPrintable(name));
     }
     temp->setFocus();
     QTRY_VERIFY(temp->hasFocus());

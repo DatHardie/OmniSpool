@@ -26,7 +26,7 @@ if MAC and platform.machine() == "arm64":
 TEXTS = ("LICENSE", "THIRD_PARTY_NOTICES.md", "LGPL-3.0-only.txt")
 # Every Linux desktop has these
 SYSTEM = re.compile(r"(ld-linux.*|linux-vdso|lib(c|m|dl|rt|pthread|resolv|stdc\+\+|gcc_s|z|expat|dbus-1|EGL|GL|GLX|OpenGL|"
-                    r"X11|X11-xcb|xcb|Xau|wayland-.*|fontconfig|freetype|drm|gbm|udev|glib-2\.0|gobject-2\.0|gthread-2\.0|"
+                    r"X11|X11-xcb|xcb|xcb-glx|Xau|wayland-.*|fontconfig|freetype|drm|gbm|udev|glib-2\.0|gobject-2\.0|gthread-2\.0|"
                     r"gssapi_krb5|brotli.*|zstd))\.so")
 failures = []
 
@@ -142,19 +142,45 @@ def libraries(package, env):
         with file.open("rb") as binary:
             magic = binary.read(4)
         if MAC and magic in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
-            for line in run(env, "otool", "-L", file).stdout.splitlines()[1:]:
+            for line in run(env, "otool", "-L", file).stdout.splitlines():
                 name = line.strip().split(" (")[0]
-                if not name.endswith(":") and not name.startswith(("@", "/usr/lib/", "/System/")):
+                if line.startswith("\t") and not name.startswith(("@", "/usr/lib/", "/System/")):
                     yield f"{file.name}: {name}"
         elif magic == b"\x7fELF":
             needed = re.findall(r"\(NEEDED\).*\[(.+)\]", run(env, "readelf", "-dW", file).stdout)
             yield from (f"{file.name}: {name}" for name in needed if name not in own and not SYSTEM.match(name))
-            if file.parent == top / "lib":
-                continue  # loads through programs and plugins
-            for line in run(env, "ldd", file).stdout.splitlines():
-                name, _, path = line.strip().partition(" => ")
-                if "not found" in path or (name in own and not path.startswith(str(top))):
-                    yield f"{file.name}: {name} is {path}"
+    # Without a screen both end after loading everything
+    for platform in ("xcb", "wayland") if sys.platform == "linux" else ():
+        told = run(env | {"QT_QPA_PLATFORM": platform, "LD_DEBUG": "libs"}, package.app).stderr
+        loaded = [pathlib.Path(path) for path in re.findall(r"calling init: (/.+)", told)]
+        if not any(path.name == f"libq{platform}.so" for path in loaded):
+            yield f"{platform} does not load"
+        yield from (f"{platform}: uses {path}" for path in loaded if path.name in own and top not in path.parents)
+
+
+def dlls(file):
+    """Names a Windows program or library loads at its start."""
+    data = file.read_bytes()
+    number = lambda at, size=4: int.from_bytes(data[at:at + size], "little")
+    header = number(0x3C)
+    optional = header + 24
+    first = optional + number(header + 20, 2)
+    sections = [(number(s + 12), number(s + 16), number(s + 20))
+                for s in range(first, first + 40 * number(header + 6, 2), 40)]
+    at = lambda address: next(address - start + raw for start, size, raw in sections if start <= address < start + size)
+    entry = at(number(optional + (112 if number(optional, 2) == 0x20B else 96) + 8))
+    while name := number(entry + 12):
+        yield data[at(name):].split(b"\0", 1)[0].decode()
+        entry += 20
+
+
+def missing_dlls(package):
+    """Windows finds them beside the program or in its own folder."""
+    system = pathlib.Path(os.environ["SYSTEMROOT"], "System32")
+    for file in [*package.top.glob("*.exe"), *package.top.glob("*.dll"), *package.top.glob("plugins/*/*.dll")]:
+        yield from (f"{file.name}: {name}" for name in dlls(file)
+                    if not name.lower().startswith(("api-ms-", "ext-ms-"))
+                    and not any((folder / name).is_file() for folder in (package.top, system)))
 
 
 def window(env, package):
@@ -204,7 +230,7 @@ def main():
         check("firmware found", [] if asked == "declined" else [f"firmware flash says {asked}"])
         check("tools", tools(package, env))
         check("licenses", licenses(package))
-        check("libraries", libraries(package, env))
+        check("libraries", missing_dlls(package) if WINDOWS else libraries(package, env))
         check("window", window(env, package))
         check("no local paths", local_paths(package))
     finally:

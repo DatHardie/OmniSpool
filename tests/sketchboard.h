@@ -37,7 +37,7 @@ inline QJsonObject merged(QJsonObject to, const QJsonObject &from)
 inline QString protocol()
 {
     QFile file(QStringLiteral(OMNISPOOL_PROTOCOL_MD));
-    return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    return file.open(QIODevice::ReadOnly | QIODevice::Text) ? QString::fromUtf8(file.readAll()) : QString();
 }
 
 // Keys of "ready" and "ping" in PROTOCOL.md

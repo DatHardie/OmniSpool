@@ -7,10 +7,13 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 # Never the user's keychain, scans or databases
 set(_test_env "QT_QPA_PLATFORM=offscreen" "OMNISPOOL_NO_KEYCHAIN=1"
     "OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans"
-    "OMNISPOOL_ORIGINALS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-originals")
+    "OMNISPOOL_ORIGINALS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-originals"
+    "OMNISPOOL_SHIPPED_ORIGINALS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-originals")
 if(WIN32)
     # Without a console Qt hides the output
-    list(APPEND _test_env "QT_FORCE_STDERR_LOGGING=1")
+    # The offscreen plugin finds no fonts itself
+    file(TO_CMAKE_PATH "$ENV{SystemRoot}/Fonts" _fonts)
+    list(APPEND _test_env "QT_FORCE_STDERR_LOGGING=1" "QT_QPA_FONTDIR=${_fonts}")
 endif()
 # windeployqt leaves out the offscreen plugin
 if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)

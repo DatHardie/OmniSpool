@@ -103,7 +103,8 @@ void TestScreenshots::initTestCase()
             QDir::toNativeSeparators(m_settingsDir.filePath(u"no-scans"_s)).toUtf8());
     qputenv("OMNISPOOL_ORIGINALS_DIR",
             QDir::toNativeSeparators(m_settingsDir.filePath(u"no-originals"_s)).toUtf8());
-    NEED_ORIGINALS(); // the program's own, next to it
+    qunsetenv("OMNISPOOL_SHIPPED_ORIGINALS_DIR"); // the program's own, next to it
+    NEED_ORIGINALS();
 }
 
 void TestScreenshots::init()

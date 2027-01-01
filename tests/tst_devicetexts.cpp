@@ -426,8 +426,8 @@ const Entry Test[] = {
              table.constData());
     // An unreadable source stops the table
     const QString unread = dir.filePath(u"firmware/libraries/OmniSpoolCore/src/OscC.cpp"_s);
-    QVERIFY(QFile::setPermissions(unread, QFile::Permissions()));
-    if (!QFile(unread).open(QIODevice::ReadOnly)) { // root and Windows still read it
+    // root and Windows still read it
+    if (QFile::setPermissions(unread, QFile::Permissions()) && !QFile(unread).open(QIODevice::ReadOnly)) {
         QVERIFY(devicetexts::generate(ts, "Test", &error).isEmpty());
         QCOMPARE(error, u"cannot open ../firmware/libraries/OmniSpoolCore/src/OscC.cpp"_s);
     }

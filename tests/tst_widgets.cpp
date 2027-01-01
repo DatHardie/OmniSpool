@@ -2,6 +2,7 @@
 #include "core/processtracker.h"
 #include "core/readerconnection.h"
 #include "core/usedtags.h"
+#include "desktopfont.h"
 #include "ui/colorboard.h"
 #include "ui/messageline.h"
 #include "ui/sidebar.h"
@@ -103,6 +104,7 @@ private:
 void TestWidgets::initTestCase()
 {
     QVERIFY(m_settings.isValid());
+    useDesktopFont();
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, m_settings.path());
     QCoreApplication::setOrganizationName(u"OmniSpoolTest"_s);

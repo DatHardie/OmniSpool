@@ -9,6 +9,13 @@ project(OmniSpool VERSION 0.0.1 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(OMNISPOOL_PACKAGE "Make a complete package with cmake --install or cpack" OFF)
+# Before Qt, which reads them
+if(WIN32)
+    set(CMAKE_INSTALL_BINDIR .)
+elseif(OMNISPOOL_PACKAGE)
+    set(CMAKE_INSTALL_LIBDIR lib) # also where lib64 is usual
+endif()
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Widgets Network SerialPort LinguistTools)
 
 qt_standard_project_setup(REQUIRES 6.7
@@ -17,7 +24,6 @@ qt_standard_project_setup(REQUIRES 6.7
 )
 
 # Packages: Qt inside, missing parts are errors
-option(OMNISPOOL_PACKAGE "Make a complete package with cmake --install or cpack" OFF)
 set(OMNISPOOL_MISSING WARNING)
 if(OMNISPOOL_PACKAGE)
     set(OMNISPOOL_MISSING SEND_ERROR)

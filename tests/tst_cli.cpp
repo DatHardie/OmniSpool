@@ -6292,6 +6292,7 @@ void TestCli::passwordsExportImport()
     QFile small(device);
     QVERIFY(small.open(QIODevice::ReadOnly));
     QCOMPARE(QJsonDocument::fromJson(small.readAll()).object().value(u"memlimit").toInt(), 7 * 1024 * 1024);
+    small.close(); // Windows could not delete it
     // Into an empty store
     secrets.clear();
     QSettings().remove(u"ntag"_s);

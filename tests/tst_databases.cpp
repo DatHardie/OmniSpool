@@ -864,7 +864,7 @@ void TestDatabases::updateClosed()
     QString error;
     QVERIFY(update->start({Kind::TigerTag}, &error));
     QTRY_VERIFY(web.requests.contains(web.mute));
-    QTest::qWait(200); // the others are there
+    QTest::qWait(1500); // the others are there
     update.reset();
     QVERIFY(datafiles::sets(Kind::TigerTag).isEmpty()); // not whole
     QCOMPARE(QDir(own()).entryList(QDir::Files), (QStringList{u"tigertag.data"_s, u"tigertag.index"_s})); // no lock
