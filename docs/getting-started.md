@@ -111,6 +111,8 @@ board.
 - **No *Reader ready***: Is it the right port? Does another program use it? Flash the firmware and press EN/RST.
 - ***Could not open ...* on Linux**: your user may lack access to the port, see
   [Serial port on Linux](#serial-port-on-linux).
+- **No port in the list on Ubuntu 22.04**: its braille service brltty takes boards with a CH340. If you use no
+  braille display, remove it with `sudo apt remove brltty` and plug the board in again.
 - ***The board does not start***: unplug USB, remove the wires of the reader and plug in again. On an ESP32 no wire
   may be on CMD, CLK or SD0 to SD3.
 - **Firmware too old**: tag functions are refused below firmware 32; click **Update firmware**.

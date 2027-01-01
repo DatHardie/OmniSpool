@@ -33,5 +33,7 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>OmniSpool looks for readers in your network and connects to them and to Spoolman.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>OmniSpool copies the reader firmware to the drive of your board.</string>
 </dict>
 </plist>

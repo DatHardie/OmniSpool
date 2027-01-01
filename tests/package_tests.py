@@ -199,8 +199,9 @@ def languages(package):
         told = plistlib.loads((package.top / "Contents/Info.plist").read_bytes())
         if told.get("CFBundleLocalizations") != ["en", "de"]:
             yield f"the bundle names {told.get('CFBundleLocalizations')}"
-        if not told.get("NSLocalNetworkUsageDescription"):
-            yield "no reason for the local network"
+        for question in ("NSLocalNetworkUsageDescription", "NSRemovableVolumesUsageDescription"):
+            if not told.get(question):
+                yield f"{question} is missing"
 
 
 def uninstalled(package):

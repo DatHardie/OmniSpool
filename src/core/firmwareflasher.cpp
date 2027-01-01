@@ -770,17 +770,21 @@ void FirmwareFlasher::uf2Tick()
                 mountUf2Drive();
                 return;
             }
-            if (m_uf2Mcu.startsWith("rp2040_"_L1))
-                finishUf2(false, tr("No boot loader drive of the %1 found. Hold BOOT while "
+            QString text = m_uf2Mcu.startsWith("rp2040_"_L1)
+                               ? tr("No boot loader drive of the %1 found. Hold BOOT while "
                                     "connecting USB, or hold BOOT and press RESET, wait until "
                                     "its drive appears (on Linux it must be mounted) and flash "
                                     "again.")
-                                     .arg(chipName(m_uf2Mcu)));
-            else
-                finishUf2(false, tr("No boot loader drive of the %1 found. Hold BOOTSEL while "
+                               : tr("No boot loader drive of the %1 found. Hold BOOTSEL while "
                                     "plugging the board in, wait until its drive appears (on "
-                                    "Linux it must be mounted) and flash again.")
-                                     .arg(chipName(m_uf2Mcu)));
+                                    "Linux it must be mounted) and flash again.");
+            text = text.arg(chipName(m_uf2Mcu));
+#ifdef Q_OS_MACOS
+            // Refused once, macOS hides the drive
+            text += u'\n' + tr("If the drive is there: allow OmniSpool to use it under System Settings → "
+                               "Privacy & Security → Files & Folders.");
+#endif
+            finishUf2(false, text);
             return;
         }
         m_portsInBootLoader = portNames();
