@@ -1,0 +1,11 @@
+# For aqtinstall, which loads Qt, and tests/tst_sources.py
+beautifulsoup4==4.15.0
+bs4==0.0.2
+defusedxml==0.7.1
+humanize==4.17.0
+patch-ng==1.19.1
+py7zr==1.1.5
+PyYAML==6.0.5
+requests==2.34.2
+semantic-version==2.10.0
+texttable==1.7.8

@@ -228,7 +228,20 @@ target_compile_definitions(OmniSpool PRIVATE OMNISPOOL_VERSION="${PROJECT_VERSIO
 set_target_properties(OmniSpool PROPERTIES
     WIN32_EXECUTABLE ON
     MACOSX_BUNDLE ON
+    MACOSX_BUNDLE_GUI_IDENTIFIER ${OMNISPOOL_APP_ID}
+    MACOSX_BUNDLE_BUNDLE_NAME OmniSpool
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+    MACOSX_BUNDLE_ICON_FILE omnispool.icns
 )
+if(APPLE)
+    set(_icon packaging/icons/omnispool.icns)
+    set_source_files_properties(${_icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    target_sources(OmniSpool PRIVATE ${_icon})
+elseif(WIN32)
+    configure_file(packaging/OmniSpool.rc.in OmniSpool.rc @ONLY)
+    target_sources(OmniSpool PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/OmniSpool.rc)
+endif()
 
 # Command line without widgets (docs/CLI.md)
 qt_add_library(omnispool_cli STATIC src/cli/cli.cpp src/cli/cli.h)
@@ -260,7 +273,12 @@ endif()
 set(OMNISPOOL_PROGRAM_DIRS $<TARGET_FILE_DIR:OmniSpool>)
 if(APPLE)
     # omnispool-cli lies outside the app's bundle
-    list(APPEND OMNISPOOL_PROGRAM_DIRS $<TARGET_FILE_DIR:omnispool-cli>)
+    set(_cli_dir $<TARGET_FILE_DIR:omnispool-cli>)
+    if(OMNISPOOL_PACKAGE) # package.cmake fills the bundle
+        set(OMNISPOOL_PROGRAM_DIRS ${_cli_dir})
+    else()
+        list(APPEND OMNISPOOL_PROGRAM_DIRS ${_cli_dir})
+    endif()
 endif()
 include(cmake/originals.cmake)
 set(_copies)

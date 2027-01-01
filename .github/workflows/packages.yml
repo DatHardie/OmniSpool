@@ -1,0 +1,170 @@
+# Builds, tests and packs OmniSpool on every system (docs/building.md#packages)
+name: Packages
+on:
+  push:
+    branches: [packages]
+permissions:
+  contents: read
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  QT_VERSION: 6.12.1
+  # The first release that knows Qt 6.12 replaces the commit
+  AQT: git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4
+  APPIMAGETOOL: https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-
+  APPIMAGE_RUNTIME: https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-
+  # The lowest of Qt, for libsodium, too
+  MACOSX_DEPLOYMENT_TARGET: '14.4'
+  OMNISPOOL_NO_KEYCHAIN: 1
+
+jobs:
+  package:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            runner: ubuntu-24.04
+            # glibc 2.34, also the lowest of Qt
+            container: almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+            qt: linux desktop
+            arch: linux_gcc_64
+            folder: gcc_64
+            appimagetool: ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
+            runtime: 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+          - name: linux-arm64
+            runner: ubuntu-24.04-arm
+            container: ''
+            qt: linux_arm64 desktop
+            arch: linux_gcc_arm64
+            folder: gcc_arm64
+            appimagetool: f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
+            runtime: 00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444
+          - name: windows-x86_64
+            runner: windows-2025
+            container: ''
+            qt: windows desktop
+            arch: win64_mingw
+            folder: mingw_64
+          - name: macos-arm64
+            runner: macos-26
+            container: ''
+            qt: mac desktop
+            arch: clang_64
+            folder: macos
+          - name: macos-x86_64
+            runner: macos-26-intel
+            container: ''
+            qt: mac desktop
+            arch: clang_64
+            folder: macos
+
+    steps:
+      - name: System packages (AlmaLinux)
+        if: matrix.container != ''
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc-c++ make cmake git python3.12 python3.12-pip diffutils file findutils \
+            libsecret-devel mesa-libGL-devel mesa-libEGL-devel vulkan-headers fontconfig dejavu-sans-fonts \
+            libxkbcommon-x11 xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm \
+            libwayland-client libwayland-cursor libwayland-egl krb5-libs glibc-langpack-de
+      - name: System packages (Ubuntu)
+        if: runner.os == 'Linux' && matrix.container == ''
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libsecret-1-dev libgl1-mesa-dev libegl1-mesa-dev libvulkan-dev fontconfig fonts-dejavu-core \
+            libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 \
+            libxcb-render-util0 libxcb-shape0 libxcb-sync1 libxcb-util1 libxcb-xfixes0 libxcb-xkb1 \
+            libwayland-client0 libwayland-cursor0 libwayland-egl1 libgssapi-krb5-2
+
+      # The repository uses SHA-256 objects: 6.0.3 or newer
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Python
+        run: |
+          python=$(command -v python3.12 || command -v python3 || command -v python)
+          "$python" -m venv build-tools/python
+          bin=$PWD/build-tools/python/$([ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin)
+          "$bin/python" -m pip install --disable-pip-version-check -r packaging/requirements.txt "$AQT"
+          [ "$RUNNER_OS" = Windows ] && bin=$(cygpath -w "$bin")
+          echo "$bin" >> "$GITHUB_PATH"
+      - name: Qt
+        run: |
+          archives="qtbase qtdeclarative qttools qttranslations qtserialport" # lrelease needs qtdeclarative
+          [ "$RUNNER_OS" = Linux ] && archives="$archives icu"
+          aqt install-qt ${{ matrix.qt }} $QT_VERSION ${{ matrix.arch }} -m qtserialport --archives $archives -O build-tools/Qt
+          if [ "$RUNNER_OS" = Windows ]; then
+            aqt install-tool windows desktop tools_mingw1510 qt.tools.win64_mingw1510 -O build-tools/Qt
+            cygpath -w "$PWD/build-tools/Qt/Tools/mingw1510_64/bin" >> "$GITHUB_PATH"
+            echo "CMAKE_GENERATOR=MinGW Makefiles" >> "$GITHUB_ENV"
+          fi
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DOMNISPOOL_PACKAGE=ON \
+            -DCMAKE_PREFIX_PATH="$PWD/build-tools/Qt/$QT_VERSION/${{ matrix.folder }}"
+      - name: Build
+        run: cmake --build build -j4
+
+      - name: Tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          test=(ctest --test-dir build --output-on-failure -j4)
+          if [ -n "${{ matrix.container }}" ]; then
+            # Some tests need a folder they cannot write
+            useradd builder
+            chown -R builder .
+            test=(runuser -u builder -- "${test[@]}")
+          fi
+          "${test[@]}"
+
+      - name: Pack
+        if: '!cancelled()'
+        run: |
+          cd build
+          cpack || { cat _CPack_Packages/*/*/*.log; exit 1; }
+      - name: AppImage
+        if: runner.os == 'Linux'
+        run: |
+          cpu=$(uname -m)
+          cd build-tools
+          curl -fsSL --retry 3 -o appimagetool "$APPIMAGETOOL$cpu.AppImage"
+          curl -fsSL --retry 3 -o runtime "$APPIMAGE_RUNTIME$cpu"
+          echo "${{ matrix.appimagetool }}  appimagetool" | sha256sum -c
+          echo "${{ matrix.runtime }}  runtime" | sha256sum -c
+          chmod +x appimagetool
+          cd ..
+          packaging/appimage.sh build/OmniSpool-*.tar.gz build-tools/appimagetool build-tools/runtime
+      - name: Check the packages
+        run: |
+          for package in build/OmniSpool-*.{tar.gz,AppImage,zip,dmg}; do
+            [ -f "$package" ] || continue
+            echo "== $package"
+            python tests/package_tests.py "$package" || failed=1
+          done
+          exit ${failed:-0}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: '!cancelled()'
+        with:
+          name: OmniSpool-${{ matrix.name }}
+          path: |
+            build/OmniSpool-*.tar.gz
+            build/OmniSpool-*.AppImage
+            build/OmniSpool-*.zip
+            build/OmniSpool-*.exe
+            build/OmniSpool-*.dmg
+          retention-days: 5
+          if-no-files-found: error
