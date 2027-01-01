@@ -8,8 +8,8 @@ tested on hardware: [test status](docs/test-status.md).
 - **Hardware tests** of everything marked "not tested", above all NTAGs from NXP, MIFARE Classic 4K, the
   permanent lock, more magic tags, the other reader modules and boards, NFC-V tags other than the
   ICODE SLIX2, OpenPrintTag tags written by others, and reading our tags with OpenSpool's ESPHome firmware.
-- **Builds and packages** of app and firmware for Windows, Linux and macOS, x86_64 and ARM64, built and tested
-  automatically.
+- **Packages** for Windows, Linux and macOS in a release, with checksums and instructions. GitHub already
+  [builds and tests them](docs/building.md#packages); the firmware is still built by hand.
 - **Tests of the user interface**: state of every control, every dialog, keyboard use, both languages.
 - **Licenses**: the Espressif SDK in the ESP8266 firmware may be used "on ESPRESSIF SYSTEMS ESP8266 only". Clarify
   whether that fits the AGPL.

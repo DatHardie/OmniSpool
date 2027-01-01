@@ -58,5 +58,6 @@ microSD card, Wi-Fi and updates. Not tested: permanent lock, reading an original
 | System | Result |
 |---|---|
 | Linux x86_64 | everything above |
-| Windows 11 x86_64, MinGW | builds, passes the automated tests and connects to a Pico, with an early version |
-| Windows with MSVC, macOS, ARM | not tested |
+| Windows x86_64, MinGW | automated tests and packages; connecting to a Pico with an early version |
+| Linux ARM64, macOS ARM64 and x86_64 | automated tests and packages, no reader yet |
+| Windows with MSVC, Windows on ARM | not tested |

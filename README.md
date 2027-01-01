@@ -1,7 +1,7 @@
 # OmniSpool
 
 OmniSpool reads and writes the RFID/NFC tags on 3D-printing filament spools: a desktop program
-for Windows, Linux and macOS ([tested](docs/test-status.md#computers) on Linux, partly on Windows), plus firmware for a small USB reader you build from a
+for Windows, Linux and macOS ([tested](docs/test-status.md#computers) on Linux, partly on Windows and macOS), plus firmware for a small USB reader you build from a
 microcontroller board and an RFID module, or for one with a touch display that works without a PC.
 
 ![OmniSpool: page OpenSpool](docs/screenshots/openspool.png)
