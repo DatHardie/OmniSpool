@@ -202,19 +202,19 @@ TigerTagTab::TigerTagTab(TigerTagDb *database, ReaderConnection *connection, Pas
     for (const quint8 code : tiger::Diameters)
         m_diameter->addItem(QString::fromLatin1(tiger::diameterMm(code)), int(code));
     m_diameter->setCurrentIndex(m_diameter->findData(int(tiger::ownData().diameter)));
-    QGridLayout *values = ui::fieldGrid(6);
+    QGridLayout *values = ui::fieldGrid(12);
     const auto place = [own, values](const QString &label, auto *field, int row, int column, int span) {
         values->addWidget(ui::labelled(label, field, own), row, column, 1, span);
     };
-    place(QCoreApplication::translate("OpenSpoolTab", "Material"), m_material, 0, 0, 2);
-    place(tr("Finish"), m_aspect, 0, 2, 2);
-    place(tr("Second finish"), m_aspect2, 0, 4, 2);
-    place(tr("Color codes"), colors, 1, 0, 6);
-    place(QCoreApplication::translate("OpenSpoolTab", "Nozzle temperature"), ui::rangeRow(m_minTemp, m_maxTemp), 2, 0, 2);
-    place(tr("Bed temperature"), ui::rangeRow(m_bedMin, m_bedMax), 2, 2, 2);
-    place(tr("Drying"), drying, 2, 4, 2);
-    place(tr("Weight"), m_weight, 3, 0, 2);
-    place(tr("Diameter in mm"), m_diameter, 3, 2, 2);
+    place(QCoreApplication::translate("OpenSpoolTab", "Material"), m_material, 0, 0, 4);
+    place(tr("Finish"), m_aspect, 0, 4, 4);
+    place(tr("Second finish"), m_aspect2, 0, 8, 4);
+    place(tr("Color codes"), colors, 1, 0, 12);
+    place(QCoreApplication::translate("OpenSpoolTab", "Nozzle temperature"), ui::rangeRow(m_minTemp, m_maxTemp), 2, 0, 6);
+    place(tr("Bed temperature"), ui::rangeRow(m_bedMin, m_bedMax), 2, 6, 6);
+    place(tr("Drying"), drying, 3, 0, 6);
+    place(tr("Weight"), m_weight, 3, 6, 3);
+    place(tr("Diameter in mm"), m_diameter, 3, 9, 3);
     own->setLayout(values);
     page.choice->addWidget(own);
 

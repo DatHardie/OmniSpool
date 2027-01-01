@@ -8,6 +8,10 @@ find_package(Qt6 REQUIRED COMPONENTS Test)
 set(_test_env "QT_QPA_PLATFORM=offscreen" "OMNISPOOL_NO_KEYCHAIN=1"
     "OMNISPOOL_BAMBU_SCANS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-scans"
     "OMNISPOOL_ORIGINALS_DIR=${CMAKE_CURRENT_BINARY_DIR}/no-originals")
+if(WIN32)
+    # Without a console Qt hides the output
+    list(APPEND _test_env "QT_FORCE_STDERR_LOGGING=1")
+endif()
 # windeployqt leaves out the offscreen plugin
 if(WIN32 AND TARGET Qt6::QOffscreenIntegrationPlugin)
     list(APPEND _test_env

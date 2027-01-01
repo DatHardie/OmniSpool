@@ -222,7 +222,7 @@ class UpdateSources(Base):
         self.us.CACHE = self.dir / "cache"
         self.us.http_get = lambda url: contextlib.closing(io.BytesIO(packed.getvalue()))
         src = {"repo": "x/y", "commit": "c" * 40}
-        files = lambda d: sorted(str(p.relative_to(d)) for p in d.rglob("*") if p.is_file())
+        files = lambda d: sorted(p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file())
         self.assertEqual(files(self.us.fetch("both", src | {"extensions": [".json", ".yaml"]})),
                          [".complete", "a.json", "data/b.yaml"])
         yaml = src | {"extensions": [".yaml"]}

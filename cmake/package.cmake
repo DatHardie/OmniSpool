@@ -1,5 +1,8 @@
 # cmake --install, cpack (docs/building.md#packages)
 # Programs look there: datafiles::shipped()
+if(POLICY CMP0177)
+    cmake_policy(SET CMP0177 NEW) # DESTINATION . is fine
+endif()
 if(APPLE)
     set(_contents OmniSpool.app/Contents)
     set(_bin ${_contents}/MacOS)
@@ -12,6 +15,9 @@ elseif(WIN32)
     set(_tools .)
     set(_texts licenses)
 else()
+    if(OMNISPOOL_PACKAGE)
+        set(CMAKE_INSTALL_LIBDIR lib) # lib64 on some
+    endif()
     include(GNUInstallDirs)
     set(_bin ${CMAKE_INSTALL_BINDIR})
     set(_share ${CMAKE_INSTALL_DATADIR}/omnispool)

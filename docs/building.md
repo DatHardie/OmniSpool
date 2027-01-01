@@ -61,7 +61,8 @@ only.
 
 ## Packages
 
-A package also runs where no Qt is installed. So far only for Linux:
+A package also runs where no Qt is installed. It needs the Qt from qt.io, with the Qt of a distribution
+`package_tests.py` fails at `libraries`:
 
 ```bash
 cmake -B build/package -DCMAKE_BUILD_TYPE=Release -DOMNISPOOL_PACKAGE=ON -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH=<Qt install path>
@@ -70,11 +71,16 @@ cmake --build build/package
 python3 tests/package_tests.py build/package/OmniSpool-*.tar.gz
 ```
 
-- It needs the Qt from qt.io (not tested yet). The Qt of a distribution needs more of its libraries, and
-  `package_tests.py` then fails at `libraries`.
-- QtKeychain is built in and needs Qt D-Bus and the headers of libsecret.
-- The package runs on systems with the same or a newer glibc than the computer that built it.
+- Linux: `.tar.gz`; `packaging/appimage.sh` makes an AppImage from it. QtKeychain is built in and needs Qt D-Bus
+  and the headers of libsecret. The package runs on systems with the same or a newer glibc than the computer that
+  built it.
+- Windows: `.zip` and an installer, needs [Inno Setup](https://jrsoftware.org/isinfo.php) 6.
+- macOS: `.dmg` for the processor of the computer that built it.
+- The packages are not signed: Windows and macOS warn at the first start.
 - A download that fails is an error here, not a warning.
+
+[packages.yml](../.github/workflows/packages.yml) builds, tests and checks the packages for all systems on GitHub,
+after a push to the branch `packages`. They are kept there for five days.
 
 ## Reader firmware
 

@@ -5,9 +5,6 @@ on:
     branches: [packages]
 permissions:
   contents: read
-concurrency:
-  group: packages-${{ github.ref }}
-  cancel-in-progress: true
 env:
   QT_VERSION: 6.12.1
   # The first release that knows Qt 6.12 replaces the commit
@@ -34,7 +31,9 @@ jobs:
           - name: linux-x86_64
             runner: ubuntu-24.04
             # glibc 2.34, also the lowest of Qt
-            container: almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+            container:
+              image: almalinux:9@sha256:02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047
+              options: --init # the tests end processes
             qt: linux desktop
             arch: linux_gcc_64
             folder: gcc_64
@@ -69,7 +68,7 @@ jobs:
 
     steps:
       - name: System packages (AlmaLinux)
-        if: matrix.container != ''
+        if: matrix.container.image
         run: |
           dnf install -y --setopt=install_weak_deps=False \
             gcc-c++ make cmake git python3.12 python3.12-pip diffutils file findutils \
@@ -77,7 +76,7 @@ jobs:
             libxkbcommon-x11 xcb-util-cursor xcb-util-image xcb-util-keysyms xcb-util-renderutil xcb-util-wm \
             libwayland-client libwayland-cursor libwayland-egl krb5-libs glibc-langpack-de
       - name: System packages (Ubuntu)
-        if: runner.os == 'Linux' && matrix.container == ''
+        if: runner.os == 'Linux' && !matrix.container.image
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -122,7 +121,7 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           test=(ctest --test-dir build --output-on-failure -j4)
-          if [ -n "${{ matrix.container }}" ]; then
+          if [ -n "${{ matrix.container.image }}" ]; then
             # Some tests need a folder they cannot write
             useradd builder
             chown -R builder .
@@ -136,7 +135,7 @@ jobs:
           cd build
           cpack || { cat _CPack_Packages/*/*/*.log; exit 1; }
       - name: AppImage
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !cancelled()
         run: |
           cpu=$(uname -m)
           cd build-tools
@@ -148,6 +147,7 @@ jobs:
           cd ..
           packaging/appimage.sh build/OmniSpool-*.tar.gz build-tools/appimagetool build-tools/runtime
       - name: Check the packages
+        if: '!cancelled()'
         run: |
           for package in build/OmniSpool-*.{tar.gz,AppImage,zip,dmg}; do
             [ -f "$package" ] || continue

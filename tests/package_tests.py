@@ -26,7 +26,7 @@ if MAC and platform.machine() == "arm64":
 TEXTS = ("LICENSE", "THIRD_PARTY_NOTICES.md", "LGPL-3.0-only.txt")
 # Every Linux desktop has these
 SYSTEM = re.compile(r"(ld-linux.*|linux-vdso|lib(c|m|dl|rt|pthread|resolv|stdc\+\+|gcc_s|z|expat|dbus-1|EGL|GL|GLX|OpenGL|"
-                    r"X11|X11-xcb|xcb|wayland-.*|fontconfig|freetype|drm|gbm|udev|glib-2\.0|gobject-2\.0|gthread-2\.0|"
+                    r"X11|X11-xcb|xcb|Xau|wayland-.*|fontconfig|freetype|drm|gbm|udev|glib-2\.0|gobject-2\.0|gthread-2\.0|"
                     r"gssapi_krb5|brotli.*|zstd))\.so")
 failures = []
 
@@ -177,7 +177,7 @@ def window(env, package):
 
 def local_paths(package):
     folders = {str(f) for f in (pathlib.Path.home(), ROOT)}
-    traces = [t.encode() for f in folders for t in {f, f.replace("\\", "/")}]
+    traces = [t.encode() for f in folders for t in {f + os.sep, f.replace("\\", "/") + "/"}]
     for file in package.top.rglob("*"):
         if file.is_file() and any(t in file.read_bytes() for t in traces):
             yield f"{file.relative_to(package.top)} names a folder of this computer"

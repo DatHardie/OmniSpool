@@ -3077,11 +3077,12 @@ void TestMainWindow::networkFlash()
     answers.start(50);
     child<QPushButton>(u"flashButton"_s)->click();
     auto *update = m_window->findChild<FirmwareUpdate *>();
-    QTRY_VERIFY_WITH_TIMEOUT(update->result().readerFw == 43 && !update->isRunning(), 20000);
+    const auto told = [this] { return child<QPlainTextEdit>(u"log"_s)->toPlainText(); };
+    QTRY_VERIFY2_WITH_TIMEOUT(update->result().readerFw == 43 && !update->isRunning(), qPrintable(told()), 20000);
     QVERIFY2(question.contains(u"v43"_s), qPrintable(question));
     QCOMPARE(net.reader.written, app);
     QVERIFY(m_window->findChild<ReaderConnection *>()->isOpen());
-    const QString log = child<QPlainTextEdit>(u"log"_s)->toPlainText();
+    const QString log = told();
     QVERIFY2(!log.contains(u"Could not connect"_s), qPrintable(log));
 }
 
@@ -5823,7 +5824,8 @@ void TestMainWindow::readerPanelShowsAllText()
                         QVERIFY2(whole(c), qPrintable(name + u": "_s + c->currentText()));
                     QVERIFY2(panel->width() == width, qPrintable(name));
                     scrolled += area->verticalScrollBar()->maximum() > 0;
-                    QVERIFY2(area->verticalScrollBar()->maximum() == 0 || area->height() < area->sizeHint().height(),
+                    QVERIFY2(area->verticalScrollBar()->maximum() == 0
+                                 || area->height() < area->widget()->minimumSizeHint().height(),
                              qPrintable(name));
                     for (QPushButton *button : panel->findChildren<QPushButton *>()) {
                         if (button->isVisible() && !area->isAncestorOf(button))

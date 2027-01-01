@@ -21,6 +21,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QStackedLayout>
 #include <QTextBlock>
@@ -318,6 +319,8 @@ void DiagnosticsTab::showNewest()
     m_mark->setOutcome(ui::Outcome::None); // the next tool starts
     showConsole(false);
     m_out->moveCursor(QTextCursor::End);
+    // The cursor may leave the last line cut
+    m_out->verticalScrollBar()->setValue(m_out->verticalScrollBar()->maximum());
 }
 
 void DiagnosticsTab::readNfcV()
