@@ -16,13 +16,20 @@ qt_standard_project_setup(REQUIRES 6.7
     I18N_TRANSLATED_LANGUAGES de
 )
 
+# Packages: Qt inside, missing parts are errors
+option(OMNISPOOL_PACKAGE "Make a complete package with cmake --install or cpack" OFF)
+set(OMNISPOOL_MISSING WARNING)
+if(OMNISPOOL_PACKAGE)
+    set(OMNISPOOL_MISSING SEND_ERROR)
+endif()
 # Optional: system password store, encrypted password export
 option(OMNISPOOL_WITH_KEYCHAIN "Use QtKeychain for the NTAG passwords if found" ON)
 option(OMNISPOOL_WITH_SODIUM "Use libsodium for the encrypted password export if found" ON)
-if(OMNISPOOL_WITH_KEYCHAIN)
+# Packages build their own
+if(OMNISPOOL_WITH_KEYCHAIN AND NOT OMNISPOOL_PACKAGE)
     find_package(Qt6Keychain CONFIG QUIET)
 endif()
-if(OMNISPOOL_WITH_SODIUM)
+if(OMNISPOOL_WITH_SODIUM AND NOT OMNISPOOL_PACKAGE)
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
         pkg_check_modules(SODIUM QUIET IMPORTED_TARGET libsodium>=1.0.13)
@@ -187,6 +194,9 @@ if(Qt6Keychain_FOUND)
     message(STATUS "OmniSpool: QtKeychain ${Qt6Keychain_VERSION} - passwords in the system store")
 else()
     message(STATUS "OmniSpool: no QtKeychain - NTAG passwords only for the running session")
+    if(OMNISPOOL_PACKAGE)
+        message(SEND_ERROR "OmniSpool: a package needs QtKeychain")
+    endif()
 endif()
 if(OMNISPOOL_WITH_SODIUM AND SODIUM_FOUND)
     target_link_libraries(omnispool_core PUBLIC PkgConfig::SODIUM)
@@ -202,12 +212,19 @@ elseif(OMNISPOOL_WITH_SODIUM AND SODIUM_INCLUDE_DIR AND SODIUM_LIBRARY)
     message(STATUS "OmniSpool: libsodium ${SODIUM_LIBRARY} - encrypted password export")
 else()
     message(STATUS "OmniSpool: no libsodium - password export disabled")
+    if(OMNISPOOL_PACKAGE)
+        message(SEND_ERROR "OmniSpool: a package needs libsodium")
+    endif()
 endif()
 
 qt_add_executable(OmniSpool src/main.cpp)
 target_link_libraries(OmniSpool PRIVATE omnispool_lib)
+file(GLOB OMNISPOOL_ICONS ${CMAKE_CURRENT_SOURCE_DIR}/packaging/icons/omnispool-*.png)
+qt_add_resources(OmniSpool "icons" PREFIX "/" BASE packaging FILES ${OMNISPOOL_ICONS})
+# Fixed from the first release on
+set(OMNISPOOL_APP_ID io.github.dathardie.OmniSpool)
 # The version is set only in project()
-target_compile_definitions(OmniSpool PRIVATE OMNISPOOL_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(OmniSpool PRIVATE OMNISPOOL_VERSION="${PROJECT_VERSION}" OMNISPOOL_APP_ID="${OMNISPOOL_APP_ID}")
 set_target_properties(OmniSpool PROPERTIES
     WIN32_EXECUTABLE ON
     MACOSX_BUNDLE ON
@@ -280,6 +297,7 @@ if(OMNISPOOL_FETCH_ESPTOOL OR OMNISPOOL_FETCH_ARDUINO_TOOLS)
 endif()
 include(CTest)
 include(cmake/firmware.cmake)
+include(cmake/package.cmake)
 
 if(BUILD_TESTING)
     add_subdirectory(tests)

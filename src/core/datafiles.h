@@ -23,6 +23,10 @@ struct Set
     QString date; // full, of the commit
 };
 
+// Path of what comes with the program
+// Beside it or where packages keep it
+// programFolder: for tests
+QString shipped(const QString &name, const QString &programFolder = {});
 // Usable ones, the newer one first
 // As old: the user's, perhaps half an update
 QList<Set> sets(Kind kind);

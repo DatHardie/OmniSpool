@@ -31,6 +31,7 @@ set(_script ${CMAKE_CURRENT_SOURCE_DIR}/cmake/load_originals.cmake)
 add_custom_command(OUTPUT ${_stamp}
     COMMAND ${CMAKE_COMMAND} -DLOADER=$<TARGET_FILE:omnispool_load_originals> -DSOURCES=${_sources}
             -DFOLDER=${OMNISPOOL_ORIGINALS} -DSTAMP=${_stamp} -DQT_BIN=$<TARGET_FILE_DIR:Qt6::Core>
+            -DMISSING=${OMNISPOOL_MISSING}
             -P ${_script}
     DEPENDS omnispool_load_originals ${_sources} ${_script}
     COMMENT "Loading the databases of the original projects"

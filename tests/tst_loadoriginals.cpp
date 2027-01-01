@@ -27,6 +27,7 @@ private slots:
     void otherCommit();
     void unusableList_data();
     void unusableList();
+    void package();
     void noServer();
 
 private:
@@ -36,7 +37,8 @@ private:
         int warnings = 0;
         QString errors;
     };
-    Ended build(const QString &server = {}) const; // as CMake calls it
+    // As CMake calls it
+    Ended build(const QString &server = {}, const QString &missing = {}) const;
     void writeList(const QByteArray &text) const;
     QByteArray list() const; // current commits of the projects
     QByteArray commitThere(Kind kind) const;
@@ -87,7 +89,7 @@ void TestLoadOriginals::writeList(const QByteArray &text) const
     QVERIFY(file.open(QIODevice::WriteOnly) && file.write(text) == text.size());
 }
 
-TestLoadOriginals::Ended TestLoadOriginals::build(const QString &server) const
+TestLoadOriginals::Ended TestLoadOriginals::build(const QString &server, const QString &missing) const
 {
     const QString sources = m_dir->filePath(u"list.json"_s);
     QProcess cmake;
@@ -96,10 +98,11 @@ TestLoadOriginals::Ended TestLoadOriginals::build(const QString &server) const
     cmake.setProcessEnvironment(environment);
     cmake.start(QStringLiteral(CMAKE_PROGRAM),
                 {u"-DLOADER="_s + QStringLiteral(LOADER), u"-DSOURCES="_s + sources, u"-DFOLDER="_s + folder(),
-                 u"-DSTAMP="_s + stamp(), u"-DQT_BIN="_s + QStringLiteral(QT_BIN), u"-P"_s, QStringLiteral(LOAD_SCRIPT)});
+                 u"-DSTAMP="_s + stamp(), u"-DQT_BIN="_s + QStringLiteral(QT_BIN), u"-DMISSING="_s + missing,
+                 u"-P"_s, QStringLiteral(LOAD_SCRIPT)});
     wait(&cmake);
     const QString errors = QString::fromUtf8(cmake.readAllStandardError());
-    // Never ends the build
+    // Ends only the build of a package
     if (cmake.exitStatus() != QProcess::NormalExit || cmake.exitCode() != 0)
         return {false, -1, errors};
     return {QFile::exists(stamp()) && contents(stamp()) == contents(sources), int(errors.count(u"CMake Warning"_s)), errors};
@@ -240,6 +243,20 @@ void TestLoadOriginals::unusableList()
     QVERIFY2(ended.errors.simplified().contains(why), qPrintable(ended.errors));
     QCOMPARE(!m_web->asked(Kind::OpenSpool).isEmpty(), asks);
     QVERIFY(commitThere(Kind::OpenSpool).isEmpty());
+}
+
+// Never without its databases
+void TestLoadOriginals::package()
+{
+    const QString url = m_web->url();
+    m_web->close();
+    Ended ended = build(url, u"SEND_ERROR"_s);
+    QCOMPARE(ended.warnings, -1);
+    QVERIFY(!ended.complete && !QFile::exists(stamp()));
+    QVERIFY2(ended.errors.contains(u"Download failed"_s), qPrintable(ended.errors));
+    m_web = std::make_unique<FakeOriginals>();
+    ended = build({}, u"SEND_ERROR"_s);
+    QVERIFY2(ended.complete && ended.warnings == 0, qPrintable(ended.errors));
 }
 
 void TestLoadOriginals::noServer()

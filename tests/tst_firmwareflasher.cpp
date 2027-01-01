@@ -354,6 +354,15 @@ void TestFirmwareFlasher::argumentsUseShippedAvrdudeConfig()
     conf.close();
     const QStringList args = FirmwareFlasher::arguments(u"avr"_s, u"COM3"_s, u"fw.hex"_s, program);
     QCOMPARE(args.mid(0, 3), (QStringList{u"-C"_s, conf.fileName(), u"-p"_s}));
+    // macOS bundle: Helpers holds only programs
+    QVERIFY(conf.remove());
+    QVERIFY(QDir().mkpath(m_dir.filePath(u"Resources"_s)));
+    conf.setFileName(m_dir.filePath(u"Resources/avrdude.conf"_s));
+    QVERIFY(conf.open(QIODevice::WriteOnly));
+    conf.close();
+    QCOMPARE(FirmwareFlasher::arguments(u"avr"_s, u"COM3"_s, u"fw.hex"_s, program).mid(0, 3),
+             (QStringList{u"-C"_s, conf.fileName(), u"-p"_s}));
+    QCOMPARE(FirmwareFlasher::arguments(u"avr"_s, u"COM3"_s, u"fw.hex"_s).first(), u"-p"_s);
 }
 
 void TestFirmwareFlasher::fallbackArguments()

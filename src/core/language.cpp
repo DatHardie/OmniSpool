@@ -32,6 +32,11 @@ QString effective()
     return QLocale::system().language() == QLocale::German ? u"de"_s : u"en"_s;
 }
 
+bool loadQtTexts(QTranslator *translator, const QLocale &locale, const QString &folder)
+{
+    return translator->load(locale, u"qtbase"_s, u"_"_s, folder) || translator->load(locale, u"qt"_s, u"_"_s, folder);
+}
+
 void installTranslators(QCoreApplication &app)
 {
     const QString lang = effective();
@@ -43,8 +48,7 @@ void installTranslators(QCoreApplication &app)
     if (lang == u"en")
         return; // Qt's own texts are English
     auto *qtTranslator = new QTranslator(&app);
-    if (qtTranslator->load(locale, u"qtbase"_s, u"_"_s,
-                           QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
+    if (loadQtTexts(qtTranslator, locale, QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
         QCoreApplication::installTranslator(qtTranslator);
 }
 

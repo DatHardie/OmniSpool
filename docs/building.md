@@ -52,6 +52,29 @@ itself, Linux needs Qt D-Bus and libsecret. With MSVC, install libsodium yoursel
   LCDWIKI ES3C40P needs LVGL and Noto Sans, too.
 - `OMNISPOOL_FETCH_DATA` (default `ON`): `OFF` loads no databases; those in `build/data/originals` stay in use. When
   cross compiling, copy that folder from a native build.
+- `OMNISPOOL_PACKAGE` (default `OFF`): `ON` makes a [package](#packages).
+
+## Install
+
+`cmake --install build --prefix <folder>` installs OmniSpool for this computer; it uses the installed Qt. Tested on Linux
+only.
+
+## Packages
+
+A package also runs where no Qt is installed. So far only for Linux:
+
+```bash
+cmake -B build/package -DCMAKE_BUILD_TYPE=Release -DOMNISPOOL_PACKAGE=ON -DBUILD_TESTING=OFF -DCMAKE_PREFIX_PATH=<Qt install path>
+cmake --build build/package
+(cd build/package && cpack)
+python3 tests/package_tests.py build/package/OmniSpool-*.tar.gz
+```
+
+- It needs the Qt from qt.io (not tested yet). The Qt of a distribution needs more of its libraries, and
+  `package_tests.py` then fails at `libraries`.
+- QtKeychain is built in and needs Qt D-Bus and the headers of libsecret.
+- The package runs on systems with the same or a newer glibc than the computer that built it.
+- A download that fails is an error here, not a warning.
 
 ## Reader firmware
 

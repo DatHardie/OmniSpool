@@ -293,9 +293,9 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ## Qt 6
 
 The Qt app links dynamically against Qt 6, used under the GNU Lesser General
-Public License v3.0. Binary releases that bundle the Qt libraries must ship
-the LGPL-3.0 text and point to the Qt source code
-(https://download.qt.io/official_releases/qt/). The Qt libraries can be
+Public License v3.0. Packages that contain the Qt libraries ship the texts of
+the LGPL-3.0 (`cmake/licenses/qt/`) and the GPL-3.0 (`data/GPL-3.0.txt`).
+Source: https://download.qt.io/official_releases/qt/. The Qt libraries can be
 replaced by the user.
 
 ## QtKeychain

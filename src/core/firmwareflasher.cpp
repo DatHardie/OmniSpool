@@ -1,9 +1,9 @@
 #include "firmwareflasher.h"
 
+#include "datafiles.h"
 #include "hardware.h"
 #include "protocol.h"
 
-#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -104,12 +104,14 @@ QStringList avrdudeArguments(const AvrBoard &b, const QString &port, const QStri
                              const QString &program, int speed)
 {
     QStringList args;
-    // Shipped avrdude: its config lies next to it
-    const QString conf = program.isEmpty()
-                             ? QString()
-                             : QFileInfo(program).dir().filePath(u"avrdude.conf"_s);
-    if (!conf.isEmpty() && QFileInfo::exists(conf))
-        args << u"-C"_s << conf;
+    // Config of the shipped avrdude, macOS: in Resources
+    const QDir folder = QFileInfo(program).dir();
+    for (const QString &conf : {folder.filePath(u"avrdude.conf"_s), folder.filePath(u"../Resources/avrdude.conf"_s)}) {
+        if (!program.isEmpty() && QFileInfo::exists(conf)) {
+            args << u"-C"_s << QDir::cleanPath(conf);
+            break;
+        }
+    }
     args << u"-p"_s << b.part << u"-c"_s << b.programmer << u"-P"_s << port << u"-b"_s
          << QString::number(speed > 0 ? speed : b.speed);
     // Nano Every: erase, then the core's fuses
@@ -325,10 +327,12 @@ QString FirmwareFlasher::findTool(Tool tool)
     const QString env = qEnvironmentVariable(var.constData());
     if (!env.isEmpty())
         return QFileInfo(env).isExecutable() ? env : QString();
-    const QString shipped = QDir(QCoreApplication::applicationDirPath())
-                                .filePath(name + u'/' + exeName(name));
-    if (QFileInfo(shipped).isExecutable())
-        return shipped;
+    // macOS bundle: no folder of its own
+    for (const QString &path : {name + u'/' + exeName(name), exeName(name)}) {
+        const QFileInfo shipped(datafiles::shipped(path));
+        if (shipped.isFile() && shipped.isExecutable())
+            return shipped.filePath();
+    }
     return QStandardPaths::findExecutable(name);
 }
 
@@ -348,7 +352,7 @@ static QString shippedFile(const QString &mcuId, const QString &suffix)
 QString FirmwareFlasher::firmwareDir()
 {
     const QString dir = qEnvironmentVariable("OMNISPOOL_FIRMWARE_DIR");
-    return dir.isEmpty() ? QDir(QCoreApplication::applicationDirPath()).filePath(u"firmware"_s) : dir;
+    return dir.isEmpty() ? datafiles::shipped(u"firmware"_s) : dir;
 }
 
 QStringList FirmwareFlasher::missingFirmware(const QString &mcuId)

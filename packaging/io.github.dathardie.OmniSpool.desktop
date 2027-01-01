@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OmniSpool
+Comment=Write, read and link the NFC tags of filament spools
+Comment[de]=NFC-Tags an Filamentspulen schreiben, lesen und verknüpfen
+Exec=OmniSpool
+Icon=io.github.dathardie.OmniSpool
+Terminal=false
+Categories=Utility;
+Keywords=NFC;RFID;filament;spool;3D printing;
+Keywords[de]=NFC;RFID;Filament;Spule;3D-Druck;

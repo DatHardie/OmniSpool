@@ -5,6 +5,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 #include <QStandardPaths>
 
@@ -20,7 +21,7 @@ namespace {
 QString shippedFolder()
 {
     const QString other = qEnvironmentVariable("OMNISPOOL_SHIPPED_ORIGINALS_DIR"); // tests
-    return other.isEmpty() ? QCoreApplication::applicationDirPath() + u"/data/originals"_s : other;
+    return other.isEmpty() ? shipped(u"data/originals"_s) : other;
 }
 
 bool readFrom(QFile *file, std::size_t at, std::size_t size, osc::Bytes *out)
@@ -32,6 +33,19 @@ bool readFrom(QFile *file, std::size_t at, std::size_t size, osc::Bytes *out)
 }
 
 } // namespace
+
+QString shipped(const QString &name, const QString &programFolder)
+{
+    const QDir program(programFolder.isEmpty() ? QCoreApplication::applicationDirPath() : programFolder);
+    // Build folder and Windows, macOS bundle, Linux
+    for (const QLatin1StringView place : {""_L1, "../Resources/"_L1, "../Helpers/"_L1, "../share/omnispool/"_L1,
+                                          "../libexec/omnispool/"_L1}) {
+        const QString path = QDir::cleanPath(program.filePath(place + name));
+        if (QFileInfo::exists(path))
+            return path;
+    }
+    return program.filePath(name);
+}
 
 QString userFolder()
 {

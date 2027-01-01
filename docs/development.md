@@ -17,10 +17,13 @@ Rules for contributions: [CONTRIBUTING.md](../CONTRIBUTING.md). Build first:
   - `OmniSpoolDevice`: display boards, LVGL
 - `firmware/images/`: built firmware per board.
 - `data/`: OpenPrintTag tables, and the commits of the databases, which the build loads.
+- `packaging/`: the program's icon and its entry for Linux desktops. `tools/make_icons.py` renders the icon files from the
+  two SVG files.
 - `tools/`: loads the databases, moves their commits and makes the OpenPrintTag tables. `tools/devicetexts.*`,
   `tools/devicefilaments.*`, `tools/deviceopenprinttag.*` and `tools/devicetigertag.*` make the tables of the device
   screens.
-- `tests/`: test programs, models of reader chips and tags.
+- `tests/`: test programs, models of reader chips and tags. `tests/package_tests.py` checks a finished
+  [package](building.md#packages).
 - `translations/`: German translation.
 
 ## Layers

@@ -66,6 +66,7 @@ function(omnispool_add_sodium)
         SOURCE_DIR ${_src}/libsodium-1.0.22
         CONFIGURE_COMMAND <SOURCE_DIR>/configure --prefix=${_prefix} --libdir=${_prefix}/lib
                           --disable-shared --enable-static --with-pic
+                          CPPFLAGS=-fmacro-prefix-map=${_src}/= # no paths in the program
         BUILD_COMMAND ${OMNISPOOL_MAKE} -j4
         INSTALL_COMMAND ${OMNISPOOL_MAKE} install
         BUILD_BYPRODUCTS ${_prefix}/lib/libsodium.a
