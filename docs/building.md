@@ -22,7 +22,7 @@ without Qt in `PATH`.
 CMake downloads everything else and checks it (SHA-256): the flashing tools esptool,
 avrdude, dfu-util and bossac, and two optional libraries if they are not installed. If a
 download fails, it builds without that part and says so. Where no flashing tool exists for your
-platform (e.g. avrdude on macOS ARM), OmniSpool uses the one in `PATH`.
+platform (e.g. avrdude on macOS ARM), OmniSpool uses the one in `PATH` or from Homebrew (`brew install avrdude`).
 
 The first build also loads the [databases](development.md#filament-data-and-bambu-dumps) from their projects and checks
 every file. Without internet it warns: OmniSpool then has no brands, products and dumps, the tests that need them are

@@ -333,7 +333,13 @@ QString FirmwareFlasher::findTool(Tool tool)
         if (shipped.isFile() && shipped.isExecutable())
             return shipped.filePath();
     }
-    return QStandardPaths::findExecutable(name);
+    const QString found = QStandardPaths::findExecutable(name);
+#ifdef Q_OS_MACOS
+    // Started from the Finder: PATH without Homebrew
+    if (found.isEmpty())
+        return QStandardPaths::findExecutable(name, {u"/opt/homebrew/bin"_s, u"/usr/local/bin"_s});
+#endif
+    return found;
 }
 
 static QString imageSuffix(const QString &mcuId)
