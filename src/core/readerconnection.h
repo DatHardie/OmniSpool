@@ -55,6 +55,8 @@ public:
     static QList<QSerialPortInfo> usablePorts();
     //: %1 = port, %2 = reason
     static QString openFailedText(const QString &port, const QString &error);
+    // Linux: how to get access; empty: has it
+    static QString noAccessText(const QString &port);
     // Names the running task
     QString busyMessage() const;
     // Not open or busy; alsoTasks: between commands, too

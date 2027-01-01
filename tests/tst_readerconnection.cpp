@@ -4,10 +4,12 @@
 #include "fakentag.h"
 #include "loopbackdevice.h"
 
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QScopeGuard>
 #include <QSignalSpy>
+#include <QTemporaryFile>
 #include <QTest>
 
 #include <algorithm>
@@ -28,6 +30,7 @@ private slots:
     void init();
     void cleanup();
     void refusesActionWithoutConnection();
+    void noAccess();
     void sendsCommandAsJsonLine();
     void readyMessageIsNoResponse();
     void restartEndsAction_data();
@@ -188,6 +191,30 @@ void TestReaderConnection::refusesActionWithoutConnection()
     QVERIFY(!m_conn->startAction(u"a"_s, u"Test"_s, json(R"({"cmd":"scan"})")));
     QVERIFY(!m_conn->isBusy());
     QVERIFY(logContains(u"Connect to the reader first."_s));
+}
+
+// Linux names the group for the port
+void TestReaderConnection::noAccess()
+{
+#ifdef Q_OS_LINUX
+    QTemporaryFile port;
+    QVERIFY(port.open());
+    const QString name = port.fileName();
+    const auto text = [&name] { return ReaderConnection::openFailedText(name, u"Permission denied"_s); };
+    const QString plain = u"Could not open "_s + name + u": Permission denied"_s;
+    QCOMPARE(text(), plain); // may be written: other reasons
+    QVERIFY(port.setPermissions(QFile::ReadOwner | QFile::WriteGroup));
+    if (QFileInfo(name).isWritable())
+        QSKIP("root may write everything");
+    QCOMPARE(text(), plain + u"\nYou may not use this port yet: add your user to the group "_s + QFileInfo(name).group()
+                         + u", then log out and in again."_s);
+    // No group helps
+    QVERIFY(port.setPermissions(QFile::ReadOwner));
+    QCOMPARE(text(), plain);
+    QCOMPARE(ReaderConnection::noAccessText(u"OMNISPOOL_TEST_NO_PORT"_s), QString());
+#else
+    QSKIP("only on Linux");
+#endif
 }
 
 void TestReaderConnection::sendsCommandAsJsonLine()
@@ -730,7 +757,9 @@ void TestReaderConnection::greetingSkippedWhileBusy()
     m_device->takeWritten();
     m_conn->scheduleGreeting(10);
     QTRY_VERIFY(logContains(u"Timeout: User"_s));
-    QCOMPARE(m_device->takeWritten(), QByteArray(R"({"cmd":"ping","id":4})" "\n"));
+    QByteArray sent;
+    QTRY_VERIFY(!(sent += m_device->takeWritten()).isEmpty());
+    QCOMPARE(sent, QByteArray(R"({"cmd":"ping","id":4})" "\n"));
     m_device->feed(R"({"status":"ok","id":4,"device":"X","fw":32,"proto":16})" "\n");
     // "ready" meanwhile: no ping needed
     m_conn->startAction(u"a"_s, u"User"_s, json(R"({"cmd":"scan"})"));

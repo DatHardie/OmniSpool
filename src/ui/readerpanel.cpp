@@ -408,6 +408,7 @@ ReaderPanel::ReaderPanel(ReaderConnection *connection, QWidget *parent)
         QTimer::singleShot(0, this, [this] {
             if (std::exchange(m_settingPending, false))
                 applyReaderSetting(true); // waits again while a task runs
+            startConfirmed();
         });
     };
     connect(m_connection, &ReaderConnection::busyChanged, this, applyPending);
@@ -983,6 +984,7 @@ void ReaderPanel::onConnectionChanged(bool open)
         m_lostPort.clear();
     } else {
         m_flashNext = m_byItself = false;
+        m_confirmed.reset();
         m_device->hide();
         showOffer({});
         closeUpdateBox();
@@ -1136,7 +1138,15 @@ void ReaderPanel::flashFirmware()
         if (request.mcu == selectedMcu())
             break;
     }
-    m_firmware->start(request);
+    m_confirmed = request;
+    startConfirmed();
+}
+
+// Waits until the reader is checked
+void ReaderPanel::startConfirmed()
+{
+    if (m_confirmed && !m_connection->isTaskRunning())
+        m_firmware->start(*std::exchange(m_confirmed, {}));
 }
 
 bool ReaderPanel::askForOwnFile(const FirmwareUpdate::Request &request)
@@ -1337,10 +1347,12 @@ void ReaderPanel::askForUpdate(const FirmwareUpdate::Offer &offer)
         if (m_updateBox != box)
             return; // closed by the panel
         m_updateBox.clear();
-        if (box->clickedButton() == now)
-            m_firmware->start(flashRequest()); // the box has asked
-        else
+        if (box->clickedButton() == now) {
+            m_confirmed = flashRequest();
+            startConfirmed();
+        } else {
             m_later.append(told);
+        }
     });
     m_updateBox = box;
     box->open();

@@ -56,6 +56,7 @@ public:
     bool holds = false;    // answers only after interrupted()
     bool loadReplyLost = false;
     int interrupts = 0;
+    int subscribeMs = 0;   // answers it later
     bool chip = true;      // false: found only after cfgset
     int settings = 0;      // cfgset so far
     FakeDataCard *card = nullptr; // of a display
@@ -134,6 +135,10 @@ public:
                 reply(request, identity("ok"));
             else if (cmd == QLatin1String("cfgset"))
                 fail(request, "no_reader");
+            else if (cmd == QLatin1String("subscribe") && subscribeMs)
+                QTimer::singleShot(subscribeMs, [this, request] {
+                    reply(request, {{QStringLiteral("status"), QStringLiteral("ok")}});
+                });
             else
                 reply(request, {{QStringLiteral("status"), QStringLiteral("ok")}});
             return;

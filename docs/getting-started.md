@@ -72,8 +72,8 @@ the chip and what is on the tag. All functions are explained in the
 
 ### Serial port on Linux
 
-Serial ports belong to the group `uucp` (Arch) or `dialout` (Debian/Ubuntu).
-Either join that group or give the logged-in user access with a udev rule in
+Serial ports belong to the group `uucp` (Arch) or `dialout` (Debian/Ubuntu); OmniSpool names it if it cannot open
+the port. Either join that group or give the logged-in user access with a udev rule in
 `/etc/udev/rules.d/70-omnispool.rules`. `lsusb` shows the two IDs of your board, here
 those of a CH340:
 

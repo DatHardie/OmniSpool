@@ -6,6 +6,7 @@
 #include "protocol.h"
 
 #include <QFile>
+#include <QFileInfo>
 #include <QIODevice>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -262,7 +263,22 @@ QList<QSerialPortInfo> ReaderConnection::usablePorts()
 
 QString ReaderConnection::openFailedText(const QString &port, const QString &error)
 {
-    return tr("Could not open %1: %2").arg(port, error);
+    const QString advice = noAccessText(port);
+    return tr("Could not open %1: %2").arg(port, error) + (advice.isEmpty() ? advice : u'\n' + advice);
+}
+
+QString ReaderConnection::noAccessText(const QString &port)
+{
+#ifdef Q_OS_LINUX
+    const QFileInfo device(port.startsWith(u'/') ? port : u"/dev/"_s + port);
+    if (device.exists() && !device.isWritable() && device.permission(QFile::WriteGroup))
+        //: %1 = group of the serial ports, e.g. dialout
+        return tr("You may not use this port yet: add your user to the group %1, then log out and in again.")
+            .arg(device.group());
+#else
+    Q_UNUSED(port)
+#endif
+    return {};
 }
 
 QString ReaderConnection::busyMessage() const

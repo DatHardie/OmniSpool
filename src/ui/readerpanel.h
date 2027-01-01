@@ -14,6 +14,8 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <optional>
+
 class QComboBox;
 class QGridLayout;
 class QLabel;
@@ -94,6 +96,7 @@ private:
     void updateControls();
     void flashFirmware();
     // Nothing shipped: says so, true: choose a file
+    void startConfirmed();
     bool askForOwnFile(const FirmwareUpdate::Request &request);
     FirmwareUpdate::Request flashRequest() const;
     void onReaderReady(const QJsonObject &message);
@@ -136,6 +139,7 @@ private:
     QTimer *m_searchAgain;
     bool m_searched = false; // one search has ended
     bool m_flashNext = false; // once connected
+    std::optional<FirmwareUpdate::Request> m_confirmed; // waits for the reader
     bool m_byItself = false;  // connected at the program start
     bool m_flashing = false;
     int m_percent = -1;
